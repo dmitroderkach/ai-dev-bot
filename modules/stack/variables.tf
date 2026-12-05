@@ -242,6 +242,12 @@ variable "oncall_schedule" {
   default     = "cron(0 18 * * ? *)"
 }
 
+variable "claude_code_update_paused" {
+  description = "Keep the Claude Code update schedule but do not fire it (state DISABLED): for a project that gets Claude Code updates from the template's releases and moved its schedule into this module (switching claude_code_update_enabled off would destroy it)."
+  type        = bool
+  default     = false
+}
+
 variable "claude_code_update_enabled" {
   description = "Weekly Claude Code update check: the scheduler dispatches claude-code-update.yml."
   type        = bool
