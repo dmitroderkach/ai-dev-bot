@@ -7,7 +7,7 @@ import { HttpError } from '../../errors/HttpError';
 import { NetworkError } from '../../errors/NetworkError';
 import { TimeoutError } from '../../errors/TimeoutError';
 import { createTestContainer } from '../../test-utils/index';
-import { stubFetch, timeoutError } from './__mocks__/fetch.mock';
+import { stubFetch, timeoutError } from '../../test-utils/fetch';
 
 const REQUEST = {
   url: 'https://api.example.test/x',
@@ -47,6 +47,17 @@ describe('HttpClient', () => {
     expect(response.status).toBe(STATUS.OK);
     expect(response.json()).toEqual({ ok: true });
     expect(clock.sleep).not.toHaveBeenCalled();
+  });
+
+  it('reads a binary body as bytes', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(bytes))
+    );
+    const response = await http.request({ ...REQUEST, binary: true });
+    expect([...(response.bytes ?? [])]).toEqual([...bytes]);
+    expect(response.body).toBe('');
   });
 
   it('retries a 5xx with exponential backoff, then succeeds', async () => {

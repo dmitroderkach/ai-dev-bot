@@ -83,9 +83,11 @@ export class HttpClient {
       }
       return { kind: 'retry', error: new NetworkError(`${label}: network error`, attempt, error) };
     }
-    let body: string;
+    let body = '';
+    let bytes: Uint8Array | undefined;
     try {
-      body = await response.text();
+      if (request.binary && response.ok) bytes = new Uint8Array(await response.arrayBuffer());
+      else body = await response.text();
     } catch (error) {
       if (isTimeout(error)) {
         return {
@@ -104,6 +106,7 @@ export class HttpClient {
       status: response.status,
       headers: response.headers,
       body,
+      bytes,
       json: <T>() => JSON.parse(body) as T,
     };
     if (response.ok || request.acceptStatuses?.includes(response.status)) {

@@ -4,3 +4,4 @@ export {
   createTestContainer,
   useRealTimers,
 } from './test-container';
+export { stubFetch, timeoutError, type FetchStep } from './fetch';

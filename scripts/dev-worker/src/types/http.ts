@@ -12,6 +12,8 @@ export interface HttpRequest {
   attempts?: number;
   /** Statuses returned as a response instead of thrown (e.g. 404 of a lookup). */
   acceptStatuses?: readonly number[];
+  /** Read the body as bytes (HttpResponse.bytes; body stays empty), e.g. a file download. */
+  binary?: boolean;
   /** For the logs: the service and the operation (e.g. "Telegram", "sendMessage"). */
   service: string;
   operation: string;
@@ -22,6 +24,8 @@ export interface HttpResponse {
   status: number;
   headers: Headers;
   body: string;
+  /** The body as bytes (only for a `binary` request). */
+  bytes?: Uint8Array;
   /** The body parsed as JSON. */
   json<T = unknown>(): T;
 }
