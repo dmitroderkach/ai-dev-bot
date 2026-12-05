@@ -1,7 +1,7 @@
 /**
  * Build of the TypeScript in src/ (docs/DEV_WORKER.md, "Code layout"): every process root is bundled with esbuild into
  * one ESM file under dist/ at the same path (src/lanes/worker/main.ts → dist/lanes/worker/main.js). npm packages stay
- * external: node_modules is installed beside dist/ in the image and on CI, and the golden fakes swap those packages at
+ * external: node_modules is installed beside dist/ in the image and on CI, and the integration test fakes swap those packages at
  * load time. The type check is separate (`tsc --noEmit`); esbuild only strips types and applies the legacy decorators
  * of tsconfig.json (experimentalDecorators).
  */

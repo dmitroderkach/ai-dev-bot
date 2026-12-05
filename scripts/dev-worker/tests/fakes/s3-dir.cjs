@@ -1,5 +1,5 @@
 /**
- * The golden scenarios' S3: the state bucket as the directory $GOLDEN_ROOT/s3 (one file per key), shared by the fake
+ * The integration tests' S3: the state bucket as the directory $INTEGRATION_ROOT/s3 (one file per key), shared by the fake
  * S3 SDK client (client-s3.mjs) and the fake `aws` CLI (bin/aws), so both see the same objects. ETag = MD5 of the
  * content, as S3 does for single-part objects.
  */
@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const root = () => path.join(process.env.GOLDEN_ROOT, 's3');
+const root = () => path.join(process.env.INTEGRATION_ROOT, 's3');
 const file = (key) => path.join(root(), key);
 const etagOf = (buffer) => `"${crypto.createHash('md5').update(buffer).digest('hex')}"`;
 

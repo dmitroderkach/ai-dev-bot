@@ -1,6 +1,6 @@
 /**
- * Fake @aws-sdk/client-lambda (golden scenarios): every invoke is recorded with its parsed payload; the answer comes
- * from $GOLDEN_ROOT/lambda.json (function name → payload) or is {}.
+ * Fake @aws-sdk/client-lambda (integration tests): every invoke is recorded with its parsed payload; the answer comes
+ * from $INTEGRATION_ROOT/lambda.json (function name → payload) or is {}.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,7 +30,7 @@ export class LambdaClient {
       invocationType: InvocationType ?? 'RequestResponse',
       payload,
     });
-    const file = join(process.env.GOLDEN_ROOT, 'lambda.json');
+    const file = join(process.env.INTEGRATION_ROOT, 'lambda.json');
     const canned = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
     const answer = canned[FunctionName] ?? {};
     return {

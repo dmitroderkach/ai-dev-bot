@@ -1,5 +1,5 @@
 /**
- * Module resolution hook of the golden scenarios: the external SDKs the dev worker imports resolve to the fakes in
+ * Module resolution hook of the integration tests: the external SDKs the dev worker imports resolve to the fakes in
  * this directory, so the process under test (old .mjs or the compiled TypeScript) runs unchanged against them.
  */
 const FAKES = {
@@ -10,8 +10,8 @@ const FAKES = {
   '@aws-sdk/client-secrets-manager': './client-secrets-manager.mjs',
 };
 
-// GOLDEN_REAL_CLAUDE=1 (scripts/claude-update/worker-e2e.sh): the real Agent SDK and Claude, everything else faked
-if (process.env.GOLDEN_REAL_CLAUDE === '1') delete FAKES['@anthropic-ai/claude-agent-sdk'];
+// INTEGRATION_REAL_CLAUDE=1 (scripts/claude-update/worker-e2e.sh): the real Agent SDK and Claude, everything else faked
+if (process.env.INTEGRATION_REAL_CLAUDE === '1') delete FAKES['@anthropic-ai/claude-agent-sdk'];
 
 export async function resolve(specifier, context, next) {
   const fake = FAKES[specifier];

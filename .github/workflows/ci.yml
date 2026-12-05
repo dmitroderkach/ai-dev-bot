@@ -47,7 +47,7 @@ jobs:
       - name: Type check (scripts/dev-worker, TypeScript)
         working-directory: scripts/dev-worker
         run: npm run type-check
-      - name: Tests (node:test of the standalone scripts; build, then Vitest of src/ and the golden scenarios of both lanes)
+      - name: Tests (node:test of the standalone scripts; build, then Vitest of src/ and the integration tests of both lanes)
         run: npm test
 
   python-tests:

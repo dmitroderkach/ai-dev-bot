@@ -1,13 +1,13 @@
 /**
- * Golden scenarios of the worker (the ECS task): each starts the worker process against the fakes, drives it through
+ * Integration tests of the worker (the ECS task): each starts the worker process against the fakes, drives it through
  * its queue (the owner's messages, button presses, control messages from the fast lane) and SIGTERM, and compares the
- * normalized record (Bot API calls, Claude calls, the state bucket afterwards) with its fixture. GOLDEN_UPDATE=1
- * records the fixtures from the code under test (golden/README.md).
+ * normalized record (Bot API calls, Claude calls, the state bucket afterwards) with its fixture. INTEGRATION_UPDATE=1
+ * records the fixtures from the code under test (tests/README.md).
  */
 import type { ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
-import { GoldenWorld, nowSeconds } from './harness';
+import { IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
 
 const READY = /Робочий воркер готовий/;
@@ -23,14 +23,14 @@ const TRANSCRIPTS_DIR = 'transcripts/-home-worker-example-project';
 interface WorkerScenario {
   /** State bucket objects before the start (key → JSON or text). */
   seed?: Record<string, unknown>;
-  /** The scripted Claude (golden/fakes/claude-agent-sdk.mjs). */
+  /** The scripted Claude (tests/fakes/claude-agent-sdk.mjs). */
   claude?: Record<string, unknown>;
   google?: Record<string, unknown>;
   files?: Record<string, string>;
   env?: Record<string, string>;
   record?: RecordOptions;
   /** Drive the running worker; resolve when the scenario is done (SIGTERM follows unless it exited). */
-  drive: (world: GoldenWorld, worker: ChildProcess) => Promise<void>;
+  drive: (world: IntegrationWorld, worker: ChildProcess) => Promise<void>;
 }
 
 const message = (text: string, extra: Record<string, unknown> = {}) => ({
@@ -41,7 +41,7 @@ const message = (text: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-let current: GoldenWorld | undefined;
+let current: IntegrationWorld | undefined;
 
 afterEach(() => {
   current?.cleanup();
@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 async function run(name: string, scenario: WorkerScenario): Promise<void> {
-  const world = new GoldenWorld();
+  const world = new IntegrationWorld();
   current = world;
   world.seedS3('state/meta.json', { sessionId: null });
   for (const [key, value] of Object.entries(scenario.seed ?? {})) world.seedS3(key, value);
@@ -71,7 +71,7 @@ async function run(name: string, scenario: WorkerScenario): Promise<void> {
   expect(record).toEqual(fixture('worker', name, record));
 }
 
-describe('golden: worker', () => {
+describe('integration: worker', () => {
   it(
     'answers a message and saves the session on SIGTERM',
     () =>

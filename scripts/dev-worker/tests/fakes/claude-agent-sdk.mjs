@@ -1,7 +1,7 @@
 /**
- * Fake @anthropic-ai/claude-agent-sdk of the golden scenarios: a scripted Claude session. `query({ prompt, options })`
+ * Fake @anthropic-ai/claude-agent-sdk of the integration tests: a scripted Claude session. `query({ prompt, options })`
  * reads the user messages from `prompt` and answers each with the steps of the next matching turn of
- * $GOLDEN_ROOT/claude.json:
+ * $INTEGRATION_ROOT/claude.json:
  *
  *   { "sessionId": "golden-session-1", "turns": [{ "match": "regex", "steps": [ … ] }], "contextUsage": { … } }
  *
@@ -28,7 +28,7 @@ const DEFAULT_CONTEXT = {
 };
 
 function script() {
-  const file = join(process.env.GOLDEN_ROOT ?? '/nonexistent', 'claude.json');
+  const file = join(process.env.INTEGRATION_ROOT ?? '/nonexistent', 'claude.json');
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
 }
 
@@ -96,7 +96,7 @@ export function query({ prompt, options = {} }) {
       const found = server?.instance?.tools?.find((t) => t.name === name);
       if (found) return { handler: found.handler, fullName: `mcp__${serverName}__${name}` };
     }
-    throw new Error(`golden Claude: no MCP tool ${name}`);
+    throw new Error(`integration Claude: no MCP tool ${name}`);
   }
 
   function toolCall(name, input) {
@@ -297,9 +297,9 @@ export function createSdkMcpServer({ name, version, tools = [] }) {
   return { type: 'sdk', name, instance: { name, version, tools } };
 }
 
-/** Subagent transcripts (/agents): from $GOLDEN_ROOT/subagents.json ({ "<agent id>": [messages] }). */
+/** Subagent transcripts (/agents): from $INTEGRATION_ROOT/subagents.json ({ "<agent id>": [messages] }). */
 export async function getSubagentMessages(_sessionId, agentId) {
-  const file = join(process.env.GOLDEN_ROOT ?? '/nonexistent', 'subagents.json');
+  const file = join(process.env.INTEGRATION_ROOT ?? '/nonexistent', 'subagents.json');
   const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   return all[agentId] ?? [];
 }

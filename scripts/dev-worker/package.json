@@ -24,7 +24,7 @@
     "build": "node build.mjs",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
-    "test:unit": "vitest run src",
-    "test:golden": "vitest run golden"
+    "test:unit": "vitest run src/",
+    "test:integration": "vitest run tests/worker.test.ts tests/fast-lane.test.ts"
   }
 }

@@ -1,12 +1,12 @@
 /**
- * Fake @aws-sdk/client-sqs (golden scenarios): a queue is the directory $GOLDEN_ROOT/sqs/<queue name>, one JSON file
+ * Fake @aws-sdk/client-sqs (integration tests): a queue is the directory $INTEGRATION_ROOT/sqs/<queue name>, one JSON file
  * per message (the body), received in name order. An empty receive waits briefly, like a short long poll.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { record } from './record.mjs';
 
-const queueDir = (url) => join(process.env.GOLDEN_ROOT, 'sqs', String(url).split('/').pop());
+const queueDir = (url) => join(process.env.INTEGRATION_ROOT, 'sqs', String(url).split('/').pop());
 
 class Command {
   constructor(input) {
@@ -58,6 +58,6 @@ export class SQSClient {
       });
       return { MessageId: name };
     }
-    throw new Error(`golden SQS fake: ${command.constructor.name} is not supported`);
+    throw new Error(`integration SQS fake: ${command.constructor.name} is not supported`);
   }
 }

@@ -1,12 +1,12 @@
 /**
- * Golden scenarios of the fast lane (the Lambda): each runs invocations of its handler in a process against the fakes,
+ * Integration tests of the fast lane (the Lambda): each runs invocations of its handler in a process against the fakes,
  * with the owner's messages (and button presses) on its queue, and compares the normalized record (Bot API calls,
- * Claude calls, dev-bot invokes, the state bucket afterwards) with its fixture. GOLDEN_UPDATE=1 records the fixtures
- * from the code under test (golden/README.md).
+ * Claude calls, dev-bot invokes, the state bucket afterwards) with its fixture. INTEGRATION_UPDATE=1 records the fixtures
+ * from the code under test (tests/README.md).
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
-import { GoldenWorld, nowSeconds } from './harness';
+import { IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
@@ -24,13 +24,13 @@ interface FastLaneScenario {
   /** The Lambda event (default { wake: true }). */
   event?: Record<string, unknown>;
   /** While the invocation runs (button presses, a message during a turn). */
-  during?: (world: GoldenWorld) => Promise<void>;
+  during?: (world: IntegrationWorld) => Promise<void>;
   /** A second invocation after the first (the kept session, a later message). */
   then?: {
     messages?: Record<string, unknown>[];
     /** A button of the first invocation pressed before the second one. */
     press?: RegExp;
-    during?: (world: GoldenWorld) => Promise<void>;
+    during?: (world: IntegrationWorld) => Promise<void>;
   };
 }
 
@@ -42,7 +42,7 @@ const message = (text: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-let current: GoldenWorld | undefined;
+let current: IntegrationWorld | undefined;
 
 afterEach(() => {
   current?.cleanup();
@@ -50,9 +50,9 @@ afterEach(() => {
 });
 
 async function invoke(
-  world: GoldenWorld,
+  world: IntegrationWorld,
   event: Record<string, unknown>,
-  during?: (world: GoldenWorld) => Promise<void>
+  during?: (world: IntegrationWorld) => Promise<void>
 ): Promise<unknown> {
   const { process: lane, result } = world.invokeFastLane(event);
   try {
@@ -65,7 +65,7 @@ async function invoke(
 }
 
 async function run(name: string, scenario: FastLaneScenario): Promise<void> {
-  const world = new GoldenWorld();
+  const world = new IntegrationWorld();
   current = world;
   for (const [key, value] of Object.entries(scenario.seed ?? {})) world.seedS3(key, value);
   world.writeJson('claude.json', scenario.claude ?? {});
@@ -86,7 +86,7 @@ async function run(name: string, scenario: FastLaneScenario): Promise<void> {
 
 const handOver = (task: string) => ({ mcp: 'hand_over', input: { task } });
 
-describe('golden: fast lane', () => {
+describe('integration: fast lane', () => {
   it(
     'answers a message; the kept session answers the next invocation',
     () =>

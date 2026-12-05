@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fake tar of the golden scenarios: an archive is a small marker file; extraction does nothing
+# Fake tar of the integration tests: an archive is a small marker file; extraction does nothing
 for arg in "$@"; do
   case "$prev" in -f|czf|-czf) : > "$arg" ;; esac
   prev="$arg"

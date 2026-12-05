@@ -1,9 +1,9 @@
 /**
- * Golden scenario harness (golden/README.md): runs a lane of the dev worker as a real process against the fakes in
- * golden/fakes (Telegram, S3, SQS, Lambda, Secrets Manager, Google, GitHub, a scripted Claude), drives it through its
+ * Integration test harness (tests/README.md): runs a lane of the dev worker as a real process against the fakes in
+ * tests/fakes (Telegram, S3, SQS, Lambda, Secrets Manager, Google, GitHub, a scripted Claude), drives it through its
  * public boundaries (the worker's SQS queue and signals, the fast lane's Lambda handler and queue), and turns what it
  * did into a normalized record that is compared with a fixture. The same fixtures replay against the refactored code:
- * GOLDEN_WORKER_ENTRY / GOLDEN_FAST_LANE_ENTRY point the harness at another entry point.
+ * INTEGRATION_WORKER_ENTRY / INTEGRATION_FAST_LANE_ENTRY point the harness at another entry point.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
@@ -20,7 +20,13 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { GoldenEvent, GoldenRecord, RecordOptions, TelegramCall, WaitOptions } from './types';
+import type {
+  IntegrationEvent,
+  IntegrationRecord,
+  RecordOptions,
+  TelegramCall,
+  WaitOptions,
+} from './types';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FAKES = join(HERE, 'fakes');
@@ -30,11 +36,11 @@ const FAST_LANE_RUNNER = join(HERE, 'run-fast-lane.mjs');
 /** The entry points under test (the old .mjs by default; the refactor points these at its build). */
 export const WORKER_ENTRY = resolve(
   HERE,
-  process.env.GOLDEN_WORKER_ENTRY ?? '../dist/lanes/worker/main.js'
+  process.env.INTEGRATION_WORKER_ENTRY ?? '../dist/lanes/worker/main.js'
 );
 export const FAST_LANE_ENTRY = resolve(
   HERE,
-  process.env.GOLDEN_FAST_LANE_ENTRY ?? '../dist/lanes/fast-lane/handler.js'
+  process.env.INTEGRATION_FAST_LANE_ENTRY ?? '../dist/lanes/fast-lane/handler.js'
 );
 
 export const BUCKET = 'golden-state-bucket';
@@ -65,12 +71,12 @@ function fakeServiceAccount(): string {
 let serviceAccount: string | undefined;
 
 /** One scenario's world: the directory every fake reads and writes, and helpers to drive and observe it. */
-export class GoldenWorld {
+export class IntegrationWorld {
   public readonly root: string;
   private enqueued = 0;
 
   constructor() {
-    this.root = mkdtempSync(join(tmpdir(), 'golden-'));
+    this.root = mkdtempSync(join(tmpdir(), 'integration-'));
     for (const dir of [
       's3',
       `sqs/${WORKER_QUEUE}`,
@@ -148,7 +154,7 @@ export class GoldenWorld {
       else this.enqueueFastLane(press);
       return button.callback_data;
     }
-    throw new Error(`golden: no button ${pattern} in the chat`);
+    throw new Error(`integration: no button ${pattern} in the chat`);
   }
 
   /** Wait for a message with a button matching `pattern`, then press it. */
@@ -176,11 +182,11 @@ export class GoldenWorld {
   }
 
   /** Every event the fakes recorded so far. */
-  public events(): GoldenEvent[] {
+  public events(): IntegrationEvent[] {
     return readFileSync(join(this.root, 'events.jsonl'), 'utf8')
       .split('\n')
       .filter(Boolean)
-      .map((line) => JSON.parse(line) as GoldenEvent);
+      .map((line) => JSON.parse(line) as IntegrationEvent);
   }
 
   /** The Bot API calls so far. */
@@ -196,7 +202,7 @@ export class GoldenWorld {
   /** Wait until `check` holds for the recorded events (polled), or fail after the timeout. */
   public async waitFor(
     description: string,
-    check: (events: GoldenEvent[]) => boolean,
+    check: (events: IntegrationEvent[]) => boolean,
     { timeoutMs = DEFAULT_WAIT_MS, process: child }: WaitOptions = {}
   ): Promise<void> {
     const deadline = Date.now() + timeoutMs;
@@ -204,12 +210,12 @@ export class GoldenWorld {
       if (check(this.events())) return;
       if (child && child.exitCode !== null) {
         throw new Error(
-          `golden: process exited (${child.exitCode}) while waiting for ${description}`
+          `integration: process exited (${child.exitCode}) while waiting for ${description}`
         );
       }
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
-    throw new Error(`golden: timed out waiting for ${description}`);
+    throw new Error(`integration: timed out waiting for ${description}`);
   }
 
   /** Wait until nothing new was recorded for `quietMs` (the process finished reacting). */
@@ -259,7 +265,7 @@ export class GoldenWorld {
       HOME: join(this.root, 'home'),
       TMPDIR: join(this.root, 'home'),
       NODE_OPTIONS: `--import ${PRELOAD}`,
-      GOLDEN_ROOT: this.root,
+      INTEGRATION_ROOT: this.root,
       AWS_REGION: 'eu-central-1',
       AWS_ACCESS_KEY_ID: 'golden',
       AWS_SECRET_ACCESS_KEY: 'golden',
@@ -319,7 +325,7 @@ export class GoldenWorld {
     if (child.exitCode !== null) return child.exitCode;
     return new Promise((resolveExit, reject) => {
       const timer = setTimeout(
-        () => reject(new Error('golden: the process did not exit')),
+        () => reject(new Error('integration: the process did not exit')),
         timeoutMs
       );
       child.once('exit', (code) => {
@@ -369,10 +375,12 @@ export class GoldenWorld {
     child.stderr?.on('data', (chunk) => writeFileSync(log, chunk, { flag: 'a' }));
     const result = new Promise<unknown>((resolveResult, reject) => {
       child.once('exit', (code) => {
-        const line = out.split('\n').find((l) => l.startsWith('GOLDEN_RESULT '));
-        if (code === 0 && line) resolveResult(JSON.parse(line.slice('GOLDEN_RESULT '.length)));
+        const line = out.split('\n').find((l) => l.startsWith('INTEGRATION_RESULT '));
+        if (code === 0 && line) resolveResult(JSON.parse(line.slice('INTEGRATION_RESULT '.length)));
         else
-          reject(new Error(`golden: fast lane exited ${code}\n${this.fastLaneLog().slice(-4000)}`));
+          reject(
+            new Error(`integration: fast lane exited ${code}\n${this.fastLaneLog().slice(-4000)}`)
+          );
       });
     });
     return { process: child, result };
@@ -384,7 +392,7 @@ export class GoldenWorld {
   }
 
   /** The normalized record of the run (what the fixture holds). */
-  public record(options: RecordOptions = {}): GoldenRecord {
+  public record(options: RecordOptions = {}): IntegrationRecord {
     return buildRecord(this, options);
   }
 
@@ -414,7 +422,7 @@ export class GoldenWorld {
   }
 
   public cleanup(): void {
-    if (!process.env.GOLDEN_KEEP) rmSync(this.root, { recursive: true, force: true });
+    if (!process.env.INTEGRATION_KEEP) rmSync(this.root, { recursive: true, force: true });
   }
 }
 
@@ -478,13 +486,13 @@ const TIMING_ONLY = new Set(['sendChatAction']);
  * The pinned status message is redrawn on timers and debounces: of its edits only the last one (the state at the end
  * of the run) is kept.
  */
-function withoutIntermediateStatusEdits(events: GoldenEvent[]): GoldenEvent[] {
+function withoutIntermediateStatusEdits(events: IntegrationEvent[]): IntegrationEvent[] {
   const pinned = new Set(
     events
       .filter((e) => e.kind === 'telegram' && e.method === 'pinChatMessage')
       .map((e) => Number((e.body as Record<string, unknown>)?.message_id))
   );
-  const isStatusEdit = (e: GoldenEvent) =>
+  const isStatusEdit = (e: IntegrationEvent) =>
     e.kind === 'telegram' &&
     e.method === 'editMessageText' &&
     pinned.has(Number((e.body as Record<string, unknown>)?.message_id));
@@ -492,7 +500,7 @@ function withoutIntermediateStatusEdits(events: GoldenEvent[]): GoldenEvent[] {
   return events.filter((e, index) => !isStatusEdit(e) || index === last);
 }
 
-function buildRecord(world: GoldenWorld, options: RecordOptions): GoldenRecord {
+function buildRecord(world: IntegrationWorld, options: RecordOptions): IntegrationRecord {
   const events = withoutIntermediateStatusEdits(world.events());
   const telegram = events
     .filter((e) => e.kind === 'telegram' && !TIMING_ONLY.has(String(e.method)))
@@ -529,7 +537,10 @@ function buildRecord(world: GoldenWorld, options: RecordOptions): GoldenRecord {
         .filter((entry) => !(options.dropS3 ?? []).some((pattern) => pattern.test(entry)))
     ),
   ].sort();
-  return normalize({ telegram, claude, lambda, other, s3, s3Written }, world.root) as GoldenRecord;
+  return normalize(
+    { telegram, claude, lambda, other, s3, s3Written },
+    world.root
+  ) as IntegrationRecord;
 }
 
 /** Placeholders for what differs from run to run (times, ids, paths, durations). */

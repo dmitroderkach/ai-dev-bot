@@ -1,16 +1,16 @@
-# Golden scenarios
+# Integration tests
 
 Characterization tests of the two lanes of the dev worker (the plan "Refactor of the dev worker", step 2): what the worker (the ECS task) and the fast lane (the Lambda) do for a scripted conversation, recorded from the code as it is and replayed against the code after a change. A refactor must leave every fixture unchanged; a change of a fixture is a change of behaviour and needs the owner.
 
 ## How a scenario runs
 
-- The lane runs as a **real process** (`node <entry>`), with `golden/fakes/preload.mjs` preloaded through `NODE_OPTIONS`:
+- The lane runs as a **real process** (`node <entry>`), with `tests/fakes/preload.mjs` preloaded through `NODE_OPTIONS`:
   - `loader.mjs` resolves the external SDKs to fakes: `@anthropic-ai/claude-agent-sdk` (a scripted Claude session, `claude-agent-sdk.mjs`), `@aws-sdk/client-s3` / `-sqs` / `-lambda` / `-secrets-manager`;
   - `fetch.mjs` answers the Telegram Bot API (and file downloads), GitHub and Google (OAuth, Gemini speech, Text-to-Speech, Pub/Sub); other hosts fail loudly, local addresses (the worker's token proxy) pass;
   - `bin/` is first on `PATH`: a fake `aws` CLI (S3 and the worker's queue), and `git`, `npm`, `tar`, `gh` stubs.
-- Everything lives in one temporary directory per scenario (`GOLDEN_ROOT`): the bucket (`s3/`, shared by the SDK fake and the CLI fake), the queues (`sqs/<queue>/`, one JSON file per message), the scripted Claude (`claude.json`), canned answers (`github.json`, `google.json`, `lambda.json`, `telegram-files/`), and `events.jsonl`, where every fake records what the process did.
+- Everything lives in one temporary directory per scenario (`INTEGRATION_ROOT`): the bucket (`s3/`, shared by the SDK fake and the CLI fake), the queues (`sqs/<queue>/`, one JSON file per message), the scripted Claude (`claude.json`), canned answers (`github.json`, `google.json`, `lambda.json`, `telegram-files/`), and `events.jsonl`, where every fake records what the process did.
 - The harness (`harness.ts`) drives the lane only through its public boundaries: the worker through its queue (the owner's messages, button presses, control messages from the fast lane) and SIGTERM; the fast lane through its Lambda handler (`run-fast-lane.mjs`) and its queue.
-- The record (`GoldenWorld.record()`): the Bot API calls in order (typing indicators and intermediate redraws of the pinned status left out: they depend on timers), the Claude calls (options, prompts, permission decisions, control calls), dev-bot invokes, other outbound calls, the bucket afterwards and the set of keys written. Times, ids, durations, temporary paths and generated callback ids are replaced by placeholders (`normalize`).
+- The record (`IntegrationWorld.record()`): the Bot API calls in order (typing indicators and intermediate redraws of the pinned status left out: they depend on timers), the Claude calls (options, prompts, permission decisions, control calls), dev-bot invokes, other outbound calls, the bucket afterwards and the set of keys written. Times, ids, durations, temporary paths and generated callback ids are replaced by placeholders (`normalize`).
 
 ## The scripted Claude
 
@@ -20,11 +20,11 @@ Characterization tests of the two lanes of the dev worker (the plan "Refactor of
 
 ```bash
 cd scripts/dev-worker
-npm run test:golden                       # replay every scenario against the fixtures
-GOLDEN_UPDATE=1 npm run test:golden       # record the fixtures from the code under test
-GOLDEN_KEEP=1 npx vitest run golden -t …  # keep the scenario's directory (its path is in the failure)
+npm run test:integration                       # replay every scenario against the fixtures
+INTEGRATION_UPDATE=1 npm run test:integration       # record the fixtures from the code under test
+INTEGRATION_KEEP=1 npx vitest run tests/worker.test.ts -t …  # keep the scenario's directory (its path is in the failure)
 # Against the refactored entry points:
-GOLDEN_WORKER_ENTRY=../dist/lanes/worker/main.js GOLDEN_FAST_LANE_ENTRY=../dist/lanes/fast-lane/handler.js npm run test:golden
+INTEGRATION_WORKER_ENTRY=../dist/lanes/worker/main.js INTEGRATION_FAST_LANE_ENTRY=../dist/lanes/fast-lane/handler.js npm run test:integration
 ```
 
 On CI a missing fixture fails the run (no silent recording).

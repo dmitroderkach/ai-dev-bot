@@ -1,7 +1,7 @@
 /**
- * fetch fakes of the golden scenarios: the Telegram Bot API (and file downloads), GitHub's REST API and Google's
+ * fetch fakes of the integration tests: the Telegram Bot API (and file downloads), GitHub's REST API and Google's
  * APIs (OAuth token, Gemini speech on Vertex AI, Cloud Text-to-Speech, Pub/Sub). Each call is recorded; answers come
- * from defaults or the scenario's files in $GOLDEN_ROOT (github.json, google.json, telegram-files/<file id>).
+ * from defaults or the scenario's files in $INTEGRATION_ROOT (github.json, google.json, telegram-files/<file id>).
  * Local addresses (the worker's own token proxy, sockets) go to the real fetch; anything else fails loudly.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const scenarioFile = (name) => {
-  const path = join(process.env.GOLDEN_ROOT ?? '/nonexistent', name);
+  const path = join(process.env.INTEGRATION_ROOT ?? '/nonexistent', name);
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
 };
 
@@ -48,7 +48,7 @@ async function telegram(url, init) {
   if (fileMatch) {
     record('telegram-file', { path: fileMatch[1] });
     const path = join(
-      process.env.GOLDEN_ROOT ?? '',
+      process.env.INTEGRATION_ROOT ?? '',
       'telegram-files',
       fileMatch[1].replace(/\//g, '_')
     );
@@ -129,6 +129,6 @@ export function installFetchFake() {
     if (url.host.endsWith('googleapis.com')) return google(url, init);
     if (['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return real(input, init);
     record('fetch-blocked', { url: url.href });
-    throw new TypeError(`golden: network access to ${url.host} is not faked`);
+    throw new TypeError(`integration: network access to ${url.host} is not faked`);
   };
 }

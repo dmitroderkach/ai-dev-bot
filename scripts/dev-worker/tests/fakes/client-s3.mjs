@@ -1,5 +1,5 @@
 /**
- * Fake @aws-sdk/client-s3 (golden scenarios): the commands the dev worker sends, against the directory bucket
+ * Fake @aws-sdk/client-s3 (integration tests): the commands the dev worker sends, against the directory bucket
  * (s3-dir.cjs), with the conditional writes (IfMatch / IfNoneMatch → 412) and NoSuchKey errors of the real API.
  */
 import { createRequire } from 'node:module';
@@ -94,7 +94,7 @@ export class S3Client {
         IsTruncated: false,
       };
     }
-    throw new Error(`golden S3 fake: ${command.constructor.name} is not supported`);
+    throw new Error(`integration S3 fake: ${command.constructor.name} is not supported`);
   }
 
   destroy() {}

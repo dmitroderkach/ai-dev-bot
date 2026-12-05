@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Fake `aws` CLI of the golden scenarios: S3 against the directory bucket shared with the fake SDK (../s3-dir.cjs),
- * the worker's SQS queue as files ($GOLDEN_ROOT/sqs/<queue name>), writes recorded. Only what the worker calls.
+ * Fake `aws` CLI of the integration tests: S3 against the directory bucket shared with the fake SDK (../s3-dir.cjs),
+ * the worker's SQS queue as files ($INTEGRATION_ROOT/sqs/<queue name>), writes recorded. Only what the worker calls.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,7 +9,7 @@ const bucket = require('../s3-dir.cjs');
 
 function record(kind, fields) {
   fs.appendFileSync(
-    path.join(process.env.GOLDEN_ROOT, 'events.jsonl'),
+    path.join(process.env.INTEGRATION_ROOT, 'events.jsonl'),
     `${JSON.stringify({ at: Date.now(), pid: process.pid, kind, ...fields })}\n`
   );
 }
@@ -146,7 +146,7 @@ if (service === 's3' && command === 'cp') {
   console.log(JSON.stringify(keys.length ? keys : null));
 } else if (service === 'sqs' && command === 'receive-message') {
   const dir = path.join(
-    process.env.GOLDEN_ROOT,
+    process.env.INTEGRATION_ROOT,
     'sqs',
     String(option('--queue-url')).split('/').pop()
   );
@@ -165,7 +165,7 @@ if (service === 's3' && command === 'cp') {
   }
 } else if (service === 'sqs' && command === 'delete-message') {
   const dir = path.join(
-    process.env.GOLDEN_ROOT,
+    process.env.INTEGRATION_ROOT,
     'sqs',
     String(option('--queue-url')).split('/').pop()
   );

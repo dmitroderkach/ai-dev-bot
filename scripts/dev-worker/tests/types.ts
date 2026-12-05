@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 
-/** One line of $GOLDEN_ROOT/events.jsonl. */
-export interface GoldenEvent {
+/** One line of $INTEGRATION_ROOT/events.jsonl. */
+export interface IntegrationEvent {
   at: number;
   pid: number;
   kind: string;
@@ -27,7 +27,7 @@ export interface RecordOptions {
 }
 
 /** The normalized record of a run: the content of a fixture. */
-export interface GoldenRecord {
+export interface IntegrationRecord {
   telegram: Record<string, unknown>[];
   claude: Record<string, unknown>[];
   lambda: Record<string, unknown>[];
