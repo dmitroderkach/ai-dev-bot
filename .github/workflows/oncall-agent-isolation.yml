@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  isolation:
+  oncall-agent-isolation:
     # GitHub-hosted (Ubuntu 24.04 like the on-call job; passwordless sudo): no real secrets
     runs-on: ubuntu-24.04
     timeout-minutes: 15

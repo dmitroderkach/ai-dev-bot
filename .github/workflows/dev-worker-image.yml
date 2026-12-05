@@ -24,7 +24,7 @@ permissions:
   actions: write
 
 jobs:
-  isolation:
+  worker-image-isolation:
     # GitHub-hosted: no secrets, no AWS; the image is built and thrown away
     runs-on: ubuntu-latest
     timeout-minutes: 30
