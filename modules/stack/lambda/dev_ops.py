@@ -15,6 +15,9 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
 - {"action": "release"}: asks the owner to release the version in package.json of the current main commit (main has no
   check runs of its own: it only gets merges whose PR checks passed); on ✅
   github-gate creates the tag vX.Y.Z on that commit with the gate App (release.yml builds and publishes the release).
+- {"action": "test", "image": "dev-worker", "tag": "<candidate tag>"}: asks the owner to try a candidate image (made by
+  "build") on the worker and the fast lane; the request shows the image's digests, recorded with it. On ✅ dev-bot turns
+  candidate mode on with exactly those digests (candidate.tf).
 
 Nothing started here changes the infrastructure or a published image: what changes them waits for the owner's button,
 and the message with the button is sent from here or from tf-plan, never by the worker.
@@ -32,6 +35,7 @@ import uuid
 import boto3
 
 codebuild = boto3.client("codebuild")
+ecr = boto3.client("ecr")
 s3 = boto3.client("s3")
 secrets = boto3.client("secretsmanager")
 
@@ -41,6 +45,7 @@ OPS_BUCKET = os.environ["OPS_BUCKET"]
 ONCALL_SECRET_ARN = os.environ["ONCALL_SECRET_ARN"]
 GITHUB_REPO = os.environ["GITHUB_REPO"]
 CANDIDATES_REPO_URL = os.environ["CANDIDATES_REPO_URL"]
+CANDIDATES_REPO = os.environ.get("CANDIDATES_REPO", "")
 # GitHub API reads: `github_read_token` of the on-call secret, a fine-grained token of the owner with "Public
 # repositories (read-only)" access and no permissions, for the API's rate limit only (anonymous calls share 60 an hour
 # with every Lambda on the same public IP). It can read nothing that is not public and write nothing; the gate App's
@@ -295,6 +300,46 @@ def publish(event):
     return {"request_id": request_id, "image": image, "sha": sha}
 
 
+# A tag `dev-ops build dev-worker <ref>` pushed (`dev-worker-<ref>-<time>`); its `-lambda` twin is the fast lane's
+CANDIDATE_TAG = re.compile(r"^dev-worker-[A-Za-z0-9._-]{1,110}$")
+
+
+def test_candidate(event):
+    image, tag = event.get("image"), (event.get("tag") or "").strip()
+    if image != "dev-worker":
+        return {"error": "image must be dev-worker (the worker and the fast lane)"}
+    if not CANDIDATE_TAG.match(tag) or tag.endswith("-lambda") or tag == "dev-worker-candidate":
+        return {"error": "tag must be a candidate tag printed by `dev-ops build dev-worker <ref>`"}
+    found = {}
+    for wanted in (tag, f"{tag}-lambda"):
+        try:
+            details = ecr.describe_images(repositoryName=CANDIDATES_REPO, imageIds=[{"imageTag": wanted}])["imageDetails"]
+        except Exception as error:
+            if "ImageNotFound" not in repr(error):
+                raise
+            details = []
+        if not details:
+            return {"error": f"no image {wanted} in {CANDIDATES_REPO}: build it with dev-ops build dev-worker <ref>"}
+        found[wanted] = details[0]
+    worker, fast = found[tag], found[f"{tag}-lambda"]
+    pushed = worker.get("imagePushedAt")
+    pushed_text = pushed.strftime("%Y-%m-%d %H:%M UTC") if hasattr(pushed, "strftime") else "?"
+    text = (
+        f"🧪 Тестовий запуск воркера і fast lane з кандидата {tag}?\n"
+        f"Образ {worker['imageDigest'][:19]}…, зібраний {pushed_text}.\n\n"
+        "Після ✅: /up підніме робочий воркер із цього образу, швидка лінія відповідатиме з нього ж, у статусі буде 🧪. "
+        "Вимкнеться на /down або через годину без /up; далі знову :latest. Кнопка діє годину."
+    )
+    request_id = ask_owner(
+        "test",
+        worker["imageDigest"],
+        text,
+        "✅ Тестувати",
+        {"tag": tag, "digest": worker["imageDigest"], "lambda_digest": fast["imageDigest"]},
+    )
+    return {"request_id": request_id, "tag": tag, "digest": worker["imageDigest"]}
+
+
 ACTIONS = {
     "plan": plan,
     "build": build_image,
@@ -302,6 +347,7 @@ ACTIONS = {
     "telegram": telegram_setup,
     "merge": merge,
     "release": release,
+    "test": test_candidate,
 }
 
 

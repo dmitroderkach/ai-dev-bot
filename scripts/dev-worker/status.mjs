@@ -229,7 +229,15 @@ export function renderStatus(
     '❔';
   const mode = modes[worker.mode];
   const ctx = (value) => (typeof value === 'number' ? ` · ctx ${Math.round(value)}%` : '');
+  // Candidate mode: a worker running the candidate image (its tag), the candidate fast lane answering. Only a live
+  // worker counts: a stopped one keeps its last section until the next worker writes its own
+  const workerCandidate =
+    worker.candidate && ['busy', 'running', 'starting'].includes(worker.state)
+      ? worker.candidate
+      : null;
+  const candidate = workerCandidate || fast.candidate ? '🧪' : '';
   const summary =
+    candidate +
     // The pinned bar shows only this line: both lanes' context is here, not only in the lines below
     // (the auto-compact windows are on their own line below: this one stays as short as before)
     `${stateEmoji}${mode?.emoji ?? ''} ${worker.model ?? '?'}${ctx(worker.ctx)} · ⚡${fast.model ?? '?'}` +
@@ -262,8 +270,8 @@ export function renderStatus(
   return [
     summary,
     '',
-    `🛠 Воркер: ${workerState} · режим ${worker.mode ?? '?'} · ${worker.model ?? '?'} · effort ${worker.effort ?? 'default'}${ctx(worker.ctx)}`,
-    `⚡ Лямбда: ${fast.model ?? '?'} · effort ${fast.effort ?? 'default'}${ctx(fast.ctx)}${fast.lastAnswerAt ? ` · відповідь ${time(fast.lastAnswerAt)}` : ''}`,
+    `🛠 Воркер: ${workerState} · режим ${worker.mode ?? '?'} · ${worker.model ?? '?'} · effort ${worker.effort ?? 'default'}${ctx(worker.ctx)}${workerCandidate ? ` · 🧪 ${workerCandidate}` : ''}`,
+    `⚡ Лямбда: ${fast.model ?? '?'} · effort ${fast.effort ?? 'default'}${ctx(fast.ctx)}${fast.lastAnswerAt ? ` · відповідь ${time(fast.lastAnswerAt)}` : ''}${fast.candidate ? ' · 🧪 кандидат' : ''}`,
     ...(showAutoCompact
       ? [
           `🗜 Автокомпакт: воркер ${autoCompact(worker, 'worker')} · лямбда ${autoCompact(fast, 'fastLane')}`,
