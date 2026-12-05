@@ -4,6 +4,10 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+### Fixed
+
+- The worker's security group (`create_network = true`) could not be created: EC2 rejects the apostrophe its description had.
+
 ## [0.1.2] - 2026-12-05
 
 ### Added
