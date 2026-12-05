@@ -11,13 +11,15 @@ The owner's checklist, in order. Names below use `<project>` = `project_name` an
 
 ## 2. GitHub Apps
 
-Three Apps, each installed on the project repository only:
+Three Apps per project, each installed on the project repository only, each key kept by exactly one component:
 
-| App                    | Repository permissions                                                                     | Used by                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `<project>-dev-worker` | Contents, Pull requests, Workflows, Actions: read and write; Checks, Commit statuses: read | the dev worker (branches, PRs, CI); **not** a ruleset bypass actor                                       |
-| `<project>-gate`       | Contents, Pull requests: read and write                                                    | github-gate only (merges and version tags after the owner's ✅); the bypass actor                        |
-| `<project>-automation` | Actions, Contents, Pull requests, Workflows: read and write                                | the scheduler Lambda (dispatches `oncall.yml` / `claude-code-update.yml`) and the Claude Code update PRs |
+| App                    | Repository permissions                                                                     | Used by                                                                                                                                                  | Its key lives in                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `<project>-dev-worker` | Contents, Pull requests, Workflows, Actions: read and write; Checks, Commit statuses: read | the dev worker (branches, PRs, CI); no Administration; **not** a ruleset bypass actor                                                                    | the worker task only (`<project>-dev-worker` secret)    |
+| `<project>-gate`       | Contents, Pull requests: read and write                                                    | github-gate only: merges and version tags after the owner's ✅; the rulesets' bypass actor                                                               | github-gate only (`<project>-gate-github-app` secret)   |
+| `<project>-automation` | Actions, Contents, Pull requests, Workflows: read and write                                | the scheduler Lambda: dispatches the on-call, the Claude Code update and the template update, and opens their PRs (token through its `app_token` action) | the scheduler only (`<project>-github-app-private-key`) |
+
+The worker's App is deliberately not used for scheduled jobs (its key stays with the worker alone), and the gate App stays merge / tag only. `github_read_token` (step 3) is not an App and gives no repository access: it is only an optional public read-only token against rate limits.
 
 ## 3. Secrets (Secrets Manager, filled by hand before the first apply)
 
@@ -35,7 +37,8 @@ The module reads these by name (inputs `*_secret_name` override the defaults); a
 
 1. Create the state bucket and lock table once (by hand or a tiny bootstrap configuration): an S3 bucket named `<project>-…` (e.g. `<project>-tf-state-<account id>`, versioned, encrypted) and a DynamoDB table `<project>-terraform-locks` (key `LockID`). The gate's read-only plan role reaches them through these names.
 2. Copy `examples/project/main.tf` to `terraform/main.tf` of the project repository: uncomment the backend, point `source` at this repository with a tag (`git::https://github.com/<owner>/ai-dev-bot.git//modules/stack?ref=vX.Y.Z`), and fill the inputs (`modules/stack/variables.tf` documents each). Keep the root outputs `dev_worker_gate_addresses` and `dev_worker_permissions_boundary` under these names: the gate's plan report reads them. A root directory other than `terraform/` needs `terraform_dir`; a module name other than `stack` needs `module_address`.
-3. Optional parts: `create_network = false` with `worker_subnet_ids` / `worker_security_group_ids` (an existing public subnet and a security group with outbound access) instead of the module's VPC; `oncall_enabled` (default false: turn it on once `scripts/oncall/project-checks.sh` exists); `claude_code_update_enabled`; `budget_enabled`; `ci_oidc_enabled` and `create_github_oidc_provider = false` when the account already has GitHub's OIDC provider.
+3. Template updates (docs/TEMPLATE_UPDATES.md): `template_update_enabled = true` subscribes the project (its scheduler checks hourly, `template_update_schedule`, for a newer published release of the template and opens a PR); copy `examples/project/.github/workflows/template-update.yml` to the project's `.github/workflows/` with the same version as the module source. `template_repository = "<owner>/ai-dev-bot"` makes the gate build the worker image and run telegram-setup from the template at the version the module source pins (otherwise from the project repository).
+4. Optional parts: `create_network = false` with `worker_subnet_ids` / `worker_security_group_ids` (an existing public subnet and a security group with outbound access) instead of the module's VPC; `oncall_enabled` (default false: turn it on once `scripts/oncall/project-checks.sh` exists); `claude_code_update_enabled`; `budget_enabled`; `ci_oidc_enabled` and `create_github_oidc_provider = false` when the account already has GitHub's OIDC provider.
 
 ## 5. First apply and image (from the owner's machine)
 
@@ -58,6 +61,18 @@ The module reads these by name (inputs `*_secret_name` override the defaults); a
 | `STATE_BUCKET`       | module output `state_bucket` (on-call transcripts) |
 
 No AWS keys or tokens go into repository secrets: the scheduled workflows get AWS credentials from GitHub OIDC (`<prefix>-ci-role`, trusted only for runs of `main`) and read their secrets from Secrets Manager.
+
+## 8. The template repository itself (before it has its own stack)
+
+Until the template has its own bot, stack and Apps, its weekly Claude Code update (`claude-code-update.yml`, GitHub's weekly schedule; no `AWS_CI_ROLE_ARN` variable) runs with repository **secrets** instead:
+
+| Secret                                   | Value                                                                                                                                                                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CLAUDE_CODE_OAUTH_TOKEN`                | `claude setup-token` (the smoke tests run the real Claude)                                                                                                                                                                                             |
+| `UPDATE_PR_TOKEN`                        | opens the update PR so that its checks run (a PR opened with `GITHUB_TOKEN` starts none): a fine-grained PAT for this repository only (Contents, Pull requests, Workflows: read and write), or the template's automation App token once it has a stack |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional: where the report goes; without them the run log is the report                                                                                                                                                                                |
+
+The owner merges the PR and then **publishes a release** (docs/TEMPLATE_UPDATES.md): only a published release reaches the projects. GitHub disables a public repository's schedule after 60 days without activity; re-enable it in the Actions tab, or let the template's own stack dispatch the job later.
 
 ## 8. Rulesets (last)
 

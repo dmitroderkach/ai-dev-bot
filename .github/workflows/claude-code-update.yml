@@ -1,11 +1,21 @@
 name: Claude Code update
 
-# Weekly (EventBridge Scheduler -> workflow_dispatch, modules/stack/oncall_schedule.tf; docs/ONCALL.md, "Claude Code
-# updates"): try the newest Claude Code and Agent SDK against our integrations. Green: a PR bumping the pins (opened
-# as the GitHub App, so its checks run) and a Telegram message; once the PR's checks pass, the dev-ops Lambda sends the
-# usual merge request (✅ / 🚫, github-gate merges on ✅); after the merge, dev-worker-publish.yml asks the owner to
-# publish the worker image. Red: a Telegram message with what failed. Nothing is changed without the owner.
+# Weekly: try the newest Claude Code and Agent SDK against our integrations (docs/ONCALL.md, "Claude Code updates";
+# docs/TEMPLATE_UPDATES.md). Green: a PR bumping the pins (opened with a token that starts its checks) and a report;
+# red: a report of what failed. Nothing is changed without the owner. Two modes:
+# - the template itself, no deployed stack (repository variable AWS_CI_ROLE_ARN not set): GitHub's weekly schedule,
+#   repository secrets CLAUDE_CODE_OAUTH_TOKEN (the smoke tests), UPDATE_PR_TOKEN (opens the PR), optional
+#   TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (the report; without them only the run log). The owner merges, then
+#   publishes a release of the template: only a published release reaches the projects;
+# - a repository with its own stack (AWS_CI_ROLE_ARN set): EventBridge Scheduler dispatches it
+#   (modules/stack/oncall_schedule.tf), the stack's ci role (GitHub OIDC) reads the on-call secret and gets the
+#   automation App token; once the PR's checks pass, the dev-ops Lambda sends the merge request (✅ / 🚫) and after the
+#   merge dev-worker-publish.yml asks for the image publish.
 on:
+  # The template's own run; a repository with a stack is dispatched by its scheduler (a scheduled run there also works,
+  # it just runs the same job: keep one of the two, docs/SETUP.md)
+  schedule:
+    - cron: '0 19 * * 1'
   workflow_dispatch:
     inputs:
       force:
@@ -43,6 +53,7 @@ jobs:
           node-version: '24'
 
       - name: AWS credentials (GitHub OIDC, the stack's ci role)
+        if: vars.AWS_CI_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
@@ -50,6 +61,7 @@ jobs:
 
       - name: Secrets of the job (the on-call secret)
         # Masked in the log; only main runs get the role (its trust policy), never a pull request
+        if: vars.AWS_CI_ROLE_ARN != ''
         env:
           SECRET_ID: ${{ vars.ONCALL_SECRET_NAME }}
         run: |
@@ -59,6 +71,19 @@ jobs:
             [ -n "$value" ] && echo "::add-mask::$value"
             echo "${key^^}=$value" >> "$GITHUB_ENV"
           done
+
+      - name: 'Secrets of the job (repository secrets, the template without a stack)'
+        if: vars.AWS_CI_ROLE_ARN == ''
+        env:
+          CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          BOT: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          {
+            echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE"
+            echo "TELEGRAM_BOT_TOKEN=$BOT"
+            echo "TELEGRAM_CHAT_ID=$CHAT"
+          } >> "$GITHUB_ENV"
 
       - name: Versions
         id: versions
@@ -136,6 +161,8 @@ jobs:
           FROM_CLI: ${{ steps.versions.outputs.from_cli }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
+          # The template without a stack: the token that opens the PR (with a stack: empty, the automation App's)
+          UPDATE_PR_TOKEN: ${{ vars.AWS_CI_ROLE_ARN == '' && secrets.UPDATE_PR_TOKEN || '' }}
         run: node scripts/claude-update/open-pr.mjs >> "$GITHUB_OUTPUT"
 
       - name: Report to Telegram
@@ -153,10 +180,12 @@ jobs:
           PR_URL: ${{ steps.pr.outputs.url }}
           PR_OUTCOME: ${{ steps.pr.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NAME_PREFIX: ${{ vars.NAME_PREFIX }}
         run: node scripts/claude-update/report.mjs
 
       - name: Merge request once the PR's checks pass
-        if: steps.pr.outcome == 'success' && steps.pr.outputs.url != ''
+        # Only with a stack (its gate); in the template the owner merges the PR
+        if: steps.pr.outcome == 'success' && steps.pr.outputs.url != '' && vars.AWS_CI_ROLE_ARN != '' && vars.NAME_PREFIX != ''
         env:
           PR_URL: ${{ steps.pr.outputs.url }}
           # Read-only API calls (the PR and its check runs)

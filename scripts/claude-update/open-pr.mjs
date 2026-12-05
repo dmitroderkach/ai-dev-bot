@@ -1,26 +1,38 @@
 /**
- * Green Claude Code update: commit the bumped pins on deps/claude-code-<cli>, push it and open a PR as the GitHub App
- * (a short-lived token from the oncall-schedule Lambda, action app_token), so the PR's checks run. Prints url=<PR url>.
+ * Green Claude Code update: commit the bumped pins on deps/claude-code-<cli>, push it and open a PR with a token that
+ * starts the PR's checks (a PR opened with GITHUB_TOKEN starts none). Prints url=<PR url>. Two modes:
+ * - a repository with its own stack (NAME_PREFIX set): the automation App's token from the oncall-schedule Lambda
+ *   (action app_token), the commit authored by the App's bot (AUTOMATION_APP_SLUG, default <project>-automation);
+ * - the template itself, no deployed stack (UPDATE_PR_TOKEN set): that token (the template's automation App token
+ *   once it has a stack, or a fine-grained PAT for this repository only; docs/SETUP.md), the commit authored by
+ *   UPDATE_PR_AUTHOR (default ai-dev-bot-update).
  */
 import { execFileSync } from 'node:child_process';
-import { invoke } from './aws-invoke.mjs';
 
 const { SDK, CLI, FROM_SDK, FROM_CLI, RUN_URL, GITHUB_REPOSITORY } = process.env;
 const branch = `deps/claude-code-${CLI}`;
 const prefix = process.env.NAME_PREFIX;
-if (!prefix)
-  throw new Error(
-    'NAME_PREFIX is not set (<project>-<environment>, the stack module output name_prefix)'
-  );
-// The automation App's bot account authors the commit (its slug: AUTOMATION_APP_SLUG, default <project>-automation)
-const appSlug = process.env.AUTOMATION_APP_SLUG || `${prefix.replace(/-[^-]+$/, '')}-automation`;
-const { token } = await invoke(`${prefix}-oncall-schedule`, { action: 'app_token' });
+let token = process.env.UPDATE_PR_TOKEN;
+let author = process.env.UPDATE_PR_AUTHOR || 'ai-dev-bot-update';
+let email = `${author}@users.noreply.github.com`;
+if (!token) {
+  if (!prefix)
+    throw new Error(
+      'Neither UPDATE_PR_TOKEN (the template without a stack) nor NAME_PREFIX (<project>-<environment>, a stack) is set'
+    );
+  const { invoke } = await import('./aws-invoke.mjs');
+  ({ token } = await invoke(`${prefix}-oncall-schedule`, { action: 'app_token' }));
+  // The automation App's bot account authors the commit (its slug: AUTOMATION_APP_SLUG, default <project>-automation)
+  const appSlug = process.env.AUTOMATION_APP_SLUG || `${prefix.replace(/-[^-]+$/, '')}-automation`;
+  author = `${appSlug}[bot]`;
+  email = `${appSlug}[bot]@users.noreply.github.com`;
+}
 // Output to stderr: stdout is GITHUB_OUTPUT. The checkout's GITHUB_TOKEN header is cleared for the push, so the
 // app's token in the URL is used (a push as github-actions[bot] is refused and would start no checks).
 const git = (...args) => execFileSync('git', args, { stdio: ['ignore', 2, 2] });
 
-git('config', 'user.name', `${appSlug}[bot]`);
-git('config', 'user.email', `${appSlug}[bot]@users.noreply.github.com`);
+git('config', 'user.name', author);
+git('config', 'user.email', email);
 // A forced run on the current versions (workflow input `force`): checks only, nothing to propose
 if (
   execFileSync('git', [
@@ -75,7 +87,9 @@ const body = [
   '',
   'Changelogs: [Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md), [Claude Code](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md).',
   '',
-  'After the merge, `dev-worker-publish.yml` asks the owner (Telegram, ✅) to publish the worker image; the on-call uses the new CLI from its next run.',
+  prefix
+    ? 'After the merge, `dev-worker-publish.yml` asks the owner (Telegram, ✅) to publish the worker image; the on-call uses the new CLI from its next run.'
+    : 'After the merge, publish a release of the template (a vX.Y.Z GitHub Release, not a draft or pre-release): every project subscribed to template updates then gets a PR moving its module to it (docs/TEMPLATE_UPDATES.md).',
 ].join('\n');
 const res = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls`, {
   method: 'POST',

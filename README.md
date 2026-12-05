@@ -28,6 +28,7 @@ A template for running a software project from a Telegram chat with Claude Code 
 - [AI_DEV_WORKFLOW.md](docs/AI_DEV_WORKFLOW.md): the overview and the safety model.
 - [DEV_WORKER.md](docs/DEV_WORKER.md): the worker, the fast lane and the gate in detail.
 - [ONCALL.md](docs/ONCALL.md): the on-call and the Claude Code update jobs.
+- [TEMPLATE_UPDATES.md](docs/TEMPLATE_UPDATES.md): how a new template version reaches the projects (publish a release; projects subscribe and get a PR).
 - [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md): why it is built this way.
 
 ## Status

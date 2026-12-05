@@ -17,10 +17,17 @@ const head = unchanged
     : `🔴 Перевірочний прогін на поточній версії (Claude Code ${e.CLI}, SDK ${e.SDK}): наші інтеграції ламаються. Можна віддати воркеру: «розбери прогін».`
   : green
     ? e.PR_URL
-      ? `🆕 Claude Code ${e.CLI} (SDK ${e.SDK}): тести зелені, PR готовий. Коли пройдуть його перевірки, прийде запит на мердж (✅ / 🚫), після мерджу — кнопка публікації образу воркера.\n${e.PR_URL}`
+      ? e.NAME_PREFIX
+        ? `🆕 Claude Code ${e.CLI} (SDK ${e.SDK}): тести зелені, PR готовий. Коли пройдуть його перевірки, прийде запит на мердж (✅ / 🚫), після мерджу — кнопка публікації образу воркера.\n${e.PR_URL}`
+        : `🆕 Claude Code ${e.CLI} (SDK ${e.SDK}) у шаблоні: тести зелені, PR готовий. Після мерджу опублікуй реліз шаблону, тоді підписані проєкти отримають PR оновлення.\n${e.PR_URL}`
       : `🆕 Claude Code ${e.CLI} (SDK ${e.SDK}): тести зелені, але PR не вдалося відкрити (${e.PR_OUTCOME}).`
     : `🔴 Claude Code ${e.CLI} (SDK ${e.SDK}) ламає наші інтеграції: лишаємось на ${e.FROM_CLI} / ${e.FROM_SDK}. Можна віддати воркеру: «розбери прогін».`;
 const text = `${head}\n\n${checks.join('\n')}\n${e.RUN_URL}`;
+if (!e.TELEGRAM_BOT_TOKEN || !e.TELEGRAM_CHAT_ID) {
+  // The template without a stack may have no chat: the run's log is the report
+  console.log(text);
+  process.exit(0);
+}
 const res = await fetch(`https://api.telegram.org/bot${e.TELEGRAM_BOT_TOKEN}/sendMessage`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
