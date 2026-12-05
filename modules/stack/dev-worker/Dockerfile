@@ -1,6 +1,17 @@
 # Dev worker image (docs/DEV_WORKER.md): Claude Code driven from Telegram. Build context = repository root:
 #   scripts/build-dev-worker-image.sh (or CodeBuild image-build / image-publish, modules/stack/dev_worker_ops.tf)
 # Docker official images from their ECR Public mirror: CodeBuild's shared addresses hit Docker Hub's pull limits
+
+# Build stage: the TypeScript of scripts/dev-worker/src compiled to JavaScript (tsc); the image carries the output
+# only, no TypeScript toolchain
+FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS build
+WORKDIR /build
+COPY scripts/dev-worker/package.json scripts/dev-worker/package-lock.json ./
+RUN npm ci --no-audit --no-fund --ignore-scripts
+COPY scripts/dev-worker/tsconfig.json scripts/dev-worker/tsconfig.build.json ./
+COPY scripts/dev-worker/src ./src
+RUN npm run build
+
 FROM public.ecr.aws/docker/library/node:24-bookworm-slim
 
 # Keep in sync with @playwright/test in package-lock.json (browsers for narrowed local e2e runs).
@@ -91,6 +102,8 @@ COPY scripts/dev-worker/worker.mjs scripts/dev-worker/telegram-format.mjs script
      scripts/dev-worker/timezone-search.mjs scripts/dev-worker/settings.mjs scripts/dev-worker/settings-commands.mjs scripts/dev-worker/compact-command.mjs \
      scripts/dev-worker/voice-queue.mjs scripts/dev-worker/project.mjs \
      /opt/dev-worker/
+# The compiled TypeScript (build stage above)
+COPY --from=build /build/dist /opt/dev-worker/dist
 # User settings: the PreToolUse hook that keeps text sent to GitHub / git history in English
 COPY --chown=worker:worker scripts/dev-worker/claude-settings.json /home/worker/.claude/settings.json
 COPY modules/stack/dev-worker/entrypoint.sh /entrypoint.sh
@@ -105,6 +118,7 @@ COPY scripts/dev-worker/gh-wrapper.sh /usr/local/bin/gh
 RUN chmod +x /entrypoint.sh /usr/local/bin/dev-ops /usr/local/bin/schedule /usr/local/bin/github-app-token \
       /usr/local/bin/github-token /usr/local/bin/gh \
     && chmod 755 /opt/dev-worker && chmod 644 /opt/dev-worker/*.mjs /opt/dev-worker/*.md \
+    && chmod -R a+rX /opt/dev-worker/dist \
     && git config --file /home/worker/.gitconfig credential.https://github.com.helper \
       '!f() { [ "$1" = get ] || exit 0; echo username=x-access-token; echo "password=$(github-token)"; }; f' \
     && git config --file /home/worker/.gitconfig init.defaultBranch main \

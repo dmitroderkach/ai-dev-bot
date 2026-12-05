@@ -47,6 +47,14 @@ jobs:
           bash -n scripts/dev-worker/*.sh scripts/oncall/*.sh scripts/claude-update/*.sh scripts/build-dev-worker-image.sh
       - name: Unit tests (worker, fast lane, on-call helpers)
         run: npm test
+      - name: Type check and build (scripts/dev-worker, TypeScript)
+        working-directory: scripts/dev-worker
+        run: |
+          npm run type-check
+          npm run build
+      - name: Vitest (src/ unit tests and the golden scenarios of both lanes)
+        working-directory: scripts/dev-worker
+        run: npm test
 
   python-tests:
     runs-on: ubuntu-latest

@@ -21,3 +21,6 @@ modules/stack/lambda/layer/python/*
 
 # Python bytecode (Lambda sources)
 __pycache__/
+
+# The dev worker build output (tsc, scripts/dev-worker/tsconfig.build.json)
+scripts/dev-worker/dist/
