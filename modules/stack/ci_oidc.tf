@@ -1,0 +1,77 @@
+# AWS rights of the project's own workflows on GitHub-hosted runners (docs/ONCALL.md): the daily on-call, the weekly
+# Claude Code update and the publish request after a merge assume `<prefix>-ci-role` through GitHub OIDC. Only runs of
+# the project repository's main (push, schedule, workflow_dispatch) get it, never a pull request: a PR's workflow has the
+# subject repo:<owner>/<repo>:pull_request. The rights are the narrow ones these jobs need: the on-call secret (the
+# Claude token and the chat), invoking the scheduler (an App token for the update PR) and dev-ops (it posts the owner's
+# ✅ requests), and writing the on-call agent's transcript into the state bucket.
+#
+# The OIDC provider widens IAM, so it is created by the owner's first local apply (the gate's apply role cannot).
+
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.ci_oidc_enabled && !var.create_github_oidc_provider ? 1 : 0
+  url   = "https://token.actions.githubusercontent.com"
+}
+
+resource "aws_iam_openid_connect_provider" "github" {
+  count           = var.ci_oidc_enabled && var.create_github_oidc_provider ? 1 : 0
+  url             = "https://token.actions.githubusercontent.com"
+  client_id_list  = ["sts.amazonaws.com"]
+  thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+}
+
+locals {
+  github_oidc_provider_arn = var.ci_oidc_enabled ? (
+    var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+  ) : ""
+}
+
+resource "aws_iam_role" "ci" {
+  count                = var.ci_oidc_enabled ? 1 : 0
+  name                 = "${local.name_prefix}-ci-role"
+  permissions_boundary = aws_iam_policy.project_boundary.arn
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = local.github_oidc_provider_arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          # main only: push, schedule and workflow_dispatch runs of main share this subject; pull requests never do
+          "token.actions.githubusercontent.com:sub" = "repo:${var.github_owner}/${var.github_repo}:ref:refs/heads/${var.oncall_branch}"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "ci" {
+  count = var.ci_oidc_enabled ? 1 : 0
+  name  = "${local.name_prefix}-ci-policy"
+  role  = aws_iam_role.ci[0].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # Claude token and the owner's chat of the on-call / update jobs
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = data.aws_secretsmanager_secret.oncall.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = "lambda:InvokeFunction"
+        Resource = [aws_lambda_function.oncall_schedule.arn, aws_lambda_function.dev_ops.arn]
+      },
+      {
+        # The on-call agent's transcript (docs/ONCALL.md, "Agent isolation"): write-only, its own prefix
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/oncall/*"
+      }
+    ]
+  })
+}

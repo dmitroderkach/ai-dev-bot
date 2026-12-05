@@ -1,0 +1,311 @@
+# Inputs of the stack module (docs/SETUP.md). Defaults suit a new project; a project that adopts the module over
+# existing resources passes the values its resources were created with (names stay the same: moved blocks suffice).
+
+# ------------------------------------------------------------------------------------------------ project
+
+variable "project_name" {
+  description = "Project prefix of every resource (the permissions boundary allows `<project_name>-*` only)."
+  type        = string
+}
+
+variable "environment" {
+  description = "Environment suffix: resources are named `<project_name>-<environment>-…`."
+  type        = string
+  default     = "prod"
+}
+
+variable "aws_region" {
+  description = "AWS region of all resources."
+  type        = string
+}
+
+variable "github_owner" {
+  description = "GitHub owner (user or organization) of the project repository."
+  type        = string
+}
+
+variable "github_repo" {
+  description = "GitHub repository name of the project (the gate plans / builds its main)."
+  type        = string
+}
+
+variable "module_address" {
+  description = "Address of this module in the root configuration (e.g. `module.stack`): the gate compares a plan's resource addresses with it to refuse buttons for gate changes. Empty when the files are used as a root module."
+  type        = string
+  default     = "module.stack"
+}
+
+variable "terraform_dir" {
+  description = "Directory of the root configuration inside the project repository (tf-plan / tf-apply run there)."
+  type        = string
+  default     = "terraform"
+}
+
+# ------------------------------------------------------------------------------------------------ secrets (filled by hand)
+
+variable "oncall_secret_name" {
+  description = "Secrets Manager secret (JSON: claude_code_oauth_token, telegram_bot_token, telegram_chat_id, optional github_read_token / google_tts_api_key). Empty: `<project_name>-oncall`."
+  type        = string
+  default     = ""
+}
+
+variable "dev_worker_secret_name" {
+  description = "Secrets Manager secret of the worker (JSON: github_app_id, github_app_installation_id, github_app_private_key, google_tts_api_key; telegram_webhook_secret is added by the Telegram setup). Empty: `<project_name>-dev-worker`."
+  type        = string
+  default     = ""
+}
+
+variable "gate_github_app_secret_name" {
+  description = "Secrets Manager secret of the gate GitHub App (JSON: app_id, installation_id, private_key). Empty: `<project_name>-gate-github-app`."
+  type        = string
+  default     = ""
+}
+
+variable "budget_alert_email_secret_name" {
+  description = "Secrets Manager secret holding the budget alert e-mail address (plain string). Empty: `<project_name>-budget-alert-email`."
+  type        = string
+  default     = ""
+}
+
+# ------------------------------------------------------------------------------------------------ network
+
+variable "create_network" {
+  description = "Create a small VPC with one public subnet and an egress-only security group for the worker's tasks. False: pass existing ids (worker_subnet_ids, worker_security_group_ids)."
+  type        = bool
+  default     = true
+}
+
+variable "vpc_cidr" {
+  description = "CIDR of the VPC the module creates (create_network)."
+  type        = string
+  default     = "10.90.0.0/16"
+}
+
+variable "public_subnet_cidr" {
+  description = "CIDR of the public subnet the module creates (create_network)."
+  type        = string
+  default     = "10.90.1.0/24"
+}
+
+variable "worker_subnet_ids" {
+  description = "Existing subnets (with a route to the internet and public IPs) of the worker's tasks, when create_network is false."
+  type        = list(string)
+  default     = []
+}
+
+variable "worker_security_group_ids" {
+  description = "Existing egress-only security groups of the worker's tasks, when create_network is false."
+  type        = list(string)
+  default     = []
+}
+
+# ------------------------------------------------------------------------------------------------ dev worker
+
+variable "dev_worker_cpu" {
+  description = "Fargate CPU units of the dev worker task."
+  type        = number
+  default     = 2048
+}
+
+variable "dev_worker_memory" {
+  description = "Fargate memory in MB of the dev worker task."
+  type        = number
+  default     = 4096
+}
+
+variable "dev_worker_model" {
+  description = "Claude model alias of the worker (CLAUDE_MODEL)."
+  type        = string
+  default     = "opus"
+}
+
+variable "transcribe_language" {
+  description = "AWS Transcribe language code of voice messages (the fallback after Gemini)."
+  type        = string
+  default     = "uk-UA"
+}
+
+variable "dev_worker_extra_environment" {
+  description = "Project-specific environment variables of the worker's container (e.g. SKIP_AUTH_E2E_ON_CI), placed after GIT_USER_EMAIL."
+  type        = list(object({ name = string, value = string }))
+  default     = []
+}
+
+variable "dev_worker_tts_monthly_budget_usd" {
+  description = "Off switch of the worker's Gemini speech: 0 = off (Chirp 3 HD only); any other value = on. The limit itself is Google's budget, read through Pub/Sub (docs/DEV_WORKER.md)."
+  type        = number
+  default     = 10
+}
+
+variable "dev_worker_idle_alert_minutes" {
+  description = "The dev-bot warns when the worker is still up this long after its last answer with no turn running (above the idle stop)."
+  type        = number
+  default     = 15
+}
+
+variable "dev_worker_idle_timeout_seconds" {
+  description = "The dev worker stops after this long without a message or work in progress."
+  type        = number
+  default     = 600
+}
+
+variable "dev_worker_state_retention_days" {
+  description = "Temporary files of the state bucket (claude/, inbox/) not written for this many days expire."
+  type        = number
+  default     = 7
+}
+
+variable "dev_worker_state_noncurrent_days" {
+  description = "State bucket (versioned): days a previous version of an object is kept, per prefix."
+  type        = map(number)
+  default = {
+    memory      = 365
+    plans       = 365
+    transcripts = 30
+    state       = 1
+    claude      = 1
+    inbox       = 1
+    oncall      = 1
+    fast-lane   = 1
+  }
+}
+
+variable "dev_worker_git_user_name" {
+  description = "Git author name of the worker's commits."
+  type        = string
+}
+
+variable "dev_worker_git_user_email" {
+  description = "Git author e-mail of the worker's commits (a GitHub no-reply address)."
+  type        = string
+}
+
+variable "dev_ops_test_principal_arn" {
+  description = "Temporarily lets this principal assume the worker's task role, tf-plan and tf-apply to check their rights locally. Empty: no one but their services."
+  type        = string
+  default     = ""
+}
+
+variable "runner_ecr_repository_name" {
+  description = "Optional ECR repository of a self-hosted runner image the gate may also build and publish (`IMAGE=runner`, scripts/build-runner-image.sh in the project). Empty: dev-worker images only."
+  type        = string
+  default     = ""
+}
+
+variable "runner_ecr_repository_arn" {
+  description = "ARN of runner_ecr_repository_name."
+  type        = string
+  default     = ""
+}
+
+# ------------------------------------------------------------------------------------------------ on-call and Claude Code updates
+
+variable "automation_github_app_id" {
+  description = "GitHub App whose installation token the scheduler Lambda uses to dispatch the on-call / Claude Code update workflows and to open the update PR (Actions, Contents, Pull requests, Workflows: write)."
+  type        = string
+  default     = ""
+}
+
+variable "automation_github_app_installation_id" {
+  description = "Installation id of automation_github_app_id on the project repository."
+  type        = string
+  default     = ""
+}
+
+variable "automation_github_app_private_key_secret_name" {
+  description = "Secrets Manager secret holding the PEM key of automation_github_app_id (plain string). Empty: `<project_name>-github-app-private-key`."
+  type        = string
+  default     = ""
+}
+
+variable "oncall_enabled" {
+  description = "Daily on-call: the scheduler dispatches oncall_workflow at oncall_schedule."
+  type        = bool
+  default     = false
+}
+
+variable "oncall_workflow" {
+  description = "Workflow file the daily on-call schedule dispatches."
+  type        = string
+  default     = "oncall.yml"
+}
+
+variable "oncall_branch" {
+  description = "Branch the scheduled workflows run on."
+  type        = string
+  default     = "main"
+}
+
+variable "oncall_schedule" {
+  description = "EventBridge Scheduler expression of the daily on-call run, in oncall_schedule_timezone."
+  type        = string
+  default     = "cron(0 18 * * ? *)"
+}
+
+variable "claude_code_update_enabled" {
+  description = "Weekly Claude Code update check: the scheduler dispatches claude-code-update.yml."
+  type        = bool
+  default     = true
+}
+
+variable "claude_code_update_schedule" {
+  description = "EventBridge Scheduler expression of the weekly Claude Code update check, in oncall_schedule_timezone."
+  type        = string
+  default     = "cron(0 21 ? * MON *)"
+}
+
+variable "oncall_schedule_timezone" {
+  description = "Time zone of the schedules (follows daylight saving time)."
+  type        = string
+  default     = "Europe/Warsaw"
+}
+
+variable "oncall_transcript_retention_days" {
+  description = "Transcripts of the on-call agent (state bucket, oncall/<run id>/) expire after this many days."
+  type        = number
+  default     = 14
+}
+
+variable "ci_oidc_enabled" {
+  description = "GitHub OIDC provider and the `<prefix>-ci-role` for the on-call, Claude Code update and publish-request workflows on GitHub-hosted runners (main / schedule / workflow_dispatch of the project repository only). False: the project gives those workflows AWS rights its own way (e.g. a self-hosted runner)."
+  type        = bool
+  default     = true
+}
+
+variable "create_github_oidc_provider" {
+  description = "Create the account's GitHub OIDC provider (token.actions.githubusercontent.com). False when the account already has one."
+  type        = bool
+  default     = true
+}
+
+# ------------------------------------------------------------------------------------------------ budget
+
+variable "budget_enabled" {
+  description = "Monthly AWS budget of the project's tag with an e-mail alert."
+  type        = bool
+  default     = true
+}
+
+variable "project_monthly_budget_usd" {
+  description = "Monthly budget (USD) of the resources tagged Project = project_name."
+  type        = number
+  default     = 10
+}
+
+variable "project_budget_alert_threshold_percent" {
+  description = "Budget alert threshold percent (actual spend)."
+  type        = number
+  default     = 80
+}
+
+variable "release_asset_name" {
+  description = "Optional release asset (e.g. `myapp.user.js`) that github-gate copies, after `dev-ops release` tagged vX.Y.Z, from the GitHub release built and attested by release.yml on that tag to release_branch. Empty: a release is only the tag."
+  type        = string
+  default     = ""
+}
+
+variable "release_branch" {
+  description = "Protected branch that serves release_asset_name (only the gate App and the owner may update it)."
+  type        = string
+  default     = "release"
+}
