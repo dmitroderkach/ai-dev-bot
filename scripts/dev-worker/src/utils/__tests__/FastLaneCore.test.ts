@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { CALLBACK_PREFIX } from '../../constants/chat';
 import type { Attachment, IncomingMessage } from '../../types/chat';
 import {

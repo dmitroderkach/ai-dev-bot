@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import type { ProgressRecord } from '../../types/progress';
 import {
   STARTING_STALE_MS,

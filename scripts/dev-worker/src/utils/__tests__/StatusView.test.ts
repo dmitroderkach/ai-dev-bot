@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { renderStatus, taskLabel, TASK_LABEL_CHARS, workerView } from '../StatusView';
 
 const NOW = Date.parse('2026-11-16T22:00:00Z');

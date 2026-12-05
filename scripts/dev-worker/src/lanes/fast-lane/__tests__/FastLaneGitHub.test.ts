@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { GitHubClient } from '../../../clients/GitHubClient';
 import { GitHubTokenSource } from '../../../clients/GitHubTokenSource';

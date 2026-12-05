@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { createTestContainer } from '../../../test-utils';
 import type { ContextUsage } from '../../../types/settings';
