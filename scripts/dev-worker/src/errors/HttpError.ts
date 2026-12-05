@@ -1,4 +1,4 @@
-import { AppError } from './AppError.js';
+import { AppError } from './AppError';
 
 /** An HTTP answer with a non-2xx status that the client gave up on (or that is not retryable). */
 export class HttpError extends AppError {

@@ -1,4 +1,4 @@
-import { injectable } from '../di/decorators.js';
+import { injectable } from '../di/decorators';
 
 /**
  * Where log lines go: one JSON object per line on stdout, which ECS and Lambda ship to CloudWatch Logs.

@@ -20,13 +20,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type {
-  GoldenEvent,
-  GoldenRecord,
-  RecordOptions,
-  TelegramCall,
-  WaitOptions,
-} from './types.js';
+import type { GoldenEvent, GoldenRecord, RecordOptions, TelegramCall, WaitOptions } from './types';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FAKES = join(HERE, 'fakes');

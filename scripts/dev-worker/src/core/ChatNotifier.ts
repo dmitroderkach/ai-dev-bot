@@ -1,4 +1,4 @@
-import { injectable } from '../di/decorators.js';
+import { injectable } from '../di/decorators';
 
 /**
  * Sends a short service line to the owner's chat (the failure reports). The base class sends nothing; the processes

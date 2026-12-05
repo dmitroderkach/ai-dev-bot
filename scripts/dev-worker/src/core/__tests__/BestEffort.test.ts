@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { BestEffort } from '../BestEffort.js';
-import { FailureReporter } from '../FailureReporter.js';
-import { createTestContainer } from '../../test-utils/index.js';
+import { BestEffort } from '../BestEffort';
+import { FailureReporter } from '../FailureReporter';
+import { createTestContainer } from '../../test-utils/index';
 
 const CALL = {
   reason: 'typing indicator',

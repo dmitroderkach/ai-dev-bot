@@ -1,4 +1,4 @@
-import { ExternalServiceError } from './ExternalServiceError.js';
+import { ExternalServiceError } from './ExternalServiceError';
 
 /** A Google call failed after the last attempt. */
 export class GoogleApiError extends ExternalServiceError {

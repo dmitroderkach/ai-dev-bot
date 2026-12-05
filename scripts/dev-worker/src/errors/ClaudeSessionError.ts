@@ -1,4 +1,4 @@
-import { ExternalServiceError } from './ExternalServiceError.js';
+import { ExternalServiceError } from './ExternalServiceError';
 
 /** A Claude call failed after the last attempt. */
 export class ClaudeSessionError extends ExternalServiceError {

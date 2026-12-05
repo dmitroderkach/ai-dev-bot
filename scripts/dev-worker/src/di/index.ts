@@ -1,4 +1,4 @@
-export { Container } from './container.js';
-export type { ServiceId } from './types.js';
-export { inject, injectable } from './decorators.js';
-export { getParamMetadata, setParamMetadata } from './metadata.js';
+export { Container } from './container';
+export type { ServiceId } from './types';
+export { inject, injectable } from './decorators';
+export { getParamMetadata, setParamMetadata } from './metadata';

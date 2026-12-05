@@ -1,13 +1,13 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { HttpClient } from '../HttpClient.js';
-import { Clock } from '../Clock.js';
-import { HTTP } from '../../constants/http.js';
-import { HttpError } from '../../errors/HttpError.js';
-import { NetworkError } from '../../errors/NetworkError.js';
-import { TimeoutError } from '../../errors/TimeoutError.js';
-import { createTestContainer } from '../../test-utils/index.js';
-import { stubFetch, timeoutError } from './__mocks__/fetch.mock.js';
+import { HttpClient } from '../HttpClient';
+import { Clock } from '../Clock';
+import { HTTP } from '../../constants/http';
+import { HttpError } from '../../errors/HttpError';
+import { NetworkError } from '../../errors/NetworkError';
+import { TimeoutError } from '../../errors/TimeoutError';
+import { createTestContainer } from '../../test-utils/index';
+import { stubFetch, timeoutError } from './__mocks__/fetch.mock';
 
 const REQUEST = {
   url: 'https://api.example.test/x',

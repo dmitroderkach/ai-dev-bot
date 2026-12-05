@@ -1,4 +1,4 @@
-import { AppError } from './AppError.js';
+import { AppError } from './AppError';
 
 /**
  * A call to an external service (Telegram, S3, SQS, Lambda, Google, GitHub, Claude) failed after the client's last

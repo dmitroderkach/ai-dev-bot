@@ -1,5 +1,5 @@
-import type { LogSink } from './LogSink.js';
-import type { LogFields, LogLevel } from '../types/logging.js';
+import type { LogSink } from './LogSink';
+import type { LogFields, LogLevel } from '../types/logging';
 
 /** How many nested `cause` levels of a logged error are kept. */
 const MAX_CAUSE_DEPTH = 5;

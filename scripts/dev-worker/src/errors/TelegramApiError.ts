@@ -1,4 +1,4 @@
-import { ExternalServiceError } from './ExternalServiceError.js';
+import { ExternalServiceError } from './ExternalServiceError';
 
 /** A Telegram call failed after the last attempt. */
 export class TelegramApiError extends ExternalServiceError {

@@ -1,4 +1,4 @@
-import { StateStoreError } from './StateStoreError.js';
+import { StateStoreError } from './StateStoreError';
 
 /** A conditional write to the state bucket lost a race (ETag changed or the object already exists). */
 export class StateConflictError extends StateStoreError {

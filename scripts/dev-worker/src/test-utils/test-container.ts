@@ -1,8 +1,8 @@
 import { vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { Container } from '../di/container.js';
-import type { Logger } from '../core/Logger.js';
-import { LoggerFactory } from '../core/LoggerFactory.js';
+import { Container } from '../di/container';
+import type { Logger } from '../core/Logger';
+import { LoggerFactory } from '../core/LoggerFactory';
 
 /** A mock Logger (every method a no-op spy). */
 export function createMockLogger(): MockProxy<Logger> {

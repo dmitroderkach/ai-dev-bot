@@ -1,2 +1,2 @@
-export { HTTP } from './http.js';
-export { FAILURES } from './failures.js';
+export { HTTP } from './http';
+export { FAILURES } from './failures';

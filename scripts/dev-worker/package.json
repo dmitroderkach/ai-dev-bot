@@ -13,13 +13,14 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
+    "esbuild": "^0.25.12",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
     "vitest-mock-extended": "^3.1.1"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "type-check": "tsc -p tsconfig.json",
+    "build": "node build.mjs",
+    "type-check": "tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run src",
     "test:golden": "vitest run golden"

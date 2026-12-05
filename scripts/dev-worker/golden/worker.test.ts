@@ -6,9 +6,9 @@
  */
 import type { ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fixture } from './fixture.js';
-import { GoldenWorld, nowSeconds } from './harness.js';
-import type { RecordOptions } from './types.js';
+import { fixture } from './fixture';
+import { GoldenWorld, nowSeconds } from './harness';
+import type { RecordOptions } from './types';
 
 const READY = /Робочий воркер готовий/;
 const SCENARIO_TIMEOUT_MS = 90_000;

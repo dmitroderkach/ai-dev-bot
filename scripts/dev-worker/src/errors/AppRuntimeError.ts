@@ -1,4 +1,4 @@
-import { AppError } from './AppError.js';
+import { AppError } from './AppError';
 
 /**
  * Error thrown for general runtime errors (non-initialization).

@@ -1,12 +1,12 @@
-import { inject, injectable } from '../di/decorators.js';
-import { HTTP } from '../constants/http.js';
-import { HttpError } from '../errors/HttpError.js';
-import { NetworkError } from '../errors/NetworkError.js';
-import { TimeoutError } from '../errors/TimeoutError.js';
-import type { HttpRequest, HttpResponse } from '../types/http.js';
-import { Clock } from './Clock.js';
-import type { Logger } from './Logger.js';
-import { LoggerFactory } from './LoggerFactory.js';
+import { inject, injectable } from '../di/decorators';
+import { HTTP } from '../constants/http';
+import { HttpError } from '../errors/HttpError';
+import { NetworkError } from '../errors/NetworkError';
+import { TimeoutError } from '../errors/TimeoutError';
+import type { HttpRequest, HttpResponse } from '../types/http';
+import { Clock } from './Clock';
+import type { Logger } from './Logger';
+import { LoggerFactory } from './LoggerFactory';
 
 /** The outcome of one attempt: a response, or a failure that may be retried. */
 type Attempt =

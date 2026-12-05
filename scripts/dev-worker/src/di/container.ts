@@ -2,9 +2,9 @@
  * DI container (copied from the youtube-pip userscript, src/di, same API): bind tokens to classes or instances,
  * resolve constructor parameters marked with @inject(token). Singletons by default.
  */
-import { getParamMetadata, isInjectable } from './metadata.js';
-import type { Constructor, ServiceId } from './types.js';
-import { AppRuntimeError } from '../errors/AppRuntimeError.js';
+import { getParamMetadata, isInjectable } from './metadata';
+import type { Constructor, ServiceId } from './types';
+import { AppRuntimeError } from '../errors/AppRuntimeError';
 
 type Scope = 'singleton' | 'transient';
 

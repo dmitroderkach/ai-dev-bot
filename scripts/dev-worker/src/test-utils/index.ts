@@ -3,4 +3,4 @@ export {
   createMockLoggerFactory,
   createTestContainer,
   useRealTimers,
-} from './test-container.js';
+} from './test-container';

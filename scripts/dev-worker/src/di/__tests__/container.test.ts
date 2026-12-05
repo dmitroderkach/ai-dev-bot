@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { Container } from '../container.js';
-import type { Constructor, ServiceId } from '../types.js';
+import { Container } from '../container';
+import type { Constructor, ServiceId } from '../types';
 
 /** Helper for tests that deliberately bind non-Constructor types. */
 function bindAsConstructor(value: unknown): Constructor {
@@ -11,8 +11,8 @@ function bindAsConstructor(value: unknown): Constructor {
 function asServiceId(value: unknown): ServiceId {
   return value as ServiceId;
 }
-import { inject, injectable } from '../decorators.js';
-import { AppRuntimeError } from '../../errors/AppRuntimeError.js';
+import { inject, injectable } from '../decorators';
+import { AppRuntimeError } from '../../errors/AppRuntimeError';
 
 @injectable()
 class NoDeps {

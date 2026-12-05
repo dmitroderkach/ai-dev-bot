@@ -1,5 +1,5 @@
-import { setParamMetadata, setInjectable } from './metadata.js';
-import type { ServiceId } from './types.js';
+import { setParamMetadata, setInjectable } from './metadata';
+import type { ServiceId } from './types';
 
 /**
  * Marks a constructor parameter for injection.

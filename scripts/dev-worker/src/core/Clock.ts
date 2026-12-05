@@ -1,4 +1,4 @@
-import { injectable } from '../di/decorators.js';
+import { injectable } from '../di/decorators';
 
 /** Time for the code that waits or stamps: one place, so tests use fake timers or a stub. */
 @injectable()

@@ -1,11 +1,11 @@
-import { inject, injectable } from '../di/decorators.js';
-import { FAILURES } from '../constants/failures.js';
-import type { BestEffortFailure, CriticalFailure } from '../types/failures.js';
-import { ChatNotifier } from './ChatNotifier.js';
-import { Clock } from './Clock.js';
-import type { Logger } from './Logger.js';
-import { LoggerFactory } from './LoggerFactory.js';
-import { Metrics } from './Metrics.js';
+import { inject, injectable } from '../di/decorators';
+import { FAILURES } from '../constants/failures';
+import type { BestEffortFailure, CriticalFailure } from '../types/failures';
+import { ChatNotifier } from './ChatNotifier';
+import { Clock } from './Clock';
+import type { Logger } from './Logger';
+import { LoggerFactory } from './LoggerFactory';
+import { Metrics } from './Metrics';
 
 /**
  * The final-failure policy, one place for every process (plan: "Error policy"; owner's decision 2026-12-05):

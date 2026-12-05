@@ -1,4 +1,4 @@
-import { ExternalServiceError } from './ExternalServiceError.js';
+import { ExternalServiceError } from './ExternalServiceError';
 
 /** A S3 call failed after the last attempt. */
 export class StateStoreError extends ExternalServiceError {

@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { FailureReporter } from '../FailureReporter.js';
-import { ChatNotifier } from '../ChatNotifier.js';
-import { Clock } from '../Clock.js';
-import { Metrics } from '../Metrics.js';
-import { FAILURES } from '../../constants/failures.js';
-import { createTestContainer } from '../../test-utils/index.js';
+import { FailureReporter } from '../FailureReporter';
+import { ChatNotifier } from '../ChatNotifier';
+import { Clock } from '../Clock';
+import { Metrics } from '../Metrics';
+import { FAILURES } from '../../constants/failures';
+import { createTestContainer } from '../../test-utils/index';
 import {
   createFailureReporterMocks,
   type FailureReporterMocks,
-} from './__mocks__/FailureReporter.mock.js';
+} from './__mocks__/FailureReporter.mock';
 
 const CRITICAL = {
   what: 'надіслати відповідь',

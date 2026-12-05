@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { Metrics } from '../Metrics.js';
-import { Clock } from '../Clock.js';
-import { Config } from '../Config.js';
-import { LogSink } from '../LogSink.js';
-import { FAILURES } from '../../constants/failures.js';
-import { createTestContainer } from '../../test-utils/index.js';
+import { Metrics } from '../Metrics';
+import { Clock } from '../Clock';
+import { Config } from '../Config';
+import { LogSink } from '../LogSink';
+import { FAILURES } from '../../constants/failures';
+import { createTestContainer } from '../../test-utils/index';
 
 const NOW_MS = 1_765_000_000_000;
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { inject, injectable } from '../decorators.js';
-import { getParamMetadata, isInjectable } from '../metadata.js';
+import { inject, injectable } from '../decorators';
+import { getParamMetadata, isInjectable } from '../metadata';
 
 describe('inject', () => {
   it('sets param metadata at given index', () => {

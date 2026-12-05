@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Config } from '../Config.js';
-import { AppInitializationError } from '../../errors/AppInitializationError.js';
+import { Config } from '../Config';
+import { AppInitializationError } from '../../errors/AppInitializationError';
 
 const IDLE_SECONDS = 600;
 

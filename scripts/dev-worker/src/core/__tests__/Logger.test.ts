@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { Logger } from '../Logger.js';
-import type { LogSink } from '../LogSink.js';
-import { ExternalServiceError } from '../../errors/ExternalServiceError.js';
+import { Logger } from '../Logger';
+import type { LogSink } from '../LogSink';
+import { ExternalServiceError } from '../../errors/ExternalServiceError';
 
 const SCOPE = 'TelegramClient';
 const NOW = new Date('2026-12-05T12:00:00.000Z');

@@ -1,8 +1,8 @@
-import { inject, injectable } from '../di/decorators.js';
-import { FAILURES } from '../constants/failures.js';
-import { Clock } from './Clock.js';
-import { Config } from './Config.js';
-import { LogSink } from './LogSink.js';
+import { inject, injectable } from '../di/decorators';
+import { FAILURES } from '../constants/failures';
+import { Clock } from './Clock';
+import { Config } from './Config';
+import { LogSink } from './LogSink';
 
 /**
  * CloudWatch metrics through the embedded metric format: one JSON log line per data point, which CloudWatch Logs turns

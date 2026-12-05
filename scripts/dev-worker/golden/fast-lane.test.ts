@@ -5,9 +5,9 @@
  * from the code under test (golden/README.md).
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { fixture } from './fixture.js';
-import { GoldenWorld, nowSeconds } from './harness.js';
-import type { RecordOptions } from './types.js';
+import { fixture } from './fixture';
+import { GoldenWorld, nowSeconds } from './harness';
+import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
 const SERIES_ID = '20261205T100000-1234';

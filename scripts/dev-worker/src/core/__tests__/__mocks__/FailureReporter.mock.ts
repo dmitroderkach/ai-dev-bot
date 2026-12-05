@@ -1,7 +1,7 @@
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import type { ChatNotifier } from '../../ChatNotifier.js';
-import type { Clock } from '../../Clock.js';
-import type { Metrics } from '../../Metrics.js';
+import type { ChatNotifier } from '../../ChatNotifier';
+import type { Clock } from '../../Clock';
+import type { Metrics } from '../../Metrics';
 
 /** The FailureReporter's dependencies as mocks, with a settable clock. */
 export interface FailureReporterMocks {

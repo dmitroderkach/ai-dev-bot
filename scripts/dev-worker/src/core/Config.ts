@@ -1,4 +1,4 @@
-import { AppInitializationError } from '../errors/AppInitializationError.js';
+import { AppInitializationError } from '../errors/AppInitializationError';
 
 /** The process environment as read by Config. */
 export type Environment = Record<string, string | undefined>;

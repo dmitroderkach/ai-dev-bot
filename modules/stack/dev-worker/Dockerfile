@@ -2,13 +2,13 @@
 #   scripts/build-dev-worker-image.sh (or CodeBuild image-build / image-publish, modules/stack/dev_worker_ops.tf)
 # Docker official images from their ECR Public mirror: CodeBuild's shared addresses hit Docker Hub's pull limits
 
-# Build stage: the TypeScript of scripts/dev-worker/src compiled to JavaScript (tsc); the image carries the output
-# only, no TypeScript toolchain
+# Build stage: the TypeScript of scripts/dev-worker/src bundled to JavaScript (esbuild, build.mjs: one ESM file per
+# process root, npm packages external); the image carries the output only, no TypeScript toolchain
 FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS build
 WORKDIR /build
 COPY scripts/dev-worker/package.json scripts/dev-worker/package-lock.json ./
 RUN npm ci --no-audit --no-fund --ignore-scripts
-COPY scripts/dev-worker/tsconfig.json scripts/dev-worker/tsconfig.build.json ./
+COPY scripts/dev-worker/tsconfig.json scripts/dev-worker/build.mjs ./
 COPY scripts/dev-worker/src ./src
 RUN npm run build
 

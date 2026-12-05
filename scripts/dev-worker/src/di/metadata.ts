@@ -2,7 +2,7 @@
  * Metadata storage for DI decorators (no reflect-metadata dependency)
  */
 
-import type { ServiceId } from './types.js';
+import type { ServiceId } from './types';
 
 const paramMetadata = new WeakMap<object, ServiceId[]>();
 const injectableClasses = new WeakSet<object>();

@@ -1,4 +1,4 @@
-import { AppError } from './AppError.js';
+import { AppError } from './AppError';
 
 /** An HTTP request (or another bounded call) did not finish within its per-attempt timeout. */
 export class TimeoutError extends AppError {

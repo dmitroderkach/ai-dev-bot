@@ -1,13 +1,13 @@
-import { BestEffort } from '../core/BestEffort.js';
-import { ChatNotifier } from '../core/ChatNotifier.js';
-import { Clock } from '../core/Clock.js';
-import { Config, type Environment } from '../core/Config.js';
-import { FailureReporter } from '../core/FailureReporter.js';
-import { HttpClient } from '../core/HttpClient.js';
-import { LoggerFactory } from '../core/LoggerFactory.js';
-import { LogSink } from '../core/LogSink.js';
-import { Metrics } from '../core/Metrics.js';
-import { Container } from './container.js';
+import { BestEffort } from '../core/BestEffort';
+import { ChatNotifier } from '../core/ChatNotifier';
+import { Clock } from '../core/Clock';
+import { Config, type Environment } from '../core/Config';
+import { FailureReporter } from '../core/FailureReporter';
+import { HttpClient } from '../core/HttpClient';
+import { LoggerFactory } from '../core/LoggerFactory';
+import { LogSink } from '../core/LogSink';
+import { Metrics } from '../core/Metrics';
+import { Container } from './container';
 
 /**
  * The bindings every process shares (core). Each process root (lanes/worker, lanes/fast-lane, a CLI) calls this and

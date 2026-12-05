@@ -1,5 +1,5 @@
-import { inject, injectable } from '../di/decorators.js';
-import { FailureReporter } from './FailureReporter.js';
+import { inject, injectable } from '../di/decorators';
+import { FailureReporter } from './FailureReporter';
 
 /** What a best-effort call is, for its failure report. */
 export interface BestEffortCall {

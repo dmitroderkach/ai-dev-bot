@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { setParamMetadata, getParamMetadata, setInjectable, isInjectable } from '../metadata.js';
+import { setParamMetadata, getParamMetadata, setInjectable, isInjectable } from '../metadata';
 
 describe('metadata', () => {
   it('setParamMetadata and getParamMetadata store and return param tokens', () => {
