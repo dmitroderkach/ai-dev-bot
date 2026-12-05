@@ -309,6 +309,192 @@ describe('integration: worker', () => {
   );
 
   it(
+    '/agents lists a subagent resumed with SendMessage after it finished',
+    () =>
+      run('agents-resumed', {
+        claude: {
+          turns: [
+            {
+              match: 'запусти агента',
+              steps: [
+                {
+                  message: {
+                    type: 'assistant',
+                    parent_tool_use_id: null,
+                    message: {
+                      role: 'assistant',
+                      content: [
+                        {
+                          type: 'tool_use',
+                          id: 'toolu_agent',
+                          name: 'Agent',
+                          input: { description: 'Review the PR', run_in_background: true },
+                        },
+                      ],
+                    },
+                  },
+                },
+                {
+                  system: {
+                    subtype: 'task_started',
+                    task_id: 'agent-1',
+                    run_id: 'run-1',
+                    tool_use_id: 'toolu_agent',
+                    description: 'Review the PR',
+                    subagent_type: 'general-purpose',
+                    task_type: 'local_agent',
+                    is_backgrounded: true,
+                  },
+                },
+                {
+                  message: {
+                    type: 'user',
+                    parent_tool_use_id: null,
+                    tool_use_result: { status: 'async_launched', agentId: 'agent-1' },
+                    message: {
+                      role: 'user',
+                      content: [
+                        { type: 'tool_result', tool_use_id: 'toolu_agent', content: 'launched' },
+                      ],
+                    },
+                  },
+                },
+                {
+                  system: {
+                    subtype: 'task_notification',
+                    task_id: 'agent-1',
+                    run_id: 'run-1',
+                    status: 'completed',
+                    summary: 'Reviewed',
+                  },
+                },
+                { text: 'Агент закінчив.' },
+              ],
+            },
+            {
+              match: 'продовж агента',
+              steps: [
+                {
+                  message: {
+                    type: 'assistant',
+                    parent_tool_use_id: null,
+                    message: {
+                      role: 'assistant',
+                      content: [
+                        {
+                          type: 'tool_use',
+                          id: 'toolu_send',
+                          name: 'SendMessage',
+                          input: { to: 'agent-1', message: 'Check the tests too' },
+                        },
+                      ],
+                    },
+                  },
+                },
+                // The resumed run: the same task id, a new run id, SendMessage's tool_use_id; SendMessage's result
+                // comes at once, then the late notification of the first run
+                {
+                  system: {
+                    subtype: 'task_started',
+                    task_id: 'agent-1',
+                    run_id: 'run-2',
+                    tool_use_id: 'toolu_send',
+                    description: 'Review the PR',
+                    subagent_type: 'general-purpose',
+                    task_type: 'local_agent',
+                    is_backgrounded: true,
+                  },
+                },
+                {
+                  message: {
+                    type: 'user',
+                    parent_tool_use_id: null,
+                    tool_use_result: { success: true, resumedAgentId: 'agent-1' },
+                    message: {
+                      role: 'user',
+                      content: [
+                        { type: 'tool_result', tool_use_id: 'toolu_send', content: 'Resuming' },
+                      ],
+                    },
+                  },
+                },
+                {
+                  system: {
+                    subtype: 'task_notification',
+                    task_id: 'agent-1',
+                    run_id: 'run-1',
+                    status: 'completed',
+                    summary: 'Reviewed',
+                  },
+                },
+                {
+                  system: {
+                    subtype: 'background_tasks_changed',
+                    tasks: [
+                      {
+                        task_id: 'agent-1',
+                        run_id: 'run-2',
+                        task_type: 'local_agent',
+                        subagent_type: 'general-purpose',
+                        description: 'Review the PR',
+                      },
+                    ],
+                  },
+                },
+                { text: 'Агент знову працює.' },
+              ],
+            },
+            {
+              // It ends (it leaves the live set); a resume that brings no task_started at all is still listed:
+              // the live set is what tells
+              match: 'ще раз',
+              steps: [
+                {
+                  system: {
+                    subtype: 'task_notification',
+                    task_id: 'agent-1',
+                    run_id: 'run-2',
+                    status: 'completed',
+                    summary: 'Tests checked',
+                  },
+                },
+                { system: { subtype: 'background_tasks_changed', tasks: [] } },
+                {
+                  system: {
+                    subtype: 'background_tasks_changed',
+                    tasks: [
+                      {
+                        task_id: 'agent-1',
+                        run_id: 'run-3',
+                        task_type: 'local_agent',
+                        subagent_type: 'general-purpose',
+                        description: 'Review the PR',
+                      },
+                    ],
+                  },
+                },
+                { text: 'Агент утретє працює.' },
+              ],
+            },
+          ],
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('запусти агента'));
+          await world.waitForTelegram('sendMessage', /Агент закінчив/, { process: worker });
+          world.enqueueWorker(message('продовж агента'));
+          await world.waitForTelegram('sendMessage', /Агент знову працює/, { process: worker });
+          world.enqueueWorker(message('/agents'));
+          await world.waitForTelegram('sendMessage', /Агенти: зараз у чаті/, { process: worker });
+          world.enqueueWorker(message('ще раз'));
+          await world.waitForTelegram('sendMessage', /Агент утретє працює/, { process: worker });
+          world.enqueueWorker(message('/agents'));
+          await world.settle();
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
     'stops itself when idle and saves',
     () =>
       run('idle-stop', {

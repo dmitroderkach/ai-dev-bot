@@ -205,6 +205,7 @@ export class ClaudeSessionRunner {
       state.sessionModel = message.model ?? state.sessionModel;
     } else if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
       this.background.onTasksChanged(message.tasks ?? []);
+      this.agents.onLiveTasks(message.tasks ?? []);
     } else if (message.type === 'result') {
       await this.turns.finishTurn(message as TurnResult);
     }

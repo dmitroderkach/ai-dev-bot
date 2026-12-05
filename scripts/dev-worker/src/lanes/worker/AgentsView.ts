@@ -12,7 +12,8 @@ import type { InlineKeyboard } from '../../types/telegram';
 import { IsolationRunner } from './IsolationRunner';
 import { WorkerActivity } from './WorkerActivity';
 import { WorkerPaths } from './WorkerPaths';
-import { WorkerState, type AgentView } from './WorkerState';
+import type { SdkTask } from './BackgroundTasks';
+import { WorkerState, type AgentState, type AgentView } from './WorkerState';
 import { briefOf, contentParts, elapsedText } from './WorkerText';
 
 /** A subagent's message so far (its transcript, read by the subagent-history CLI). */
@@ -55,19 +56,29 @@ export class AgentsView {
     // The progress record lists the running subagents (the fast lane's /agents)
     this.activity.scheduleProgress();
     const taskId = String(message.task_id ?? '');
+    const runId = typeof message.run_id === 'string' ? message.run_id : null;
     if (isSubagentStart(message)) {
       // A finished subagent resumed by SendMessage starts again under the same id: keep its first start
       const known = this.state.agents.get(taskId);
+      // Only a first start in the foreground ends with its Agent tool result. A resumed run is always in the
+      // background and its tool_use_id is SendMessage's, whose result comes at once: taking it ended the subagent
+      // just resumed, and /agents did not list it (the owner, 2026-12-05)
+      const foreground = !known && message.is_backgrounded !== true;
       this.state.agents.set(taskId, {
         description: (message.description as string) || known?.description || '(без опису)',
         type: (message.subagent_type as string) ?? known?.type ?? 'agent',
-        toolUseId: (message.tool_use_id as string) ?? known?.toolUseId ?? null,
+        toolUseId: foreground ? ((message.tool_use_id as string) ?? null) : null,
         since: known?.since ?? Date.now(),
         ended: false,
+        runId,
+        live: known?.live ?? false,
       });
     } else if (message.subtype === 'task_notification' && this.state.agents.has(taskId)) {
+      const agent = this.state.agents.get(taskId) as AgentState;
+      // A late notification of an earlier run (run ids sort in the order the runs opened): the resumed run goes on
+      if (runId && agent.runId && runId < agent.runId) return;
       const usage = message.usage as { tool_uses?: number } | undefined;
-      Object.assign(this.state.agents.get(taskId) as object, {
+      Object.assign(agent, {
         ended: message.status,
         summary: (message.summary as string) ?? '',
         toolUses: usage?.tool_uses ?? null,
@@ -76,6 +87,47 @@ export class AgentsView {
       // Let its last streamed lines be sent, then go back to the main agent
       if (this.state.viewing?.taskId === taskId) this.endViewSoon(String(message.status), taskId);
     }
+  }
+
+  /**
+   * The SDK's live background tasks (`background_tasks_changed`, a level signal that replaces the set): a subagent in
+   * it runs, whatever task events came or did not come (a resumed one, a missed bookend); a subagent that leaves it
+   * has ended.
+   */
+  public onLiveTasks(tasks: SdkTask[]): void {
+    const live = new Map(
+      tasks
+        .filter((task) => task.task_type === 'local_agent' && !task.ambient)
+        .map((task) => [task.task_id, task])
+    );
+    for (const [taskId, task] of live) {
+      const agent = this.state.agents.get(taskId);
+      if (!agent) {
+        this.state.agents.set(taskId, {
+          description: task.description || '(без опису)',
+          type: task.subagent_type ?? 'agent',
+          toolUseId: null,
+          since: Date.now(),
+          ended: false,
+          runId: task.run_id ?? null,
+          live: true,
+        });
+        continue;
+      }
+      agent.live = true;
+      // Ended, yet listed under another run (or with no run ids to tell): resumed
+      if (agent.ended && (!task.run_id || !agent.runId || task.run_id > agent.runId)) {
+        Object.assign(agent, { ended: false, runId: task.run_id ?? agent.runId ?? null });
+      }
+    }
+    for (const [taskId, agent] of this.state.agents) {
+      if (!agent.live || live.has(taskId)) continue;
+      agent.live = false;
+      if (agent.ended) continue;
+      Object.assign(agent, { ended: 'completed', endedAt: Date.now() });
+      if (this.state.viewing?.taskId === taskId) this.endViewSoon('completed', taskId);
+    }
+    this.activity.scheduleProgress();
   }
 
   /** The result of the Agent tool call: a foreground subagent has ended (it may get no task notification). */

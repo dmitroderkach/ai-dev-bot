@@ -301,6 +301,28 @@ describe('FastLaneCommands', () => {
     expect(last().text).toMatch(/не знаю/);
   });
 
+  it("/stop and the worker's /compact: no line of their own, dev-bot's hand-over line is the only one", async () => {
+    // dev-bot shows every hand-over that is not a control message ("🛠 Передано робочому воркеру: …" or "🛠 Довга
+    // задача: піднімаю робочий воркер…"): a second line from this lane told the owner the same event twice
+    const handOverLines = () =>
+      fixture.sent.filter((item) =>
+        /Передав робочому|Піднімаю робочий/.test(item.text ?? item.html ?? '')
+      );
+    build({ [PROGRESS]: RUNNING });
+    await commands.handleCommand('/stop');
+    await commands.handleCommand('/compact');
+    await pressButton('Робочий воркер');
+    expect(fixture.toWorker).toHaveLength(2);
+    expect(handOverLines()).toEqual([]);
+
+    build({ [PROGRESS]: STOPPED });
+    await commands.handleCommand('/compact');
+    await pressButton('Робочий воркер');
+    await pressButton('Підняти');
+    expect(fixture.toWorker).toEqual([{ text: '/compact' }]);
+    expect(handOverLines()).toEqual([]);
+  });
+
   it('/compact: the lane switch; the fast lane compacts its own session, the worker keeps the instructions', async () => {
     build({ [PROGRESS]: STOPPED });
     await commands.handleCommand('/compact keep the release notes');

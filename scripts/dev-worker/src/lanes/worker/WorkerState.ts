@@ -45,6 +45,10 @@ export interface AgentState {
   summary?: string;
   toolUses?: number | null;
   endedAt?: number;
+  /** The SDK's id of its current run (a resumed subagent keeps its task id and gets a new run id), if given. */
+  runId?: string | null;
+  /** Listed in the SDK's live background tasks (`background_tasks_changed`) the last time they changed. */
+  live?: boolean;
 }
 
 /** The subagent shown in the chat. */

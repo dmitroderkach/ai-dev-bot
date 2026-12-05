@@ -23,6 +23,7 @@ import { elapsedText, errorText } from './WorkerText';
 export interface SdkTask extends LiveTask {
   task_id: string;
   task_type: string;
+  run_id?: string;
   ambient?: boolean;
   parent_task_id?: string;
 }

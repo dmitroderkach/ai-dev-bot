@@ -628,6 +628,7 @@ export class FastLaneCommands {
       { text: controlText(control), control: (control ?? {}) as Record<string, unknown> },
       'зупинити фонову задачу'
     );
+    // A control message: dev-bot says nothing in the chat for it, so this is the event's only line
     await this.chat.say(`⏹ Передав робочому воркеру: зупинити «${task.description || task.type}»`);
   }
 
@@ -638,11 +639,12 @@ export class FastLaneCommands {
       await this.chat.say('ℹ️ Робочий воркер зараз нічого не виконує');
       return;
     }
+    // dev-bot shows the hand-over in the chat ("🛠 Передано робочому воркеру"); a failed one is reported by the
+    // hand-over itself: no line of this lane, so the owner sees the event once
     await this.toWorker(
       { text: '/stop', interrupt: true, start: false, reason: 'the owner sent /stop' },
       'зупинити поточну задачу'
     );
-    await this.chat.say('⏹ Передав робочому воркеру: зупинити поточну задачу');
   }
 
   /** The worker's `/compact`: needs the worker's session; a sleeping worker is started only after the owner's button. */
@@ -650,8 +652,8 @@ export class FastLaneCommands {
     const text = `/compact${instructions ? ` ${instructions}` : ''}`;
     if (await this.workerRunning()) {
       // Only for the running worker: dev-bot does not start one for it (start: false)
+      // dev-bot shows the hand-over in the chat (as for /stop: one line per event)
       await this.toWorker({ text, start: false }, 'стиснути контекст');
-      await this.chat.say('🗜 Передав робочому воркеру: стиснути контекст');
       return;
     }
     const yes = instructions
@@ -737,12 +739,12 @@ export class FastLaneCommands {
         }
         const instructions = value ? (this.pendingWorkerCompact.get(value) ?? '') : '';
         this.pendingWorkerCompact.delete(value);
-        // The owner confirmed starting the worker for it (the default start of a hand-over)
+        // The owner confirmed starting the worker for it (the default start of a hand-over); dev-bot says it starts
+        // the worker for the task ("🛠 Довга задача: піднімаю робочий воркер…"), so nothing more from this lane
         await this.toWorker(
           { text: `/compact${instructions ? ` ${instructions}` : ''}` },
           'стиснути контекст'
         );
-        await this.chat.say('🗜 Піднімаю робочий воркер: він стисне контекст');
       }
       return true;
     }
