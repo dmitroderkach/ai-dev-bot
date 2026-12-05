@@ -94,6 +94,7 @@ GATE_PATHS = (
     "modules/stack/dev_worker_ops.tf",
     "modules/stack/dev_worker.tf",
     "modules/stack/ci_oidc.tf",
+    "modules/stack/candidate.tf",
     "modules/stack/gate/",
     "modules/stack/codebuild/",
     "modules/stack/lambda/dev_bot.py",

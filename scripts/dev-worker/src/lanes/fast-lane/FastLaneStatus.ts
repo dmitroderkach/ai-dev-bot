@@ -1,3 +1,4 @@
+import { Config } from '../../core/Config';
 import { inject, injectable } from '../../di/decorators';
 import { StateStore } from '../../clients/StateStore';
 import { MODES, VOICE_MODELS } from '../../constants/chat';
@@ -40,6 +41,7 @@ export class FastLaneStatus implements PinnedStatusSource {
     @inject(FastLaneSession) private readonly session: FastLaneSession,
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Config) private readonly config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('FastLaneStatus');
@@ -90,6 +92,8 @@ export class FastLaneStatus implements PinnedStatusSource {
       ctxThreshold: window?.threshold ?? null,
       lastAnswerAt: state.lastAnswerAt,
       ...(state.lastHandoverAt ? { handoverAt: state.lastHandoverAt } : {}),
+      // The candidate function of candidate mode (modules/stack/candidate.tf): the pinned status shows 🧪
+      ...(this.config.string('CANDIDATE_LANE', '') ? { candidate: true } : {}),
     };
     const shared: SharedFigures = {
       windows: Object.keys(state.planWindows).length ? state.planWindows : undefined,

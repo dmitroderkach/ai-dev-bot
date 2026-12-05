@@ -31,6 +31,8 @@ export interface LaneFigures {
   ctxThreshold?: number | null;
   lastAnswerAt?: string | null;
   handoverAt?: string;
+  /** Candidate mode (modules/stack/candidate.tf): the worker's candidate image tag, or true for the candidate fast lane. */
+  candidate?: string | boolean;
   updatedAt?: string;
   [key: string]: unknown;
 }
@@ -225,7 +227,15 @@ export function renderStatus(
   const stateEmoji = emojis[String(worker.state)] ?? '❔';
   const mode = modes[String(worker.mode)];
   const ctx = (value: unknown) => (typeof value === 'number' ? ` · ctx ${Math.round(value)}%` : '');
+  // Candidate mode: a worker running the candidate image (its tag), the candidate fast lane answering. Only a live
+  // worker counts: a stopped one keeps its last section until the next worker writes its own
+  const workerCandidate =
+    worker.candidate && ['busy', 'running', 'starting'].includes(String(worker.state))
+      ? String(worker.candidate)
+      : null;
+  const candidate = workerCandidate || fast.candidate ? '🧪' : '';
   const summary =
+    candidate +
     // The pinned bar shows only this line: both lanes' context is here, not only in the lines below
     `${stateEmoji}${mode?.emoji ?? ''} ${worker.model ?? '?'}${ctx(worker.ctx)} · ⚡${fast.model ?? '?'}` +
     `${typeof fast.ctx === 'number' ? ` ctx ${Math.round(fast.ctx)}%` : ''} · ` +
@@ -257,8 +267,8 @@ export function renderStatus(
   return [
     summary,
     '',
-    `🛠 Воркер: ${workerState} · режим ${worker.mode ?? '?'} · ${worker.model ?? '?'} · effort ${worker.effort ?? 'default'}${ctx(worker.ctx)}`,
-    `⚡ Лямбда: ${fast.model ?? '?'} · effort ${fast.effort ?? 'default'}${ctx(fast.ctx)}${fast.lastAnswerAt ? ` · відповідь ${time(fast.lastAnswerAt)}` : ''}`,
+    `🛠 Воркер: ${workerState} · режим ${worker.mode ?? '?'} · ${worker.model ?? '?'} · effort ${worker.effort ?? 'default'}${ctx(worker.ctx)}${workerCandidate ? ` · 🧪 ${workerCandidate}` : ''}`,
+    `⚡ Лямбда: ${fast.model ?? '?'} · effort ${fast.effort ?? 'default'}${ctx(fast.ctx)}${fast.lastAnswerAt ? ` · відповідь ${time(fast.lastAnswerAt)}` : ''}${fast.candidate ? ' · 🧪 кандидат' : ''}`,
     ...(showAutoCompact
       ? [
           `🗜 Автокомпакт: воркер ${autoCompact(worker, 'worker')} · лямбда ${autoCompact(fast, 'fastLane')}`,

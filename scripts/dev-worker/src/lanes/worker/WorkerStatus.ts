@@ -1,3 +1,4 @@
+import { Config } from '../../core/Config';
 import { inject, injectable } from '../../di/decorators';
 import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
@@ -41,7 +42,8 @@ export class WorkerStatus implements PinnedStatusSource {
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
     @inject(StateStore) private readonly store: StateStore,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
-    @inject(BestEffort) private readonly bestEffort: BestEffort
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Config) private readonly config: Config
   ) {}
 
   public messageId(): number | null {
@@ -100,9 +102,13 @@ export class WorkerStatus implements PinnedStatusSource {
             { workerModel: settings.workerModel }
           ).worker
         : null;
+    // Candidate mode (dev-bot passes the candidate's tag at the start): the pinned status shows 🧪
+    const tag = this.config.string('CANDIDATE_TAG', '');
+    const candidate = tag ? { candidate: tag } : {};
     const figures: LaneFigures = stored
-      ? { state: 'starting', since: state.startingSince, ...stored, ctx: null }
+      ? { state: 'starting', since: state.startingSince, ...stored, ctx: null, ...candidate }
       : {
+          ...candidate,
           state: sleeping ? 'stopped' : state.turn ? 'busy' : 'running',
           ...(sleeping ? { since: this.sleepingSince ?? undefined } : {}),
           task: state.turn && !sleeping ? taskLabel(state.turnPurpose) : null,
