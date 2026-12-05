@@ -5,7 +5,7 @@
 # - it runs as `oncall-agent`, not as the runner's user: the runner's processes (/proc/<pid>/environ with the
 #   Telegram and Claude tokens, the ECS credentials URI) belong to another uid, and the runner's home (the checkout
 #   with the job token in .git/config, the runner's credentials, step scripts) is closed to others;
-# - not even the Claude token: a proxy run by the runner's user (scripts/dev-worker/anthropic-proxy.mjs) holds it and
+# - not even the Claude token: a proxy run by the runner's user (scripts/dev-worker/src/cli/anthropic-proxy.ts, built to dist/cli) holds it and
 #   adds it to the agent's API requests; the agent gets ANTHROPIC_BASE_URL and a placeholder that only this proxy
 #   accepts. Every other variable is unset, and nothing passes on a command line (sudo --preserve-env);
 # - it works on a copy: the repository at HEAD (git archive, no .git) and the on-call inputs in its own home;
@@ -57,7 +57,7 @@ claude=$CLI_DIR/node_modules/@anthropic-ai/claude-code/bin/claude.exe
 
 # The token proxy, as the runner's user; from here on this script only has the placeholder
 proxy_env=$(mktemp)
-node scripts/dev-worker/anthropic-proxy.mjs "$proxy_env" &
+node scripts/dev-worker/dist/cli/anthropic-proxy.js "$proxy_env" &
 proxy_pid=$!
 trap 'kill "$proxy_pid" 2>/dev/null || true; rm -f "$proxy_env"' EXIT
 for _ in $(seq 1 50); do

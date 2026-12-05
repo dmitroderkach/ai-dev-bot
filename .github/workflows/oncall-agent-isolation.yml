@@ -8,9 +8,10 @@ on:
   pull_request:
     paths:
       - 'scripts/oncall/run-agent.sh'
+      - 'scripts/dev-worker/src/cli/anthropic-proxy.ts'
+      - 'scripts/dev-worker/src/services/AnthropicTokenProxy.ts'
       - 'scripts/oncall/agent-settings.json'
       - 'scripts/oncall/scrub-secrets*.mjs'
-      - 'scripts/dev-worker/anthropic-proxy*.mjs'
       - '.github/workflows/oncall-agent-isolation.yml'
       - '.github/workflows/oncall.yml'
 
@@ -32,8 +33,15 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Build the dev worker CLIs (the token proxy)
+        run: |
+          npm ci --prefix scripts/dev-worker --no-audit --no-fund
+          npm run build --prefix scripts/dev-worker
+
       - name: Scrub and token proxy unit tests
-        run: node --test scripts/oncall/scrub-secrets.test.mjs scripts/dev-worker/anthropic-proxy.test.mjs
+        run: |
+          node --test scripts/oncall/scrub-secrets.test.mjs
+          (cd scripts/dev-worker && npx vitest run src/services/__tests__/AnthropicTokenProxyCases.test.js)
 
       - name: Run the agent with a fake token
         env:
