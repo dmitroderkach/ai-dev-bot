@@ -4,9 +4,12 @@ name: Release
 # subscribed to template updates. The tag vX.Y.Z comes only from the gate (`dev-ops release`, the owner's ✅) or the
 # owner (the version tag ruleset); this job adds the release with the version's CHANGELOG section as its notes. A tag
 # whose release already exists (published by hand) is left alone.
+# A pre-release tag vX.Y.Z-rc.N (not protected by the ruleset: the worker creates it on a main commit) is published as
+# a GitHub pre-release with the CHANGELOG section of X.Y.Z, only when main contains its commit: projects that opt in
+# to pre-releases (template_update_prereleases) never get code that did not pass review.
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 
 permissions:
   contents: write
@@ -23,6 +26,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # main's history: a pre-release tag must point at a commit of main
+          fetch-depth: 0
 
       - name: Publish the release with its CHANGELOG section
         env:
@@ -34,6 +39,17 @@ jobs:
             exit 0
           fi
           version="${TAG#v}"
+          prerelease=false
+          case "$TAG" in
+            *-rc.*)
+              prerelease=true
+              version="${version%%-rc.*}"
+              if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+                echo "$TAG points at ${GITHUB_SHA}, which is not on main: not publishing a pre-release" >&2
+                exit 1
+              fi
+              ;;
+          esac
           # The section `## [X.Y.Z] - date` up to the next `## [`
           awk -v v="$version" '
             index($0, "## [" v "]") == 1 { on = 1; next }
@@ -44,4 +60,8 @@ jobs:
             echo "CHANGELOG.md has no section for $version: not publishing an empty release" >&2
             exit 1
           fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md --latest
+          if [ "$prerelease" = true ]; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md --prerelease --latest=false
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md --latest
+          fi

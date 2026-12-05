@@ -4,7 +4,7 @@
 
 locals {
   # JSON: github_app_id, github_app_installation_id, github_app_private_key (the worker's own GitHub App, this repository
-  # only), google_tts_api_key, telegram_webhook_secret (scripts/dev-worker/setup-telegram.mjs)
+  # only), google_tts_api_key, telegram_webhook_secret (the setup-telegram CLI (scripts/dev-worker/src/cli/setup-telegram.ts))
   dev_worker_secret_name = var.dev_worker_secret_name != "" ? var.dev_worker_secret_name : "${var.project_name}-dev-worker"
   dev_worker_container   = "dev-worker"
   # The task definitions' ARNs (family, no revision) built from names, never read from the resources: a worker change

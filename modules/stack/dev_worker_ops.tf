@@ -9,7 +9,7 @@
 #   nor the worker runs. Started by the dev-ops Lambda.
 # - image-publish (CodeBuild): builds an image from a main commit and pushes it as :latest. Started only by dev-bot when
 #   the owner presses ✅ under the request the dev-ops Lambda posted.
-# - telegram-setup (CodeBuild): runs scripts/dev-worker/setup-telegram.mjs of a main commit (the bot's webhook to dev-bot,
+# - telegram-setup (CodeBuild): runs the setup-telegram CLI (scripts/dev-worker/src/cli/setup-telegram.ts) of a main commit (the bot's webhook to dev-bot,
 #   its command menu). The only role besides dev-bot's that reads the bot token and the webhook secret. Started only by
 #   dev-bot on the owner's ✅ under the request the dev-ops Lambda posted.
 # - github-gate (CodeBuild): squash-merges a PR at the approved head commit, or tags a release on the approved main

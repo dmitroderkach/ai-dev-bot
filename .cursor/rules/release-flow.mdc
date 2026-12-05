@@ -34,6 +34,8 @@ gh pr create --title "<title>" --body-file PR_DESCRIPTION.md --base main --head 
 
 When the project publishes pre-releases (a `prerelease.yml` workflow creating `vX.Y.Z-rc.N`) and the owner asks for one ("предреліз", "pre-release") or will test before the release, run it on the branch once the checks are green, give the owner the release page and the artifact link, and **do not merge** until the owner confirms the test. A new commit on the branch → run it again (`rc.N+1`).
 
+**The template itself** (ai-dev-bot) pre-releases from main, not from a branch: after the PR is merged, tag the main commit `vX.Y.Z-rc.N` (`git tag vX.Y.Z-rc.N <main sha> && git push origin vX.Y.Z-rc.N`; the tag ruleset leaves `v*-rc.*` to the worker; N = the next free number) and `release.yml` publishes it as a GitHub pre-release with the CHANGELOG section of X.Y.Z (it refuses a tag that is not on main). Projects with `template_update_prereleases = true` get the update flow for it. The final `vX.Y.Z` stays the gate's (`dev-ops release`, the owner's ✅).
+
 ## 4. Merge the PR
 
 - Merge only when **all status checks are green**; squash merge.
