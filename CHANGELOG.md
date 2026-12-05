@@ -33,6 +33,10 @@ Nothing else: no input removed or renamed, no resource replaced, the image keeps
 
 - The JavaScript modules of the worker and the fast lane (`worker.mjs`, `fast-lane-*.mjs`, `telegram.mjs`, `voice.mjs`, …) and their `node:test` suites (ported to Vitest with their expectations); `scripts/oncall/telegram-send.mjs`, `scripts/claude-update/report.mjs` and `request-merge.mjs` (now bundled CLIs). `fast-lane.mjs` stays as the Lambda's one-line entry shim; `setup-telegram.mjs` stays plain JavaScript (the gate's telegram-setup runs it from a clone without a build).
 
+### Fixed
+
+- On-call reports: both lanes looked for them in youtube-pip's `e2e-manual.yml` (hard-coded since the move), which a project on the template does not have; the lookup failed with 404, silently before and as a "degraded" chat line under the new failure policy. They now read `ONCALL_WORKFLOW`, which the module sets from `oncall_workflow` (empty when `oncall_enabled` is off: no lookups, and the fast lane's on-call tool says there is no on-call). The worker's task definition and the fast lane's environment get the variable (a gated plan, no local apply).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

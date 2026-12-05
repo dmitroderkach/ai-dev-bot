@@ -5,10 +5,13 @@ export interface OncallJob {
   steps?: { name?: string; conclusion?: string | null }[];
 }
 
-/** The GitHub API path of the completed on-call runs younger than ONCALL.MAX_AGE_MS (newest first). */
-export function oncallRunsPath(repo: string, now: number = Date.now()): string {
+/**
+ * The GitHub API path of the completed runs of the on-call `workflow` (the project's oncall_workflow) younger than
+ * ONCALL.MAX_AGE_MS (newest first).
+ */
+export function oncallRunsPath(repo: string, workflow: string, now: number = Date.now()): string {
   const since = new Date(now - ONCALL.MAX_AGE_MS).toISOString();
-  return `repos/${repo}/actions/workflows/${ONCALL.WORKFLOW}/runs?status=completed&per_page=${ONCALL.RUNS_PER_PAGE}&created=${encodeURIComponent(`>=${since}`)}`;
+  return `repos/${repo}/actions/workflows/${workflow}/runs?status=completed&per_page=${ONCALL.RUNS_PER_PAGE}&created=${encodeURIComponent(`>=${since}`)}`;
 }
 
 /** The GitHub API path of a run's jobs. */

@@ -60,11 +60,12 @@ export class OncallNotes {
 
   /** The note for Claude about unseen on-call reports, or null (checked at most once a minute). */
   public async note(): Promise<string | null> {
+    if (!this.paths.oncallWorkflow) return null;
     if (Date.now() - this.lastCheck < ONCALL.CHECK_INTERVAL_MS) return null;
     this.lastCheck = Date.now();
     const { repo, oncallDir, bucket } = this.paths;
     const { workflow_runs: runs = [] } = await this.ghApi<{ workflow_runs?: WorkflowRun[] }>(
-      oncallRunsPath(repo)
+      oncallRunsPath(repo, this.paths.oncallWorkflow)
     );
     const handled = new Set(this.state.meta?.oncallHandled ?? []);
     const reports: { run: WorkflowRun; dir: string; message: string }[] = [];

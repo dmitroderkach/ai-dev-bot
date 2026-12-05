@@ -101,7 +101,7 @@
     {
       "kind": "github",
       "method": "GET",
-      "path": "/repos/example-owner/example-project/actions/workflows/e2e-manual.yml/runs?status=completed&per_page=10&created=%3E%3D<time>"
+      "path": "/repos/example-owner/example-project/actions/workflows/oncall.yml/runs?status=completed&per_page=10&created=%3E%3D<time>"
     }
   ],
   "s3": {

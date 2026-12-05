@@ -7,8 +7,12 @@
  *   namePrefix    NAME_PREFIX, else the prefix of the dev-ops / dev-bot function name ("<project>-<env>-dev-ops"), else
  *                 the repository name: log groups, Transcribe jobs, User-Agent strings
  *   projectName   PROJECT_NAME, else namePrefix without a usual environment suffix: secret names ("<project>-oncall")
+ *   oncallWorkflow ONCALL_WORKFLOW (module input oncall_workflow; empty when the project has no daily on-call), else
+ *                 DEFAULT_ONCALL_WORKFLOW: the workflow whose runs carry the on-call reports
  */
 const ENVIRONMENT_SUFFIX = /-(prod|production|dev|development|stage|staging|test)$/;
+/** The module's default on-call workflow (modules/stack, input oncall_workflow). */
+export const DEFAULT_ONCALL_WORKFLOW = 'oncall.yml';
 
 /** The project's names. */
 export interface ProjectConfig {
@@ -16,6 +20,8 @@ export interface ProjectConfig {
   repoName: string;
   namePrefix: string;
   projectName: string;
+  /** Empty: the project has no daily on-call, so there are no reports to look for. */
+  oncallWorkflow: string;
 }
 
 export function projectConfig(
@@ -29,7 +35,8 @@ export function projectConfig(
   );
   const namePrefix = env.NAME_PREFIX || fromFunction || repoName;
   const projectName = env.PROJECT_NAME || namePrefix.replace(ENVIRONMENT_SUFFIX, '');
-  return { repo, repoName, namePrefix, projectName };
+  const oncallWorkflow = (env.ONCALL_WORKFLOW ?? DEFAULT_ONCALL_WORKFLOW).trim();
+  return { repo, repoName, namePrefix, projectName, oncallWorkflow };
 }
 
 /**

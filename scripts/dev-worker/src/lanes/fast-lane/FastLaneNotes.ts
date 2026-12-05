@@ -34,6 +34,8 @@ import { FastLaneState } from './FastLaneState';
 export class FastLaneNotes {
   private readonly logger: Logger;
   private readonly repo: string;
+  /** The project's on-call workflow; empty: no daily on-call, no reports to look for. */
+  private readonly oncallWorkflow: string;
   private readonly memoryProject: string;
 
   constructor(
@@ -47,6 +49,7 @@ export class FastLaneNotes {
     this.logger = loggerFactory.create('FastLaneNotes');
     const project = projectConfig();
     this.repo = project.repo;
+    this.oncallWorkflow = project.oncallWorkflow;
     this.memoryProject = process.env.MEMORY_PROJECT ?? `-home-worker-${project.repoName}`;
   }
 
@@ -116,10 +119,11 @@ export class FastLaneNotes {
    * never the report's text. Null when there is nothing new.
    */
   private async oncallNote(): Promise<string | null> {
+    if (!this.oncallWorkflow) return null;
     if (Date.now() - this.state.lastOncallCheck < ONCALL.CHECK_INTERVAL_MS) return null;
     this.state.lastOncallCheck = Date.now();
     const { workflow_runs: runs = [] } = await this.github.getJson<{ workflow_runs?: OncallRun[] }>(
-      oncallRunsPath(this.repo)
+      oncallRunsPath(this.repo, this.oncallWorkflow)
     );
     let reports: OncallRun[] = [];
     await this.store.updateJson<{ handled?: number[] }>(FAST_LANE.ONCALL_HANDLED_KEY, (current) => {

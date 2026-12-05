@@ -74,6 +74,9 @@ const RUNS_PER_PAGE = 10;
 const JOBS_PER_PAGE = 100;
 const CHECKS_PER_PAGE = 50;
 const SHA_SHOWN = 7;
+/** The on-call tool's answer in a project without a daily on-call (module input oncall_enabled off). */
+const NO_ONCALL =
+  'This project has no daily on-call (oncall_enabled is off in its stack): there are no on-call reports.';
 
 /** A pull request as the tools read it. */
 interface PullRequest {
@@ -112,6 +115,8 @@ interface WorkflowJob {
 export class AssistantTools {
   private readonly logger: Logger;
   private readonly repo: string;
+  /** The project's on-call workflow; empty: no daily on-call. */
+  private readonly oncallWorkflow: string;
   private readonly memoryPrefix: string;
 
   constructor(
@@ -129,6 +134,7 @@ export class AssistantTools {
     this.logger = loggerFactory.create('AssistantTools');
     const project = projectConfig();
     this.repo = project.repo;
+    this.oncallWorkflow = project.oncallWorkflow;
     // Claude Code's memory project of the worker (memory/<project>/ in the state bucket): its working copy's path
     this.memoryPrefix = `${STATE_KEYS.MEMORY_PREFIX}${process.env.MEMORY_PROJECT ?? `-home-worker-${project.repoName}`}/`;
   }
@@ -612,16 +618,17 @@ export class AssistantTools {
   }
 
   /**
-   * The latest on-call reports (the `oncall` artifact of the e2e-manual.yml runs, its report.txt): the newest `count`
+   * The latest on-call reports (the `oncall` artifact of the runs of the project's on-call workflow, its report.txt): the newest `count`
    * completed runs (default 1, at most 3) with their report text. Untrusted text: the fast lane passes it to its
    * analysis sub-session.
    */
   public async oncallReports({ count }: { count?: number } = {}): Promise<string> {
+    if (!this.oncallWorkflow) return NO_ONCALL;
     const n = Math.min(Math.max(Number(count) || 1, 1), ONCALL.REPORTS_MAX);
     const { workflow_runs: runs = [] } = await this.github.getJson<{
       workflow_runs?: WorkflowRun[];
     }>(
-      `repos/${this.repo}/actions/workflows/${ONCALL.WORKFLOW}/runs?status=completed&per_page=${RUNS_PER_PAGE}`
+      `repos/${this.repo}/actions/workflows/${this.oncallWorkflow}/runs?status=completed&per_page=${RUNS_PER_PAGE}`
     );
     if (!runs.length) return 'No on-call runs.';
     const zone = this.zone.get();

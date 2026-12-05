@@ -13,6 +13,8 @@ import { claudeHome } from '../../utils/Isolation';
 export class WorkerPaths {
   public readonly home: string;
   public readonly repo: string;
+  /** The project's on-call workflow; empty: no daily on-call, no reports to look for. */
+  public readonly oncallWorkflow: string;
   public readonly repoDir: string;
   public readonly projectsDir: string;
   /** Claude's scratch directory (the workspace archive): in its home, outside the working copy. */
@@ -35,6 +37,7 @@ export class WorkerPaths {
     const project = projectConfig();
     this.home = claudeHome();
     this.repo = project.repo;
+    this.oncallWorkflow = project.oncallWorkflow;
     this.repoDir = join(this.home, project.repoName);
     this.projectsDir = join(this.home, '.claude', 'projects');
     this.claudeTmp = join(this.home, '.cache', 'dev-worker');

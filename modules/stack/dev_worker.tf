@@ -254,6 +254,8 @@ locals {
       { name = "QUEUE_URL", value = aws_sqs_queue.dev_worker_inbox.id },
       { name = "STATE_BUCKET", value = aws_s3_bucket.dev_worker_state.bucket },
       { name = "GITHUB_REPO", value = "${var.github_owner}/${var.github_repo}" },
+      # The workflow whose runs carry the on-call reports; empty: no daily on-call, no reports to look for
+      { name = "ONCALL_WORKFLOW", value = var.oncall_enabled ? var.oncall_workflow : "" },
       { name = "CLAUDE_MODEL", value = var.dev_worker_model },
       { name = "TRANSCRIBE_LANGUAGE", value = var.transcribe_language },
       { name = "IDLE_TIMEOUT_SECONDS", value = tostring(var.dev_worker_idle_timeout_seconds) },
