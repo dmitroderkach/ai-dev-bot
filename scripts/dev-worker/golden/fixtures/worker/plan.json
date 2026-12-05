@@ -187,5 +187,16 @@
       "waitingSince": "<time>"
     },
     "state/workspace.tar.gz": ""
-  }
+  },
+  "s3Written": [
+    "put plans/<stamp>-golden-plan.md",
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
 }

@@ -71,6 +71,7 @@ export function query({ prompt, options = {} }) {
   let interrupted = false;
   let interruptWaiter = null;
   let closed = false;
+  let failure = null;
   record('claude-query', { options: optionSummary(options) });
 
   const push = (message) => {
@@ -89,10 +90,11 @@ export function query({ prompt, options = {} }) {
     return { steps: [{ text: 'golden ok' }] };
   }
 
-  async function mcpTool(name) {
-    for (const server of Object.values(options.mcpServers ?? {})) {
+  /** The in-process MCP tool and the name Claude Code gives it (mcp__<server>__<tool>). */
+  function mcpTool(name) {
+    for (const [serverName, server] of Object.entries(options.mcpServers ?? {})) {
       const found = server?.instance?.tools?.find((t) => t.name === name);
-      if (found) return found;
+      if (found) return { handler: found.handler, fullName: `mcp__${serverName}__${name}` };
     }
     throw new Error(`golden Claude: no MCP tool ${name}`);
   }
@@ -151,9 +153,9 @@ export function query({ prompt, options = {} }) {
           toolResult(id, decision?.message ?? 'denied', true);
         }
       } else if (step.mcp) {
-        const id = toolCall(step.mcp, step.input ?? {});
-        const handler = await mcpTool(step.mcp);
-        const out = await handler.handler(step.input ?? {}, {});
+        const found = mcpTool(step.mcp);
+        const id = toolCall(found.fullName, step.input ?? {});
+        const out = await found.handler(step.input ?? {}, {});
         const content = (out?.content ?? []).map((part) => part.text ?? '').join('\n');
         record('claude-mcp', { tool: step.mcp, result: content.slice(0, 2000) });
         toolResult(id, content, Boolean(out?.isError));
@@ -161,6 +163,9 @@ export function query({ prompt, options = {} }) {
         push({ type: 'system', ...step.system });
       } else if (step.message) {
         push(step.message);
+      } else if (step.throw) {
+        // The Claude Code process failed: the stream ends with this error
+        throw new Error(step.throw);
       } else if (step.waitFor === 'interrupt') {
         if (!interrupted) await new Promise((resolve) => (interruptWaiter = resolve));
       } else if (step.result !== undefined) {
@@ -195,7 +200,12 @@ export function query({ prompt, options = {} }) {
   // Read the prompt stream in the background: each user message runs one turn, in order
   const reader = (async () => {
     let started = false;
-    for await (const message of prompt) {
+    // A one-shot session (a string prompt, e.g. the fast lane's web research) is one user message
+    const messages =
+      typeof prompt === 'string'
+        ? [{ type: 'user', message: { role: 'user', content: prompt } }]
+        : prompt;
+    for await (const message of messages) {
       if (closed) break;
       const text = promptText(message);
       record('claude-prompt', { text });
@@ -221,6 +231,7 @@ export function query({ prompt, options = {} }) {
     wake?.();
   })().catch((error) => {
     record('claude-error', { message: String(error?.message ?? error) });
+    failure = error;
     closed = true;
     wake?.();
   });
@@ -236,6 +247,7 @@ export function query({ prompt, options = {} }) {
       wake = null;
     }
     await reader;
+    if (failure) throw failure;
   })();
 
   return Object.assign(iterator, {

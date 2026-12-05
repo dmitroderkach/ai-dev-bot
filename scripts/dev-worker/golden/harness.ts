@@ -523,21 +523,59 @@ function buildRecord(world: GoldenWorld, options: RecordOptions): GoldenRecord {
       ([key]) => !(options.dropS3 ?? []).some((pattern) => pattern.test(key))
     )
   );
-  return normalize({ telegram, claude, lambda, other, s3 }, world.root) as GoldenRecord;
+  // Which keys were written or deleted during the run (a set: the order of background writes varies)
+  const s3Written = [
+    ...new Set(
+      events
+        .filter((e) => e.kind === 's3' && e.op !== 'put-conflict')
+        .map((e) => `${String(e.op)} ${String(e.key)}`)
+        .filter((entry) => !(options.dropS3 ?? []).some((pattern) => pattern.test(entry)))
+    ),
+  ].sort();
+  return normalize({ telegram, claude, lambda, other, s3, s3Written }, world.root) as GoldenRecord;
 }
 
 /** Placeholders for what differs from run to run (times, ids, paths, durations). */
 export function normalize(value: unknown, root: string): unknown {
-  const text = JSON.stringify(value)
+  const text = JSON.stringify(normalizeEpochNumbers(value))
     .split(root)
     .join('<root>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, '<time>')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}%3A\d{2}%3A\d{2}(\.\d+)?Z/g, '<time>')
+    .replace(
+      /(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{1,2} [A-Z][a-z]+ \d{4}/g,
+      '<date>'
+    )
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
-    .replace(/(?<![\w.])1[6-9]\d{8}(\d{3})?(?![\w.])/g, '<epoch>')
+    // Scheduled task ids (scheduled-tasks.mjs newId: the creation time and a random number)
+    .replace(/(?<!\d)\d{8}T\d{6}-\d{1,6}(?!\d)/g, '<task-id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(-\d{2})?/g, '<stamp>')
+    .replace(/(?<!\d)1[6-9]\d{8}(\d{3})?(?!\d)/g, '<epoch>')
     .replace(/(?<![\p{L}\d])\d+(\.\d+)?\s?(ms|s|с|сек|хв|min|год|h)(?![\p{L}\d])/gu, '<dur>')
-    .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, '<hh:mm>');
+    .replace(/(?<!\d)\d{1,2}:\d{2}(:\d{2})?(?!\d)/g, '<hh:mm>')
+    .replace(/(?<!\d)\d{2}\.\d{2}(\.\d{4})?(?!\d)/g, '<dd.mm>')
+    .replace(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g, '<date>');
   return normalizeCallbackIds(JSON.parse(text));
+}
+
+/** Epoch-like numbers (seconds or milliseconds of 2020-2033) as a placeholder. */
+const EPOCH_SECONDS = { MIN: 1_577_836_800, MAX: 2_000_000_000 } as const;
+const MS_PER_SECOND = 1000;
+
+function normalizeEpochNumbers(value: unknown): unknown {
+  if (typeof value === 'number') {
+    const seconds = value > EPOCH_SECONDS.MAX ? value / MS_PER_SECOND : value;
+    return Number.isInteger(value) && seconds >= EPOCH_SECONDS.MIN && seconds <= EPOCH_SECONDS.MAX
+      ? '<epoch>'
+      : value;
+  }
+  if (Array.isArray(value)) return value.map(normalizeEpochNumbers);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, normalizeEpochNumbers(item)])
+    );
+  }
+  return value;
 }
 
 /**

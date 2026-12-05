@@ -1,0 +1,189 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model &lt;назва&gt;</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["Haiku", "f|model:0:f"]],
+        [["✓ Sonnet", "f|model:1:f"]],
+        [["Opus", "f|model:2:f"]],
+        [["Fable", "f|model:3:f"]],
+        [["🛠 Показати для: Робочий воркер", "f|model:show:w"]]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "⚡ Effort (Лямбда (швидка смуга)): <b>low</b> · модель sonnet\n<i>Або текстом: /effort low | medium | high | xhigh | max | default</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["✓ low", "f|effort:low:f"],
+          ["medium", "f|effort:medium:f"],
+          ["high", "f|effort:high:f"],
+          ["xhigh", "f|effort:xhigh:f"],
+          ["max", "f|effort:max:f"]
+        ],
+        [["за замовчуванням моделі", "f|effort:default:f"]],
+        [["🛠 Показати для: Робочий воркер", "f|effort:show:w"]]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "⚡ Лямбда: завжди лише читає (режимів не має).\n🛠 Режим робочого воркера:\n\nРежим: 🚀 <b>bypass</b>\n\n🚀 <b>bypass</b>: без перевірок, дозволено все\n🤖 <b>auto</b>: класифікатор: безпечне сам, ризиковане питає\n✋ <b>manual</b>: кожна дія зі змінами на підтвердження\n📋 <b>plan</b>: тільки читаю й аналізую, в кінці план\n\n<i>Або текстом: /mode bypass | auto | manual | plan</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["✓ 🚀 bypass (дефолт)", "f|mode:bypass"]],
+        [["🤖 auto", "f|mode:auto"]],
+        [["✋ manual", "f|mode:manual"]],
+        [["📋 plan", "f|mode:plan"]]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "🔊 Голосові відповіді: <b>auto</b> · модель <b>Chirp 3 HD</b> · голос <b>Aoede</b>\nGemini: Google ще не надіслав суму бюджету tts-voice-monthly\n\n<b>auto</b>: на твої голосові\n<b>on</b>: на кожну відповідь\n<b>off</b>: ніколи\n\n<i>Вибір моделі чи голосу надсилає зразок. «Порівняти моделі» — одне речення всіма моделями. Або текстом: /voice auto | on | off | samples | compare | &lt;імʼя&gt;</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["✓ auto", "f|voice:mode:auto"],
+          ["on", "f|voice:mode:on"],
+          ["off", "f|voice:mode:off"]
+        ],
+        [
+          ["✓ Chirp 3 HD", "f|voice:model:<id>"],
+          ["Gemini 2.5 Flash", "f|voice:model:flash"]
+        ],
+        [
+          ["Gemini 2.5 Pro", "f|voice:model:pro"],
+          ["Gemini 3.1 Flash (preview)", "f|voice:model:<id>"]
+        ],
+        [
+          ["✓ Aoede", "f|voice:name:Aoede"],
+          ["Kore", "f|voice:name:Kore"],
+          ["Leda", "f|voice:name:Leda"]
+        ],
+        [
+          ["Zephyr", "f|voice:name:Zephyr"],
+          ["Despina", "f|voice:name:Despina"],
+          ["Sulafat", "f|voice:name:Sulafat"]
+        ],
+        [
+          ["🔈 Зразки голосів", "f|voice:samples"],
+          ["🎧 Порівняти моделі", "f|voice:compare"]
+        ]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏰ Запланованих задач немає. Напиши, наприклад: «о <hh:mm> перевір CI» або «щопонеділка о 9 підсумуй PR».",
+      "parse_mode": "HTML",
+      "buttons": []
+    },
+    {
+      "method": "sendMessage",
+      "text": "📋 Збережених планів немає (вони зʼявляються в режимі plan: /mode plan)"
+    },
+    {
+      "method": "sendMessage",
+      "text": "📊 <dur> ? · тиждень ?\n🛠 Робочий воркер: ctx ?\n⚡ Лямбда: ctx ?"
+    },
+    {
+      "method": "sendMessage",
+      "text": "🧵 Робочий воркер спить, фонових задач немає"
+    },
+    {
+      "method": "sendMessage",
+      "text": "🤖 Робочий воркер спить: субагентів немає"
+    },
+    {
+      "method": "editMessageText",
+      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>haiku</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model &lt;назва&gt;</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["✓ Haiku", "f|model:0:f"]],
+        [["Sonnet", "f|model:1:f"]],
+        [["Opus", "f|model:2:f"]],
+        [["Fable", "f|model:3:f"]],
+        [["🛠 Показати для: Робочий воркер", "f|model:show:w"]]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "💤🚀 opus · ⚡haiku · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: haiku · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/status\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/model\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/effort\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/mode\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/voice\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/scheduled\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/plans\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/context\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/background\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/agents\"}\n",
+    "state/settings.json": {
+      "fastLane": {
+        "model": "haiku"
+      }
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "haiku",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put state/chat-log.jsonl",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 11,
+      "wake": true
+    }
+  ]
+}

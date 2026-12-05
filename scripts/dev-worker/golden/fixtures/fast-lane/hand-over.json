@@ -1,0 +1,173 @@
+{
+  "telegram": [
+    {
+      "method": "getFile"
+    },
+    {
+      "method": "sendMessage",
+      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "editMessageText",
+      "text": "⏳🚀 opus · ⚡sonnet ctx 13% · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low · ctx 13%\n🗜 Автокомпакт: воркер 1M · лямбда авто (1M)\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "sonnet",
+        "effort": "low",
+        "permissionMode": "default",
+        "tools": ["AskUserQuestion"],
+        "allowedTools": [
+          "mcp__fast_lane__chat_log",
+          "mcp__fast_lane__progress",
+          "mcp__fast_lane__memory_index",
+          "mcp__fast_lane__memory_read",
+          "mcp__fast_lane__memory_write",
+          "mcp__fast_lane__plan_write",
+          "mcp__fast_lane__plans_list",
+          "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__pull_requests",
+          "mcp__fast_lane__pull_request",
+          "mcp__fast_lane__workflow_runs",
+          "mcp__fast_lane__read_file",
+          "mcp__fast_lane__search_code",
+          "mcp__fast_lane__schedule_add",
+          "mcp__fast_lane__schedule_list",
+          "mcp__fast_lane__schedule_cancel",
+          "mcp__fast_lane__schedule_update",
+          "mcp__fast_lane__schedule_skip",
+          "mcp__fast_lane__schedule_unskip",
+          "mcp__fast_lane__schedule_pause",
+          "mcp__fast_lane__schedule_resume",
+          "mcp__fast_lane__view_attachment",
+          "mcp__fast_lane__stop_worker",
+          "mcp__fast_lane__hand_over",
+          "mcp__fast_lane__log_groups",
+          "mcp__fast_lane__logs",
+          "mcp__fast_lane__run_logs",
+          "mcp__fast_lane__oncall_reports",
+          "mcp__fast_lane__web"
+        ],
+        "mcpServers": ["fast_lane"],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nвиправ цей тест\n\n[The owner attached an image: <root>/fast-lane-home/inbox/<epoch>-<epoch>. Open it with the view_attachment tool.]"
+    },
+    {
+      "kind": "claude-mcp",
+      "tool": "hand_over",
+      "result": "Handed over: dev-bot puts the task into the worker queue and starts the worker (or it is already running)."
+    }
+  ],
+  "lambda": [
+    {
+      "kind": "lambda",
+      "function": "example-project-prod-dev-bot",
+      "invocationType": "Event",
+      "payload": {
+        "action": "hand_over",
+        "key": "fast-lane/handover/<uuid>.json"
+      }
+    }
+  ],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "telegram-file",
+      "path": "files/photo-1"
+    },
+    {
+      "kind": "github",
+      "method": "GET",
+      "path": "/repos/example-owner/example-project/actions/workflows/e2e-manual.yml/runs?status=completed&per_page=10&created=%3E%3D<time>"
+    }
+  ],
+  "s3": {
+    "fast-lane/handover/<uuid>.json": {
+      "reason": "Fix the failing test the owner showed in the screenshot.",
+      "since": "<epoch>",
+      "message": {
+        "text": "Task: Fix the failing test the owner showed in the screenshot.",
+        "attachments": [
+          {
+            "kind": "photo",
+            "file_id": "photo-1",
+            "mime_type": "image/jpeg"
+          }
+        ],
+        "date": "<epoch>",
+        "message_id": null,
+        "handover": true
+      }
+    },
+    "fast-lane/oncall-handled.json": {
+      "handled": []
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"виправ цей тест\\n\\n[The owner attached an image: <root>/fast-lane-home/inbox/<epoch>-<epoch>. Open it with the view_attachment tool.]\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: Fix the failing test the owner showed in the screenshot.\"}\n",
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": 12.5,
+        "autoCompactWindow": null,
+        "ctxWindow": 1000000,
+        "ctxWindowSource": "flag",
+        "ctxThreshold": 900000,
+        "lastAnswerAt": null,
+        "handoverAt": "<time>",
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/handover/<uuid>.json",
+    "put fast-lane/oncall-handled.json",
+    "put state/chat-log.jsonl",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 1,
+      "wake": true
+    }
+  ]
+}

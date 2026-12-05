@@ -152,5 +152,15 @@
     "transcripts/-home-worker-example-project/golden-old-session.jsonl": {
       "type": "user"
     }
-  }
+  },
+  "s3Written": [
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
 }

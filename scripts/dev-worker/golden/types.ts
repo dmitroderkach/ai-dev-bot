@@ -33,4 +33,6 @@ export interface GoldenRecord {
   lambda: Record<string, unknown>[];
   other: Record<string, unknown>[];
   s3: Record<string, unknown>;
+  /** "put <key>" / "delete <key>" of every object written or deleted during the run, sorted. */
+  s3Written: string[];
 }

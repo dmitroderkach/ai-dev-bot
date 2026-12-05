@@ -163,5 +163,14 @@
       "waitingSince": "<time>"
     },
     "state/workspace.tar.gz": ""
-  }
+  },
+  "s3Written": [
+    "put state/activity.json",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
 }
