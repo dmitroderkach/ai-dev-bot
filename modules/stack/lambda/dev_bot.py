@@ -2,9 +2,10 @@
 
 Two entry points:
 - Telegram webhook (Lambda Function URL): /up starts the dev-worker ECS task, /down stops it, any other message
-  (text, photo, voice, audio, file with its caption) goes to the worker's SQS FIFO queue and starts the worker when
-  it is not running. While a stopped worker is still saving its session, the start is deferred to its STOPPED event
-  (marker state/pending-start.json in the state bucket). Only requests with the webhook secret token from the owner's chat are served.
+  (text, photo, voice, audio, file with its caption; a checklist, poll, location, venue, contact or dice as text, see
+  text_of) goes to the worker's SQS FIFO queue and starts the worker when it is not running. While a stopped worker is
+  still saving its session, the start is deferred to its STOPPED event (marker state/pending-start.json in the state
+  bucket). Only requests with the webhook secret token from the owner's chat are served.
   A button pressed under a worker message (callback_query: questions, plan approval, permission prompts, /mode) is
   acknowledged and queued for the running worker; with no worker running it only gets a notice.
 - EventBridge schedule (every minute): scheduled tasks of the owner that are due (state/scheduled/, written by the
@@ -21,7 +22,7 @@ Candidate mode (candidate.tf, docs/DEV_WORKER.md "Candidate test"): ✅ under a 
 which copies the approved digests into the protected candidate repository, moves the candidate fast lane and writes the
 record into the ops bucket (gate/candidate.json); while it is on, worker starts use the candidate task definition (its
 protected tag checked against the record first) and the fast lane's messages go to the candidate function. Off on /down
-or an hour without a worker.
+once a candidate worker has started (a /down before that keeps it), or an hour without a worker.
 
 - SNS (alarms.tf): a CloudWatch alarm of the project changed its state; one plain-words line goes to the chat, checked
   against the alarm itself (anyone can invoke this function directly, so the event's own text is never shown).
@@ -331,9 +332,16 @@ def candidate_image_digest():
 def candidate_reply(record):
     """What the owner reads under ✅ of a test request (image-candidate reports the result itself)."""
     running = any(t["lastStatus"] in ("RUNNING", "PROVISIONING", "PENDING") for t in worker_tasks())
+    # A worker already running stays on :latest; the next start is the candidate one (a /down before any candidate
+    # worker ran keeps candidate mode, see down)
     return (
         f"▶️ Копіюю кандидат {record.get('tag')} у захищений репозиторій і вмикаю тестовий режим… Результат прийде сюди"
-        + (" (робочий воркер зараз працює з :latest: потім /down і /up)." if running else ".")
+        + (
+            ". Робочий воркер зараз працює з :latest: з кандидата підніметься наступний старт "
+            "(щоб одразу: /down, потім /up)."
+            if running
+            else "."
+        )
     )
 
 
@@ -396,16 +404,66 @@ def start_worker(up_at):
         failures = response.get("failures") or []
         if failures or not response.get("tasks"):
             reason = "; ".join(f"{f.get('reason')} {f.get('detail') or ''}".strip() for f in failures)
-            say(f"🔴 Не вдалося підняти робочий воркер: {reason or 'ECS не створив таск'}")
+            print(f"worker start failed: {reason or 'no task and no failure'}: {json.dumps(failures, default=str)}")
+            say(f"🔴 Не вдалося підняти робочий воркер: {ecs_reason(reason)}")
             return False
-        mark_starting()
-        if record:
-            say(f"🧪 Робочий воркер піднімається з кандидата {record.get('tag')}")
-        return True
     except Exception as error:
         print(f"worker start failed: {error!r}")
         say(f"🔴 Не вдалося підняти робочий воркер: {owner_reason(error)}")
         return False
+    mark_starting()
+    if record:
+        candidate_started(record)
+        say(f"🧪 Робочий воркер піднімається з кандидата {record.get('tag')}")
+    return True
+
+
+def candidate_started(record):
+    """The first candidate worker of this candidate mode started: from now on /down ends the mode (before that a /down
+    only stops a worker still on :latest). Best effort: without the mark the minute tick still ends it."""
+    if record.get("started"):
+        return
+    try:
+        write_candidate({**record, "started": int(time.time())})
+    except Exception as error:
+        print(f"candidate started mark: {error!r}")
+
+
+# What ECS says about a failed start or an unexpected stop (RunTask failures, stoppedReason, stopCode, a container's
+# reason), in plain words for the chat; the first match wins, the raw text goes to the log
+ECS_REASONS = [
+    (
+        re.compile(r"RESOURCE:|capacity is unavailable|insufficient capacity|no container instances", re.I),
+        "в AWS зараз немає вільних потужностей, спробуй трохи пізніше",
+    ),
+    (re.compile(r"\bspot\b|SpotInterruption|TerminationNotice", re.I), "AWS забрав потужність, на якій працював воркер"),
+    (re.compile(r"pull secrets|secretsmanager|ssm parameter", re.I), "воркер не зміг прочитати свої секрети"),
+    (
+        re.compile(r"CannotPullContainer|pull image|pull registry auth|ImagePull|manifest unknown", re.I),
+        "не вдалося завантажити образ воркера",
+    ),
+    (re.compile(r"OutOfMemory|out of memory|\bOOM|memory usage", re.I), "воркеру забракло пам'яті"),
+    (
+        re.compile(r"network interface|(?-i:\bENI\b)|ResourceInitializationError", re.I),
+        "AWS не зміг підготувати таск до старту",
+    ),
+    (re.compile(r"/down from Telegram", re.I), "після /down воркер не встиг завершитися сам і був зупинений"),
+    (re.compile(r"stopped by user|UserInitiated", re.I), "таск зупинили вручну поза ботом"),
+    (
+        re.compile(r"scaling activity|deployment|ServiceSchedulerInitiated|scheduler", re.I),
+        "таск зупинив планувальник ECS",
+    ),
+    (re.compile(r"maintenance|retire", re.I), "AWS зупинив таск на технічне обслуговування"),
+    (re.compile(r"CannotStartContainer|TaskFailedToStart|failed to start", re.I), "таск не зміг стартувати"),
+    (re.compile(r"Essential container .*exited|EssentialContainerExited", re.I), "процес воркера завершився з помилкою"),
+]
+
+
+def ecs_reason(text):
+    """A plain-words reason for an ECS failure text (owner_reason when no ECS pattern matches); never the raw text."""
+    text = str(text or "")
+    found = next((reason for pattern, reason in ECS_REASONS if pattern.search(text)), None)
+    return f"{found} (деталі в логах)" if found else owner_reason(text)
 
 
 def update_progress_worker(state, *, unless_fresh_running=False, only_if=None):
@@ -515,8 +573,11 @@ def down():
             # SIGTERM: the worker saves the session to S3, reports and exits (stopTimeout 120 s)
             ecs.stop_task(cluster=CLUSTER_ARN, task=task["arn"], reason="/down from Telegram")
     record = candidate()
-    if record:
+    if record and record.get("started"):
         candidate_off(f"🧪 Тестовий режим вимкнено: наступний /up знову з :latest (кандидат {record.get('tag')})")
+    elif record:
+        # No candidate worker ran yet (✅ while a worker ran with :latest, then /down to switch): the mode stays
+        say(f"🧪 Тестовий режим лишається: наступний /up — з кандидата {record.get('tag')}")
 
 
 def attachments_of(message):
@@ -541,13 +602,62 @@ def attachments_of(message):
     return found
 
 
+def checklist_text(checklist):
+    """📋 title, then one "- [x] / - [ ] task" line per task (Bot API 9.1: a task is done when it has a completion)."""
+    lines = [f"📋 Checklist: {checklist.get('title') or ''}".rstrip()]
+    for task in checklist.get("tasks") or []:
+        if isinstance(task, dict):
+            done = bool(task.get("completion_date") or task.get("completed_by_user") or task.get("completed_by_chat"))
+            lines.append(f"- [{'x' if done else ' '}] {task.get('text') or ''}".rstrip())
+    return "\n".join(lines)
+
+
+def poll_text(poll):
+    kind = "Quiz" if poll.get("type") == "quiz" else "Poll"
+    options = [f"- {o.get('text') or ''}" for o in poll.get("options") or [] if isinstance(o, dict)]
+    return "\n".join([f"📊 {kind}: {poll.get('question') or ''}", *options])
+
+
+def place_text(message):
+    venue, location = message.get("venue"), message.get("location")
+    if isinstance(venue, dict):
+        where = venue.get("location") or {}
+        name = ", ".join(filter(None, [venue.get("title"), venue.get("address")]))
+        return f"📍 Venue: {name} ({where.get('latitude')}, {where.get('longitude')})"
+    return f"📍 Location: {location.get('latitude')}, {location.get('longitude')}"
+
+
+def contact_text(contact):
+    name = " ".join(filter(None, [contact.get("first_name"), contact.get("last_name")]))
+    return f"👤 Contact: {', '.join(filter(None, [name, contact.get('phone_number')]))}"
+
+
+def text_of(message):
+    """The text of a message as the owner sees it: its text or caption, else a rendering of a message type without
+    text (a checklist, a poll, a location or venue, a contact, a dice roll); "" for anything else."""
+    text = message.get("text") or message.get("caption")
+    if text:
+        return text
+    if isinstance(message.get("checklist"), dict):
+        return checklist_text(message["checklist"])
+    if isinstance(message.get("poll"), dict):
+        return poll_text(message["poll"])
+    if isinstance(message.get("venue"), dict) or isinstance(message.get("location"), dict):
+        return place_text(message)
+    if isinstance(message.get("contact"), dict):
+        return contact_text(message["contact"])
+    if isinstance(message.get("dice"), dict):
+        return f"🎲 Dice: {message['dice'].get('emoji') or '🎲'} {message['dice'].get('value')}"
+    return ""
+
+
 def context_of(message):
     """What the message answers or carries over: the replied-to message (and the quoted part) and a forward's origin."""
     context = {}
     reply = message.get("reply_to_message")
     if reply:
         context["reply_to"] = {
-            "text": (reply.get("text") or reply.get("caption") or "")[:REPLY_MAX_CHARS],
+            "text": text_of(reply)[:REPLY_MAX_CHARS],
             "from_bot": bool((reply.get("from") or {}).get("is_bot")),
             "date": reply.get("date", 0),
             "message_id": reply.get("message_id"),
@@ -864,12 +974,19 @@ def telegram_update(event):
     # Telegram's service messages (a message pinned or unpinned, the auto-delete timer changed, …) are no request
     if any(key in message for key in SERVICE_MESSAGE_KEYS):
         return {"statusCode": 200, "body": "service message"}
-    text = (message.get("text") or message.get("caption") or "").strip()
+    text = text_of(message).strip()
     attachments = attachments_of(message)
     if not text and not attachments:
-        say("Такий тип повідомлень не підтримую: текст, фото, голосові, аудіо або файли")
+        # Only the message's keys (no content): the next unknown type shows in the logs
+        print(f"unsupported message: keys {sorted(message.keys())}")
+        say(
+            "Такий тип повідомлень не підтримую: текст, фото, голосові, аудіо, файли, чеклісти, опитування, "
+            "локації або контакти"
+        )
         return {"statusCode": 200, "body": "ok"}
-    command = text.split()[0].split("@")[0].lower() if text and not attachments else ""
+    # A command only from the message's own text (never from a checklist title or a poll question)
+    own_text = (message.get("text") or "").strip()
+    command = own_text.split()[0].split("@")[0].lower() if own_text and not attachments else ""
     if command == "/up":
         up(message)
     elif command == "/down":
@@ -931,14 +1048,14 @@ def task_stopped(event):
 
 
 def report_unexpected_stop(detail, containers, exit_code):
-    reason = detail.get("stoppedReason") or detail.get("stopCode") or "невідома причина"
+    """One plain-words line for a stop the worker did not report itself; ECS's own text goes to the log only."""
     container_reason = next((c.get("reason") for c in containers if c.get("reason")), "")
-    parts = [reason]
-    if container_reason:
-        parts.append(container_reason)
-    if exit_code is not None:
-        parts.append(f"exit code {exit_code}")
-    say(f"🔴 Робочий воркер несподівано зупинився ({'; '.join(parts)}). Контекст останнього збереження: {last_save_time()}")
+    # The container's reason first: it is the more specific one (e.g. OutOfMemoryError under "Essential container …")
+    raw = "; ".join(filter(None, [container_reason, detail.get("stoppedReason"), detail.get("stopCode")]))
+    print(f"unexpected stop of {detail.get('taskArn')}: {raw or 'no reason'}; exit code {exit_code}")
+    reason = ecs_reason(raw) if raw else "причину ECS не назвав"
+    code = f" (код виходу {exit_code})" if exit_code is not None else ""
+    say(f"🔴 Робочий воркер несподівано зупинився{code}: {reason}. Контекст останнього збереження: {last_save_time()}")
 
 
 def read_json(key):

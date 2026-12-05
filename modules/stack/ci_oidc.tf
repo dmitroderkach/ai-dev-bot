@@ -1,7 +1,8 @@
 # AWS rights of the project's own workflows on GitHub-hosted runners (docs/ONCALL.md): the daily on-call, the weekly
 # Claude Code update and the publish request after a merge assume `<prefix>-ci-role` through GitHub OIDC. Only runs of
 # the project repository's main (push, schedule, workflow_dispatch) get it, never a pull request: a PR's workflow has the
-# subject repo:<owner>/<repo>:pull_request. The rights are the narrow ones these jobs need: the on-call secret (the
+# subject repo:<owner>/<repo>:pull_request (with the immutable subject, github_oidc_subject_prefix, the prefix is
+# repo:<owner>@<id>/<repo>@<id>). The rights are the narrow ones these jobs need: the on-call secret (the
 # Claude token and the chat), invoking the scheduler (an App token for the update PR) and dev-ops (it posts the owner's
 # ✅ requests), and writing the on-call agent's transcript into the state bucket.
 #
@@ -20,6 +21,13 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
+  # The subjects of main's runs the CI role trusts, exactly (StringEquals, never a wildcard: an owner-name prefix would
+  # match other accounts' repositories): the legacy repo:<owner>/<repo>, and the repository's immutable subject
+  # (repo:<owner>@<id>/<repo>@<id>) when its OIDC customization uses one (github_oidc_subject_prefix)
+  ci_oidc_subjects = distinct([
+    for prefix in compact(["repo:${var.github_owner}/${var.github_repo}", var.github_oidc_subject_prefix]) :
+    "${prefix}:ref:refs/heads/${var.oncall_branch}"
+  ])
   github_oidc_provider_arn = var.ci_oidc_enabled ? (
     var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
   ) : ""
@@ -40,7 +48,7 @@ resource "aws_iam_role" "ci" {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           # main only: push, schedule and workflow_dispatch runs of main share this subject; pull requests never do
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_owner}/${var.github_repo}:ref:refs/heads/${var.oncall_branch}"
+          "token.actions.githubusercontent.com:sub" = local.ci_oidc_subjects
         }
       }
     }]

@@ -27,7 +27,7 @@ The investigation may read data from untrusted sources, so a prompt injection th
 
 ## Rights
 
-The ci role (`<prefix>-ci-role`, permissions boundary of the project) is assumed through GitHub OIDC only by runs of the project repository's `var.oncall_branch` (push, schedule, workflow_dispatch: the token subject `repo:<owner>/<repo>:ref:refs/heads/main`), never by a pull request. It may read the on-call secret (Claude token, chat), invoke the scheduler and dev-ops Lambdas, and put objects under `oncall/` of the state bucket. Repository variables the workflows read: `AWS_CI_ROLE_ARN` (module output `ci_role_arn`), `AWS_REGION`, `ONCALL_SECRET_NAME`, `STATE_BUCKET` (module output `state_bucket`), `NAME_PREFIX` (module output `name_prefix`).
+The ci role (`<prefix>-ci-role`, permissions boundary of the project) is assumed through GitHub OIDC only by runs of the project repository's `var.oncall_branch` (push, schedule, workflow_dispatch: the token subject `repo:<owner>/<repo>:ref:refs/heads/main`, or `repo:<owner>@<id>/<repo>@<id>:ref:refs/heads/main` for a repository with GitHub's immutable subject: `github_oidc_subject_prefix`, docs/SETUP.md), never by a pull request. It may read the on-call secret (Claude token, chat), invoke the scheduler and dev-ops Lambdas, and put objects under `oncall/` of the state bucket. Repository variables the workflows read: `AWS_CI_ROLE_ARN` (module output `ci_role_arn`), `AWS_REGION`, `ONCALL_SECRET_NAME`, `STATE_BUCKET` (module output `state_bucket`), `NAME_PREFIX` (module output `name_prefix`).
 
 ## Claude Code updates (weekly)
 

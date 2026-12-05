@@ -7,6 +7,11 @@ locals {
   # only), google_tts_api_key, telegram_webhook_secret (scripts/dev-worker/setup-telegram.mjs)
   dev_worker_secret_name = var.dev_worker_secret_name != "" ? var.dev_worker_secret_name : "${var.project_name}-dev-worker"
   dev_worker_container   = "dev-worker"
+  # The task definitions' ARNs (family, no revision) built from names, never read from the resources: a worker change
+  # (any environment variable) replaces a task definition, and an ARN taken from it would make dev-bot's policy and
+  # environment "known after apply", so the plan would touch the gate and need the owner's local apply
+  dev_worker_task_family         = "${local.name_prefix}-dev-worker"
+  dev_worker_task_definition_arn = "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/${local.dev_worker_task_family}"
 }
 
 data "aws_secretsmanager_secret" "dev_worker" {
@@ -296,7 +301,7 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "dev_worker" {
-  family                   = "${local.name_prefix}-dev-worker"
+  family                   = local.dev_worker_task_family
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = tostring(var.dev_worker_cpu)
@@ -336,7 +341,8 @@ resource "aws_iam_role_policy" "dev_bot" {
         Effect = "Allow"
         Action = ["ecs:RunTask"]
         # The candidate one only in candidate mode, after the owner's ✅ (candidate.tf)
-        Resource = ["${aws_ecs_task_definition.dev_worker.arn_without_revision}:*", "${aws_ecs_task_definition.dev_worker_candidate.arn_without_revision}:*"]
+        # By name (locals): a replaced task definition leaves this policy unchanged
+        Resource = ["${local.dev_worker_task_definition_arn}:*", "${local.dev_worker_candidate_task_definition_arn}:*"]
       },
       {
         # propagateTags: tagging the task it starts (the account requires ecs:TagResource for tags on create)
@@ -520,7 +526,7 @@ resource "aws_lambda_function" "dev_bot" {
   environment {
     variables = {
       CLUSTER_ARN         = aws_ecs_cluster.dev_worker.arn
-      TASK_DEFINITION_ARN = aws_ecs_task_definition.dev_worker.arn_without_revision
+      TASK_DEFINITION_ARN = local.dev_worker_task_definition_arn
       CONTAINER_NAME      = local.dev_worker_container
       SUBNET_IDS          = join(",", local.worker_subnet_ids)
       SECURITY_GROUP_IDS  = join(",", local.worker_security_group_ids)
@@ -538,7 +544,8 @@ resource "aws_lambda_function" "dev_bot" {
       TELEGRAM_SETUP_PROJECT = local.telegram_setup_project
       GITHUB_GATE_PROJECT    = local.github_gate_project
       # Candidate mode (candidate.tf); names, not resources, where the candidate function's environment names dev-bot
-      CANDIDATE_TASK_DEFINITION_ARN = aws_ecs_task_definition.dev_worker_candidate.arn_without_revision
+      # and for the task definitions (replaced on every worker change: dev_worker_task_definition_arn)
+      CANDIDATE_TASK_DEFINITION_ARN = local.dev_worker_candidate_task_definition_arn
       CANDIDATE_FAST_LANE_FUNCTION  = local.candidate_fast_lane_function
       CANDIDATE_FAST_LANE_QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox.id
       CANDIDATE_REPO                = aws_ecr_repository.dev_worker_candidate.name

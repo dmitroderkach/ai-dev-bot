@@ -201,21 +201,84 @@ class DevBotCandidate(unittest.TestCase):
         self.clients["lambda"].update_function_code.assert_not_called()
         self.assertIsNone(self.state.candidate())
 
-    def test_the_owner_ok_while_a_regular_worker_runs_mentions_down_and_up(self):
+    def test_the_owner_ok_while_a_regular_worker_runs_says_the_next_start_is_the_candidate(self):
         request, query = self.gate_request()
         self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
         self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
         self.bot.gate(query, request["id"], "ok")
         replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
-        self.assertIn("/down", replies[-1])
+        self.assertIn("з кандидата підніметься наступний старт", replies[-1])
+        self.assertIn("/down, потім /up", replies[-1])
 
-    def test_down_ends_candidate_mode(self):
+    def test_the_owner_ok_without_a_worker_says_nothing_about_down(self):
+        request, query = self.gate_request()
+        self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.gate(query, request["id"], "ok")
+        replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
+        self.assertNotIn("/down", replies[-1])
+
+    def started_candidate(self):
         self.turn_on()
+        self.state.objects[RECORD] = json.dumps({**self.state.candidate(), "started": 1}).encode()
+        self.bot._candidate_cache.clear()
+
+    def test_down_ends_candidate_mode_once_a_candidate_worker_started(self):
+        self.started_candidate()
         self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
         self.bot.down()
         self.clients["ecs"].stop_task.assert_called_once()
         self.assertIsNone(self.state.candidate())
         self.assertEqual(self.bot.fast_lane_function(), "fast-lane")
+
+    def test_down_after_a_candidate_worker_stopped_on_its_own_ends_candidate_mode(self):
+        self.started_candidate()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.down()
+        self.assertIsNone(self.state.candidate())
+
+    def test_ok_then_down_then_up_keeps_candidate_mode_and_starts_the_candidate(self):
+        # ✅ while a :latest worker runs, then /down (no candidate worker ran yet): candidate mode stays
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        self.bot.down()
+        self.clients["ecs"].stop_task.assert_called_once()
+        self.assertIsNotNone(self.state.candidate())
+        self.assertIn("лишається", self.bot.say.call_args.args[0])
+        # Then /up: the candidate task definition, and from now on /down ends the mode
+        self.bot._candidate_cache.clear()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.worker_stopping = mock.MagicMock(return_value=False)
+        self.bot.mark_starting = mock.MagicMock()
+        self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": DIGEST}]}
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t2"}], "failures": []}
+        self.bot.up({"date": 100})
+        self.assertEqual(self.clients["ecs"].run_task.call_args.kwargs["taskDefinition"], "candidate-td")
+        self.assertTrue(self.state.candidate()["started"])
+        self.bot._candidate_cache.clear()
+        self.bot.down()
+        self.assertIsNone(self.state.candidate())
+
+    def test_down_without_any_worker_before_a_candidate_start_keeps_candidate_mode(self):
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.down()
+        self.assertIsNotNone(self.state.candidate())
+        self.clients["ecs"].stop_task.assert_not_called()
+
+    def test_a_failed_candidate_start_does_not_mark_it_started(self):
+        self.turn_on()
+        self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": DIGEST}]}
+        self.clients["ecs"].run_task.return_value = {"tasks": [], "failures": [{"reason": "RESOURCE:MEMORY"}]}
+        with mock.patch("builtins.print"):
+            self.assertFalse(self.bot.start_worker(100))
+        self.assertNotIn("started", self.state.candidate())
+
+    def test_a_regular_start_writes_no_candidate_record(self):
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t"}], "failures": []}
+        self.bot.mark_starting = mock.MagicMock()
+        self.assertTrue(self.bot.start_worker(100))
+        self.assertIsNone(self.state.candidate())
 
     def test_the_tick_ends_candidate_mode_an_hour_after_the_last_worker(self):
         self.turn_on(until_offset=-1)

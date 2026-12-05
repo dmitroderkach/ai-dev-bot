@@ -162,6 +162,114 @@ class ErrorLines(unittest.TestCase):
         self.assertIn(("ops", f"gate/{request['id']}.decision.json"), self.state.objects)
 
 
+class EcsLines(unittest.TestCase):
+    """ECS's own text of a failed start (RunTask failures) or an unexpected stop (stoppedReason, stopCode, a container's
+    reason) is never said: a plain-words reason, the raw text in the log."""
+
+    def setUp(self):
+        self.bot, self.clients = load("dev_bot", BOT_ENV)
+        self.bot.say = mock.MagicMock(name="say")
+        self.bot.config = mock.MagicMock(return_value={"chat_id": "1", "webhook_secret": "s"})
+        self.state = StateBucket(self.clients["s3"])
+        self.bot._candidate_cache.clear()
+
+    def test_run_task_failures(self):
+        cases = {
+            "RESOURCE:MEMORY": "немає вільних потужностей",
+            "RESOURCE:CPU": "немає вільних потужностей",
+            "Capacity is unavailable at this time. Please try again later": "немає вільних потужностей",
+            "MISSING": "внутрішня помилка (деталі в логах)",
+        }
+        for reason, plain in cases.items():
+            with self.subTest(reason):
+                self.clients["ecs"].run_task.return_value = {
+                    "tasks": [],
+                    "failures": [{"arn": "arn:aws:ecs:eu-central-1:1:container-instance/x", "reason": reason}],
+                }
+                with mock.patch("builtins.print") as printed:
+                    self.assertFalse(self.bot.start_worker(100))
+                said = self.bot.say.call_args.args[0]
+                self.assertTrue(said.startswith("🔴 Не вдалося підняти робочий воркер: "), said)
+                self.assertIn(plain, said)
+                self.assertNotIn(reason, said)
+                self.assertNotIn("arn:", said)
+                self.assertTrue(any(reason in str(call.args[0]) for call in printed.call_args_list))
+
+    def test_no_task_and_no_failure(self):
+        self.clients["ecs"].run_task.return_value = {"tasks": [], "failures": []}
+        with mock.patch("builtins.print"):
+            self.assertFalse(self.bot.start_worker(100))
+        self.assertEqual(
+            self.bot.say.call_args.args[0], "🔴 Не вдалося підняти робочий воркер: внутрішня помилка (деталі в логах)"
+        )
+
+    def stopped(self, exit_code=1, **detail):
+        container = {"name": "dev-worker", "exitCode": exit_code}
+        if "container_reason" in detail:
+            container["reason"] = detail.pop("container_reason")
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.mark_stopped = mock.MagicMock()
+        self.bot.start_pending = mock.MagicMock()
+        self.bot.last_save_time = mock.MagicMock(return_value="2026-12-05 20:00 UTC")
+        with mock.patch("builtins.print") as printed:
+            self.bot.task_stopped({"detail": {"lastStatus": "STOPPED", "containers": [container], **detail}})
+        return self.bot.say.call_args.args[0], " ".join(str(call.args[0]) for call in printed.call_args_list)
+
+    def test_unexpected_stops(self):
+        cases = [
+            ({"stoppedReason": "Essential container in task exited", "stopCode": "EssentialContainerExited"}, "з помилкою"),
+            (
+                {
+                    "stoppedReason": "Essential container in task exited",
+                    "container_reason": "OutOfMemoryError: Container killed due to memory usage",
+                },
+                "забракло пам'яті",
+            ),
+            (
+                {
+                    "stoppedReason": "CannotPullContainerError: pull image manifest has been retried 5 time(s): "
+                    "failed to resolve ref 123.dkr.ecr.eu-central-1.amazonaws.com/p-prod-dev-worker:latest: not found",
+                    "stopCode": "TaskFailedToStart",
+                },
+                "образ воркера",
+            ),
+            (
+                {
+                    "stoppedReason": "ResourceInitializationError: unable to pull secrets or registry auth: "
+                    "execution resource retrieval failed",
+                    "stopCode": "TaskFailedToStart",
+                },
+                "секрети",
+            ),
+            ({"stoppedReason": "Task stopped by user", "stopCode": "UserInitiated"}, "вручну"),
+            ({"stoppedReason": "/down from Telegram", "stopCode": "UserInitiated"}, "після /down"),
+            ({"stoppedReason": "Your Spot Task was interrupted.", "stopCode": "SpotInterruption"}, "забрав"),
+            (
+                {"stoppedReason": "Scaling activity initiated by (deployment ecs-svc/123)"},
+                "планувальник ECS",
+            ),
+            ({"stoppedReason": "Task is being retired: maintenance"}, "обслуговування"),
+            ({"stoppedReason": "[ede_diagnostic] something new"}, "внутрішня помилка (деталі в логах)"),
+            ({}, "причину ECS не назвав"),
+        ]
+        for detail, plain in cases:
+            raw = detail.get("container_reason") or detail.get("stoppedReason") or ""
+            with self.subTest(raw or "no reason"):
+                said, logged = self.stopped(exit_code=137, **dict(detail))
+                self.assertTrue(said.startswith("🔴 Робочий воркер несподівано зупинився (код виходу 137): "), said)
+                self.assertIn(plain, said)
+                self.assertIn("2026-12-05 20:00 UTC", said)
+                if raw:
+                    self.assertNotIn(raw, said)
+                    self.assertIn(raw, logged)
+                for fragment in ("Error", "arn:", "ede_diagnostic", "dkr.ecr"):
+                    self.assertNotIn(fragment, said)
+
+    def test_a_reported_exit_is_not_an_unexpected_stop(self):
+        said, _ = self.stopped(exit_code=10, stoppedReason="Essential container in task exited")
+        self.assertEqual(said, "😴 Робочий воркер зупинено")
+
+
 class GateDecisionOnce(unittest.TestCase):
     """A second press finds the decision written (If-None-Match: * fails with 412): nothing starts."""
 

@@ -374,3 +374,15 @@ variable "alarms_enabled" {
   type        = bool
   default     = true
 }
+
+variable "github_oidc_subject_prefix" {
+  description = "The repository's GitHub OIDC subject prefix when its OIDC customization uses the immutable subject (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`, field sub_claim_prefix, e.g. `repo:<owner>@<owner id>/<repo>@<repo id>`). The CI role trusts exactly this prefix and the legacy `repo:<owner>/<repo>` (each with `:ref:refs/heads/<oncall_branch>`). Empty: the legacy subject only. The CI role may invoke dev-ops: a change here is applied by the owner locally."
+  type        = string
+  default     = ""
+
+  validation {
+    # An exact subject, never a pattern: a wildcard would let other repositories' tokens assume the role
+    condition     = var.github_oidc_subject_prefix == "" || can(regex("^repo:[A-Za-z0-9._-]+(@[0-9]+)?/[A-Za-z0-9._-]+(@[0-9]+)?$", var.github_oidc_subject_prefix))
+    error_message = "github_oidc_subject_prefix is empty or the exact sub_claim_prefix (repo:<owner>[@<id>]/<repo>[@<id>]), without wildcards."
+  }
+}

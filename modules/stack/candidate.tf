@@ -7,7 +7,8 @@
 # fast lane to the approved Lambda digest and writes the candidate mode record into the ops bucket (gate/candidate.json,
 # next to the gate records: no role outside the gate can write there). While it is on, dev-bot starts the candidate task
 # definition (after checking `candidate` still has the recorded digest) and routes the fast lane to the candidate
-# function. Off on /down or an hour without a worker; :latest again after.
+# function. Off on /down once a candidate worker has started (a /down before that keeps it) or an hour without a worker;
+# :latest again after.
 #
 # Nothing in the candidates repository decides what runs: image-build runs branch code and may push any tag there, so
 # only digests the owner approved are copied, by the gate, into a repository image-build cannot push to.
@@ -17,7 +18,10 @@
 
 locals {
   candidate_fast_lane_function = "${local.name_prefix}-fast-lane-candidate"
-  image_candidate_project      = "${local.name_prefix}-image-candidate"
+  # dev-bot runs it by this ARN (family, no revision), built from the name: see dev_worker_task_definition_arn
+  dev_worker_candidate_task_family         = "${local.name_prefix}-dev-worker-candidate"
+  dev_worker_candidate_task_definition_arn = "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/${local.dev_worker_candidate_task_family}"
+  image_candidate_project                  = "${local.name_prefix}-image-candidate"
   # The candidate mode record in the ops bucket (written by image-candidate, extended and removed by dev-bot)
   candidate_record_key = "gate/candidate.json"
   # The protected repository's tags: only image-candidate moves them, to the digests the owner approved
@@ -75,7 +79,7 @@ resource "aws_ecr_repository_policy" "dev_worker_candidate_lambda" {
 
 # The worker's task definition with the approved candidate: same roles, network (dev-bot's RunTask), environment, logs
 resource "aws_ecs_task_definition" "dev_worker_candidate" {
-  family                   = "${local.name_prefix}-dev-worker-candidate"
+  family                   = local.dev_worker_candidate_task_family
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = tostring(var.dev_worker_cpu)
