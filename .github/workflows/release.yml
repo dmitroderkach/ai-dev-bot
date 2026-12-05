@@ -1,0 +1,47 @@
+name: Release
+
+# Publishes the GitHub Release of a template version (docs/TEMPLATE_UPDATES.md): the step that notifies the projects
+# subscribed to template updates. The tag vX.Y.Z comes only from the gate (`dev-ops release`, the owner's ✅) or the
+# owner (the version tag ruleset); this job adds the release with the version's CHANGELOG section as its notes. A tag
+# whose release already exists (published by hand) is left alone.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Publish the release with its CHANGELOG section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release $TAG exists already: nothing to do"
+            exit 0
+          fi
+          version="${TAG#v}"
+          # The section `## [X.Y.Z] - date` up to the next `## [`
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for $version: not publishing an empty release" >&2
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md --latest

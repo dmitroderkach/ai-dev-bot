@@ -1,5 +1,6 @@
 # Scheduled workflows (docs/ONCALL.md): EventBridge Scheduler starts the daily on-call (oncall_workflow) and the weekly
-# Claude Code update (claude-code-update.yml) through workflow_dispatch with the automation GitHub App. GitHub's own
+# Claude Code update (claude-code-update.yml) through workflow_dispatch with the automation GitHub App; the same Lambda
+# opens the template update PR (docs/TEMPLATE_UPDATES.md). GitHub's own
 # `schedule` trigger started runs hours late and stopped for good once GitHub disabled the schedule of a public
 # repository after 60 days without activity.
 
@@ -22,8 +23,9 @@ resource "aws_lambda_function" "oncall_schedule" {
   handler          = "oncall_schedule.schedule_handler"
   filename         = data.archive_file.oncall_schedule.output_path
   source_code_hash = data.archive_file.oncall_schedule.output_base64sha256
-  timeout          = 30
-  layers           = [aws_lambda_layer_version.lambda_deps.arn]
+  # The template update makes a dozen GitHub calls
+  timeout = 60
+  layers  = [aws_lambda_layer_version.lambda_deps.arn]
 
   environment {
     variables = {
@@ -34,6 +36,8 @@ resource "aws_lambda_function" "oncall_schedule" {
       GITHUB_APP_PRIVATE_KEY_SECRET_ARN = data.aws_secretsmanager_secret.github_app_private_key.arn
       SCHEDULED_WORKFLOW                = var.oncall_workflow
       SCHEDULED_REF                     = var.oncall_branch
+      TEMPLATE_REPOSITORY               = var.template_repository
+      TEMPLATE_UPDATE_FILES             = join(",", length(var.template_update_files) > 0 ? var.template_update_files : [var.template_source_file])
     }
   }
 }
@@ -66,7 +70,8 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Resource = "*"
       },
       {
-        # The automation App key: an installation token with Actions: write starts the workflow
+        # The automation App key: an installation token with Actions: write starts the workflow; Contents and Pull
+        # requests: write open the template update PR
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
         Resource = data.aws_secretsmanager_secret.github_app_private_key.arn
@@ -127,8 +132,8 @@ resource "aws_scheduler_schedule" "oncall" {
   }
 }
 
-# Template updates (docs/TEMPLATE_UPDATES.md): the same Lambda dispatches the project's template-update workflow, which
-# opens a PR when the template published a newer release. Opt-in per project (template_update_enabled).
+# Template updates (docs/TEMPLATE_UPDATES.md): the same Lambda checks the template's published releases and opens or
+# updates one PR moving the project's template pins. Opt-in per project (template_update_enabled).
 resource "aws_scheduler_schedule" "template_update" {
   count = var.template_update_enabled ? 1 : 0
   name  = "${local.name_prefix}-template-update"
@@ -143,11 +148,19 @@ resource "aws_scheduler_schedule" "template_update" {
   target {
     arn      = aws_lambda_function.oncall_schedule.arn
     role_arn = aws_iam_role.oncall_scheduler.arn
-    input    = jsonencode({ workflow = var.template_update_workflow })
+    input    = jsonencode({ action = "template_update" })
 
+    # Hourly: a failed check is simply retried by the next run
     retry_policy {
-      maximum_retry_attempts       = 3
+      maximum_retry_attempts       = 0
       maximum_event_age_in_seconds = 3600
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.template_repository != ""
+      error_message = "template_update_enabled needs template_repository (owner/name of the template)."
     }
   }
 }
