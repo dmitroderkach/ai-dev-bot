@@ -6,15 +6,17 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [1.0.0] - 2026-12-05
 
-The first major version: the dev worker and the fast lane rewritten in TypeScript with dependency injection and one client per external service, with the behaviour kept (proved by process-level integration tests recorded from the old code). No gate change.
+The first major version: the dev worker and the fast lane rewritten in TypeScript with dependency injection and one client per external service, with the behaviour kept (proved by process-level integration tests recorded from the old code); every script is TypeScript; the gate's Lambdas get shared clients, alarms reach the chat, and a template release is walked to the end from Telegram. **Gate: the owner applies locally.**
 
-### What a project on the module does
+### Upgrading to 1.0.0
 
-1. Move the module source to `?ref=v1.0.0` (with template updates on, the bump PR does it).
-2. `dev-ops publish dev-worker` → ✅: the worker image from the template at v1.0.0 (with `template_repository` set it is built from the template); image-publish then sends the plan request itself.
-3. `dev-ops plan` → ✅: the new metric filter `<prefix>-dev-worker-errors` is added (`error_metric_filter_enabled`, default true) and the fast lane moves to the new image.
+1. Move the module source to `?ref=v1.0.0` (with template updates on, the bump PR does it; from 1.0.0 on the scheduler also tells the chat and asks for each step).
+2. If the repository's GitHub OIDC subject is the immutable form (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub` shows `use_immutable_subject: true`), set `github_oidc_subject_prefix` to its `sub_claim_prefix` (docs/SETUP.md): without it every workflow that uses the CI role fails at AssumeRoleWithWebIdentity.
+3. **Local apply** from the project's root configuration (the gate changes: dev-bot, dev-ops, the gated apply's policies, the CI role trust): `git pull`, `terraform init`, `bash <module>/lambda/build-layer.sh`, `terraform plan -out tfplan`, `terraform apply tfplan`. It adds the error metric filter, the alarms and their topic, replaces the worker's task definitions (new environment), and updates dev-bot, dev-ops, the fast lane and the scheduler.
+4. `dev-ops publish dev-worker` → ✅: the worker image from the template at v1.0.0; image-publish then sends the plan request (a clean plan after the local apply, apart from the fast lane's new image).
+5. `dev-ops telegram` → ✅ once: the bot's command menu from the new setup CLI.
 
-Nothing else: no input removed or renamed, no resource replaced, the image keeps its entry points (`/entrypoint.sh`, the fast lane's `/opt/dev-worker/fast-lane.mjs`, `/usr/local/bin/{schedule,dev-ops,github-app-token,github-token,gh}`), state in the bucket keeps its format.
+New inputs, all with defaults: `alarms_enabled` (true), `error_metric_filter_enabled` (true), `github_oidc_subject_prefix` (empty: the legacy subject only), `template_update_prereleases` (false). No input removed or renamed; the image keeps its entry points (`/entrypoint.sh`, the fast lane's `/opt/dev-worker/fast-lane.mjs`, `/usr/local/bin/{schedule,dev-ops,github-app-token,github-token,gh}`); state in the bucket keeps its format (new records: `state/template-update.json`, the candidate record's `started`).
 
 ### Changed
 
@@ -25,10 +27,17 @@ Nothing else: no input removed or renamed, no resource replaced, the image keeps
 - README: for people new to the template (what it is, who it is for, what to use it for, how it works in short, getting started), with a short workflow diagram (`docs/images/workflow.png`) in place of the trust tiers diagram, which stays in the workflow overview and DEV_WORKER.md.
 - The workflows that use the CI role (`oncall.yml`, `dev-worker-publish.yml`) skip with a notice when the repository variable `AWS_CI_ROLE_ARN` is not set (a copy of the template without a stack) instead of failing.
 
+- **Every script is TypeScript**: the on-call (`oncall-s3-put`, `oncall-scrub-secrets`), the Claude Code update (`aws-invoke`, `claude-update-versions`, `claude-update-open-pr`), `sdk-smoke` and `setup-telegram` are bundled CLIs (`scripts/dev-worker/dist/cli/`) on the shared clients. Kept as `.mjs`: `build.mjs` (runs before anything is compiled), `fast-lane.mjs` (the Lambda's entry shim) and the integration test fakes Node loads into the lane process under test. Gate: the telegram-setup buildspec builds the CLI first.
+
 ### Added
 
 - Integration tests (`scripts/dev-worker/tests/`, `npm run test:integration`): each lane as a real process against fakes of Telegram, AWS, Google, GitHub and a scripted Claude; 23 scenarios recorded from the code before the refactor and replayed against it.
 - `error_metric_filter_enabled` (default true): a log metric filter that turns the ECS worker's failure lines into `DevWorker/Errors` (the fast lane's Lambda extracts the same metric by itself). Alarms on it need `cloudwatch:PutMetricAlarm` and SNS in the gated apply's policy: a gate change, in a later release.
+
+- **Alarms** (`alarms.tf`, `alarms_enabled`): the worker's and the fast lane's `DevWorker/Errors` (dimensions `Project` = the name prefix, `Process` = worker / fast-lane) and the Lambda errors of dev-bot, dev-ops and the fast lane, through an SNS topic to dev-bot, which says one plain-words line per state change after checking the alarm itself. The gated apply may manage the project's alarms and topics.
+- **Template updates walked to the end from Telegram**: the scheduler's `template_update` is a stepper (`state/template-update.json`): a new release opens / updates the PR and tells the chat (gate change, new image); green checks ask for the merge; once merged, a plan request (with the local-apply commands for a gate change); once applied, a publish request when image files changed; a closing message. It only sends dev-ops requests (the owner's ✅ as always), once per step, an expired one again at most daily. New scheduler rights: invoke dev-ops, read the on-call secret (the bot token), its state record, describe the worker image (a gated plan, not a gate address). docs/TEMPLATE_UPDATES.md.
+- **Pre-releases**: the template tags `vX.Y.Z-rc.N` on main (the tag ruleset leaves them to the worker); `release.yml` publishes them as GitHub pre-releases (refused when the commit is not on main); projects opt in with `template_update_prereleases`, which offers an rc only when the template's main contains it; the gate builds an rc pin only then.
+- `gate_common.py`: the gate Lambdas' shared Telegram client (timeout, bounded retry, typed error without the token), S3 state store and plain-words error causes; the dev-bot, dev-ops and scheduler zips carry it.
 
 ### Removed
 
@@ -41,6 +50,13 @@ Nothing else: no input removed or renamed, no resource replaced, the image keeps
 - A turn stopped with `/stop` ends with `⏹ Зупинено за …` on its progress line and nothing else. It ended as an error before (`⚠️ Завершено з помилкою` and the SDK's internal error text in the chat: `(error_during_execution)`, now `[ede_diagnostic] result_type=user …`), before the refactor too. The integration fake's interrupted turn carries that error, as Claude Code's does.
 - One chat line per hand-over: `/stop` and the worker's `/compact` sent from the fast lane showed the hand-over twice (the fast lane's "⏹ / 🗜 Передав робочому воркеру" and dev-bot's "🛠 Передано робочому воркеру"; "🗜 Піднімаю робочий воркер" with dev-bot's "🛠 Довга задача: піднімаю робочий воркер…"), as before the refactor. The fast lane no longer sends its own line; dev-bot's stays (a failed hand-over is still reported). The `/background` stop button keeps the fast lane's line: dev-bot says nothing for a control message.
 - On-call reports: both lanes looked for them in youtube-pip's `e2e-manual.yml` (hard-coded since the move), which a project on the template does not have; the lookup failed with 404, silently before and as a "degraded" chat line under the new failure policy. They now read `ONCALL_WORKFLOW`, which the module sets from `oncall_workflow` (empty when `oncall_enabled` is off: no lookups, and the fast lane's on-call tool says there is no on-call). The worker's task definition and the fast lane's environment get the variable (a gated plan, no local apply).
+
+- Candidate mode: `/down` ended it even before a candidate worker ran, so ✅ → `/down` → `/up` lost it; it now ends only after a candidate started, and the ✅ reply says what happens.
+- dev-bot's chat lines no longer carry raw errors or ECS reasons (plain words; the raw text in the log).
+- A Telegram checklist, poll, venue / location, contact or dice (and a reply to one) reaches the worker as text instead of "unsupported type"; commands are read only from a message's own text.
+- A change of the worker's environment no longer touches dev-bot (its task definition ARNs are built from names), so it stays a gated plan with ✅ Apply.
+- The CI role trusts GitHub's immutable OIDC subject too (`github_oidc_subject_prefix`, exact strings, no wildcards).
+- telegram-setup failed silently (`| tee` hid the exit code) and looked up the on-call secret under a wrong name without `PROJECT_NAME`; it now builds the CLI, gets the secret names and fails on a failed setup.
 
 ## [0.2.0] - 2026-12-05
 
