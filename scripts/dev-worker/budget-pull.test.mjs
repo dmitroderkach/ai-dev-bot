@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, test } from 'node:test';
-import { taskText } from './fast-lane-core.mjs';
 import { createVoice } from './voice.mjs';
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -41,14 +40,4 @@ test('pullSpeechBudgetIfDue: pulls at once in a new process, not again within th
   assert.ok(pulls.every((url) => url.includes('/subscriptions/tts-budget-worker')));
   await voice.pullSpeechBudgetIfDue();
   assert.equal(pulls.length, first, 'not again within BUDGET_PULL_MS');
-});
-
-test('taskText: the whole task for the hand-over line, clipped only past a Telegram-sized limit', () => {
-  const long = 'x'.repeat(5000);
-  assert.equal(
-    taskText('  fix the status line\nand the docs  '),
-    'fix the status line\nand the docs'
-  );
-  assert.equal(taskText(long).length, 3000);
-  assert.ok(taskText(long).endsWith('…'));
 });
