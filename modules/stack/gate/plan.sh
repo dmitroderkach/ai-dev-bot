@@ -28,7 +28,15 @@ terraform show -json tfplan > plan.json
 aws s3 cp --quiet plan.txt "s3://$OPS_BUCKET/tf-runs/$RUN_ID/plan.txt"
 if [ "$code" = 2 ]; then
   printf '{"sha": "%s", "run_id": "%s"}\n' "$SHA" "$RUN_ID" > gate-run.json
-  # With the fetched modules (their Lambda zips and the built layer): apply needs exactly these files
+  # With the fetched modules (their Lambda zips and the built layer): apply needs exactly these files. A module outside
+  # the root configuration (a local source such as ../modules/stack: the template's own stack) travels in .gate-module,
+  # which apply.sh puts back at MODULE_DIR
+  root="$(pwd -P)"
+  module="$(cd "$MODULE_DIR" && pwd -P)"
+  case "$module/" in
+    "$root/"*) ;;
+    *) cp -a "$module" .gate-module ;;
+  esac
   tar czf /tmp/bundle.tgz --exclude=./.terraform/providers -C "/tmp/repo/$TERRAFORM_DIR" .
   aws s3 cp --quiet /tmp/bundle.tgz "s3://$OPS_BUCKET/tf-runs/$RUN_ID/bundle.tgz"
 fi

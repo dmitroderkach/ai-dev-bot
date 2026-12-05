@@ -3,6 +3,12 @@
 # unpacked to /tmp/repo/$TERRAFORM_DIR by the buildspec) and reports the result to the owner's chat.
 set -euo pipefail
 cd "/tmp/repo/$TERRAFORM_DIR"
+# A module outside the root configuration came in .gate-module (plan.sh): back to MODULE_DIR, where the plan saw it
+if [ -d .gate-module ]; then
+  mkdir -p "$(dirname "$MODULE_DIR")"
+  rm -rf "$MODULE_DIR"
+  mv .gate-module "$MODULE_DIR"
+fi
 terraform init -input=false -no-color
 
 set +e
