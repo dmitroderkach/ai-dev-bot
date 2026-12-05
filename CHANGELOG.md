@@ -4,6 +4,10 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+### Changed
+
+- Docs: the trust tiers and Claude token diagrams show the template (the scheduler Lambda, the automation App and GitHub-hosted runners with OIDC instead of youtube-pip's runner App and Fargate runners; the release branch only with a release asset) and are re-rendered from their sources; the `dev-ops release` row is generic (the release asset and its branch are optional).
+
 ## [0.1.4] - 2026-12-05
 
 ### Changed

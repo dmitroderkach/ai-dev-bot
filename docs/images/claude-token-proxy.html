@@ -176,15 +176,18 @@
           </div>
         </div>
         <div class="panel">
-          <div class="ptitle">On-call job · Fargate runner</div>
+          <div class="ptitle">On-call job · GitHub-hosted runner</div>
           <div class="box secret">
             <h3>🔐 Secrets Manager</h3>
             <p><span class="k">project-oncall: claude_code_oauth_token</span></p>
           </div>
-          <div class="arrow">↓ real token (task start)</div>
+          <div class="arrow">↓ real token (job start)</div>
           <div class="box holder">
             <h3>⚙️ job steps · user runner</h3>
-            <p>Gets the real token from the task. run-agent.sh starts the proxy as this user.</p>
+            <p>
+              Reads the real token with the OIDC ci role (main only). run-agent.sh starts the proxy
+              as this user.
+            </p>
             <div class="box proxy" style="margin-top: 8px">
               <h3>🔁 token proxy · 127.0.0.1:&lt;random port&gt;</h3>
               <p>anthropic-proxy.mjs. A new random placeholder at every start.</p>
