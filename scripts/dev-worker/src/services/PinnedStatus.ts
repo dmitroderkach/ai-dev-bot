@@ -1,0 +1,111 @@
+import { inject, injectable } from '../di/decorators';
+import { TelegramClient } from '../clients/TelegramClient';
+import { BestEffort } from '../core/BestEffort';
+import type { Logger } from '../core/Logger';
+import { LoggerFactory } from '../core/LoggerFactory';
+import { OwnerTimeZone } from './OwnerTimeZone';
+
+/** Debounce of scheduled status updates. */
+const SCHEDULE_DELAY_MS = 3000;
+
+/** What the lane gives the pinned status: its text, and where the pinned message's id is kept. */
+export interface PinnedStatusSource {
+  body(options: { sleeping: boolean }): Promise<string>;
+  messageId(): number | null;
+  setMessageId(id: number | null): void;
+  /** Save the id at once (a new message was pinned). */
+  persist(): Promise<void>;
+  /** No more scheduled updates (the lane is stopping). */
+  stopping?(): boolean;
+}
+
+/**
+ * The pinned status of the chat (both lanes): a message pinned at the top of the chat with the session's settings and
+ * limits, edited in place (silently) when they change; a lost or unpinned one is replaced. Updates run one after
+ * another; a failed one is logged (the next update repairs it: best effort by nature).
+ */
+@injectable()
+export class PinnedStatus {
+  private readonly logger: Logger;
+  private source: PinnedStatusSource | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private lastBody: string | null = null;
+  private updating: Promise<void> = Promise.resolve();
+
+  constructor(
+    @inject(TelegramClient) private readonly telegram: TelegramClient,
+    @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('PinnedStatus');
+  }
+
+  /** The lane's source of the status (set once by the lane's root). */
+  public configure(source: PinnedStatusSource): void {
+    this.source = source;
+  }
+
+  public scheduleUpdate(): void {
+    if (this.timer || this.source?.stopping?.()) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.update();
+    }, SCHEDULE_DELAY_MS);
+    this.timer.unref?.();
+  }
+
+  /**
+   * Edit the pinned status (or send and pin a new one). `sleeping`: the lane is stopping; `fresh` (`/status`): a new
+   * message at the bottom of the chat, pinned instead of the old one.
+   */
+  public update({
+    sleeping = false,
+    fresh = false,
+  }: { sleeping?: boolean; fresh?: boolean } = {}): Promise<void> {
+    // Best effort by nature: a failed update is logged and counted, the next one repairs it
+    this.updating = this.updating.then(async () => {
+      await this.bestEffort.run(
+        { reason: 'pinned status', service: 'Telegram', operation: 'pinnedStatus' },
+        () => this.run(sleeping, fresh)
+      );
+    });
+    return this.updating;
+  }
+
+  /** Drop a scheduled update (the lane is stopping and updates the status itself). */
+  public cancelScheduled(): void {
+    if (this.timer) clearTimeout(this.timer);
+  }
+
+  private async run(sleeping: boolean, fresh: boolean): Promise<void> {
+    const source = this.source;
+    if (!source) return;
+    const body = await source.body({ sleeping });
+    const current = source.messageId();
+    if (fresh && current) {
+      await this.telegram.unpin(current);
+      source.setMessageId(null);
+    }
+    if (body === this.lastBody && source.messageId()) return;
+    const time = this.zone.time(new Date(), { hour: '2-digit', minute: '2-digit' });
+    const text = `${body}\n\nоновлено ${time}`;
+    const id = source.messageId();
+    if (id) {
+      try {
+        await this.telegram.edit(id, text);
+        this.lastBody = body;
+        return;
+      } catch (error) {
+        // A lost or unpinned message: a new one is sent and pinned instead
+        this.logger.info('status edit failed, sending a new one', { error });
+      }
+    }
+    const sent = await this.telegram.send(text, { silent: true });
+    if (!sent?.message_id) return;
+    await this.telegram.pin(sent.message_id);
+    this.lastBody = body;
+    source.setMessageId(sent.message_id);
+    await source.persist();
+  }
+}

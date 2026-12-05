@@ -40,6 +40,11 @@ export class StateStore {
     this.bucket = config.required('STATE_BUCKET');
   }
 
+  /** The bucket's name (an s3:// URI for a service that reads the object itself, e.g. AWS Transcribe). */
+  public get bucketName(): string {
+    return this.bucket;
+  }
+
   /** The object as text with its ETag, or null when it does not exist. */
   public async getObject(key: string): Promise<StateObject | null> {
     try {

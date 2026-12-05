@@ -3,11 +3,7 @@ import { StateStore } from '../clients/StateStore';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { StateConflictError } from '../errors/StateConflictError';
-import type {
-  ScheduledRecord,
-  SeriesChange,
-  SeriesChangeResult,
-} from '../types/scheduled';
+import type { ScheduledRecord, SeriesChange, SeriesChangeResult } from '../types/scheduled';
 import { isSeries, retimeForZone, SCHEDULED_PREFIX, scheduledKey } from '../utils/ScheduledTasks';
 
 /**
@@ -61,7 +57,8 @@ export class ScheduledTaskStore {
     }
     if (!isSeries(record)) return { error: `${id} is a one-off task, not a series` };
     const out = change(record);
-    if (!out || out.error) return { ...out, error: out?.error ?? 'nothing changed', before: record };
+    if (!out || out.error)
+      return { ...out, error: out?.error ?? 'nothing changed', before: record };
     if (out.delete) {
       await this.store.delete(key);
       return { ...out, deleted: true, before: record };
