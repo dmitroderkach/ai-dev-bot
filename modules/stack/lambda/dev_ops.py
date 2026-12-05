@@ -8,7 +8,7 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
 - {"action": "publish", "image": "runner" | "dev-worker"}: asks the owner (✅ / 🚫 under a message sent from here) to
   publish :latest built from the current main commit; dev-bot starts image-publish on ✅.
 - {"action": "telegram"}: asks the owner to set the bot up from the current main commit (webhook to dev-bot, the command
-  menu of scripts/dev-worker/setup-telegram.mjs, listed in the request); dev-bot starts telegram-setup on ✅.
+  menu of scripts/dev-worker/src/constants/botCommands.ts, listed in the request); dev-bot starts telegram-setup on ✅.
 - {"action": "merge", "pr": <number>}: asks the owner to squash-merge an open PR into main at its current head commit;
   the request shows facts read from GitHub (files, +/−, ⚠️ sensitive paths, checks), not the worker's words. On ✅
   dev-bot starts github-gate, which merges with the gate GitHub App only if the head is still that commit.
@@ -265,10 +265,15 @@ def ask_owner(kind, sha, text, button, extra):
     return request_id
 
 
+# The bot's command menu in the repository (read at the main commit for the telegram request)
+MENU_FILE = "scripts/dev-worker/src/constants/botCommands.ts"
+
+
 def menu_commands(sha):
-    """The command menu setup-telegram.mjs sets at that commit: ["/up — …", …]."""
-    source = raw_file(sha, "scripts/dev-worker/setup-telegram.mjs")
-    found = re.findall(r"\{\s*command:\s*'([^']+)',\s*description:\s*'([^']*)'\s*\}", source)
+    """The command menu the setup-telegram CLI sets at that commit (scripts/dev-worker/src/constants/botCommands.ts):
+    ["/up — …", …]; an entry may span lines and end with a trailing comma (prettier)."""
+    source = raw_file(sha, MENU_FILE)
+    found = re.findall(r"\{\s*command:\s*'([^']+)',\s*description:\s*'([^']*)',?\s*\}", source)
     return [f"/{name} — {description}" for name, description in found]
 
 
@@ -278,7 +283,7 @@ def telegram_setup(_event):
     text = (
         f"🤖 Налаштувати Telegram-бота з main@{sha[:7]}?\n«{subject[:120]}»\n\n"
         "Вебхук на dev-bot (секрет вебхука лишається), меню команд:\n"
-        + ("\n".join(commands) if commands else "(не вдалося прочитати меню з setup-telegram.mjs)")
+        + ("\n".join(commands) if commands else "(не вдалося прочитати меню з botCommands.ts)")
         + "\n\nЗапустить CodeBuild telegram-setup з цього коміту. Кнопка діє годину."
     )
     request_id = ask_owner("telegram", sha, text[:3900], "✅ Налаштувати", {})

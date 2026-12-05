@@ -37,8 +37,10 @@ locals {
   # from the template at the version the project's module source pins in template_source_file at the commit being
   # built (run in /tmp/repo, the project checkout; the template lands in /tmp/template). Empty: the project repository.
   template_repo_regex = replace(var.template_repository, ".", "\\.")
-  template_checkout   = "TREF=\"$(grep -oE 'github\\.com/${local.template_repo_regex}\\.git//modules/stack\\?ref=v[0-9]+\\.[0-9]+\\.[0-9]+' '${var.template_source_file}' | head -1 | sed 's/.*ref=//')\" && [ -n \"$TREF\" ] && git clone --quiet --depth 1 --branch \"$TREF\" https://github.com/${var.template_repository}.git /tmp/template && echo \"template ${var.template_repository}@$TREF\""
-  account_id          = data.aws_caller_identity.current.account_id
+  # A pre-release pin (vX.Y.Z-rc.N: rc tags are not protected by the template's tag ruleset) is used only when the
+  # template's main contains the tag's commit, so the gate never builds code that did not pass review
+  template_checkout = "TREF=\"$(grep -oE 'github\\.com/${local.template_repo_regex}\\.git//modules/stack\\?ref=v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?' '${var.template_source_file}' | head -1 | sed 's/.*ref=//')\" && [ -n \"$TREF\" ] && git clone --quiet --branch \"$TREF\" https://github.com/${var.template_repository}.git /tmp/template && case \"$TREF\" in *-rc.*) git -C /tmp/template fetch --quiet origin main && git -C /tmp/template merge-base --is-ancestor HEAD FETCH_HEAD || { echo \"template $TREF is not on main: not building it\"; false; } ;; esac && echo \"template ${var.template_repository}@$TREF\""
+  account_id        = data.aws_caller_identity.current.account_id
   # The account holds other projects too: this one's resources are named <project_name>-…
   project_glob = "${var.project_name}-*"
 
