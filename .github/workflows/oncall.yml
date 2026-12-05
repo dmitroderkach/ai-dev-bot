@@ -24,7 +24,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  no-stack:
+    # A copy of the template without a deployed stack (no repository variable AWS_CI_ROLE_ARN, docs/SETUP.md step 7):
+    # nothing to do, and no red run
+    if: vars.AWS_CI_ROLE_ARN == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: No stack
+        run: |
+          echo "::notice::Skipped: the repository variable AWS_CI_ROLE_ARN is not set (no stack; docs/SETUP.md, step 7)"
+
   oncall:
+    if: vars.AWS_CI_ROLE_ARN != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
