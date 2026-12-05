@@ -1,0 +1,41 @@
+# On-call and Claude Code updates
+
+Two scheduled jobs of the template, both started by the stack's scheduler Lambda (`modules/stack/oncall_schedule.tf`) through `workflow_dispatch` and run on **GitHub-hosted runners** with AWS rights from **GitHub OIDC** (`modules/stack/ci_oidc.tf`). Self-hosted runners are not part of the template (a project that needs them, e.g. for heavy end-to-end tests, keeps them as its own Terraform next to the module call).
+
+## On-call (daily)
+
+`oncall_enabled = true` turns it on: EventBridge Scheduler `<prefix>-oncall-daily` (`var.oncall_schedule`, default `cron(0 18 * * ? *)` in `var.oncall_schedule_timezone`) invokes `<prefix>-oncall-schedule`, which dispatches `var.oncall_workflow` (default `oncall.yml`) on `var.oncall_branch` with the automation GitHub App's installation token (Actions: write). GitHub's own `schedule` trigger is not used: it starts runs hours late and is disabled for good after 60 days without activity in a public repository.
+
+`oncall.yml` is the frame; the project plugs its checks in:
+
+1. **Project checks** (`scripts/oncall/project-checks.sh`, optional, the project's own): run whatever the project watches (its test suite against production, scans of an external API, …) and write `oncall/results-summary.json` (`found`, `failed`, `flaky`, optional `reasons`) plus any files the agent should read under `oncall/`. Without the script the run only reports that it has no checks.
+2. **Decide**: failures, flaky checks, `reasons` or `force_report` → investigate and report; all green → no message.
+3. **Investigate** (Claude Code, read-only, isolated: "Agent isolation" below) with `scripts/oncall/investigate-prompt.md`: classify each finding (regression / flaky / outside change) with evidence and say what to do.
+4. **Keep the transcript** in the worker's private state bucket (`oncall/<run id>/claude-transcript.jsonl`, `var.oncall_transcript_retention_days`): the repository is public, the transcript holds whole tool results.
+5. **Send the report** to the owner's chat (`scripts/oncall/telegram-send.mjs`), with the run link; the owner can hand it to the dev worker ("Розбери онкол-прогін <run URL>").
+
+## Agent isolation
+
+The investigation may read data from untrusted sources, so a prompt injection there is part of the threat model. The job holds the Telegram and Claude tokens and AWS credentials of the ci role; the agent must reach none of them but its own Claude token, and nothing it writes may leak one. `scripts/oncall/run-agent.sh`:
+
+- **Its own Linux user** `oncall-agent` (the runner's user has passwordless sudo): the job's processes run as another uid, and the runner's home (the checkout with the job token) is closed to others.
+- **Not even the Claude token**: the job runs the token proxy (`scripts/dev-worker/anthropic-proxy.mjs`), which holds the real token and adds it to the agent's API requests; the agent gets only `ANTHROPIC_BASE_URL` and a placeholder that only this proxy accepts; every other variable is unset, nothing passes on a command line.
+- **A copy to work on**: the repository at HEAD (`git archive`, no `.git`) and the on-call inputs in its own home; Claude Code installed by the job's user, which the agent may run but not change.
+- **Read-only tools**: `--tools Read,Grep,Glob`, `--restricted`, `--strict-mcp-config`; reads of `/proc`, `/sys`, `/dev`, `/tmp` and its own Claude config denied on top (`scripts/oncall/agent-settings.json`).
+- **Self-checks before it starts**: the step fails (the report then falls back to the raw results) when the agent can read the runner's checkout or environment, or has any credential but the proxy's placeholder.
+- **Output scrubbed and kept private**: secret values of the job's environment are replaced in the transcript and the report (`scripts/oncall/scrub-secrets.mjs`); `oncall-agent-isolation.yml` tests all of this on every PR that changes it.
+
+## Rights
+
+The ci role (`<prefix>-ci-role`, permissions boundary of the project) is assumed through GitHub OIDC only by runs of the project repository's `var.oncall_branch` (push, schedule, workflow_dispatch: the token subject `repo:<owner>/<repo>:ref:refs/heads/main`), never by a pull request. It may read the on-call secret (Claude token, chat), invoke the scheduler and dev-ops Lambdas, and put objects under `oncall/` of the state bucket. Repository variables the workflows read: `AWS_CI_ROLE_ARN` (module output `ci_role_arn`), `AWS_REGION`, `ONCALL_SECRET_NAME`, `STATE_BUCKET` (module output `state_bucket`), `NAME_PREFIX` (module output `name_prefix`).
+
+## Claude Code updates (weekly)
+
+Claude Code is pinned in two places: the dev worker's Agent SDK (`scripts/dev-worker/package.json`, which bundles the CLI) and the on-call investigation (`@anthropic-ai/claude-code@<version>` in `oncall.yml`). A pin keeps the integration stable, but an old version can stop working against the API, so a weekly job keeps them current, with the owner deciding.
+
+- **Trigger**: EventBridge Scheduler `<prefix>-claude-code-update-weekly` (`var.claude_code_update_schedule`) dispatches `claude-code-update.yml` on main; also runnable by hand (`force` re-runs the checks on the current versions).
+- **Detect** (`scripts/claude-update/versions.mjs`): the newest SDK and CLI on npm against the pins.
+- **Check** (the Claude token, cheapest model): worker unit tests; the fast lane smoke test; the SDK contract smoke test (`scripts/dev-worker/sdk-smoke.mjs`); the worker end to end with a fake AWS / Telegram and the real Claude (`scripts/claude-update/worker-e2e.sh`); the on-call CLI in print mode.
+- **Green**: `scripts/claude-update/open-pr.mjs` commits the bump and opens a PR as the automation App (a token from the scheduler Lambda's `app_token` action: a PR opened with `GITHUB_TOKEN` would start no checks); earlier update PRs still open are closed as superseded. `scripts/claude-update/request-merge.mjs` waits until the PR's checks pass and asks dev-ops for the usual merge request (✅ merge / 🚫 decline; github-gate merges only on ✅). After the merge, `dev-worker-publish.yml` asks dev-ops to publish the worker image (the owner's ✅), and image-publish asks for the plan that moves the fast lane to it.
+- **Red**: the chat gets which check broke and the run link; the pins stay.
+- **In the template itself** (no stack yet): GitHub's weekly schedule triggers it, the Claude token and the PR token come from repository secrets (`CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`; Telegram optional), there is no merge request through a gate: the owner merges and then publishes a release, which is what reaches the projects ([TEMPLATE_UPDATES.md](TEMPLATE_UPDATES.md)). A project on the template does not run its own Claude Code update: it gets the new pins with the template update PR.

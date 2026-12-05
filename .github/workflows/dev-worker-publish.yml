@@ -1,0 +1,56 @@
+name: Dev worker publish request
+
+# After a merge that changes the dev worker's Agent SDK (the weekly Claude Code update PR, claude-code-update.yml),
+# ask the owner to publish the worker image: the dev-ops Lambda sends the usual ✅ button to Telegram, so nobody has
+# to wake the dev worker for it. Only the owner's ✅ builds and publishes (docs/DEV_WORKER.md, "Infrastructure and
+# images").
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/dev-worker/package.json'
+      - 'scripts/dev-worker/package-lock.json'
+
+# id-token: GitHub OIDC for the stack's ci role (it may invoke the dev-ops Lambda; main only)
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Wait until the GitHub API shows this commit as main
+        # dev-ops reads main through the public API, which serves the previous commit for about a minute after a merge
+        env:
+          # Authenticated: anonymous API calls share a small per-IP rate limit
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # main is this commit or a later one (another merge may have landed meanwhile)
+          for _ in $(seq 1 20); do
+            status=$(curl -fsS -H "Authorization: Bearer ${GITHUB_TOKEN}" "https://api.github.com/repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...main" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).status))')
+            case "$status" in identical|ahead) exit 0 ;; esac
+            sleep 15
+          done
+          echo "main does not contain $GITHUB_SHA yet"; exit 1
+
+      - name: AWS credentials (GitHub OIDC, the stack's ci role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Ask the owner to publish the dev worker image
+        env:
+          NAME_PREFIX: ${{ vars.NAME_PREFIX }}
+        run: node scripts/claude-update/aws-invoke.mjs "$NAME_PREFIX-dev-ops" '{"action":"publish","image":"dev-worker"}'

@@ -1,0 +1,102 @@
+name: Template update
+
+# Reusable workflow (docs/TEMPLATE_UPDATES.md): a project subscribed to template updates calls it from a thin workflow
+# (examples/project/.github/workflows/template-update.yml) that its scheduler dispatches (module input
+# template_update_enabled). It looks for a newer **published release** of the template (a GitHub Release on vX.Y.Z,
+# not a draft, not a pre-release; a tag alone is ignored) and opens or updates one PR in the project that moves only
+# the template pins (module source ref, these workflow pins). The template holds no keys or tokens of projects: each
+# project pulls with its own token.
+on:
+  workflow_call:
+    inputs:
+      template_version:
+        description: 'The template version the caller pins (the same vX.Y.Z as its `uses: …@vX.Y.Z`); the job runs the template code of that version'
+        type: string
+        required: true
+      template_repository:
+        description: 'owner/name of the template'
+        type: string
+        default: dmitroderkach/ai-dev-bot
+      files:
+        description: 'Files to scan for pins, comma or newline separated (default: terraform/main.tf and .github/workflows/*.yml)'
+        type: string
+        default: ''
+      aws_role_arn:
+        description: "The project's ci role (GitHub OIDC): with name_prefix, the PR token comes from its scheduler Lambda (the automation App); not needed with the pr_token secret"
+        type: string
+        default: ''
+      aws_region:
+        type: string
+        default: eu-central-1
+      name_prefix:
+        description: '<project>-<environment> (the stack module output name_prefix)'
+        type: string
+        default: ''
+    secrets:
+      pr_token:
+        description: 'A token that may push the branch and open the PR in the project (Contents, Pull requests, Workflows: write); else the OIDC path above'
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: template-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout the project
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Checkout the template at the pinned version
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.template_repository }}
+          ref: ${{ inputs.template_version }}
+          path: .template-update
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: AWS credentials (GitHub OIDC, the project's ci role)
+        if: inputs.aws_role_arn != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.aws_role_arn }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - name: PR token
+        id: token
+        env:
+          GIVEN: ${{ secrets.pr_token }}
+          ROLE: ${{ inputs.aws_role_arn }}
+          PREFIX: ${{ inputs.name_prefix }}
+          AWS_REGION: ${{ inputs.aws_region }}
+        run: |
+          if [ -n "$GIVEN" ]; then
+            echo "::add-mask::$GIVEN"
+            echo "PR_TOKEN=$GIVEN" >> "$GITHUB_ENV"
+          elif [ -n "$ROLE" ] && [ -n "$PREFIX" ]; then
+            token="$(node .template-update/scripts/claude-update/aws-invoke.mjs "$PREFIX-oncall-schedule" '{"action":"app_token"}' | jq -r .token)"
+            [ -n "$token" ] && [ "$token" != null ] || { echo "no token from $PREFIX-oncall-schedule"; exit 1; }
+            echo "::add-mask::$token"
+            echo "PR_TOKEN=$token" >> "$GITHUB_ENV"
+          else
+            echo "Neither the pr_token secret nor aws_role_arn + name_prefix: cannot open a PR"; exit 1
+          fi
+
+      - name: Look for a newer published release; open or update the PR
+        env:
+          TEMPLATE_REPOSITORY: ${{ inputs.template_repository }}
+          PROJECT_REPOSITORY: ${{ github.repository }}
+          FILES: ${{ inputs.files }}
+        run: node .template-update/scripts/template-update/update.mjs
