@@ -90,6 +90,8 @@ export class WorkerState {
   public turnPurpose: string | null = null;
   /** A message from the owner was delivered during the current turn (its end may be the cut-off of that turn). */
   public deliveredMidTurn = false;
+  /** The owner stopped the running turn (/stop): its end is not an error to report. */
+  public stoppedByOwner = false;
   /** Live background tasks of the session (Bash / subagents), by task id. */
   public backgroundTasks = new Map<string, BackgroundTaskView>();
   /** Tool calls of the current turn still waiting for their result (blocking commands in the foreground). */

@@ -23,11 +23,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "⚠️ Завершено з помилкою за <dur>, кроків: 0"
-    },
-    {
-      "method": "sendMessage",
-      "text": "(error_during_execution)"
+      "text": "⏹ Зупинено за <dur>, кроків: 0"
     },
     {
       "method": "sendMessage",
@@ -90,7 +86,7 @@
       "turnActive": false,
       "stopping": true
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"довга задача\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"/stop\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"(error_during_execution)\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"довга задача\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"/stop\"}\n",
     "state/meta.json": {
       "sessionId": "golden-session-1",
       "model": "opus",

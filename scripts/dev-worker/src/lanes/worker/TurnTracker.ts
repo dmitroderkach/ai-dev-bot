@@ -143,6 +143,10 @@ export class TurnTracker {
     // A turn cut off by the owner's new message ends with an internal error and no answer: not an error to report
     const superseded = failed && !answer && state.deliveredMidTurn;
     state.deliveredMidTurn = false;
+    // A turn the owner stopped ends with the SDK's internal error (e.g. "[ede_diagnostic] result_type=user …"):
+    // "⏹ Поточну задачу зупинено" already said it, so neither the error nor its text is shown (the owner, 2026-12-05)
+    const stopped = failed && !answer && state.stoppedByOwner;
+    state.stoppedByOwner = false;
     const seconds = Math.round((Date.now() - current.started) / MS_PER_SECOND);
     const limited =
       failed &&
@@ -152,11 +156,13 @@ export class TurnTracker {
     if (current.progress) {
       const status = superseded
         ? '↪️ Перервано новим повідомленням'
-        : limited
-          ? '⛔ Ліміт Claude вичерпано'
-          : failed
-            ? '⚠️ Завершено з помилкою'
-            : '✅ Готово';
+        : stopped
+          ? '⏹ Зупинено'
+          : limited
+            ? '⛔ Ліміт Claude вичерпано'
+            : failed
+              ? '⚠️ Завершено з помилкою'
+              : '✅ Готово';
       await this.editProgress(
         current.progress.message_id,
         `${status} за ${seconds} с, кроків: ${current.steps}` +
@@ -165,6 +171,16 @@ export class TurnTracker {
     }
     if (superseded) {
       this.logger.info(`turn superseded: ${result.subtype} ${(result.errors ?? []).join(' ')}`);
+      return;
+    }
+    if (stopped) {
+      this.logger.info(
+        `turn stopped by the owner: ${result.subtype} ${(result.errors ?? []).join(' ')}`
+      );
+      this.answered();
+      state.voiceTrigger = null;
+      await this.chat.flushOutbox();
+      await this.saveAfterAnswer();
       return;
     }
     if (state.compacting) {

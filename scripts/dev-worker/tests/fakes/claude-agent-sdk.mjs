@@ -182,6 +182,10 @@ export function query({ prompt, options = {} }) {
           : 'success',
       is_error: interrupted || isError,
       result: interrupted ? '' : (result ?? last),
+      // What Claude Code's result of an interrupted turn carries (seen live after /stop, 2026-12-05)
+      ...(interrupted
+        ? { errors: ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'] }
+        : {}),
       duration_ms: 1000,
       duration_api_ms: 900,
       num_turns: 1,

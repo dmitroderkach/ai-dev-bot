@@ -208,6 +208,7 @@ export class MessageDelivery {
       return;
     }
     this.logger.info(`turn interrupted by the owner${why}`);
+    this.state.stoppedByOwner = true;
     await this.bestEffort.run(
       { reason: 'interrupt', service: 'Claude', operation: 'interrupt' },
       () => session.interrupt()
