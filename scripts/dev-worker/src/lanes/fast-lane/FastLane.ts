@@ -1,0 +1,429 @@
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { inject, injectable } from '../../di/decorators';
+import { QueueClient } from '../../clients/QueueClient';
+import { StateStore } from '../../clients/StateStore';
+import { FastLaneCommands } from '../../commands/FastLaneCommands';
+import { FAST_LANE } from '../../constants/fastLane';
+import { STATE_KEYS } from '../../constants/state';
+import { BestEffort } from '../../core/BestEffort';
+import { Config } from '../../core/Config';
+import { FailureReporter } from '../../core/FailureReporter';
+import type { Logger } from '../../core/Logger';
+import { LoggerFactory } from '../../core/LoggerFactory';
+import { ExternalServiceError } from '../../errors/ExternalServiceError';
+import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
+import { Chat } from '../../services/Chat';
+import { ChatLog } from '../../services/ChatLog';
+import { IncomingAssembler } from '../../services/IncomingAssembler';
+import { Interactions } from '../../services/Interactions';
+import { OwnerTimeZone } from '../../services/OwnerTimeZone';
+import { PendingWork } from '../../services/PendingWork';
+import { PinnedStatus } from '../../services/PinnedStatus';
+import { TaintGate } from '../../services/TaintGate';
+import { TypingKeeper } from '../../services/TypingKeeper';
+import { VoiceSettings } from '../../services/VoiceSettings';
+import { VOICE_NOTE, VoiceService } from '../../services/VoiceService';
+import type { IncomingMessage } from '../../types/chat';
+import type { MetaFile, SettingsFile } from '../../types/settings';
+import type { TelegramMessage } from '../../types/telegram';
+import { stripCallbackPrefix, taskText } from '../../utils/FastLaneCore';
+import { voiceReplyWanted } from '../../utils/SessionState';
+import { resolveSettings, SETTINGS_KEY } from '../../utils/Settings';
+import { parseCallback } from '../../utils/TelegramFormat';
+import { BusyMarker } from './BusyMarker';
+import { ClaudeProcesses } from './ClaudeProcesses';
+import { FastLaneNotes } from './FastLaneNotes';
+import { FastLaneSecrets } from './FastLaneSecrets';
+import { FastLaneSession } from './FastLaneSession';
+import { FastLaneState } from './FastLaneState';
+import { FastLaneStatus } from './FastLaneStatus';
+import { HandOverService } from './HandOverService';
+
+/** The event of one invocation (dev-bot's wake-up, a status refresh, a series to confirm). */
+export interface FastLaneEvent {
+  wake?: boolean;
+  action?: 'refresh_status' | 'confirm_series';
+  id?: string;
+}
+
+/** What the Lambda runtime gives an invocation. */
+export interface InvocationContext {
+  deadline?: number;
+  requestId?: string | null;
+}
+
+const NEXT_MESSAGE_NOTE =
+  '[New message from the owner while you were answering. Answer it too, together with the earlier one(s): none goes unanswered.]';
+
+/**
+ * One invocation of the fast lane (docs/DEV_WORKER.md "Fast lane"): dev-bot puts the owner's message into the fast
+ * lane's FIFO queue and invokes it with { wake: true }; the handler then receives and answers (messages written while
+ * it answers join the running turn) until it is idle for IDLE_SECONDS or close to its deadline, saves its own Claude
+ * session to S3 and returns. One boundary per message: a message that fails is reported and handed over to the worker
+ * as it came (fail closed), the loop goes on.
+ */
+@injectable()
+export class FastLane {
+  private readonly logger: Logger;
+  private readonly queueUrl: string;
+  private readonly idleMs: number;
+  private readonly inboxDir: string;
+  private initialized = false;
+
+  constructor(
+    @inject(FastLaneSecrets) private readonly secrets: FastLaneSecrets,
+    @inject(FastLaneState) private readonly state: FastLaneState,
+    @inject(FastLaneSession) private readonly session: FastLaneSession,
+    @inject(FastLaneCommands) private readonly commands: FastLaneCommands,
+    @inject(FastLaneNotes) private readonly notes: FastLaneNotes,
+    @inject(FastLaneStatus) private readonly status: FastLaneStatus,
+    @inject(HandOverService) private readonly handOver: HandOverService,
+    @inject(BusyMarker) private readonly busy: BusyMarker,
+    @inject(ClaudeProcesses) private readonly processes: ClaudeProcesses,
+    @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
+    @inject(Chat) private readonly chat: Chat,
+    @inject(ChatLog) private readonly chatLog: ChatLog,
+    @inject(Interactions) private readonly interactions: Interactions,
+    @inject(IncomingAssembler) private readonly incoming: IncomingAssembler,
+    @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(VoiceSettings) private readonly voiceSettings: VoiceSettings,
+    @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
+    @inject(PinnedStatus) private readonly pinned: PinnedStatus,
+    @inject(PendingWork) private readonly replies: PendingWork,
+    @inject(TypingKeeper) private readonly typing: TypingKeeper,
+    @inject(TaintGate) private readonly taint: TaintGate,
+    @inject(QueueClient) private readonly queue: QueueClient,
+    @inject(StateStore) private readonly store: StateStore,
+    @inject(FailureReporter) private readonly failures: FailureReporter,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Config) config: Config,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('FastLane');
+    this.queueUrl = config.string('QUEUE_URL', '');
+    this.idleMs = config.number('IDLE_SECONDS', FAST_LANE.IDLE_SECONDS) * 1000;
+    this.inboxDir = config.string('CHAT_INBOX_DIR', join(FAST_LANE.HOME, 'inbox'));
+  }
+
+  private timing(name: string, fields: Record<string, unknown>): void {
+    this.logger.info(name, { timing: name, ...fields });
+  }
+
+  /** The chat and the token proxy, once per sandbox; the inbox for this invocation. */
+  private async initChat(): Promise<void> {
+    mkdirSync(this.inboxDir, { recursive: true });
+    if (!this.initialized) {
+      this.initialized = true;
+      // The voice settings are shared with the worker (settings.json `shared`; a running worker gets a control
+      // message): a change is written in the background and awaited before the invocation ends
+      this.voiceSettings.persist = (patch) => {
+        this.state.settingWrites = this.state.settingWrites
+          .then(() => this.commands.setShared(patch))
+          .catch((error: unknown) =>
+            this.failures.critical({
+              what: 'зберегти налаштування голосу',
+              service: 'S3',
+              operation: 'updateObject',
+              error,
+            })
+          );
+      };
+      // A new figure of the Gemini speech budget: the pinned status shows it
+      this.voice.onUsageChanged = () => void this.pinned.update();
+      this.pinned.configure(this.status);
+      this.proxy.onError = (line) => this.logger.warn(line);
+    }
+    if (!this.proxy.started) await this.proxy.start(this.secrets.claudeToken);
+  }
+
+  /** The fast lane's model and effort (state/settings.json, fastLane.*) and the shared voice / time zone settings. */
+  private async loadSettings(): Promise<void> {
+    const read = <T>(key: string) =>
+      this.bestEffort
+        .run({ reason: 'settings read', service: 'S3', operation: 'getObject' }, () =>
+          this.store.getJson<T>(key)
+        )
+        .then((value) => value ?? null);
+    const [own, meta] = await Promise.all([
+      read<SettingsFile>(SETTINGS_KEY),
+      read<MetaFile>(STATE_KEYS.META),
+    ]);
+    const resolved = resolveSettings(own, meta);
+    this.state.settings = { ...resolved.fastLane, timeZone: resolved.shared.timeZone };
+    this.zone.set(resolved.shared.timeZone);
+    this.voiceSettings.load({
+      voiceMode: resolved.shared.voiceMode,
+      voiceName: resolved.shared.voiceName,
+      voiceModel: resolved.shared.voiceModel,
+    });
+    // A window the worker's /autocompact set for this lane meanwhile: sent to the live session (next session otherwise)
+    await this.session.applyAutoCompact(this.state.settings.autoCompactWindow ?? null);
+  }
+
+  /** One invocation: receive and answer until idle (or close to the deadline), then save the session. */
+  public async handle(
+    event: FastLaneEvent | null | undefined,
+    context: InvocationContext = {}
+  ): Promise<unknown> {
+    const deadline = context.deadline ?? Date.now() + FAST_LANE.DEFAULT_DEADLINE_MS;
+    const invoked = Date.now();
+    if (event?.action === 'refresh_status') {
+      // dev-bot started or saw a stopped worker: redraw the pinned status (both lanes, from S3) and nothing else
+      await this.initChat();
+      await this.loadSettings();
+      await this.pinned.update();
+      this.timing('fast-lane-refresh-status', { ms: Date.now() - invoked });
+      return { refreshed: true };
+    }
+    if (event?.action === 'confirm_series') {
+      // dev-bot found a draft series the worker wrote: the owner gets its rule, the next dates and the buttons
+      await this.initChat();
+      await this.loadSettings();
+      let sent = false;
+      try {
+        sent = await this.commands.announceSeries(String(event.id));
+      } catch (error) {
+        await this.failures.critical({
+          what: 'надіслати підтвердження регулярної задачі',
+          service: error instanceof ExternalServiceError ? error.service : 'fast-lane',
+          operation: 'announceSeries',
+          error,
+        });
+      }
+      this.timing('fast-lane-confirm-series', { ms: Date.now() - invoked });
+      return { announced: Boolean(sent) };
+    }
+    this.session.dropDeadSession();
+    this.timing('fast-lane-session', { reused: this.session.exists });
+    this.timing('fast-lane-leftovers', {
+      count: this.processes.killLeftovers(this.session.exists ? this.session.pids : [], (line) =>
+        this.logger.info(line)
+      ),
+    });
+    await this.initChat();
+    await this.loadSettings();
+    this.timing('fast-lane-init', { ms: Date.now() - invoked });
+    // Google's Gemini speech budget (Pub/Sub), in the background: awaited (10 s at most) only before the end
+    const budgetPull = this.voice.pullSpeechBudgetIfDue();
+    let lastActivity = Date.now();
+    let handled = 0;
+    for (;;) {
+      if (Date.now() > deadline - FAST_LANE.DEADLINE_MARGIN_MS) break;
+      // Not idle while a turn runs, a question waits for the owner or a voice reply is still being made / sent
+      const idle =
+        !this.state.turnActive && !this.interactions.getTextTarget() && !this.replies.busy();
+      if (idle && Date.now() - lastActivity > this.idleMs) break;
+      let messages: IncomingMessage[] = [];
+      try {
+        messages = await this.receive();
+      } catch (error) {
+        this.logger.warn('receive failed', { error });
+        continue;
+      }
+      const receivedAt = Date.now();
+      // Mark busy before handling (dev-bot then keeps the owner's next messages here, in order)
+      if (messages.some((message) => !message.callback)) {
+        // "typing…" from the receipt (also through transcription and the session start) until the answer is sent
+        this.typing.start();
+        await this.busy.sync(true);
+      }
+      for (const message of messages) {
+        lastActivity = Date.now();
+        handled++;
+        try {
+          await this.deliver(message, receivedAt);
+        } catch (error) {
+          // The message's boundary: logged and counted, and the message goes to the worker as it came (fail closed:
+          // its line tells the owner)
+          this.failures.reported({
+            what: 'відповісти в швидкій смузі',
+            service: error instanceof ExternalServiceError ? error.service : 'fast-lane',
+            operation: 'deliver',
+            error,
+          });
+          await this.handOver.failClosed(message, String((error as Error)?.message ?? error));
+        }
+      }
+      if (this.state.turnActive || this.replies.busy()) lastActivity = Date.now();
+      // A command, a hand-over without a turn or a button press: done once deliver returns; a running turn keeps it
+      if (this.state.turnActive) this.typing.start();
+      else this.typing.stop();
+      // Busy while a turn runs (refreshed, dev-bot counts it only while fresh)
+      await this.busy.sync(this.state.turnActive);
+    }
+    this.typing.stop();
+    // A voice reply still on its way (the deadline cut the loop): wait for it up to the deadline's margin
+    if (!(await this.replies.settle(deadline - Date.now() - FAST_LANE.VOICE_SETTLE_MARGIN_MS)))
+      this.logger.warn('a voice reply was still pending when the invocation ended');
+    await this.busy.sync(false);
+    let budgetTimer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      budgetPull,
+      new Promise((r) => (budgetTimer = setTimeout(r, FAST_LANE.BUDGET_PULL_WAIT_MS))),
+    ]);
+    clearTimeout(budgetTimer);
+    this.interactions.abortAll();
+    await this.state.settingWrites;
+    await this.end();
+    this.logger.info(`invocation done: ${handled} message(s)`);
+    return { handled, wake: Boolean(event?.wake) };
+  }
+
+  /** The end of an invocation: the session kept or closed, saved, leftovers killed, the turn state reset. */
+  private async end(): Promise<void> {
+    // Kept for the next invocation of this sandbox unless a turn still runs (the deadline) or it failed its checks
+    const keep = this.session.keepable();
+    if (this.session.exists) {
+      if (!keep) await this.session.close(FAST_LANE.SESSION_END_WAIT_MS);
+      const saveStart = Date.now();
+      try {
+        await this.session.save();
+      } catch (error) {
+        await this.failures.critical({
+          what: 'зберегти сесію швидкої смуги',
+          service: 'S3',
+          operation: 'putObject',
+          error,
+        });
+      }
+      this.timing('fast-lane-save', { ms: Date.now() - saveStart, kept: keep });
+    }
+    // Nothing but the kept session's process may run on in the frozen sandbox
+    const left = this.processes.killLeftovers(keep ? this.session.pids : [], (line) =>
+      this.logger.info(line)
+    );
+    if (left)
+      this.logger.info(
+        `killed ${left} Claude Code process(es) still running at the end of the invocation`
+      );
+    if (!keep) this.session.discard();
+    const state = this.state;
+    state.turnActive = false;
+    state.turnTiming = null;
+    state.workerSeenAt = null;
+    // A compaction still running at the deadline went with the closed session (never kept: turnActive)
+    state.compacting = null;
+    state.afterCompact.length = 0;
+    rmSync(this.inboxDir, { recursive: true, force: true });
+  }
+
+  /** The next message of the queue (deleted at once: at most once, like the worker). */
+  private async receive(): Promise<IncomingMessage[]> {
+    const messages = await this.queue.receive(this.queueUrl, 1, FAST_LANE.RECEIVE_WAIT_SECONDS);
+    for (const message of messages) {
+      // At most once: a message that breaks the fast lane is not redelivered forever
+      await this.queue.delete(this.queueUrl, message.receiptHandle);
+    }
+    return messages.map((message) => JSON.parse(message.body) as IncomingMessage);
+  }
+
+  /** A message from the queue: a button press of ours, an answer to a waiting question, or a new prompt. */
+  private async deliver(message: IncomingMessage, receivedAt: number): Promise<void> {
+    // A button press is handled whole before the pinned status is redrawn (it shows what the press changed)
+    if (message.callback) {
+      const { message_id: messageId, data } = message.callback;
+      return this.pinned.hold(() => this.deliverCallback(messageId, data));
+    }
+    // Commands never reach Claude Code (its built-in commands would answer)
+    const command = message.attachments?.length ? '' : String(message.text ?? '').trim();
+    if (command.startsWith('/')) {
+      await this.chatLog.append('owner', command, { kind: 'text', lane: 'fast-lane' });
+      await this.commands.handleCommand(command);
+      await this.state.settingWrites;
+      this.timing('fast-lane-command', {
+        name: command.split(/\s/)[0],
+        ms: Date.now() - receivedAt,
+      });
+      return;
+    }
+    const audio = (message.attachments ?? []).some((a) => a.kind === 'voice' || a.kind === 'audio');
+    if (this.interactions.answersPending(message)) {
+      this.interactions.answerText(await this.incoming.spokenText(message));
+      return;
+    }
+    let status: TelegramMessage | null = null;
+    const setStatus = async (line: string) => {
+      if (status) await this.chat.edit(status.message_id, line);
+      else status = await this.chat.call<TelegramMessage>('sendMessage', { text: line });
+    };
+    let prompt: string;
+    try {
+      // While a voice message is transcribed, the pinned status waits: the chat shows the owner's words first
+      prompt = audio
+        ? await this.pinned.hold(() => this.incoming.buildPrompt(message, setStatus))
+        : await this.incoming.buildPrompt(message, setStatus);
+    } catch (error) {
+      if (!audio) throw error;
+      // Neither Gemini nor AWS Transcribe could transcribe it: the worker takes the message as it came
+      this.logger.warn('fast lane transcription failed, handing the audio over', { error });
+      await this.chat.say('🎙 Не вдалося розпізнати тут: передаю повідомлення робочому воркеру');
+      const result = await this.handOver.handOverRaw(message, 'голосове повідомлення');
+      if (/failed/.test(result)) await this.chat.say('⚠️ Не вдалося підняти воркер: надішли /up');
+      return;
+    }
+    if (!prompt) return;
+    // No Read tool here: files the owner sent are opened with view_attachment
+    prompt = prompt.replaceAll('with the Read tool', 'with the view_attachment tool');
+    const spoken = (message.attachments ?? []).some((a) => a.kind === 'voice');
+    // The worker's real state and its exchanges since this lane's previous turn (two-way sync)
+    let note: string | null = null;
+    try {
+      note = await this.notes.workerNote();
+    } catch (error) {
+      this.logger.warn('worker note failed', { error });
+    }
+    await this.chatLog.append('owner', prompt, {
+      kind: spoken ? 'voice' : 'text',
+      lane: 'fast-lane',
+    });
+    if (note) prompt = `${note}\n\n${prompt}`;
+    const state = this.state;
+    if (state.voiceTrigger !== 'voice') state.voiceTrigger = spoken ? 'voice' : 'text';
+    if (this.secrets.googleKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
+      prompt = `${prompt}\n\n${VOICE_NOTE}`;
+    }
+    if (state.isolationFailed) throw new Error(`isolation self-check: ${state.isolationFailed}`);
+    if (!state.turnTiming)
+      state.turnTiming = { start: receivedAt, promptReadyMs: Date.now() - receivedAt };
+    if (!this.session.exists) await this.session.start();
+    if (state.compacting) {
+      // This lane compacts its session: the message gets its own turn right after
+      state.afterCompact.push({ prompt, message });
+      return;
+    }
+    state.turnMessages.push(message);
+    if (state.turnActive) {
+      // Not "read it first": the earlier message still needs its answer (fast-lane-prompt.md, SEVERAL MESSAGES)
+      this.session.send(`${NEXT_MESSAGE_NOTE}\n\n${prompt}`, 'next');
+      state.turnHandovers.messages += 1;
+    } else {
+      state.turnActive = true;
+      // A new owner turn: nothing untrusted read in it yet, no hand-over yet
+      this.taint.newTurn();
+      state.newTurn(1);
+      this.session.send(prompt);
+    }
+  }
+
+  /** A press of one of the fast lane's buttons. */
+  private async deliverCallback(messageId: number, rawData: string): Promise<void> {
+    const data = stripCallbackPrefix(rawData);
+    if (data === null) return;
+    const parsed = parseCallback(data);
+    const { kind, id, value } = parsed;
+    if (kind !== 'q' && (await this.commands.handleCallback(messageId, parsed))) return;
+    const entry = this.interactions.getPending(id);
+    if (!entry || entry.kind !== kind) {
+      await this.chat.editButtons(messageId);
+      await this.chat.say('ℹ️ Це питання вже неактуальне');
+      return;
+    }
+    if (kind === 'q') await this.interactions.onQuestionButton(entry, value);
+  }
+
+  /** The failed message's task for the worker (a hand-over's reason). */
+  public static reason(message: IncomingMessage): string {
+    return taskText(message.text || 'повідомлення з вкладенням');
+  }
+}

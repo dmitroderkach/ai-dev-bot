@@ -1,0 +1,153 @@
+import { inject, injectable } from '../../di/decorators';
+import { StateStore } from '../../clients/StateStore';
+import { MODES, VOICE_MODELS } from '../../constants/chat';
+import { STATE_KEYS } from '../../constants/state';
+import { BestEffort } from '../../core/BestEffort';
+import type { Logger } from '../../core/Logger';
+import { LoggerFactory } from '../../core/LoggerFactory';
+import type { PinnedStatusSource } from '../../services/PinnedStatus';
+import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
+import { VoiceService } from '../../services/VoiceService';
+import type { ProgressRecord } from '../../types/progress';
+import type { MetaFile, SettingsFile } from '../../types/settings';
+import { countScheduled } from '../../utils/ScheduledTasks';
+import { contextWindow, resolveSettings, SETTINGS_KEY } from '../../utils/Settings';
+import {
+  mergeStatus,
+  renderStatus,
+  STATUS_KEY,
+  workerView,
+  type LaneFigures,
+  type SharedFigures,
+  type StatusRecord,
+} from '../../utils/StatusView';
+import { FastLaneSession } from './FastLaneSession';
+import { FastLaneState } from './FastLaneState';
+
+/**
+ * The pinned status as the fast lane writes it: this lane's figures and the shared ones go to state/status.json, the
+ * message shows the worker's last known figures too (its state from its progress record, its settings from
+ * state/settings.json while it sleeps).
+ */
+@injectable()
+export class FastLaneStatus implements PinnedStatusSource {
+  private readonly logger: Logger;
+
+  constructor(
+    @inject(StateStore) private readonly store: StateStore,
+    @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
+    @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(FastLaneSession) private readonly session: FastLaneSession,
+    @inject(FastLaneState) private readonly state: FastLaneState,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('FastLaneStatus');
+  }
+
+  private read<T>(key: string, reason: string): Promise<T | null> {
+    return this.bestEffort
+      .run({ reason, service: 'S3', operation: 'getObject' }, () => this.store.getJson<T>(key))
+      .then((value) => value ?? null);
+  }
+
+  public messageId(): number | null {
+    return this.state.statusMessageId;
+  }
+
+  public setMessageId(id: number | null): void {
+    this.state.statusMessageId = id ?? null;
+  }
+
+  public async persist(): Promise<void> {
+    await this.store.updateJson<StatusRecord & Record<string, unknown>>(STATUS_KEY, {
+      statusMessageId: this.state.statusMessageId,
+    });
+  }
+
+  public async body(): Promise<string> {
+    const state = this.state;
+    const settings = state.settings;
+    const contextUsage = await this.session.contextUsage();
+    const usage = await this.bestEffort.run(
+      { reason: 'speech budget read', service: 'S3', operation: 'getObject' },
+      () => this.voice.speechUsage()
+    );
+    const records = await this.bestEffort.run(
+      { reason: 'scheduled tasks read', service: 'S3', operation: 'listObjects' },
+      () => this.scheduled.readAll()
+    );
+    const { oneOff: scheduled, series } = countScheduled(records ?? []);
+    const window = contextWindow(contextUsage);
+    const figures: LaneFigures = {
+      model: settings.model,
+      effort: settings.effort ?? null,
+      ctx: contextUsage ? contextUsage.percentage : null,
+      // The auto-compact window set (null: auto) and the one in force in the live session
+      autoCompactWindow: settings.autoCompactWindow ?? null,
+      ctxWindow: window?.window ?? null,
+      ctxWindowSource: window?.source ?? null,
+      ctxThreshold: window?.threshold ?? null,
+      lastAnswerAt: state.lastAnswerAt,
+      ...(state.lastHandoverAt ? { handoverAt: state.lastHandoverAt } : {}),
+    };
+    const shared: SharedFigures = {
+      windows: Object.keys(state.planWindows).length ? state.planWindows : undefined,
+      speech:
+        usage && typeof usage.usd === 'number' && usage.budget
+          ? `$${usage.usd.toFixed(2)}/${Number(usage.budget)}`
+          : undefined,
+      voice: {
+        mode: this.voice.voiceMode(),
+        model: this.voice.voiceModel(),
+        name: this.voice.voiceName(),
+      },
+      timeZone: settings.timeZone,
+      scheduled,
+      series,
+    };
+    let record: StatusRecord;
+    try {
+      record = await this.store.updateJson<StatusRecord & Record<string, unknown>>(
+        STATUS_KEY,
+        (current) =>
+          mergeStatus(current, { lane: 'fastLane', figures, shared }) as StatusRecord &
+            Record<string, unknown>
+      );
+    } catch (error) {
+      this.logger.warn('status record failed', { error });
+      record = mergeStatus(null, { lane: 'fastLane', figures, shared });
+    }
+    if (record?.statusMessageId) state.statusMessageId = record.statusMessageId;
+    else if (!state.statusMessageId) {
+      // Before both lanes kept it in the record, the worker's meta.json held the id
+      const meta = await this.read<MetaFile>(STATE_KEYS.META, 'meta read');
+      state.statusMessageId = meta?.statusMessageId ?? null;
+    }
+    // The worker's state from its progress record, its settings from state/settings.json while it sleeps
+    const [progress, own, meta] = await Promise.all([
+      this.read<ProgressRecord>(STATE_KEYS.PROGRESS, 'progress read'),
+      this.read<SettingsFile>(SETTINGS_KEY, 'settings read'),
+      this.read<MetaFile>(STATE_KEYS.META, 'meta read'),
+    ]);
+    const resolved = resolveSettings(own, meta);
+    record = {
+      ...record,
+      worker: workerView(record?.worker, {
+        progress,
+        stored: resolved.worker as unknown as Record<string, unknown>,
+        handoverAt: record?.fastLane?.handoverAt ?? null,
+      }),
+    };
+    return renderStatus(record, {
+      timeZone: settings.timeZone,
+      modes: MODES,
+      voiceModels: VOICE_MODELS,
+      // The windows set, from settings.json (the source of truth: the worker's own figures lag a change made here)
+      autoCompactSet: {
+        worker: resolved.worker.autoCompactWindow,
+        fastLane: resolved.fastLane.autoCompactWindow,
+      },
+    });
+  }
+}

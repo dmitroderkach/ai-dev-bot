@@ -73,6 +73,21 @@ export class PinnedStatus {
     return this.updating;
   }
 
+  /**
+   * Run `action` with the status updates held: an update asked for meanwhile runs once it is done (one already
+   * running finishes first).
+   */
+  public async hold<T>(action: () => Promise<T>): Promise<T> {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    this.updating = this.updating.then(() => held);
+    try {
+      return await action();
+    } finally {
+      release();
+    }
+  }
+
   /** Drop a scheduled update (the lane is stopping and updates the status itself). */
   public cancelScheduled(): void {
     if (this.timer) clearTimeout(this.timer);

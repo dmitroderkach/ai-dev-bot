@@ -53,6 +53,20 @@ export class FailureReporter {
     await this.toChat(failure.service, `⚠️ Не вдалося: ${failure.what} (${failure.service})`);
   }
 
+  /**
+   * A critical failure the caller has already told the owner about in its own words (e.g. the fast lane's fail-closed
+   * line): logged and counted like a critical one, no second chat line.
+   */
+  public reported(failure: CriticalFailure): void {
+    this.logger.error(`failed (the owner was told): ${failure.what}`, {
+      service: failure.service,
+      operation: failure.operation,
+      error: failure.error,
+      ...failure.context,
+    });
+    this.metrics.countError(failure.service, failure.operation);
+  }
+
   /** A best-effort call failed: log and count; one "degraded" line when it keeps failing. */
   public async bestEffortFailed(failure: BestEffortFailure): Promise<void> {
     this.logger.warn(`best effort failed: ${failure.reason}`, {

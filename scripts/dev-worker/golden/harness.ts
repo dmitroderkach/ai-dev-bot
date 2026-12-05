@@ -31,7 +31,7 @@ const FAST_LANE_RUNNER = join(HERE, 'run-fast-lane.mjs');
 export const WORKER_ENTRY = resolve(HERE, process.env.GOLDEN_WORKER_ENTRY ?? '../worker.mjs');
 export const FAST_LANE_ENTRY = resolve(
   HERE,
-  process.env.GOLDEN_FAST_LANE_ENTRY ?? '../fast-lane.mjs'
+  process.env.GOLDEN_FAST_LANE_ENTRY ?? '../dist/lanes/fast-lane/handler.js'
 );
 
 export const BUCKET = 'golden-state-bucket';
