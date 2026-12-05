@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { inject, injectable } from '../../di/decorators';
 import { ClaudeSdk } from '../../clients/ClaudeSdk';
@@ -10,7 +9,6 @@ import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
-import { AppRuntimeError } from '../../errors/AppRuntimeError';
 import { ClaudeSessionError } from '../../errors/ClaudeSessionError';
 import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
 import { Chat } from '../../services/Chat';
@@ -21,6 +19,7 @@ import { TaintGate } from '../../services/TaintGate';
 import { TypingKeeper } from '../../services/TypingKeeper';
 import { VoiceReplies } from '../../services/VoiceReplies';
 import { TTS_MAX_CHARS, VoiceService } from '../../services/VoiceService';
+import { packageFile } from '../../utils/PackageFile';
 import type { AskQuestion, PermissionAnswer } from '../../types/chat';
 import type { ContextUsage } from '../../types/settings';
 import { compactResultText, type CompactResult } from '../../utils/CompactText';
@@ -61,22 +60,6 @@ export interface SessionOptionsInput {
 }
 
 const PROMPT_FILE = 'fast-lane-prompt.md';
-
-/**
- * The fast lane's prompt file: it sits beside src/ and dist/ (scripts/dev-worker, /opt/dev-worker in the image), so it
- * is looked up from the running file upwards (src/lanes/fast-lane, dist/lanes/fast-lane, dist/cli).
- */
-function promptFile(): string {
-  let dir = dirname(fileURLToPath(import.meta.url));
-  for (;;) {
-    const candidate = join(dir, PROMPT_FILE);
-    if (existsSync(candidate)) return candidate;
-    const parent = dirname(dir);
-    if (parent === dir)
-      throw new AppRuntimeError(`${PROMPT_FILE} not found above ${import.meta.url}`);
-    dir = parent;
-  }
-}
 
 /**
  * The fast lane's Claude Code session. It lives across invocations of the same sandbox: Lambda freezes the process
@@ -134,7 +117,7 @@ export class FastLaneSession {
     this.home = config.string('FAST_LANE_HOME', FAST_LANE.HOME);
     this.workDir = join(this.home, 'work');
     this.debug = config.string('FAST_LANE_CLAUDE_DEBUG', '') === '1';
-    this.prompt = renderPrompt(readFileSync(promptFile(), 'utf8'));
+    this.prompt = renderPrompt(readFileSync(packageFile(PROMPT_FILE), 'utf8'));
   }
 
   // ------------------------------------------------------------------------------------------ state

@@ -275,6 +275,10 @@ export function query({ prompt, options = {} }) {
     async supportedCommands() {
       return [];
     },
+    // The SDK's /usage data (plan windows before the first rate_limit_event): none in the scripted session
+    async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET() {
+      return plan.usage ?? {};
+    },
     close() {
       record('claude-control', { call: 'close' });
       closed = true;

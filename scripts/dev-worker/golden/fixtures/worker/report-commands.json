@@ -21,7 +21,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "⚠️ Помилка воркера: session?.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET is not a function"
+      "text": "ctx 13% · <dur> ? · week ?\nконтекст: 25k з 1000k токенів (undefined)\nавтокомпакт: 1M (з наступної сесії: 1M) · стиснення з ~900K\nліміти зʼявляться після першої відповіді Claude у цьому запуску"
     },
     {
       "method": "unpinChatMessage"

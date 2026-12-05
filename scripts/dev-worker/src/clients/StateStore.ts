@@ -4,6 +4,7 @@ import type { Readable } from 'node:stream';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
@@ -54,6 +55,17 @@ export class StateStore {
     } catch (error) {
       if (isAwsMissing(error)) return null;
       throw this.wrap('getObject', key, error);
+    }
+  }
+
+  /** Whether the object exists (a HEAD request: a big archive is not downloaded for it). */
+  public async exists(key: string): Promise<boolean> {
+    try {
+      await this.aws.s3().send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return true;
+    } catch (error) {
+      if (isAwsMissing(error)) return false;
+      throw this.wrap('headObject', key, error);
     }
   }
 

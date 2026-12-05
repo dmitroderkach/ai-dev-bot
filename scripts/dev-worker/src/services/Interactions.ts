@@ -21,6 +21,8 @@ export interface OwnerAnswer {
   timeout?: boolean;
   answer?: string;
   decision?: string;
+  /** A plan approved to run in this mode (the worker's plan question). */
+  mode?: string;
 }
 
 /** Something waiting for the owner (a question, a permission prompt, a plan). */

@@ -1,0 +1,295 @@
+import { readFileSync } from 'node:fs';
+import { inject, injectable } from '../../di/decorators';
+import { ClaudeSdk } from '../../clients/ClaudeSdk';
+import { BestEffort } from '../../core/BestEffort';
+import { Config } from '../../core/Config';
+import { FailureReporter } from '../../core/FailureReporter';
+import { LoggerFactory } from '../../core/LoggerFactory';
+import type { Logger } from '../../core/Logger';
+import { SDK_MODES, WORKER } from '../../constants/worker';
+import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
+import { Chat } from '../../services/Chat';
+import { Interactions } from '../../services/Interactions';
+import { claudeEnv, claudeUser, spawnClaudeCode } from '../../utils/Isolation';
+import { packageFile } from '../../utils/PackageFile';
+import { renderPrompt } from '../../utils/Project';
+import { classifierDenial } from '../../utils/SessionState';
+import { autoCompactOptions } from '../../utils/Settings';
+import { AgentsView } from './AgentsView';
+import { BackgroundTasks, type SdkTask } from './BackgroundTasks';
+import { ClaudeInput } from './ClaudeInput';
+import { RateLimits } from './RateLimits';
+import { SavedPlans } from './SavedPlans';
+import { ToolPermissions, type ToolOptions } from './ToolPermissions';
+import { TurnTracker, type TurnResult } from './TurnTracker';
+import { WorkerActivity } from './WorkerActivity';
+import { WorkerPaths } from './WorkerPaths';
+import { WorkerSettings } from './WorkerSettings';
+import { WorkerState } from './WorkerState';
+import { describeTool, errorText, type ContentItem } from './WorkerText';
+
+/** The parts of the Agent SDK's stream messages the worker reads (the SDK's own union is far wider). */
+interface WorkerStreamMessage {
+  type: string;
+  subtype?: string;
+  session_id?: string;
+  agent_id?: string;
+  parent_tool_use_id?: string | null;
+  permissionMode?: string;
+  model?: string;
+  task_id?: string;
+  tasks?: SdkTask[];
+  message?: { content?: ContentItem[] | string };
+  tool_use_result?: { status?: string };
+  rate_limit_info?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+const SYSTEM_PROMPT_FILE = 'system-prompt.md';
+
+/**
+ * The worker's ONE Claude Code session for the whole run (Claude Agent SDK, streaming input), like an interactive
+ * terminal: started (resumed from the saved session) at start, its stream turned into turns, tool steps, mode
+ * changes, plan limits, background tasks and subagents; resumed after an unexpected end (at most a few times).
+ * Claude Code runs as Claude's user without the worker's secrets, with the token proxy's placeholder.
+ */
+@injectable()
+export class ClaudeSessionRunner {
+  private readonly logger: Logger;
+  private readonly systemPrompt: string;
+  private readonly env: NodeJS.ProcessEnv = process.env;
+
+  constructor(
+    @inject(WorkerState) private readonly state: WorkerState,
+    @inject(WorkerPaths) private readonly paths: WorkerPaths,
+    @inject(ClaudeSdk) private readonly sdk: ClaudeSdk,
+    @inject(ClaudeInput) private readonly input: ClaudeInput,
+    @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
+    @inject(WorkerSettings) private readonly settings: WorkerSettings,
+    @inject(ToolPermissions) private readonly permissions: ToolPermissions,
+    @inject(TurnTracker) private readonly turns: TurnTracker,
+    @inject(RateLimits) private readonly limits: RateLimits,
+    @inject(AgentsView) private readonly agents: AgentsView,
+    @inject(BackgroundTasks) private readonly background: BackgroundTasks,
+    @inject(SavedPlans) private readonly plans: SavedPlans,
+    @inject(WorkerActivity) private readonly activity: WorkerActivity,
+    @inject(Interactions) private readonly interactions: Interactions,
+    @inject(Chat) private readonly chat: Chat,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(FailureReporter) private readonly failures: FailureReporter,
+    @inject(Config) private readonly config: Config,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('ClaudeSession');
+    this.systemPrompt = renderPrompt(readFileSync(packageFile(SYSTEM_PROMPT_FILE), 'utf8'));
+  }
+
+  /** Start the token proxy: the subscription token stays in the worker (ANTHROPIC_PROXY=off passes it as before). */
+  public async startProxy(): Promise<void> {
+    const token = this.config.string('CLAUDE_CODE_OAUTH_TOKEN');
+    if (!token || this.config.string('ANTHROPIC_PROXY') === 'off') return;
+    this.proxy.onError = (line) => this.logger.warn(line);
+    await this.proxy.start(token);
+    this.logger.info(`claude token proxy on ${this.proxy.url}`);
+  }
+
+  /** Run the Claude session until it ends; resumes `resumeId` when given. */
+  private async runSession(resumeId: string | null): Promise<void> {
+    const { state } = this;
+    // Without the worker's secrets (bot, Google, GitHub App key); Claude never needs the Telegram bot
+    const childEnv: Record<string, string> = claudeEnv(this.env, { claude: true });
+    // Claude Code trims its transcript file after a compaction instead of letting it grow for good
+    childEnv.CLAUDE_CODE_TRANSCRIPT_LOCAL_GC = '1';
+    // The placeholder instead of the subscription token: requests go through the worker's proxy
+    if (this.proxy.started) {
+      childEnv.ANTHROPIC_BASE_URL = this.proxy.url;
+      childEnv.CLAUDE_CODE_OAUTH_TOKEN = this.proxy.placeholder;
+    }
+    const session = this.sdk.query({
+      prompt: this.input.messages(),
+      options: {
+        model: state.meta?.model ?? this.settings.workerModel,
+        ...(state.meta?.effort ? { effort: state.meta.effort } : {}),
+        // The auto-compact window (/autocompact, 1M by default): Claude Code takes it at session start
+        ...autoCompactOptions(this.settings.workerAutoCompact()),
+        cwd: this.paths.repoDir,
+        ...(resumeId ? { resume: resumeId } : {}),
+        // Every mode answers permission prompts through canUseTool: questions and plans reach the chat
+        permissionMode: SDK_MODES[this.settings.currentMode()],
+        canUseTool: (toolName: string, toolInput: Record<string, unknown>, options: ToolOptions) =>
+          this.permissions.canUseTool(toolName, toolInput, options),
+        systemPrompt: {
+          type: 'preset',
+          preset: 'claude_code',
+          append: `${this.systemPrompt}${this.plans.promptNote()}`,
+        },
+        // user: the English-only hook (~/.claude/settings.json); project: CLAUDE.md and the repository settings
+        settingSources: ['user', 'project', 'local'],
+        // Subagents' text comes through the stream too (agent_id = their task id): /agents shows it from there
+        forwardSubagentText: true,
+        env: childEnv,
+        // Claude Code as Claude's user without the worker's secrets; the SDK's own spawn otherwise
+        ...(claudeUser() ? { spawnClaudeCodeProcess: spawnClaudeCode } : {}),
+        stderr: (data: string) =>
+          this.logger.info(`claude: ${String(data).trim().slice(0, WORKER.STDERR_MAX)}`),
+      } as never,
+    });
+    state.session = session;
+    for await (const raw of session) {
+      // One boundary per message: a failure (e.g. Telegram refused the answer) is reported, the session goes on
+      try {
+        await this.onMessage(raw as unknown as WorkerStreamMessage);
+      } catch (error) {
+        await this.failures.critical({
+          what: 'обробити повідомлення сесії Claude',
+          service: 'Worker',
+          operation: 'sessionMessage',
+          error,
+        });
+      }
+    }
+  }
+
+  /** One message of the session's stream. */
+  private async onMessage(message: WorkerStreamMessage): Promise<void> {
+    const { state } = this;
+    state.lastActivity = Date.now();
+    if (message.session_id && message.session_id !== state.meta?.sessionId) {
+      state.patchMeta({ sessionId: message.session_id });
+    }
+    // A subagent's message (forwardSubagentText): for /agents only, not a step of the main turn
+    if (
+      (message.type === 'assistant' || message.type === 'user') &&
+      (message.agent_id || message.parent_tool_use_id)
+    ) {
+      if (message.type === 'assistant') this.agents.onSubagentMessage(message);
+      return;
+    }
+    if (message.type === 'assistant') {
+      this.turns.ensureTurn();
+      const content = Array.isArray(message.message?.content) ? message.message.content : [];
+      for (const item of content) {
+        if (item.type !== 'tool_use' || !item.id) continue;
+        state.foregroundToolIds.add(item.id);
+        state.toolCalls.set(item.id, { name: item.name ?? '', input: item.input ?? {} });
+        if (state.toolCalls.size > WORKER.TOOL_CALLS_KEPT)
+          state.toolCalls.delete(state.toolCalls.keys().next().value as string);
+        // Claude switching to plan mode itself: Claude Code may allow EnterPlanMode without asking canUseTool
+        if (item.name === 'EnterPlanMode' && !state.modeAfterTool.has(item.id)) {
+          state.modeAfterTool.set(item.id, 'plan');
+        }
+        if (item.name === 'EnterPlanMode') state.selfModeTools.add(item.id);
+        this.turns.onToolUse(describeTool(item.name ?? '', item.input));
+      }
+    } else if (message.type === 'user' && Array.isArray(message.message?.content)) {
+      for (const item of message.message.content) {
+        if (item.type !== 'tool_result' || !item.tool_use_id) continue;
+        await this.onToolResult(item, message);
+      }
+    } else if (
+      message.type === 'system' &&
+      message.subtype === 'status' &&
+      message.permissionMode
+    ) {
+      await this.settings.syncSdkMode(message.permissionMode);
+    } else if (message.type === 'rate_limit_event') {
+      this.limits.onRateLimit(message.rate_limit_info);
+    } else if (
+      message.type === 'system' &&
+      (message.subtype === 'task_started' || message.subtype === 'task_notification')
+    ) {
+      if (message.subtype === 'task_started')
+        state.taskStarts.set(String(message.task_id), message);
+      this.agents.onTaskEvent(message);
+    } else if (message.type === 'system' && message.subtype === 'init') {
+      state.sessionModel = message.model ?? state.sessionModel;
+    } else if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+      this.background.onTasksChanged(message.tasks ?? []);
+    } else if (message.type === 'result') {
+      await this.turns.finishTurn(message as TurnResult);
+    }
+  }
+
+  /** A tool result: the call is done; an auto-mode refusal is shown; a plan-mode tool sets the owner's mode. */
+  private async onToolResult(item: ContentItem, message: WorkerStreamMessage): Promise<void> {
+    const { state } = this;
+    const toolUseId = item.tool_use_id as string;
+    state.foregroundToolIds.delete(toolUseId);
+    // The auto mode classifier refused the call: Claude only gets an error, so the owner sees it here
+    const denial = item.is_error ? classifierDenial(item.content) : undefined;
+    if (denial) {
+      const call = state.toolCalls.get(toolUseId);
+      await this.chat.say(
+        `🛑 Класифікатор auto-режиму заблокував дію` +
+          (call ? `: ${describeTool(call.name, call.input)}` : '') +
+          (denial.reason ? `\nПричина: ${denial.reason}` : ''),
+        { silent: true }
+      );
+    }
+    // A background subagent's Agent call returns at once (`async_launched`): it runs on, so it has not ended
+    const launched = ['async_launched', 'remote_launched'].includes(
+      message.tool_use_result?.status ?? ''
+    );
+    if (!launched) this.agents.onAgentToolResult(toolUseId);
+    // Leaving / entering plan mode: the mode the owner chose (Claude Code restores its own otherwise)
+    const mode = state.modeAfterTool.get(toolUseId);
+    const self = state.selfModeTools.delete(toolUseId);
+    if (mode) {
+      state.modeAfterTool.delete(toolUseId);
+      if (!item.is_error && self)
+        await this.settings.setMode(mode, { quiet: true, apply: false, announce: 'self' });
+      else if (!item.is_error) await this.settings.setMode(mode, { quiet: mode !== 'plan' });
+    }
+  }
+
+  /** Keep the session running for the whole worker run: resume it after an unexpected end. */
+  public async keepSession(): Promise<void> {
+    const { state } = this;
+    let restarts = 0;
+    let resumeId = state.meta?.sessionId ?? null;
+    for (;;) {
+      try {
+        await this.runSession(resumeId);
+        if (state.stopReason) return;
+        throw new Error('Claude session ended');
+      } catch (error) {
+        if (state.stopReason) return;
+        this.logger.error('session ended', { error });
+        state.turn = null;
+        // Its background tasks ended with the Claude Code process: offer them for restoring in the new one
+        this.background.onSessionLost();
+        this.interactions.abortAll();
+        state.compacting = null;
+        state.agents.clear();
+        if (state.viewing) await this.agents.switchView(null);
+        // The turn is gone with the session: the watchdog must not take it for one still running
+        this.activity.publishActivity(false);
+        if (resumeId && /no conversation found/i.test(errorText(error, Infinity))) {
+          // The saved session is gone (e.g. expired from S3): continue in a new one
+          await this.say('ℹ️ Збережену сесію не знайдено (старша за тиждень?): починаю нову.');
+          resumeId = null;
+          continue;
+        }
+        if (++restarts > WORKER.MAX_SESSION_RESTARTS) {
+          await this.say(
+            `🔴 Сесія Claude падає знову і знову: ${errorText(error, WORKER.ERROR_LONG)}`
+          );
+          state.requestStop('crash');
+          return;
+        }
+        await this.say(
+          `⚠️ Сесія Claude перезапускається: ${errorText(error, WORKER.ERROR_MEDIUM)}`
+        );
+        resumeId = state.meta?.sessionId ?? resumeId;
+      }
+    }
+  }
+
+  /** A line about the session itself: best effort, the session goes on either way. */
+  private async say(text: string): Promise<void> {
+    await this.bestEffort.run(
+      { reason: 'session notice', service: 'Telegram', operation: 'sendMessage' },
+      () => this.chat.say(text)
+    );
+  }
+}

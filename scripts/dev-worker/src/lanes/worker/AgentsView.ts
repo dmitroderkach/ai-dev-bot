@@ -1,0 +1,297 @@
+import { inject, injectable } from '../../di/decorators';
+import { BestEffort } from '../../core/BestEffort';
+import { LoggerFactory } from '../../core/LoggerFactory';
+import type { Logger } from '../../core/Logger';
+import { BUTTON_TEXT_MAX } from '../../constants/chat';
+import { WORKER } from '../../constants/worker';
+import { Chat } from '../../services/Chat';
+import { escapeHtml } from '../../utils/TelegramFormat';
+import { packageFile } from '../../utils/PackageFile';
+import { isSubagentStart, withoutRepeated } from '../../utils/SessionState';
+import type { InlineKeyboard } from '../../types/telegram';
+import { IsolationRunner } from './IsolationRunner';
+import { WorkerActivity } from './WorkerActivity';
+import { WorkerPaths } from './WorkerPaths';
+import { WorkerState, type AgentView } from './WorkerState';
+import { briefOf, contentParts, elapsedText } from './WorkerText';
+
+/** A subagent's message so far (its transcript, read by the subagent-history CLI). */
+interface HistoryMessage {
+  type: string;
+  content: unknown;
+}
+
+/** The bundled subagent-history CLI (dist/cli), run as Claude's user. */
+const HISTORY_CLI = 'cli/subagent-history.js';
+
+/**
+ * `/agents` (like Claude Code's agent view): the main agent and the running subagents as buttons; picking a subagent
+ * shows its messages in the chat and holds the main agent's answers until the owner switches back. Questions and
+ * permission prompts always come through. Only SDK APIs: the subagent's last messages from its transcript, then its
+ * text and tool calls as they stream in (`forwardSubagentText`, `agent_id`).
+ */
+@injectable()
+export class AgentsView {
+  private readonly logger: Logger;
+  /** The list `/agents` showed last (button index - 1). */
+  private listed: string[] = [];
+  /** What the owner saw of a subagent that finished while it was in the chat. */
+  private finishedInView: { texts: string[]; at: number } | null = null;
+
+  constructor(
+    @inject(WorkerState) private readonly state: WorkerState,
+    @inject(Chat) private readonly chat: Chat,
+    @inject(IsolationRunner) private readonly isolation: IsolationRunner,
+    @inject(WorkerPaths) private readonly paths: WorkerPaths,
+    @inject(WorkerActivity) private readonly activity: WorkerActivity,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('AgentsView');
+  }
+
+  /** A `system` message about tasks: keep track of the session's subagents. */
+  public onTaskEvent(message: Record<string, unknown>): void {
+    // The progress record lists the running subagents (the fast lane's /agents)
+    this.activity.scheduleProgress();
+    const taskId = String(message.task_id ?? '');
+    if (isSubagentStart(message)) {
+      // A finished subagent resumed by SendMessage starts again under the same id: keep its first start
+      const known = this.state.agents.get(taskId);
+      this.state.agents.set(taskId, {
+        description: (message.description as string) || known?.description || '(без опису)',
+        type: (message.subagent_type as string) ?? known?.type ?? 'agent',
+        toolUseId: (message.tool_use_id as string) ?? known?.toolUseId ?? null,
+        since: known?.since ?? Date.now(),
+        ended: false,
+      });
+    } else if (message.subtype === 'task_notification' && this.state.agents.has(taskId)) {
+      const usage = message.usage as { tool_uses?: number } | undefined;
+      Object.assign(this.state.agents.get(taskId) as object, {
+        ended: message.status,
+        summary: (message.summary as string) ?? '',
+        toolUses: usage?.tool_uses ?? null,
+        endedAt: Date.now(),
+      });
+      // Let its last streamed lines be sent, then go back to the main agent
+      if (this.state.viewing?.taskId === taskId) this.endViewSoon(String(message.status), taskId);
+    }
+  }
+
+  /** The result of the Agent tool call: a foreground subagent has ended (it may get no task notification). */
+  public onAgentToolResult(toolUseId: string): void {
+    for (const [taskId, agent] of this.state.agents) {
+      if (agent.toolUseId !== toolUseId || agent.ended) continue;
+      Object.assign(agent, { ended: 'completed', endedAt: Date.now() });
+      if (this.state.viewing?.taskId === taskId) this.endViewSoon('completed', taskId);
+    }
+  }
+
+  private endViewSoon(status: string, taskId: string): void {
+    setTimeout(() => {
+      void this.bestEffort.run(
+        { reason: 'end of a subagent view', service: 'Telegram', operation: 'sendMessage' },
+        () => this.endView(status, taskId)
+      );
+    }, WORKER.AGENT_VIEW_END_DELAY_MS);
+  }
+
+  public keyboard(): InlineKeyboard {
+    const { state } = this;
+    this.listed = state.runningAgents().map(([taskId]) => taskId);
+    const mark = (on: boolean): string => (on ? '✓ ' : '');
+    return {
+      inline_keyboard: [
+        [{ text: `${mark(!state.viewing)}🧠 Основний агент`, callback_data: 'agents:0' }],
+        ...this.listed.map((taskId, i) => {
+          const agent = state.agents.get(taskId);
+          const label = `${mark(state.viewing?.taskId === taskId)}🤖 ${agent?.description} · ${elapsedText(agent?.since ?? Date.now())}`;
+          return [
+            {
+              text:
+                label.length > BUTTON_TEXT_MAX ? `${label.slice(0, BUTTON_TEXT_MAX - 1)}…` : label,
+              callback_data: `agents:${i + 1}`,
+            },
+          ];
+        }),
+      ],
+    };
+  }
+
+  public html(): string {
+    const shown = this.state.viewing ? this.state.agents.get(this.state.viewing.taskId) : null;
+    return [
+      `Агенти: зараз у чаті <b>${shown ? `🤖 ${escapeHtml(shown.description)}` : '🧠 основний'}</b>`,
+      this.listed.length ? '' : '\nСубагентів зараз немає',
+      shown
+        ? '<i>Відповіді основного агента притримую, доки не перемкнешся назад; питання й дозволи приходять завжди.</i>'
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  /** `/agents`. */
+  public async report(): Promise<void> {
+    const keyboard = this.keyboard();
+    await this.chat.sayHtml(this.html(), keyboard);
+  }
+
+  /** A button of `/agents`: show the main agent (0) or a subagent; the list is redrawn. */
+  public async onButton(messageId: number, index: number): Promise<void> {
+    if (index === 0) {
+      if (this.state.viewing) await this.switchView(null);
+    } else {
+      const taskId = this.listed[index - 1];
+      if (!taskId || this.state.agents.get(taskId)?.ended) {
+        await this.chat.say('ℹ️ Цей субагент уже завершив: /agents');
+      } else if (this.state.viewing?.taskId !== taskId) await this.switchView(taskId);
+    }
+    await this.chat.editHtml(messageId, this.html(), this.keyboard());
+  }
+
+  /** Show one subagent message in the chat: texts as messages, tool calls in one message edited in place. */
+  private async showParts(
+    view: AgentView,
+    { texts, steps }: { texts: string[]; steps: string[] }
+  ): Promise<void> {
+    const name = this.state.agents.get(view.taskId)?.description ?? 'субагент';
+    for (const text of texts) {
+      if (this.state.viewing !== view) return;
+      view.stepsMessage = null;
+      view.steps = [];
+      view.texts.push(text);
+      // Whole, in parts: the owner wants to read everything it wrote
+      for (let start = 0; start < text.length; start += WORKER.AGENT_TEXT_MAX) {
+        await this.chat.say(
+          `${start ? '' : `🤖 ${name}:\n`}${text.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
+        );
+      }
+    }
+    if (!steps.length || this.state.viewing !== view) return;
+    view.steps.push(...steps);
+    const shown = WORKER.AGENT_STEPS_SHOWN;
+    const body = `🔧 ${name}\n${view.steps.slice(-shown).join('\n')}${view.steps.length > shown ? `\n(кроків: ${view.steps.length})` : ''}`;
+    if (view.stepsMessage) await this.chat.edit(view.stepsMessage.message_id, body);
+    else view.stepsMessage = await this.chat.call('sendMessage', { text: body });
+  }
+
+  /** A streamed subagent message: shown when that subagent is in the chat, in order. */
+  public onSubagentMessage(message: Record<string, unknown>): void {
+    const view = this.state.viewing;
+    if (!view || message.agent_id !== view.taskId) return;
+    const parts = contentParts((message.message as { content?: unknown } | undefined)?.content);
+    view.sending = view.sending.then(async () => {
+      await this.bestEffort.run(
+        { reason: 'subagent view', service: 'Telegram', operation: 'sendMessage' },
+        () => this.showParts(view, parts)
+      );
+    });
+  }
+
+  /** A subagent's messages so far, read with Claude's rights (Claude Code writes its transcript with mode 0600). */
+  private async history(taskId: string): Promise<HistoryMessage[]> {
+    const out = await this.bestEffort.run(
+      { reason: 'subagent history', service: 'Claude', operation: 'subagentHistory' },
+      () =>
+        this.isolation.claudeSh(
+          'node',
+          [packageFile(HISTORY_CLI), this.state.meta?.sessionId ?? '', taskId, this.paths.repoDir],
+          { cwd: this.paths.home }
+        )
+    );
+    if (out === undefined) return [];
+    const history = JSON.parse(out || '[]') as HistoryMessage[];
+    this.logger.info(`agent history ${taskId}: ${history.length} message(s)`);
+    return history;
+  }
+
+  /** Show a subagent (taskId) or the main agent (null) in the chat. */
+  public async switchView(taskId: string | null): Promise<void> {
+    if (!taskId) {
+      this.state.viewing = null;
+      const held = this.state.heldAnswers
+        .splice(0)
+        .map((answer) => this.notAgainAfterView(answer))
+        .filter(Boolean);
+      await this.chat.say(
+        held.length
+          ? `🧠 Основний агент. Відповіді, поки ти дивився субагента: ${held.length}`
+          : '🧠 Основний агент'
+      );
+      for (const answer of held) await this.chat.say(answer);
+      return;
+    }
+    const agent = this.state.agents.get(taskId);
+    const view: AgentView = {
+      taskId,
+      steps: [],
+      stepsMessage: null,
+      texts: [],
+      sending: Promise.resolve(),
+    };
+    this.state.viewing = view;
+    await this.chat.say(
+      `👁 Тепер у чаті 🤖 ${agent?.description ?? taskId} (${agent?.type ?? 'agent'}). Твої повідомлення передаю йому. /agents — перемкнути`
+    );
+    // Everything from the start, every time: the brief Claude gave it, then its texts and steps in order
+    const history = await this.history(taskId);
+    const brief = briefOf(history.find((m) => m.type === 'user')?.content);
+    view.sending = view.sending.then(async () => {
+      if (brief && this.state.viewing === view) {
+        for (let start = 0; start < brief.length; start += WORKER.AGENT_TEXT_MAX) {
+          await this.chat.say(
+            `${start ? '' : '📝 Бриф від основного агента:\n'}${brief.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
+          );
+        }
+      }
+      for (const message of history) {
+        if (message.type !== 'assistant' || this.state.viewing !== view) continue;
+        await this.showParts(view, contentParts(message.content));
+      }
+    });
+    await view.sending;
+  }
+
+  /** An answer of the main agent without what repeats the subagent's messages the owner has just seen. */
+  public notAgainAfterView(text: string): string {
+    const seen = this.finishedInView;
+    if (!text || !seen || Date.now() - seen.at > WORKER.FINISHED_IN_VIEW_MS) return text;
+    return withoutRepeated(text, seen.texts.join('\n\n'));
+  }
+
+  private async endView(status: string, taskId: string): Promise<void> {
+    const view = this.state.viewing;
+    if (!view || view.taskId !== taskId) return;
+    try {
+      await view.sending;
+    } catch (error) {
+      this.logger.warn('agent view failed', { error });
+    }
+    const agent = this.state.agents.get(taskId);
+    const icon =
+      ({ completed: '✅', failed: '🔴', stopped: '⏹' } as Record<string, string>)[status] ?? '⚪';
+    const verb =
+      ({ completed: 'завершив', failed: 'впав', stopped: 'зупинений' } as Record<string, string>)[
+        status
+      ] ?? status;
+    const details = [
+      agent?.since ? `за ${elapsedText(agent.since, agent.endedAt)}` : '',
+      agent?.toolUses != null ? `кроків ${agent.toolUses}` : '',
+    ].filter(Boolean);
+    // Its messages are already in the chat: the main agent's next answer does not repeat them
+    this.finishedInView = { texts: [...view.texts], at: Date.now() };
+    await this.chat.say(
+      `${icon} 🤖 ${agent?.description ?? 'субагент'} ${verb}${details.length ? ` · ${details.join(', ')}` : ''}`
+    );
+    await this.switchView(null);
+  }
+
+  /** A message from the owner while a subagent is shown: for that subagent (relayed by the main agent). */
+  public forShownAgent(text: string): string {
+    const view = this.state.viewing;
+    if (!view) return text;
+    const agent = this.state.agents.get(view.taskId);
+    return `[The owner is viewing your subagent "${agent?.description}" (agent id ${view.taskId}) in the chat and wrote this to it. Relay it to that subagent with SendMessage (to: "${view.taskId}") unless it is clearly meant for you, then keep waiting for it as before.]\n\n${text}`;
+  }
+}

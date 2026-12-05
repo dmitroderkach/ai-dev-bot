@@ -28,7 +28,10 @@ const PRELOAD = join(FAKES, 'preload.mjs');
 const FAST_LANE_RUNNER = join(HERE, 'run-fast-lane.mjs');
 
 /** The entry points under test (the old .mjs by default; the refactor points these at its build). */
-export const WORKER_ENTRY = resolve(HERE, process.env.GOLDEN_WORKER_ENTRY ?? '../worker.mjs');
+export const WORKER_ENTRY = resolve(
+  HERE,
+  process.env.GOLDEN_WORKER_ENTRY ?? '../dist/lanes/worker/main.js'
+);
 export const FAST_LANE_ENTRY = resolve(
   HERE,
   process.env.GOLDEN_FAST_LANE_ENTRY ?? '../dist/lanes/fast-lane/handler.js'
