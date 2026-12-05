@@ -272,7 +272,7 @@ variable "claude_code_update_schedule" {
 }
 
 variable "template_update_enabled" {
-  description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler dispatches template_update_workflow, which opens a PR moving the module to the template's newest published release. The project subscribes here; the template keeps no list of projects."
+  description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler Lambda checks the template's published releases and opens a PR moving the module to the newest one, with the automation App (Contents, Pull requests: write). Needs template_repository. The project subscribes here; the template keeps no list of projects."
   type        = bool
   default     = false
 }
@@ -283,10 +283,10 @@ variable "template_update_schedule" {
   default     = "rate(1 hour)"
 }
 
-variable "template_update_workflow" {
-  description = "The project's thin workflow that calls the template's reusable template-update.yml (examples/project/.github/workflows/template-update.yml)."
-  type        = string
-  default     = "template-update.yml"
+variable "template_update_files" {
+  description = "Files of the project repository whose template pins the update PR moves (the module source `?ref=vX.Y.Z`, links to the template at `tree|blob/vX.Y.Z`). Empty: template_source_file."
+  type        = list(string)
+  default     = []
 }
 
 variable "template_repository" {
