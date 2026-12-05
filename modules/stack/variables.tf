@@ -362,3 +362,9 @@ variable "release_branch" {
   type        = string
   default     = "release"
 }
+
+variable "error_metric_filter_enabled" {
+  description = "Turn the ECS worker's failure log lines into the CloudWatch metric DevWorker/Errors (the fast lane's Lambda does it by itself), for alarms and dashboards. A log metric filter on the worker's log group: no cost while nothing fails."
+  type        = bool
+  default     = true
+}
