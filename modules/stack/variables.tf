@@ -271,6 +271,12 @@ variable "claude_code_update_schedule" {
   default     = "cron(0 21 ? * MON *)"
 }
 
+variable "merge_sensitive_paths" {
+  description = "The project's own paths that a merge request (dev-ops merge) marks ⚠️, in addition to the template's (.github/, modules/, terraform/, scripts/dev-worker/, scripts/oncall/, scripts/claude-update/, .cursor/, CLAUDE.md, package*.json): e.g. the build config of what users get. A trailing / marks a directory. A gate change: applied locally."
+  type        = list(string)
+  default     = []
+}
+
 variable "template_update_enabled" {
   description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler Lambda checks the template's published releases and opens a PR moving the module to the newest one, with the automation App (Contents, Pull requests: write). Needs template_repository. The project subscribes here; the template keeps no list of projects."
   type        = bool

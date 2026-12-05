@@ -105,19 +105,30 @@ def raw_file(sha, path):
     return base64.b64decode(content["content"]).decode()
 
 
-# Changes there decide what runs with which rights or what reaches users: marked ⚠️ in a merge request
-SENSITIVE_PATHS = (
+# Changes there decide what runs with which rights or what reaches users: marked ⚠️ in a merge request. The template's
+# own paths (modules/: the stack, the gate and its Lambdas) plus the project's (module input merge_sensitive_paths,
+# e.g. the build config of what users get)
+DEFAULT_SENSITIVE_PATHS = (
     ".github/",
+    "modules/",
     "terraform/",
     "scripts/dev-worker/",
     "scripts/oncall/",
     "scripts/claude-update/",
     ".cursor/",
     "CLAUDE.md",
-    "vite.config.ts",
     "package.json",
     "package-lock.json",
 )
+
+
+def sensitive_paths(extra):
+    """The default paths and the project's own (comma-separated; a trailing / marks a directory)."""
+    added = tuple(p.strip() for p in (extra or "").split(",") if p.strip())
+    return DEFAULT_SENSITIVE_PATHS + tuple(p for p in added if p not in DEFAULT_SENSITIVE_PATHS)
+
+
+SENSITIVE_PATHS = sensitive_paths(os.environ.get("MERGE_SENSITIVE_PATHS"))
 # Check runs that count as passed (a skipped job is fine: the workflow decided it has nothing to run)
 CHECK_OK = {"success", "neutral", "skipped"}
 

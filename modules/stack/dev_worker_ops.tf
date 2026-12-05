@@ -731,6 +731,8 @@ resource "aws_lambda_function" "dev_ops" {
       ONCALL_SECRET_ARN   = data.aws_secretsmanager_secret.oncall.arn
       GITHUB_REPO         = "${var.github_owner}/${var.github_repo}"
       CANDIDATES_REPO_URL = aws_ecr_repository.image_candidates.repository_url
+      # The project's own ⚠️ paths of a merge request, next to the template's defaults (dev_ops.py)
+      MERGE_SENSITIVE_PATHS = join(",", var.merge_sensitive_paths)
     }
   }
 }
