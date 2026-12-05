@@ -1,0 +1,168 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "⏳🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 Робочий воркер готовий (opus). Нова сесія; гілка (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 Автокомпакт (Робочий воркер): <b>1M (з наступної сесії: 1M)</b>\nДіє зараз: вікно 1M, стиснення з ~900K\n<i>Нове значення застосується з наступного старту робочого воркера</i>\n<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["Авто", "acw:auto:w"],
+          ["400K", "acw:400k:w"],
+          ["600K", "acw:600k:w"],
+          ["✅ 1M", "acw:1m:w"]
+        ],
+        [["⚡ Показати для: Лямбда (швидка смуга)", "acw:show:f"]]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "🛠 Автокомпакт (Робочий воркер): <b>1M (з наступної сесії: 400K)</b>\nДіє зараз: вікно 1M, стиснення з ~900K\n<i>Нове значення застосується з наступного старту робочого воркера</i>\n<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["Авто", "acw:auto:w"],
+          ["✅ 400K", "acw:400k:w"],
+          ["600K", "acw:600k:w"],
+          ["1M", "acw:1m:w"]
+        ],
+        [["⚡ Показати для: Лямбда (швидка смуга)", "acw:show:f"]]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 Робочий воркер засинає: контекст збережено"
+    },
+    {
+      "method": "editMessageText",
+      "text": "💤🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 400K · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-control",
+      "call": "applyFlagSettings",
+      "settings": {
+        "autoCompactWindow": 400000
+      }
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": false,
+      "stopping": true
+    },
+    "state/meta.json": {
+      "sessionId": null,
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "autoCompactWindow": 400000,
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "stopped",
+      "turnActive": false,
+      "awaitingAnswer": false,
+      "purpose": null,
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass",
+        "autoCompactWindow": 400000
+      },
+      "shared": {
+        "timeZone": "Europe/Warsaw"
+      }
+    },
+    "state/status.json": {
+      "worker": {
+        "state": "stopped",
+        "since": "<time>",
+        "task": null,
+        "mode": "bypass",
+        "model": "opus",
+        "effort": null,
+        "ctx": null,
+        "autoCompactWindow": 400000,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    },
+    "state/workspace.tar.gz": ""
+  }
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Fake tar of the golden scenarios: an archive is a small marker file; extraction does nothing
+for arg in "$@"; do
+  case "$prev" in -f|czf|-czf) : > "$arg" ;; esac
+  prev="$arg"
+done
+[ "$1" = czf ] && : > "$2"
+exit 0

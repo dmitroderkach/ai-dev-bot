@@ -1,0 +1,289 @@
+/**
+ * Fake @anthropic-ai/claude-agent-sdk of the golden scenarios: a scripted Claude session. `query({ prompt, options })`
+ * reads the user messages from `prompt` and answers each with the steps of the next matching turn of
+ * $GOLDEN_ROOT/claude.json:
+ *
+ *   { "sessionId": "golden-session-1", "turns": [{ "match": "regex", "steps": [ … ] }], "contextUsage": { … } }
+ *
+ * Steps (in order): { "text" } an assistant text; { "tool", "input", "result", "isError" } a tool call that runs
+ * without asking; { "ask", "input", "result" } a tool call through options.canUseTool (questions, permission prompts,
+ * ExitPlanMode); { "mcp", "input" } a call of one of the process's own in-process MCP tools; { "system": {…} } and
+ * { "message": {…} } raw stream messages (task events, rate limits); { "waitFor": "interrupt" } wait for
+ * query.interrupt(); { "result", "isError" } the turn's result (default: the last text). A message without a matching
+ * turn gets the reply "golden ok". Every prompt, option set, permission decision and control call is recorded.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { record } from './record.mjs';
+
+const DEFAULT_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Task', 'AskUserQuestion'];
+const DEFAULT_CONTEXT = {
+  percentage: 12.5,
+  totalTokens: 25000,
+  maxTokens: 200000,
+  rawMaxTokens: 1000000,
+  autoCompactThreshold: 900000,
+  autocompactSource: 'flag',
+  isAutoCompactEnabled: true,
+};
+
+function script() {
+  const file = join(process.env.GOLDEN_ROOT ?? '/nonexistent', 'claude.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+}
+
+/** The text of a user message (string content or text blocks). */
+function promptText(message) {
+  const content = message?.message?.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => (block.type === 'text' ? block.text : `[${block.type}]`))
+      .join('\n');
+  }
+  return '';
+}
+
+/** The options worth recording (functions and environments left out). */
+function optionSummary(options = {}) {
+  return {
+    model: options.model,
+    effort: options.effort,
+    permissionMode: options.permissionMode,
+    resume: options.resume,
+    settings: options.settings,
+    tools: options.tools,
+    allowedTools: options.allowedTools,
+    mcpServers: Object.keys(options.mcpServers ?? {}),
+    settingSources: options.settingSources,
+    forwardSubagentText: options.forwardSubagentText,
+  };
+}
+
+let toolUseCounter = 0;
+
+export function query({ prompt, options = {} }) {
+  const plan = script();
+  const sessionId = options.resume ?? plan.sessionId ?? 'golden-session-1';
+  const used = new Set();
+  const outbox = [];
+  let wake = null;
+  let interrupted = false;
+  let interruptWaiter = null;
+  let closed = false;
+  record('claude-query', { options: optionSummary(options) });
+
+  const push = (message) => {
+    outbox.push({ session_id: sessionId, ...message });
+    wake?.();
+  };
+
+  function nextTurn(text) {
+    const turns = plan.turns ?? [];
+    for (let i = 0; i < turns.length; i++) {
+      if (used.has(i) && !turns[i].repeat) continue;
+      if (turns[i].match && !new RegExp(turns[i].match, 's').test(text)) continue;
+      used.add(i);
+      return turns[i];
+    }
+    return { steps: [{ text: 'golden ok' }] };
+  }
+
+  async function mcpTool(name) {
+    for (const server of Object.values(options.mcpServers ?? {})) {
+      const found = server?.instance?.tools?.find((t) => t.name === name);
+      if (found) return found;
+    }
+    throw new Error(`golden Claude: no MCP tool ${name}`);
+  }
+
+  function toolCall(name, input) {
+    const id = `toolu_golden_${++toolUseCounter}`;
+    push({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] },
+    });
+    return id;
+  }
+
+  function toolResult(id, content, isError = false) {
+    push({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }],
+      },
+    });
+  }
+
+  async function runTurn(text) {
+    const turn = nextTurn(text);
+    let last = '';
+    let result;
+    let isError = false;
+    interrupted = false;
+    for (const step of turn.steps ?? []) {
+      if (interrupted) break;
+      if (step.text !== undefined) {
+        last = step.text;
+        push({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: { role: 'assistant', content: [{ type: 'text', text: step.text }] },
+        });
+      } else if (step.tool) {
+        const id = toolCall(step.tool, step.input ?? {});
+        toolResult(id, step.result ?? 'ok', Boolean(step.isError));
+      } else if (step.ask) {
+        const id = toolCall(step.ask, step.input ?? {});
+        const controller = new AbortController();
+        const decision = await options.canUseTool?.(step.ask, step.input ?? {}, {
+          signal: controller.signal,
+          suggestions: [],
+          toolUseID: id,
+        });
+        record('claude-permission', { tool: step.ask, decision: decision ?? null });
+        if (decision?.behavior === 'allow') {
+          toolResult(id, step.result ?? JSON.stringify(decision.updatedInput ?? {}));
+        } else {
+          toolResult(id, decision?.message ?? 'denied', true);
+        }
+      } else if (step.mcp) {
+        const id = toolCall(step.mcp, step.input ?? {});
+        const handler = await mcpTool(step.mcp);
+        const out = await handler.handler(step.input ?? {}, {});
+        const content = (out?.content ?? []).map((part) => part.text ?? '').join('\n');
+        record('claude-mcp', { tool: step.mcp, result: content.slice(0, 2000) });
+        toolResult(id, content, Boolean(out?.isError));
+      } else if (step.system) {
+        push({ type: 'system', ...step.system });
+      } else if (step.message) {
+        push(step.message);
+      } else if (step.waitFor === 'interrupt') {
+        if (!interrupted) await new Promise((resolve) => (interruptWaiter = resolve));
+      } else if (step.result !== undefined) {
+        result = step.result;
+        isError = Boolean(step.isError);
+      }
+    }
+    push({
+      type: 'result',
+      subtype: interrupted
+        ? 'error_during_execution'
+        : isError
+          ? 'error_during_execution'
+          : 'success',
+      is_error: interrupted || isError,
+      result: interrupted ? '' : (result ?? last),
+      duration_ms: 1000,
+      duration_api_ms: 900,
+      num_turns: 1,
+      total_cost_usd: 0.01,
+      usage: {
+        input_tokens: 10,
+        output_tokens: 5,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+      },
+      modelUsage: {},
+      permission_denials: [],
+    });
+  }
+
+  // Read the prompt stream in the background: each user message runs one turn, in order
+  const reader = (async () => {
+    let started = false;
+    for await (const message of prompt) {
+      if (closed) break;
+      const text = promptText(message);
+      record('claude-prompt', { text });
+      if (!started) {
+        started = true;
+        push({
+          type: 'system',
+          subtype: 'init',
+          model: options.model,
+          permissionMode: options.permissionMode,
+          tools: [...(options.tools ?? DEFAULT_TOOLS), ...(options.allowedTools ?? [])],
+          mcp_servers: Object.keys(options.mcpServers ?? {}).map((name) => ({
+            name,
+            status: 'connected',
+          })),
+          slash_commands: ['compact', 'context'],
+          cwd: options.cwd,
+        });
+      }
+      await runTurn(text);
+    }
+    closed = true;
+    wake?.();
+  })().catch((error) => {
+    record('claude-error', { message: String(error?.message ?? error) });
+    closed = true;
+    wake?.();
+  });
+
+  const iterator = (async function* () {
+    for (;;) {
+      if (outbox.length) {
+        yield outbox.shift();
+        continue;
+      }
+      if (closed) break;
+      await new Promise((resolve) => (wake = resolve));
+      wake = null;
+    }
+    await reader;
+  })();
+
+  return Object.assign(iterator, {
+    async interrupt() {
+      record('claude-control', { call: 'interrupt' });
+      interrupted = true;
+      interruptWaiter?.();
+      interruptWaiter = null;
+    },
+    async setModel(model) {
+      record('claude-control', { call: 'setModel', model });
+    },
+    async setPermissionMode(mode) {
+      record('claude-control', { call: 'setPermissionMode', mode });
+    },
+    async applyFlagSettings(settings) {
+      record('claude-control', { call: 'applyFlagSettings', settings });
+    },
+    async stopTask(taskId) {
+      record('claude-control', { call: 'stopTask', taskId });
+    },
+    async getContextUsage() {
+      return { ...DEFAULT_CONTEXT, ...(plan.contextUsage ?? {}) };
+    },
+    async supportedCommands() {
+      return [];
+    },
+    close() {
+      record('claude-control', { call: 'close' });
+      closed = true;
+      interruptWaiter?.();
+      wake?.();
+    },
+  });
+}
+
+/** In-process MCP tools: kept as given, so scripted steps can call their handlers. */
+export function tool(name, description, inputSchema, handler) {
+  return { name, description, inputSchema, handler };
+}
+
+export function createSdkMcpServer({ name, version, tools = [] }) {
+  return { type: 'sdk', name, instance: { name, version, tools } };
+}
+
+/** Subagent transcripts (/agents): from $GOLDEN_ROOT/subagents.json ({ "<agent id>": [messages] }). */
+export async function getSubagentMessages(_sessionId, agentId) {
+  const file = join(process.env.GOLDEN_ROOT ?? '/nonexistent', 'subagents.json');
+  const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  return all[agentId] ?? [];
+}

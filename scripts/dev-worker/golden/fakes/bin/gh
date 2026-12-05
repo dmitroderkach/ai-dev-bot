@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake gh of the golden scenarios: empty JSON lists
+echo "[]"

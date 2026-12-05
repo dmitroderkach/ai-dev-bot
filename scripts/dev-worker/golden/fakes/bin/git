@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake git of the golden scenarios: nothing to do, empty output
+echo ""
