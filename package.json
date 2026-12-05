@@ -18,7 +18,7 @@
     "version:minor": "npm version minor --no-git-tag-version",
     "version:major": "npm version major --no-git-tag-version",
     "release:tag": "node scripts/release-tag.js",
-    "test": "GITHUB_REPO=example-owner/example-project DEV_OPS_FUNCTION= DEV_BOT_FUNCTION= NAME_PREFIX= PROJECT_NAME= node --test scripts/dev-worker/*.test.mjs scripts/oncall/*.test.mjs"
+    "test": "GITHUB_REPO=example-owner/example-project DEV_OPS_FUNCTION= DEV_BOT_FUNCTION= NAME_PREFIX= PROJECT_NAME= node --test scripts/dev-worker/*.test.mjs scripts/oncall/*.test.mjs scripts/template-update/*.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

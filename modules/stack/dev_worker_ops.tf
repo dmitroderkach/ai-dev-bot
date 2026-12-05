@@ -33,7 +33,12 @@ locals {
   # Keep in sync with terraform/dev-worker/Dockerfile (TERRAFORM_VERSION)
   dev_ops_terraform_version = "1.15.4"
   dev_ops_repo_url          = "https://github.com/${var.github_owner}/${var.github_repo}.git"
-  account_id                = data.aws_caller_identity.current.account_id
+  # Template code (docs/TEMPLATE_UPDATES.md): with template_repository set, the dev worker image and telegram-setup come
+  # from the template at the version the project's module source pins in template_source_file at the commit being
+  # built (run in /tmp/repo, the project checkout; the template lands in /tmp/template). Empty: the project repository.
+  template_repo_regex = replace(var.template_repository, ".", "\\.")
+  template_checkout   = "TREF=\"$(grep -oE 'github\\.com/${local.template_repo_regex}\\.git//modules/stack\\?ref=v[0-9]+\\.[0-9]+\\.[0-9]+' '${var.template_source_file}' | head -1 | sed 's/.*ref=//')\" && [ -n \"$TREF\" ] && git clone --quiet --depth 1 --branch \"$TREF\" https://github.com/${var.template_repository}.git /tmp/template && echo \"template ${var.template_repository}@$TREF\""
+  account_id          = data.aws_caller_identity.current.account_id
   # The account holds other projects too: this one's resources are named <project_name>-…
   project_glob = "${var.project_name}-*"
 
@@ -999,7 +1004,7 @@ resource "aws_codebuild_project" "image_build" {
             "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[A-Za-z0-9._/][A-Za-z0-9._/-]*$ ]] && [[ \"$TAG\" =~ ^[A-Za-z0-9._-]+$ ]]",
             "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
             "cd /tmp/repo && (git checkout --quiet --detach \"origin/$REF\" 2>/dev/null || git checkout --quiet --detach \"$REF\") && git log -1 --format='%H %s'",
-            "cd /tmp/repo && bash \"scripts/build-$IMAGE-image.sh\" \"$IMAGE-$TAG\"",
+            var.template_repository == "" ? "cd /tmp/repo && bash \"scripts/build-$IMAGE-image.sh\" \"$IMAGE-$TAG\"" : "cd /tmp/repo && if [ \"$IMAGE\" = dev-worker ]; then ${local.template_checkout} && cd /tmp/template; fi && bash \"scripts/build-$IMAGE-image.sh\" \"$IMAGE-$TAG\"",
           ]
         }
       }
@@ -1110,7 +1115,7 @@ resource "aws_codebuild_project" "image_publish" {
             "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever published
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
-            "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO; fi && bash \"scripts/build-$IMAGE-image.sh\" latest",
+            var.template_repository == "" ? "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO; fi && bash \"scripts/build-$IMAGE-image.sh\" latest" : "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO && ${local.template_checkout} && cd /tmp/template; fi && bash \"scripts/build-$IMAGE-image.sh\" latest",
           ]
         }
         post_build = {
@@ -1206,7 +1211,7 @@ resource "aws_codebuild_project" "telegram_setup" {
             # Only a commit of main is ever run with the bot's secrets
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
             # Prints statuses only (never the token or the secret)
-            "cd /tmp/repo && node scripts/dev-worker/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log",
+            var.template_repository == "" ? "cd /tmp/repo && node scripts/dev-worker/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log" : "cd /tmp/repo && ${local.template_checkout} && cd /tmp/template && node scripts/dev-worker/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log",
           ]
         }
         post_build = {

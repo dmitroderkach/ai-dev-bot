@@ -127,6 +127,31 @@ resource "aws_scheduler_schedule" "oncall" {
   }
 }
 
+# Template updates (docs/TEMPLATE_UPDATES.md): the same Lambda dispatches the project's template-update workflow, which
+# opens a PR when the template published a newer release. Opt-in per project (template_update_enabled).
+resource "aws_scheduler_schedule" "template_update" {
+  count = var.template_update_enabled ? 1 : 0
+  name  = "${local.name_prefix}-template-update"
+
+  schedule_expression          = var.template_update_schedule
+  schedule_expression_timezone = var.oncall_schedule_timezone
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = aws_lambda_function.oncall_schedule.arn
+    role_arn = aws_iam_role.oncall_scheduler.arn
+    input    = jsonencode({ workflow = var.template_update_workflow })
+
+    retry_policy {
+      maximum_retry_attempts       = 3
+      maximum_event_age_in_seconds = 3600
+    }
+  }
+}
+
 # Weekly Claude Code update (docs/ONCALL.md, "Claude Code updates"): the same Lambda dispatches claude-code-update.yml,
 # which tries the newest Claude Code / Agent SDK and opens a PR (or reports what broke).
 resource "aws_scheduler_schedule" "claude_code_update" {

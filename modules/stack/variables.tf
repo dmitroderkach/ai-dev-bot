@@ -254,6 +254,36 @@ variable "claude_code_update_schedule" {
   default     = "cron(0 21 ? * MON *)"
 }
 
+variable "template_update_enabled" {
+  description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler dispatches template_update_workflow, which opens a PR moving the module to the template's newest published release. The project subscribes here; the template keeps no list of projects."
+  type        = bool
+  default     = false
+}
+
+variable "template_update_schedule" {
+  description = "EventBridge Scheduler expression of the template update check (frequent, so a published release reaches the project soon; the check is a few API calls)."
+  type        = string
+  default     = "rate(1 hour)"
+}
+
+variable "template_update_workflow" {
+  description = "The project's thin workflow that calls the template's reusable template-update.yml (examples/project/.github/workflows/template-update.yml)."
+  type        = string
+  default     = "template-update.yml"
+}
+
+variable "template_repository" {
+  description = "owner/name of the template. When set, the gate builds the dev worker image (image-build / image-publish) and runs telegram-setup from the template at the version the project's module source pins (template_source_file), not from the project repository. Empty: from the project repository (the template itself, or a project keeping its own copy)."
+  type        = string
+  default     = ""
+}
+
+variable "template_source_file" {
+  description = "File of the project repository holding the module source `git::https://github.com/<template_repository>.git//modules/stack?ref=vX.Y.Z` (read at the commit being built)."
+  type        = string
+  default     = "terraform/main.tf"
+}
+
 variable "oncall_schedule_timezone" {
   description = "Time zone of the schedules (follows daylight saving time)."
   type        = string
