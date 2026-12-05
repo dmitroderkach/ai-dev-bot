@@ -1,0 +1,129 @@
+name: On-call
+
+# Daily on-call frame (docs/ONCALL.md): EventBridge Scheduler dispatches this workflow (modules/stack/oncall_schedule.tf,
+# oncall_enabled). It runs the project's own checks (scripts/oncall/project-checks.sh, optional: it writes
+# oncall/results-summary.json and anything else the agent should read under oncall/), lets Claude Code investigate
+# read-only in an isolated user (scripts/oncall/run-agent.sh) when the checks report something, keeps the transcript in
+# the private state bucket and sends the report to the owner's chat. GitHub-hosted runner; AWS rights through GitHub
+# OIDC (the stack's ci role, main only): repository variables AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME,
+# STATE_BUCKET (docs/SETUP.md).
+on:
+  workflow_dispatch:
+    inputs:
+      force_report:
+        description: 'Investigate and send the report even if the checks found nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: oncall
+  cancel-in-progress: false
+
+jobs:
+  oncall:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: AWS credentials (GitHub OIDC, the stack's ci role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Secrets of the job (the on-call secret)
+        # Masked in the log; only main runs get the role (its trust policy), never a pull request
+        env:
+          SECRET_ID: ${{ vars.ONCALL_SECRET_NAME }}
+        run: |
+          json="$(aws secretsmanager get-secret-value --secret-id "$SECRET_ID" --query SecretString --output text)"
+          for key in claude_code_oauth_token telegram_bot_token telegram_chat_id; do
+            value="$(jq -r --arg k "$key" '.[$k] // empty' <<<"$json")"
+            [ -n "$value" ] && echo "::add-mask::$value"
+            echo "${key^^}=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Project checks
+        id: checks
+        continue-on-error: true
+        run: |
+          mkdir -p oncall
+          if [ -x scripts/oncall/project-checks.sh ]; then
+            scripts/oncall/project-checks.sh
+          else
+            echo '{"found": false, "note": "no scripts/oncall/project-checks.sh in this project"}' > oncall/results-summary.json
+          fi
+
+      - name: Decide
+        id: decide
+        env:
+          FORCE_REPORT: ${{ inputs.force_report || false }}
+          CHECKS_OUTCOME: ${{ steps.checks.outcome }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "oncall/results-summary.json";
+            const r = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { found: false };
+            const reasons = [];
+            if (process.env.CHECKS_OUTCOME !== "success") reasons.push("перевірки проєкту впали");
+            if (Array.isArray(r.failed) && r.failed.length) reasons.push(`${r.failed.length} впали`);
+            if (Array.isArray(r.flaky) && r.flaky.length) reasons.push(`${r.flaky.length} флейкі`);
+            if (Array.isArray(r.reasons)) reasons.push(...r.reasons);
+            if (process.env.FORCE_REPORT === "true") reasons.push("запуск вручну з force_report");
+            console.log(reasons.length ? `report: ${reasons.join(", ")}` : "all good, no report");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `report=${reasons.length ? "true" : "false"}\n`);
+            fs.writeFileSync("oncall/reasons.txt", reasons.join(", "));
+          '
+
+      - name: Investigate (Claude Code, read-only)
+        if: steps.decide.outputs.report == 'true'
+        continue-on-error: true
+        run: |
+          # Its own Linux user with only its Claude token (through a proxy), a copy of the repository and inputs,
+          # read-only tools, no network / shell (scripts/oncall/run-agent.sh; docs/ONCALL.md, "Agent isolation")
+          status=0
+          bash scripts/oncall/run-agent.sh @anthropic-ai/claude-code@2.1.332 scripts/oncall/investigate-prompt.md \
+            oncall/claude-transcript.jsonl || status=$?
+          node scripts/oncall/scrub-secrets.mjs oncall/claude-transcript.jsonl
+          node -e '
+            const fs = require("fs");
+            const lines = fs.readFileSync("oncall/claude-transcript.jsonl", "utf8").split("\n").filter(Boolean);
+            const result = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } })
+              .filter((e) => e && e.type === "result").pop();
+            if (result && typeof result.result === "string") fs.writeFileSync("oncall/report.txt", result.result);
+          '
+          exit "$status"
+
+      - name: Keep the transcript (private state bucket)
+        if: steps.decide.outputs.report == 'true' && hashFiles('oncall/claude-transcript.jsonl') != ''
+        continue-on-error: true
+        env:
+          STATE_BUCKET: ${{ vars.STATE_BUCKET }}
+        run: |
+          # s3-put.mjs installs its S3 client on the fly
+          node scripts/oncall/s3-put.mjs oncall/claude-transcript.jsonl "${{ github.run_id }}/claude-transcript.jsonl"
+
+      - name: Send the report
+        if: steps.decide.outputs.report == 'true'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "On-call: $(cat oncall/reasons.txt)"
+            echo "$RUN_URL"
+            echo
+            if [ -s oncall/report.txt ]; then cat oncall/report.txt; else echo "Розслідування не вдалося: див. прогін."; fi
+          } > oncall/message.txt
+          node scripts/oncall/telegram-send.mjs oncall/message.txt

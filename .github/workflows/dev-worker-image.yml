@@ -1,0 +1,66 @@
+name: Dev worker image
+
+# Builds the dev worker image on a PR that changes it (and on main, for the layer cache) and runs the isolation check inside it
+# (scripts/dev-worker/isolation-check.mjs; docs/DEV_WORKER.md, "Claude Code as a separate user"): Claude Code's user
+# must not see or reach the worker's secrets. Fake secrets only; nothing is pushed.
+on:
+  pull_request:
+    paths:
+      - 'modules/stack/dev-worker/**'
+      - 'scripts/dev-worker/**'
+      - '.github/workflows/dev-worker-image.yml'
+  # Also on main: the Actions cache is scoped to the branch, and a PR can read its own cache and main's, never another
+  # PR's. Builds on main keep the layer cache where every new PR finds it.
+  push:
+    branches: [main]
+    paths:
+      - 'modules/stack/dev-worker/**'
+      - 'scripts/dev-worker/**'
+      - '.github/workflows/dev-worker-image.yml'
+
+permissions:
+  contents: read
+  # The Actions cache backend of buildx (type=gha)
+  actions: write
+
+jobs:
+  isolation:
+    # GitHub-hosted: no secrets, no AWS; the image is built and thrown away
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        # Layers cached in the GitHub Actions cache (scope per workflow): only the layers after a change rebuild, the
+        # apt / AWS CLI / Playwright / Terraform / Python layers come from the cache
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: modules/stack/dev-worker/Dockerfile
+          tags: dev-worker:check
+          load: true
+          cache-from: type=gha,scope=dev-worker-image
+          cache-to: type=gha,scope=dev-worker-image,mode=max
+
+      - name: Isolation check (fake secrets)
+        run: |
+          docker run --rm \
+            -e TELEGRAM_BOT_TOKEN=fake-bot-token \
+            -e GITHUB_APP_PRIVATE_KEY=fake-app-key \
+            -e GOOGLE_TTS_API_KEY=fake-google-key \
+            -e GITHUB_APP_ID=1 -e GITHUB_APP_INSTALLATION_ID=1 \
+            -v "$PWD/scripts/dev-worker:/check:ro" \
+            --entrypoint node dev-worker:check /check/isolation-check.mjs
+
+      - name: Fast lane loads as in Lambda (another user, read-only root, writable /tmp)
+        # docs/DEV_WORKER.md, "Fast lane": the same image runs the fast lane Lambda
+        run: |
+          docker run --rm --read-only --tmpfs /tmp --user 993:993 -w /opt/dev-worker \
+            --entrypoint node dev-worker:check --input-type=module \
+            -e "await import('/opt/dev-worker/fast-lane.mjs'); console.log('fast lane module loads')"

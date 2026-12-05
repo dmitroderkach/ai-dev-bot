@@ -1,0 +1,82 @@
+name: CI
+
+# Checks of every pull request on GitHub-hosted runners (no secrets, no AWS). Job names are stable: the main ruleset
+# requires them (docs/SETUP.md).
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: ESLint
+        run: npm run lint
+      - name: Prettier
+        run: npm run prettier
+
+  node-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Worker dependencies
+        run: npm ci --prefix scripts/dev-worker --no-audit --no-fund
+      - name: Syntax of the entry points
+        run: |
+          node --check scripts/dev-worker/worker.mjs
+          node --check scripts/dev-worker/fast-lane.mjs
+          bash -n scripts/dev-worker/*.sh scripts/oncall/*.sh scripts/claude-update/*.sh scripts/build-dev-worker-image.sh
+      - name: Unit tests (worker, fast lane, on-call helpers)
+        run: npm test
+
+  python-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      # The Lambda runtime's Python (modules/stack: runtime python3.12)
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Lambda dependencies of the tests
+        run: python3 -m pip install --quiet boto3 PyJWT tzdata
+      - name: Compile
+        run: python3 -m py_compile modules/stack/lambda/*.py modules/stack/codebuild/*.py modules/stack/gate/*.py
+      - name: Unit tests (AWS clients stubbed)
+        working-directory: modules/stack/lambda
+        run: python3 -m unittest discover -s tests -v
+
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.4
+      - name: Format
+        run: terraform fmt -check -recursive
+      - name: Validate the example project (no backend, no AWS)
+        working-directory: examples/project
+        run: |
+          terraform init -backend=false -input=false -no-color
+          terraform validate -no-color
