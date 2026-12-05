@@ -108,7 +108,7 @@ resource "aws_route_table_association" "public" {
 resource "aws_security_group" "worker" {
   count       = var.create_network ? 1 : 0
   name        = "${local.name_prefix}-worker-sg"
-  description = "Egress-only security group of the dev worker's tasks"
+  description = "Egress-only security group of the dev worker tasks"
   vpc_id      = aws_vpc.worker[0].id
 
   egress {
