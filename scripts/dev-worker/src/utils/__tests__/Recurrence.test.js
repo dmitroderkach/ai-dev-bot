@@ -1,7 +1,7 @@
-/** Unit tests of recurrence.mjs: `node --test scripts/dev-worker/*.test.mjs`. */
+/** Ported from recurrence.test.mjs (expectations unchanged). */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import {
   describeRule,
   fireSeries,
@@ -10,11 +10,11 @@ import {
   plural,
   upcoming,
   wallToUtc,
-} from './recurrence.mjs';
+} from '../Recurrence';
 
 /** Shared with terraform/lambda/tests/test_dev_bot_scheduled.py (dev-bot's Python implementation). */
 const vectors = JSON.parse(
-  readFileSync(new URL('./recurrence.vectors.json', import.meta.url), 'utf8')
+  readFileSync(new URL('../../../recurrence.vectors.json', import.meta.url), 'utf8')
 );
 
 test('shared vectors: next occurrences', () => {

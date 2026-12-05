@@ -1,12 +1,13 @@
+/** Ported from anthropic-proxy.test.mjs (expectations unchanged): the Claude token proxy. */
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { afterAll as after, beforeAll as before, test } from 'vitest';
 import { createServer, request as httpRequest } from 'node:http';
 import {
+  AnthropicTokenProxy,
   newPlaceholder,
   presentedToken,
-  startAnthropicProxy,
   upstreamHeaders,
-} from './anthropic-proxy.mjs';
+} from '../AnthropicTokenProxy';
 
 const REAL = 'sk-ant-oat01-real-token-for-the-test';
 let api;
@@ -26,10 +27,13 @@ before(async () => {
     });
   });
   await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
-  proxy = await startAnthropicProxy({
-    token: REAL,
-    upstream: { host: '127.0.0.1', port: api.address().port, request: httpRequest },
-  });
+  proxy = new AnthropicTokenProxy();
+  proxy.upstream = {
+    host: '127.0.0.1',
+    port: api.address().port,
+    request: httpRequest,
+  };
+  await proxy.start(REAL);
 });
 
 after(async () => {

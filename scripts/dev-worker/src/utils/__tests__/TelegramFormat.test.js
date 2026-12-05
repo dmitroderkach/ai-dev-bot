@@ -1,31 +1,33 @@
-/** Unit tests of telegram-format.mjs: `node --test scripts/dev-worker/`. */
+/** Ported from telegram-format.test.mjs (expectations unchanged). */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import {
   backgroundRestoreHtml,
   backgroundRestoreKeyboard,
-  CALLBACK_DATA_MAX,
-  EFFORT_LEVELS,
   effortKeyboard,
   modelKeyboard,
   modelText,
-  FOLD_SECTION_LINES,
-  inlineHtml,
-  markdownBlocks,
   modeKeyboard,
-  parseCallback,
   permissionHtml,
   permissionKeyboard,
   planKeyboard,
+  questionHtml,
+  questionKeyboard,
+  voiceKeyboard,
+  voiceText,
+} from '../Keyboards';
+import {
+  CALLBACK_DATA_MAX,
+  FOLD_SECTION_LINES,
+  inlineHtml,
+  markdownBlocks,
+  parseCallback,
   planMessages,
   planSlug,
   planTitle,
-  questionHtml,
-  questionKeyboard,
   tableText,
-  voiceKeyboard,
-  voiceText,
-} from './telegram-format.mjs';
+} from '../TelegramFormat';
+import { EFFORT_LEVELS } from '../../constants/chat';
 
 test('inline Markdown becomes Telegram HTML, the rest is escaped', () => {
   assert.equal(

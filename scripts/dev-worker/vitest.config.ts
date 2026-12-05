@@ -8,7 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
-    include: ['src/**/__tests__/**/*.test.ts', 'golden/**/*.test.ts'],
+    include: ['src/**/__tests__/**/*.test.{ts,js}', 'golden/**/*.test.ts'],
     // Golden scenarios start real processes: one file at a time, generous timeouts
     fileParallelism: false,
     testTimeout: 60_000,

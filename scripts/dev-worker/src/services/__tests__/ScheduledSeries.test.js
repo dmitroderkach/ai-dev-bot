@@ -1,3 +1,11 @@
+/** Ported from scheduled-series.test.mjs (expectations unchanged): recurring series, their buttons and the CLI. */
+import { mock } from 'vitest-mock-extended';
+import { StateStore } from '../../clients/StateStore';
+import { Config } from '../../core/Config';
+import { ScheduleCommand } from '../ScheduleCommand';
+import { ScheduledTaskStore } from '../ScheduledTaskStore';
+import { MemoryS3 } from '../../test-utils/MemoryS3';
+import { createMockLoggerFactory } from '../../test-utils';
 /**
  * Recurring scheduled tasks (plan "Recurring scheduled tasks"): the series helpers of scheduled-tasks.mjs, the
  * keyboards, the worker's schedule-cli.mjs, the pinned status counts. The fast lane's tools and buttons are tested in
@@ -5,10 +13,8 @@
  * `node --test scripts/dev-worker/*.test.mjs`.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { createMemoryS3Client } from './memory-s3-client.mjs';
-import { createS3Objects } from './s3-objects.mjs';
-import { run as cli } from './schedule-cli.mjs';
+import { test } from 'vitest';
+
 import {
   activateSeries,
   confirmationText,
@@ -26,25 +32,41 @@ import {
   unskipSeries,
   updateSeries,
   validTaskId,
-} from './scheduled-tasks.mjs';
-import { renderStatus } from './status.mjs';
-import {
-  parseCallback,
-  scheduledKeyboard,
-  scheduledOrder,
-  seriesConfirmKeyboard,
-} from './telegram-format.mjs';
+} from '../../utils/ScheduledTasks';
+import { renderStatus } from '../../utils/StatusView';
+import { parseCallback } from '../../utils/TelegramFormat';
+import { scheduledKeyboard, scheduledOrder, seriesConfirmKeyboard } from '../../utils/Keyboards';
 
 const WARSAW = 'Europe/Warsaw';
 const NOW = Date.parse('2026-12-02T16:00:00Z'); // Wednesday, 17:00 in Warsaw
 const fixedRandom = () => 0.5;
 
+/** The state bucket over an in-memory S3 and the schedule command on it (`objects` keeps the old putObject name). */
 function store(initial = {}) {
-  const client = createMemoryS3Client(initial);
-  return { client, objects: createS3Objects({ bucket: 'b', client }) };
+  const client = new MemoryS3(initial);
+  const aws = mock();
+  aws.s3.mockReturnValue(client);
+  const state = new StateStore(aws, new Config({ STATE_BUCKET: 'b' }), createMockLoggerFactory());
+  const objects = {
+    putObject: (key, text, conditions = {}) => state.put(key, text, conditions),
+    state,
+  };
+  return { client, objects };
 }
 
-const json = (client, key) => JSON.parse(client.read(key));
+/** schedule.sh's series commands (ScheduleCommand) with the given store and clock. */
+function cli(argv, { store: objects, now }) {
+  const clock = mock();
+  clock.now.mockImplementation(now);
+  const command = new ScheduleCommand(
+    objects.state,
+    new ScheduledTaskStore(objects.state, createMockLoggerFactory()),
+    clock
+  );
+  return command.run(argv);
+}
+
+const json = (client, key) => JSON.parse(String(client.read(key)));
 
 function draft(repeat = { freq: 'weekly', byWeekday: ['MO'], time: '09:00' }, text = 'Check PRs') {
   const { record, error } = newSeriesDraft(
@@ -329,7 +351,6 @@ test('unskip: the CLI brings a skipped run back', async () => {
   );
 });
 
-/** A draft far in the future, so the real clock does not matter. */
 function futureDraft(id = '20261202T160000-7') {
   return {
     ...draft({ freq: 'weekly', byWeekday: ['MO'], time: '09:00', start: '2099-01-05' }),

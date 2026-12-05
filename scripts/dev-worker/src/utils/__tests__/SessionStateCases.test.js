@@ -1,6 +1,9 @@
-/** Unit tests of session-state.mjs: `node --test scripts/dev-worker/*.test.mjs`. */
+/** Cases of the session-state helpers (ported from session-state.test.mjs, expectations unchanged). */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { beforeEach, test } from 'vitest';
+import { stubProjectEnv } from '../../test-utils/project-env';
+
+beforeEach(() => stubProjectEnv());
 import {
   appendChatLog,
   chatLogEntry,
@@ -19,7 +22,7 @@ import {
   timeZoneChoices,
   waitingOn,
   workerStateLine,
-} from './session-state.mjs';
+} from '../SessionState';
 
 test('background record: command or prompt from the tool call, the purpose clipped', () => {
   const now = new Date('2026-11-09T15:00:00Z');
@@ -421,7 +424,7 @@ test('workerStateLine names the PRs / runs the worker waits on', () => {
 
 test('workerLiveness: one rule for the age of the progress record (crashed, failed start, legacy)', async () => {
   const { workerLiveness, workerReachable, RUNNING_STALE_MS, STARTING_STALE_MS, localNow } =
-    await import('./session-state.mjs');
+    await import('../SessionState');
   const now = Date.parse('2026-11-16T21:00:00Z');
   const ago = (ms) => new Date(now - ms).toISOString();
   assert.equal(workerLiveness(null, now), 'stopped');
@@ -470,7 +473,7 @@ test('workerStateLine: running and free, busy, starting and asleep read differen
 });
 
 test('isSubagentStart: Agent tool subagents and forks are listed by /agents; shells and workflows are not', async () => {
-  const { isSubagentStart } = await import('./session-state.mjs');
+  const { isSubagentStart } = await import('../SessionState');
   const start = (fields) => ({
     type: 'system',
     subtype: 'task_started',

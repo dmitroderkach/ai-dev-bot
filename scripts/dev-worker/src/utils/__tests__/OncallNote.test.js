@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { oncallNoteForFastLane, pickOncallRuns } from './session-state.mjs';
+import { test } from 'vitest';
+import { oncallNoteForFastLane, pickOncallRuns } from '../SessionState';
 
 const HOUR = 3600 * 1000;
 const now = Date.parse('2026-11-16T22:00:00Z');

@@ -1,10 +1,10 @@
-/** Unit tests of isolation.mjs (no second user needed): `node --test scripts/dev-worker/*.test.mjs`. */
+/** Ported from isolation.test.mjs (expectations unchanged). */
 import assert from 'node:assert/strict';
 import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
-import { claudeEnv, isPlainFile, readPlainFile } from './isolation.mjs';
+import { test } from 'vitest';
+import { claudeEnv, isPlainFile, readPlainFile } from '../Isolation';
 
 test("Claude's environment: the worker's secrets and anything credential-like are dropped", () => {
   const base = {

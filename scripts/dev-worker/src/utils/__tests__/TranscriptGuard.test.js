@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   MODEL_OUTPUT_TOKENS_MAX,
@@ -6,7 +6,7 @@ import {
   degenerateTranscript,
   transcriptTimeoutMs,
   transcriptTokenBudget,
-} from './transcript-guard.mjs';
+} from '../TranscriptGuard';
 
 test('token budget: 10 per second + 256 from the duration, else the file size; the model limit at most', () => {
   assert.equal(transcriptTokenBudget({ seconds: 60 }), 60 * 10 + 256);
