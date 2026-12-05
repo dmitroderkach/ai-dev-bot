@@ -28,5 +28,6 @@
     "test:unit": "vitest run src/",
     "test:integration": "vitest run tests/worker.test.ts tests/fast-lane.test.ts",
     "duplicates": "jscpd --config .jscpd.json"
-  }
+  },
+  "version": "1.0.0"
 }
