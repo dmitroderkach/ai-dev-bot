@@ -1,11 +1,22 @@
 # Scheduled workflows (docs/ONCALL.md): EventBridge Scheduler starts the daily on-call (oncall_workflow) and the weekly
 # Claude Code update (claude-code-update.yml) through workflow_dispatch with the automation GitHub App; the same Lambda
-# opens the template update PR (docs/TEMPLATE_UPDATES.md). GitHub's own
+# runs the template update flow (docs/TEMPLATE_UPDATES.md). GitHub's own
 # `schedule` trigger started runs hours late and stopped for good once GitHub disabled the schedule of a public
 # repository after 60 days without activity.
 
 data "aws_secretsmanager_secret" "github_app_private_key" {
   name = local.automation_app_key_secret_name
+}
+
+locals {
+  # The template version this module was applied from: the ref of its git source in the root configuration's module
+  # manifest (terraform init writes .terraform/modules/modules.json; this module's entry has Dir = path.module), so an
+  # rc pin reads as vX.Y.Z-rc.N. The scheduler sees from it that a merged template update is applied: its environment
+  # changes with the apply (tf-apply's, which gets the manifest in its bundle, or the owner's local one). Empty for a
+  # local source (the template's own stack) or without the manifest.
+  module_manifest = "${path.root}/.terraform/modules/modules.json"
+  module_source   = fileexists(local.module_manifest) ? try([for m in jsondecode(file(local.module_manifest)).Modules : m.Source if m.Dir == path.module][0], "") : ""
+  module_version  = try(regex("[?&]ref=(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-rc\\.[0-9]+)?)$", local.module_source)[0], "")
 }
 
 # The handler and the gate Lambdas' shared module (lambda/gate_common.py)
@@ -33,8 +44,8 @@ resource "aws_lambda_function" "oncall_schedule" {
   handler          = "oncall_schedule.schedule_handler"
   filename         = data.archive_file.oncall_schedule.output_path
   source_code_hash = data.archive_file.oncall_schedule.output_base64sha256
-  # The template update makes a dozen GitHub calls
-  timeout = 60
+  # The template update makes a dozen GitHub calls and may wait for a dev-ops request (up to 30 s)
+  timeout = 120
   layers  = [aws_lambda_layer_version.lambda_deps.arn]
 
   environment {
@@ -48,6 +59,17 @@ resource "aws_lambda_function" "oncall_schedule" {
       SCHEDULED_REF                     = var.oncall_branch
       TEMPLATE_REPOSITORY               = var.template_repository
       TEMPLATE_UPDATE_FILES             = join(",", length(var.template_update_files) > 0 ? var.template_update_files : [var.template_source_file])
+      TEMPLATE_UPDATE_PRERELEASES       = var.template_update_prereleases ? "true" : "false"
+      # The template update flow (docs/TEMPLATE_UPDATES.md, "The flow in the chat"): its record, the owner's chat (bot
+      # token and chat id of the on-call secret), the requests it asks dev-ops for, the image it waits for
+      STATE_BUCKET      = aws_s3_bucket.dev_worker_state.bucket
+      ONCALL_SECRET_ARN = data.aws_secretsmanager_secret.oncall.arn
+      DEV_OPS_FUNCTION  = aws_lambda_function.dev_ops.function_name
+      DEV_WORKER_REPO   = aws_ecr_repository.dev_worker.name
+      MODULE_VERSION    = local.module_version
+      # The owner's local apply of a gate change, spelled out in the chat
+      TERRAFORM_DIR = var.terraform_dir
+      LAYER_SCRIPT  = "${var.terraform_dir}/${path.module}/lambda/build-layer.sh"
     }
   }
 }
@@ -85,6 +107,33 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
         Resource = data.aws_secretsmanager_secret.github_app_private_key.arn
+      },
+      {
+        # Template update flow: the bot token and chat id for its messages, github_read_token for check runs (the same
+        # reads as dev-ops). Messages go straight to the chat, not through dev-ops: the worker may invoke dev-ops, so a
+        # "notify" action there would let it post anything as the gate
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = data.aws_secretsmanager_secret.oncall.arn
+      },
+      {
+        # Template update flow: the merge, plan and publish requests (dev-ops only sends requests; the owner's ✅ acts)
+        Effect   = "Allow"
+        Action   = "lambda:InvokeFunction"
+        Resource = aws_lambda_function.dev_ops.arn
+      },
+      {
+        # Template update flow: its record in the worker's state bucket (no ListBucket: a missing record reads as
+        # AccessDenied, which the Lambda takes as missing; its first write is conditional, If-None-Match)
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/template-update.json"
+      },
+      {
+        # Template update flow: whether dev-worker:latest was pushed after the merge (published)
+        Effect   = "Allow"
+        Action   = "ecr:DescribeImages"
+        Resource = aws_ecr_repository.dev_worker.arn
       }
     ]
   })
@@ -142,8 +191,9 @@ resource "aws_scheduler_schedule" "oncall" {
   }
 }
 
-# Template updates (docs/TEMPLATE_UPDATES.md): the same Lambda checks the template's published releases and opens or
-# updates one PR moving the project's template pins. Opt-in per project (template_update_enabled).
+# Template updates (docs/TEMPLATE_UPDATES.md): the same Lambda checks the template's published releases, opens or
+# updates one PR moving the project's template pins and walks it through the owner's chat (merge, plan, image publish
+# requests through dev-ops). Opt-in per project (template_update_enabled).
 resource "aws_scheduler_schedule" "template_update" {
   count = var.template_update_enabled ? 1 : 0
   name  = "${local.name_prefix}-template-update"

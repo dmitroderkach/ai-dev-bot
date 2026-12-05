@@ -386,3 +386,9 @@ variable "github_oidc_subject_prefix" {
     error_message = "github_oidc_subject_prefix is empty or the exact sub_claim_prefix (repo:<owner>[@<id>]/<repo>[@<id>]), without wildcards."
   }
 }
+
+variable "template_update_prereleases" {
+  description = "Template updates (docs/TEMPLATE_UPDATES.md) also take the template's pre-releases (tags vX.Y.Z-rc.N, GitHub releases marked pre-release): for a project that tries a release candidate before the final release (rc.1 < rc.2 < vX.Y.Z). Default false: published final releases only (a project pinned to an rc still moves to the final release)."
+  type        = bool
+  default     = false
+}
