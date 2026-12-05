@@ -7,7 +7,7 @@ Projects consume `modules/stack` pinned to a version tag. Claude Code (and anyth
 1. Changes land on `main` of the template as usual (the weekly Claude Code update opens its PR by itself: docs/ONCALL.md, "Claude Code updates"; in the template without a stack it runs with repository secrets: docs/SETUP.md, step 8).
 2. **Publishing a release = notifying every subscribed project.** A new version reaches projects only through this explicit step, never because something was merged or a tag exists:
    - a GitHub Release on a `vX.Y.Z` tag, **published** (not a draft, not a pre-release), with release notes (they go into the projects' PRs);
-   - who publishes: the owner (GitHub "Draft a new release" → "Publish release"), or `dev-ops release` through the template's own gate once it has its own bot (the gate App creates the tag and the release, as for any project with the release module);
+   - who publishes: `dev-ops release` through the template's own gate (after the owner's ✅ the gate App creates the tag `vX.Y.Z` on main; `.github/workflows/release.yml` then publishes the release with that version's CHANGELOG section as its notes), or the owner by hand (GitHub "Draft a new release" → "Publish release"; release.yml leaves an existing release alone);
    - version tags are protected by the rulesets (only the owner and the gate App create them): no workflow creates tags with `GITHUB_TOKEN`;
    - pre-releases (`vX.Y.Z-rc.N`) and drafts are for testing: no project sees them.
 
