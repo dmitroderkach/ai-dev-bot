@@ -1265,8 +1265,9 @@ resource "aws_codebuild_project" "telegram_setup" {
             "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever run with the bot's secrets
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
-            # Prints statuses only (never the token or the secret)
-            var.template_repository == "" ? "cd /tmp/repo && node scripts/dev-worker/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log" : "cd /tmp/repo && ${local.template_checkout} && cd /tmp/template && node scripts/dev-worker/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log",
+            # Build the CLI (scripts/dev-worker/src/cli/setup-telegram.ts; no install scripts), then run it with the
+            # module's secret names; it prints statuses only (never the token or the secret), a failure fails the build
+            var.template_repository == "" ? "cd /tmp/repo && set -o pipefail && npm ci --prefix scripts/dev-worker --no-audit --no-fund --ignore-scripts --loglevel=error && npm --prefix scripts/dev-worker run build && ONCALL_SECRET_NAME=${local.oncall_secret_name} DEV_WORKER_SECRET_NAME=${local.dev_worker_secret_name} node scripts/dev-worker/dist/cli/setup-telegram.js \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log" : "cd /tmp/repo && ${local.template_checkout} && cd /tmp/template && set -o pipefail && npm ci --prefix scripts/dev-worker --no-audit --no-fund --ignore-scripts --loglevel=error && npm --prefix scripts/dev-worker run build && ONCALL_SECRET_NAME=${local.oncall_secret_name} DEV_WORKER_SECRET_NAME=${local.dev_worker_secret_name} node scripts/dev-worker/dist/cli/setup-telegram.js \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log",
           ]
         }
         post_build = {

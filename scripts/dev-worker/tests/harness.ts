@@ -33,7 +33,7 @@ const FAKES = join(HERE, 'fakes');
 const PRELOAD = join(FAKES, 'preload.mjs');
 const FAST_LANE_RUNNER = join(HERE, 'run-fast-lane.mjs');
 
-/** The entry points under test (the old .mjs by default; the refactor points these at its build). */
+/** The entry points under test: the build by default; INTEGRATION_*_ENTRY points the harness at another one. */
 export const WORKER_ENTRY = resolve(
   HERE,
   process.env.INTEGRATION_WORKER_ENTRY ?? '../dist/lanes/worker/main.js'

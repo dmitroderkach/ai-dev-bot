@@ -1,3 +1,4 @@
+// .mjs, not TypeScript: the main module of the fast lane process under test (plain node with preload.mjs, no TS loader).
 /**
  * One fast lane invocation for the integration tests: imports the fast lane module given as the first argument and
  * calls its Lambda handler with the event given as JSON (second argument); prints `INTEGRATION_RESULT <json>`.

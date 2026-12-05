@@ -7,6 +7,7 @@ Characterization tests of the two lanes of the dev worker (the plan "Refactor of
 - The lane runs as a **real process** (`node <entry>`), with `tests/fakes/preload.mjs` preloaded through `NODE_OPTIONS`:
   - `loader.mjs` resolves the external SDKs to fakes: `@anthropic-ai/claude-agent-sdk` (a scripted Claude session, `claude-agent-sdk.mjs`), `@aws-sdk/client-s3` / `-sqs` / `-lambda` / `-secrets-manager`;
   - `fetch.mjs` answers the Telegram Bot API (and file downloads), GitHub and Google (OAuth, Gemini speech, Text-to-Speech, Pub/Sub); other hosts fail loudly, local addresses (the worker's token proxy) pass;
+  - the fakes and `run-fast-lane.mjs` stay plain `.mjs`: Node loads them into the lane process under test, which has no TypeScript loader (the lane itself is the bundled `dist/`);
   - `bin/` is first on `PATH`: a fake `aws` CLI (S3 and the worker's queue), and `git`, `npm`, `tar`, `gh` stubs.
 - Everything lives in one temporary directory per scenario (`INTEGRATION_ROOT`): the bucket (`s3/`, shared by the SDK fake and the CLI fake), the queues (`sqs/<queue>/`, one JSON file per message), the scripted Claude (`claude.json`), canned answers (`github.json`, `google.json`, `lambda.json`, `telegram-files/`), and `events.jsonl`, where every fake records what the process did.
 - The harness (`harness.ts`) drives the lane only through its public boundaries: the worker through its queue (the owner's messages, button presses, control messages from the fast lane) and SIGTERM; the fast lane through its Lambda handler (`run-fast-lane.mjs`) and its queue.

@@ -49,7 +49,7 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Build the dev worker CLIs (Telegram report)
+      - name: Build the dev worker CLIs (scrub, state bucket upload, Telegram report)
         # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
         run: |
           npm ci --prefix scripts/dev-worker --no-audit --no-fund
@@ -114,7 +114,7 @@ jobs:
           status=0
           bash scripts/oncall/run-agent.sh @anthropic-ai/claude-code@2.1.332 scripts/oncall/investigate-prompt.md \
             oncall/claude-transcript.jsonl || status=$?
-          node scripts/oncall/scrub-secrets.mjs oncall/claude-transcript.jsonl
+          node scripts/dev-worker/dist/cli/oncall-scrub-secrets.js oncall/claude-transcript.jsonl
           node -e '
             const fs = require("fs");
             const lines = fs.readFileSync("oncall/claude-transcript.jsonl", "utf8").split("\n").filter(Boolean);
@@ -130,8 +130,7 @@ jobs:
         env:
           STATE_BUCKET: ${{ vars.STATE_BUCKET }}
         run: |
-          # s3-put.mjs installs its S3 client on the fly
-          node scripts/oncall/s3-put.mjs oncall/claude-transcript.jsonl "${{ github.run_id }}/claude-transcript.jsonl"
+          node scripts/dev-worker/dist/cli/oncall-s3-put.js oncall/claude-transcript.jsonl "${{ github.run_id }}/claude-transcript.jsonl"
 
       - name: Send the report
         if: steps.decide.outputs.report == 'true'

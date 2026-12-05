@@ -41,7 +41,7 @@ earlier in this session was written in Ukrainian (fix it in English instead of r
   `dev-ops plan` (terraform plan of main in CodeBuild; the owner gets it with ✅ Apply, and only that plan is applied),
   `dev-ops build <runner|dev-worker> [ref]` (builds an image from a branch into a candidates repository, no approval
   needed), `dev-ops publish <runner|dev-worker>` (asks the owner to publish :latest from main), `dev-ops telegram` (asks the
-  owner to set the bot up from main: webhook and the command menu of setup-telegram.mjs), `dev-ops runs` /
+  owner to set the bot up from main: webhook and the command menu of setup-telegram), `dev-ops runs` /
   `dev-ops status <id>` (results), `dev-ops merge <pr>` / `dev-ops release` (above). Only merged main is ever planned
   for apply or published: merge first (`dev-ops merge` and the owner's ✅), then `dev-ops plan` once the GitHub API
   shows the new main. A plan that touches the gate itself (dev_worker_ops.tf, the worker's and

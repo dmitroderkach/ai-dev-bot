@@ -11,7 +11,9 @@ on:
       - 'scripts/dev-worker/src/cli/anthropic-proxy.ts'
       - 'scripts/dev-worker/src/services/AnthropicTokenProxy.ts'
       - 'scripts/oncall/agent-settings.json'
-      - 'scripts/oncall/scrub-secrets*.mjs'
+      - 'scripts/dev-worker/src/cli/oncall-scrub-secrets.ts'
+      - 'scripts/dev-worker/src/utils/ScrubSecrets.ts'
+      - 'scripts/dev-worker/src/utils/__tests__/ScrubSecrets.test.ts'
       - '.github/workflows/oncall-agent-isolation.yml'
       - '.github/workflows/oncall.yml'
 
@@ -33,15 +35,15 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Build the dev worker CLIs (the token proxy)
+      - name: Build the dev worker CLIs (the token proxy, the scrub)
         run: |
           npm ci --prefix scripts/dev-worker --no-audit --no-fund
           npm run build --prefix scripts/dev-worker
 
       - name: Scrub and token proxy unit tests
         run: |
-          node --test scripts/oncall/scrub-secrets.test.mjs
-          (cd scripts/dev-worker && npx vitest run src/services/__tests__/AnthropicTokenProxyCases.test.ts)
+          cd scripts/dev-worker
+          npx vitest run src/utils/__tests__/ScrubSecrets.test.ts src/services/__tests__/AnthropicTokenProxyCases.test.ts
 
       - name: Run the agent with a fake token
         env:
@@ -73,6 +75,6 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: sk-ant-oat01-fake-token-for-the-isolation-check
         run: |
           printf '{"text":"leak %s"}\n' "$CLAUDE_CODE_OAUTH_TOKEN" >> oncall/claude-transcript.jsonl
-          node scripts/oncall/scrub-secrets.mjs oncall/claude-transcript.jsonl
+          node scripts/dev-worker/dist/cli/oncall-scrub-secrets.js oncall/claude-transcript.jsonl
           ! grep -q "$CLAUDE_CODE_OAUTH_TOKEN" oncall/claude-transcript.jsonl
           grep -q '\[redacted\]' oncall/claude-transcript.jsonl

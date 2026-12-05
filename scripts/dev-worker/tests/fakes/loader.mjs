@@ -1,6 +1,7 @@
+// .mjs, not TypeScript: a module resolution hook Node registers (preload.mjs) in the lane process under test, before any TS tooling.
 /**
  * Module resolution hook of the integration tests: the external SDKs the dev worker imports resolve to the fakes in
- * this directory, so the process under test (old .mjs or the compiled TypeScript) runs unchanged against them.
+ * this directory, so the process under test (the bundled TypeScript of dist/) runs unchanged against them.
  */
 const FAKES = {
   '@anthropic-ai/claude-agent-sdk': './claude-agent-sdk.mjs',

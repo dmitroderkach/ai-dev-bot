@@ -52,7 +52,7 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Build the dev worker CLIs (Telegram report, merge request)
+      - name: Build the dev worker CLIs (versions, the PR, Telegram report, merge request)
         # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
         run: |
           npm ci --prefix scripts/dev-worker --no-audit --no-fund
@@ -97,7 +97,7 @@ jobs:
           FORCE: ${{ inputs.force || false }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          node scripts/claude-update/versions.mjs >> "$GITHUB_OUTPUT"
+          node scripts/dev-worker/dist/cli/claude-update-versions.js >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
       - name: Bump the pins
@@ -117,7 +117,6 @@ jobs:
           cd scripts/dev-worker
           npm ci --no-audit --no-fund
           node --check fast-lane.mjs
-          node --test ./*.test.mjs
           # The TypeScript against the new SDK's types, its unit tests and the integration tests of both lanes (the
           # integration tests run the built entry points)
           npm run type-check
@@ -130,7 +129,8 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID node scripts/dev-worker/sdk-smoke.mjs | tee /tmp/sdk-smoke.txt
+          (cd scripts/dev-worker && npm run build)
+          env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID node scripts/dev-worker/dist/cli/sdk-smoke.js | tee /tmp/sdk-smoke.txt
 
       - name: Worker end to end (fake AWS / Telegram, real Claude)
         id: worker
@@ -174,7 +174,7 @@ jobs:
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
           # The template without a stack: the token that opens the PR (with a stack: empty, the automation App's)
           UPDATE_PR_TOKEN: ${{ vars.AWS_CI_ROLE_ARN == '' && secrets.UPDATE_PR_TOKEN || '' }}
-        run: node scripts/claude-update/open-pr.mjs >> "$GITHUB_OUTPUT"
+        run: node scripts/dev-worker/dist/cli/claude-update-open-pr.js >> "$GITHUB_OUTPUT"
 
       - name: Report to Telegram
         if: always() && steps.versions.outputs.update == 'true'

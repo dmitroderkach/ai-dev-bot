@@ -51,7 +51,7 @@ The module reads these by name (inputs `*_secret_name` override the defaults); a
 
 ## 6. Telegram
 
-`node scripts/dev-worker/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"` (with `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults): generates the webhook secret (stored in the secret, never printed), sets the webhook and the command menu. Later changes of the menu go through `dev-ops telegram` and the owner's ✅.
+`npm ci --prefix scripts/dev-worker && npm --prefix scripts/dev-worker run build && node scripts/dev-worker/dist/cli/setup-telegram.js "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"` (with `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults): generates the webhook secret (stored in the secret, never printed), sets the webhook and the command menu. Later changes of the menu go through `dev-ops telegram` and the owner's ✅.
 
 ## 7. Repository variables (Settings → Secrets and variables → Actions → Variables)
 

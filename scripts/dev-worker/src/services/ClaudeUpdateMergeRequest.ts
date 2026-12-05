@@ -26,7 +26,7 @@ interface CheckRuns {
 }
 
 /**
- * Green Claude Code update, after open-pr.mjs: wait for the PR's own checks, then ask the dev-ops Lambda for the usual
+ * Green Claude Code update, after cli/claude-update-open-pr: wait for the PR's own checks, then ask the dev-ops Lambda for the usual
  * merge request (✅ / 🚫 in Telegram; github-gate merges only on the owner's ✅). When the checks fail or do not finish
  * in time, the owner gets a note instead and the PR waits. Nothing is merged from here. A Telegram note that cannot be
  * sent is logged (the step stays green); a GitHub failure fails the step.

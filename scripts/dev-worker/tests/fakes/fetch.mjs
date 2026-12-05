@@ -1,3 +1,4 @@
+// .mjs, not TypeScript: imported by preload.mjs in the lane process under test (plain node, no TS loader).
 /**
  * fetch fakes of the integration tests: the Telegram Bot API (and file downloads), GitHub's REST API and Google's
  * APIs (OAuth token, Gemini speech on Vertex AI, Cloud Text-to-Speech, Pub/Sub). Each call is recorded; answers come

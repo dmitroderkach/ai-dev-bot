@@ -1,5 +1,7 @@
 /** AWS clients (StateStore, QueueClient, LambdaInvoker, SecretsProvider, TranscribeClient, CloudWatchLogsClient). */
 export const AWS = {
+  /** The region of a command-line entry when AWS_REGION is not set (the workflows and CodeBuild set it). */
+  DEFAULT_REGION: 'eu-central-1',
   /** Attempts of the SDK's standard retry mode (network errors, 5xx, throttling), the first one included. */
   MAX_ATTEMPTS: 3,
   /** A conditional read-modify-write is retried this often on an ETag conflict (another writer won). */

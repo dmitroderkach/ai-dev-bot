@@ -1,3 +1,4 @@
+// .mjs, not TypeScript: loader.mjs resolves the SDK to it in the lane process under test (plain node, no TS loader).
 /**
  * Fake @aws-sdk/client-lambda (integration tests): every invoke is recorded with its parsed payload; the answer comes
  * from $INTEGRATION_ROOT/lambda.json (function name → payload) or is {}.

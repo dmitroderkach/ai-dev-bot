@@ -50,7 +50,7 @@ jobs:
       - name: No copy-paste between the lanes (jscpd over src/, 8 lines / 60 tokens)
         working-directory: scripts/dev-worker
         run: npm run duplicates
-      - name: Tests (node:test of the standalone scripts; build, then Vitest of src/ and the integration tests of both lanes)
+      - name: Tests (build, then Vitest of src/ and the integration tests of both lanes)
         run: npm test
 
   python-tests:

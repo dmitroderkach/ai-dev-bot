@@ -1,3 +1,4 @@
+// .mjs, not TypeScript: loader.mjs resolves the SDK to it in the lane process under test (plain node, no TS loader).
 /**
  * Fake @aws-sdk/client-s3 (integration tests): the commands the dev worker sends, against the directory bucket
  * (s3-dir.cjs), with the conditional writes (IfMatch / IfNoneMatch → 412) and NoSuchKey errors of the real API.

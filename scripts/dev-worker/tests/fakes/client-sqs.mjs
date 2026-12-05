@@ -1,3 +1,4 @@
+// .mjs, not TypeScript: loader.mjs resolves the SDK to it in the lane process under test (plain node, no TS loader).
 /**
  * Fake @aws-sdk/client-sqs (integration tests): a queue is the directory $INTEGRATION_ROOT/sqs/<queue name>, one JSON file
  * per message (the body), received in name order. An empty receive waits briefly, like a short long poll.
