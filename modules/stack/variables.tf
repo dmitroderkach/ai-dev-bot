@@ -125,6 +125,17 @@ variable "transcribe_language" {
   default     = "uk-UA"
 }
 
+variable "trusted_github_logins" {
+  description = "GitHub logins whose PR text and workflow runs the worker and the fast lane take as the project's own (assistant-tools.mjs trustedGithubUser): the owner and the project's Apps, exact logins (an App as `<slug>[bot]`). Empty: the code's default, the repository owner and the Apps `<project_name>-dev-worker`, `-automation` and `-gate`; set it when the project's Apps have other names, so no name that nobody registered is trusted."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for login in var.trusted_github_logins : can(regex("^[A-Za-z0-9][A-Za-z0-9-]*(\\[bot\\])?$", login))])
+    error_message = "trusted_github_logins: GitHub logins only (letters, digits, hyphens; an App as <slug>[bot])."
+  }
+}
+
 variable "dev_worker_extra_environment" {
   description = "Project-specific environment variables of the worker's container (e.g. SKIP_AUTH_E2E_ON_CI), placed after GIT_USER_EMAIL."
   type        = list(object({ name = string, value = string }))

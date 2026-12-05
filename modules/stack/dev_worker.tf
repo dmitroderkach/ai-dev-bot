@@ -258,11 +258,13 @@ resource "aws_ecs_task_definition" "dev_worker" {
         { name = "TTS_MONTHLY_BUDGET_USD", value = tostring(var.dev_worker_tts_monthly_budget_usd) },
         { name = "GIT_USER_NAME", value = var.dev_worker_git_user_name },
         { name = "GIT_USER_EMAIL", value = var.dev_worker_git_user_email },
-        ], var.dev_worker_extra_environment, [
-        # dev-ops CLI (scripts/dev-worker/dev-ops.sh, dev_worker_ops.tf)
-        { name = "DEV_OPS_FUNCTION", value = aws_lambda_function.dev_ops.function_name },
-        { name = "OPS_BUCKET", value = aws_s3_bucket.dev_ops.bucket },
-        { name = "DEV_OPS_PROJECTS", value = join(",", [aws_codebuild_project.tf_plan.name, aws_codebuild_project.tf_apply.name, aws_codebuild_project.image_build.name, aws_codebuild_project.image_publish.name, local.telegram_setup_project, local.github_gate_project]) }
+        ],
+        length(var.trusted_github_logins) > 0 ? [{ name = "TRUSTED_GITHUB_LOGINS", value = join(",", var.trusted_github_logins) }] : [],
+        var.dev_worker_extra_environment, [
+          # dev-ops CLI (scripts/dev-worker/dev-ops.sh, dev_worker_ops.tf)
+          { name = "DEV_OPS_FUNCTION", value = aws_lambda_function.dev_ops.function_name },
+          { name = "OPS_BUCKET", value = aws_s3_bucket.dev_ops.bucket },
+          { name = "DEV_OPS_PROJECTS", value = join(",", [aws_codebuild_project.tf_plan.name, aws_codebuild_project.tf_apply.name, aws_codebuild_project.image_build.name, aws_codebuild_project.image_publish.name, local.telegram_setup_project, local.github_gate_project]) }
       ])
       secrets = [
         { name = "CLAUDE_CODE_OAUTH_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:claude_code_oauth_token::" },

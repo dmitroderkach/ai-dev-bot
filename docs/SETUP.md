@@ -19,6 +19,8 @@ Three Apps per project, each installed on the project repository only, each key 
 | `<project>-gate`       | Contents, Pull requests: read and write                                                    | github-gate only: merges and version tags after the owner's ✅; the rulesets' bypass actor                                                               | github-gate only (`<project>-gate-github-app` secret)   |
 | `<project>-automation` | Actions, Contents, Pull requests, Workflows: read and write                                | the scheduler Lambda: dispatches the on-call, the Claude Code update and the template update, and opens their PRs (token through its `app_token` action) | the scheduler only (`<project>-github-app-private-key`) |
 
+The worker and the fast lane take GitHub text (PR titles and bodies, workflow runs) as the project's own only from the repository owner and these Apps, by exact login. By default the logins are `<project>-dev-worker[bot]`, `<project>-automation[bot]` and `<project>-gate[bot]`; when your Apps have other names, list the real logins in the module input `trusted_github_logins`, so no name that nobody registered is trusted.
+
 The worker's App is deliberately not used for scheduled jobs (its key stays with the worker alone), and the gate App stays merge / tag only. `github_read_token` (step 3) is not an App and gives no repository access: it is only an optional public read-only token against rate limits.
 
 ## 3. Secrets (Secrets Manager, filled by hand before the first apply)

@@ -1,6 +1,6 @@
 # Example root configuration of a project (docs/SETUP.md): backend, provider and one module call. CI validates it
 # with `terraform init -backend=false && terraform validate`; a real project copies it to terraform/ in its own
-# repository, points `source` at this repository with a tag (git::https://github.com/<owner>/ai-dev-bot.git//modules/stack?ref=v0.1.1)
+# repository, points `source` at this repository with a tag (git::https://github.com/<owner>/ai-dev-bot.git//modules/stack?ref=v0.1.2)
 # and fills the values.
 
 terraform {

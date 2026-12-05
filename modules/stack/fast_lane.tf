@@ -57,7 +57,7 @@ resource "aws_lambda_function" "fast_lane" {
   }
 
   environment {
-    variables = {
+    variables = merge({
       STATE_BUCKET      = aws_s3_bucket.dev_worker_state.bucket
       QUEUE_URL         = aws_sqs_queue.fast_lane_inbox.id
       DEV_BOT_FUNCTION  = aws_lambda_function.dev_bot.function_name
@@ -65,7 +65,10 @@ resource "aws_lambda_function" "fast_lane" {
       GITHUB_REPO       = "${var.github_owner}/${var.github_repo}"
       # Claude Code's debug log in CloudWatch: on while the slow session start (28-101 s) is diagnosed
       FAST_LANE_CLAUDE_DEBUG = "1"
-    }
+      },
+      # Whose GitHub text is the project's own (variables.tf trusted_github_logins); unset: the code's default
+      length(var.trusted_github_logins) > 0 ? { TRUSTED_GITHUB_LOGINS = join(",", var.trusted_github_logins) } : {}
+    )
   }
 
   depends_on = [aws_cloudwatch_log_group.fast_lane, aws_ecr_repository_policy.dev_worker_lambda]
