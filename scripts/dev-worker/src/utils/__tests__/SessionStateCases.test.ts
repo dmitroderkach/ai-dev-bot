@@ -24,6 +24,12 @@ import {
   workerStateLine,
 } from '../SessionState';
 
+/** The value of a call the case expects to give one (a missing value fails the test). */
+const must = <T>(value: T | null | undefined): T => {
+  if (value === null || value === undefined) throw new Error('expected a value');
+  return value;
+};
+
 test('background record: command or prompt from the tool call, the purpose clipped', () => {
   const now = new Date('2026-11-09T15:00:00Z');
   const shell = backgroundRecord(
@@ -37,7 +43,7 @@ test('background record: command or prompt from the tool call, the purpose clipp
   );
   assert.equal(shell.command, 'gh run watch 1');
   assert.equal(shell.tool, 'Bash');
-  assert.equal(shell.purpose.length, 1000);
+  assert.equal(must(shell.purpose).length, 1000);
   assert.equal(shell.startedAt, '2026-11-09T15:00:00.000Z');
   const agent = backgroundRecord(
     {
@@ -83,13 +89,16 @@ test('restore note: shells run again, subagents resumed by id with the prompt as
 });
 
 test('API errors in plain words: overloaded, auth, context, 429, 5xx, network; others unknown', () => {
-  assert.deepEqual(apiErrorKind('API Error: 529 {"type":"overloaded_error"}').retry, true);
-  assert.match(apiErrorKind('API Error: 529 Overloaded').text, /перевантажений/);
-  assert.equal(apiErrorKind('API Error: 401 authentication_error: invalid token').retry, false);
-  assert.match(apiErrorKind('Prompt is too long').text, /compact/);
-  assert.match(apiErrorKind('API Error: 429 rate_limit_error').text, /Забагато/);
-  assert.match(apiErrorKind('API Error: 500 {"type":"api_error"}').text, /5xx/);
-  assert.match(apiErrorKind('Request timed out').text, /таймаут/);
+  assert.deepEqual(must(apiErrorKind('API Error: 529 {"type":"overloaded_error"}')).retry, true);
+  assert.match(must(apiErrorKind('API Error: 529 Overloaded')).text, /перевантажений/);
+  assert.equal(
+    must(apiErrorKind('API Error: 401 authentication_error: invalid token')).retry,
+    false
+  );
+  assert.match(must(apiErrorKind('Prompt is too long')).text, /compact/);
+  assert.match(must(apiErrorKind('API Error: 429 rate_limit_error')).text, /Забагато/);
+  assert.match(must(apiErrorKind('API Error: 500 {"type":"api_error"}')).text, /5xx/);
+  assert.match(must(apiErrorKind('Request timed out')).text, /таймаут/);
   assert.equal(apiErrorKind('Some tool failed: file not found'), null);
   assert.equal(apiErrorKind(''), null);
 });
@@ -164,7 +173,11 @@ test('time zones: IANA names; geocoding answers to choices with exact names only
 });
 
 test('Gemini speech budget: Google budget notifications only', () => {
-  const pubsub = (data, attributes = { budgetId: 'b', billingAccountId: 'a' }, publishTime) => ({
+  const pubsub = (
+    data: unknown,
+    attributes: Record<string, string> = { budgetId: 'b', billingAccountId: 'a' },
+    publishTime?: string
+  ) => ({
     ackId: 'x',
     message: {
       data: Buffer.from(typeof data === 'string' ? data : JSON.stringify(data)).toString('base64'),
@@ -172,7 +185,7 @@ test('Gemini speech budget: Google budget notifications only', () => {
       publishTime,
     },
   });
-  const note = (usd, publishTime, period = '2026-11-01T07:00:00Z') =>
+  const note = (usd: number, publishTime: string, period = '2026-11-01T07:00:00Z') =>
     pubsub(
       {
         budgetDisplayName: 'tts-voice-monthly',
@@ -200,10 +213,12 @@ test('Gemini speech budget: Google budget notifications only', () => {
     updatedAt: '2026-11-11T10:00:00Z',
   });
   // The newest of the period wins, whatever the order; flags of the same period are kept
-  const latest = latestBudgetState({ ...states[1], warned: '2026-11-01T07:00:00Z' }, [states[0]]);
+  const latest = must(
+    latestBudgetState({ ...states[1], warned: '2026-11-01T07:00:00Z' }, [states[0]])
+  );
   assert.equal(latest.usd, 1.2);
   assert.equal(latest.warned, '2026-11-01T07:00:00Z');
-  assert.equal(latestBudgetState(null, states.slice().reverse()).usd, 1.2);
+  assert.equal(must(latestBudgetState(null, states.slice().reverse())).usd, 1.2);
   // A new period replaces the old one (and its flags)
   const [december] = budgetStates([note(0.1, '2026-12-01T09:00:00Z', '2026-12-01T08:00:00Z')]);
   assert.deepEqual(latestBudgetState(latest, [december]), december);
@@ -291,7 +306,7 @@ test('progressRecord: request, step and tasks while a turn runs, clipped', () =>
   assert.equal(record.worker, 'running');
   assert.equal(record.turnActive, true);
   assert.equal(record.awaitingAnswer, false);
-  assert.equal(record.purpose.length, 1000);
+  assert.equal(must(record.purpose).length, 1000);
   assert.equal(record.step, 'Bash: npm test');
   assert.equal(record.steps, 7);
   assert.deepEqual(record.backgroundTasks, [
@@ -320,7 +335,7 @@ test('progressRecord: the worker state and waiting for the owner (only within a 
   const base = { backgroundTasks: [], lastAnswerAt: null };
   assert.equal(progressRecord({ ...base, worker: 'stopped' }).worker, 'stopped');
   assert.equal(progressRecord({ ...base, worker: 'starting' }).worker, 'starting');
-  assert.equal(progressRecord({ ...base, worker: 'bogus' }).worker, 'running');
+  assert.equal(progressRecord({ ...base, worker: 'bogus' as never }).worker, 'running');
   assert.equal(
     progressRecord({ ...base, turnActive: true, awaitingAnswer: true }).awaitingAnswer,
     true
@@ -343,7 +358,7 @@ test('chatLogEntry and appendChatLog: clipped texts, newest lines kept, broken l
 
   const MAX = 3;
   let content = 'not json\n';
-  for (let i = 0; i < 5; i++) content = appendChatLog(content, { n: i }, MAX);
+  for (let i = 0; i < 5; i++) content = appendChatLog(content, { n: i } as never, MAX);
   const lines = content
     .trim()
     .split('\n')
@@ -375,10 +390,10 @@ test('progressRecord: background task ids and the PRs / runs the worker waits on
     ],
   });
   assert.deepEqual(
-    record.backgroundTasks.map((task) => task.id),
+    must(record.backgroundTasks).map((task) => task.id),
     ['b7x2k', undefined, undefined]
   );
-  assert.ok(!('command' in record.backgroundTasks[0]), 'commands stay out of the record');
+  assert.ok(!('command' in must(record.backgroundTasks)[0]), 'commands stay out of the record');
   assert.deepEqual(record.waitingOn, [
     { kind: 'pr', id: '263', url: 'https://github.com/example-owner/example-project/pull/263' },
     {
@@ -417,7 +432,7 @@ test('workerStateLine names the PRs / runs the worker waits on', () => {
   );
   assert.match(line, /waiting on PR https:\/\/github\.com\/o\/r\/pull\/263/);
   assert.doesNotMatch(
-    workerStateLine({ worker: 'stopped', waitingOn: [{ kind: 'pr', url: 'u' }] }, now),
+    workerStateLine({ worker: 'stopped', waitingOn: [{ kind: 'pr', url: 'u' } as never] }, now),
     /waiting on/
   );
 });
@@ -426,7 +441,7 @@ test('workerLiveness: one rule for the age of the progress record (crashed, fail
   const { workerLiveness, workerReachable, RUNNING_STALE_MS, STARTING_STALE_MS, localNow } =
     await import('../SessionState');
   const now = Date.parse('2026-11-16T21:00:00Z');
-  const ago = (ms) => new Date(now - ms).toISOString();
+  const ago = (ms: number) => new Date(now - ms).toISOString();
   assert.equal(workerLiveness(null, now), 'stopped');
   assert.equal(
     workerLiveness({ worker: 'running', turnActive: true, updatedAt: ago(60_000) }, now),
@@ -474,7 +489,7 @@ test('workerStateLine: running and free, busy, starting and asleep read differen
 
 test('isSubagentStart: Agent tool subagents and forks are listed by /agents; shells and workflows are not', async () => {
   const { isSubagentStart } = await import('../SessionState');
-  const start = (fields) => ({
+  const start = (fields: Record<string, unknown>) => ({
     type: 'system',
     subtype: 'task_started',
     task_id: 'a1',

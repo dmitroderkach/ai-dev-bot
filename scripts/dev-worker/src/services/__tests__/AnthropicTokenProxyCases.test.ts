@@ -1,7 +1,13 @@
 /** Ported from anthropic-proxy.test.mjs (expectations unchanged): the Claude token proxy. */
 import assert from 'node:assert/strict';
 import { afterAll as after, beforeAll as before, test } from 'vitest';
-import { createServer, request as httpRequest } from 'node:http';
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingHttpHeaders,
+  type Server,
+} from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   AnthropicTokenProxy,
   newPlaceholder,
@@ -10,9 +16,16 @@ import {
 } from '../AnthropicTokenProxy';
 
 const REAL = 'sk-ant-oat01-real-token-for-the-test';
-let api;
-let seen = [];
-let proxy;
+interface Seen {
+  method?: string;
+  url?: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+let api: Server;
+let seen: Seen[] = [];
+let proxy: AnthropicTokenProxy;
 
 before(async () => {
   // Stand-in of the Anthropic API: records what it got, answers with a streamed body
@@ -26,11 +39,11 @@ before(async () => {
       setTimeout(() => res.end('event: two\n\n'), 10);
     });
   });
-  await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', () => resolve()));
   proxy = new AnthropicTokenProxy();
   proxy.upstream = {
     host: '127.0.0.1',
-    port: api.address().port,
+    port: (api.address() as AddressInfo).port,
     request: httpRequest,
   };
   await proxy.start(REAL);

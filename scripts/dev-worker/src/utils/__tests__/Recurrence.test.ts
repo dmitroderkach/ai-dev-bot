@@ -11,6 +11,10 @@ import {
   upcoming,
   wallToUtc,
 } from '../Recurrence';
+import type { RepeatRule } from '../../types/scheduled';
+
+/** The normalized rule of a valid input (the test inputs are valid). */
+const ruleOf = (input: unknown): RepeatRule => normalizeRule(input).rule as RepeatRule;
 
 /** Shared with terraform/lambda/tests/test_dev_bot_scheduled.py (dev-bot's Python implementation). */
 const vectors = JSON.parse(
@@ -60,31 +64,28 @@ test('the vectors cover the DST gap, the overlap, month ends and a zone change',
 
 test('wallToUtc: fold=0 in a gap and in an overlap', () => {
   assert.equal(
-    new Date(wallToUtc('2027-03-28', '02:30', 'Europe/Warsaw')).toISOString(),
+    new Date(Number(wallToUtc('2027-03-28', '02:30', 'Europe/Warsaw'))).toISOString(),
     '2027-03-28T01:30:00.000Z'
   );
   assert.equal(
-    new Date(wallToUtc('2027-10-31', '02:30', 'Europe/Warsaw')).toISOString(),
+    new Date(Number(wallToUtc('2027-10-31', '02:30', 'Europe/Warsaw'))).toISOString(),
     '2027-10-31T00:30:00.000Z'
   );
   assert.equal(wallToUtc('2027-02-30', '02:30', 'Europe/Warsaw'), null);
 });
 
 test('normalizeRule: defaults and errors', () => {
-  assert.deepEqual(normalizeRule({ freq: 'weekly', time: '09:00', start: '2026-12-02' }).rule, {
+  assert.deepEqual(ruleOf({ freq: 'weekly', time: '09:00', start: '2026-12-02' }), {
     freq: 'weekly',
     interval: 1,
     time: '09:00',
     start: '2026-12-02',
     byWeekday: ['WE'],
   });
-  assert.equal(
-    normalizeRule({ freq: 'monthly', time: '09:00', start: '2026-12-31' }).rule.byMonthDay,
-    31
-  );
+  assert.equal(ruleOf({ freq: 'monthly', time: '09:00', start: '2026-12-31' }).byMonthDay, 31);
   assert.deepEqual(
-    normalizeRule({ freq: 'weekly', byWeekday: ['th', 'MO'], time: '09:00', start: '2026-12-02' })
-      .rule.byWeekday,
+    ruleOf({ freq: 'weekly', byWeekday: ['th', 'MO'], time: '09:00', start: '2026-12-02' })
+      .byWeekday,
     ['MO', 'TH']
   );
   const errors = [
@@ -104,8 +105,8 @@ test('normalizeRule: defaults and errors', () => {
 });
 
 test('describeRule: the owner sees the rule in words', () => {
-  const r = (input) =>
-    describeRule(normalizeRule({ time: '09:00', start: '2026-12-07', ...input }).rule);
+  const r = (input: Record<string, unknown>) =>
+    describeRule(ruleOf({ time: '09:00', start: '2026-12-07', ...input }));
   assert.equal(r({ freq: 'daily' }), 'щодня о 09:00');
   assert.equal(r({ freq: 'daily', interval: 3 }), 'кожні 3 дні о 09:00');
   assert.equal(r({ freq: 'daily', interval: 5 }), 'кожні 5 днів о 09:00');
@@ -133,14 +134,14 @@ test('plural', () => {
 });
 
 test('upcoming: the next dates for the confirmation, after now', () => {
-  const rule = normalizeRule({ freq: 'weekly', time: '09:00', start: '2026-12-01' }).rule;
+  const rule = ruleOf({ freq: 'weekly', time: '09:00', start: '2026-12-01' });
   assert.deepEqual(
     upcoming(rule, { zone: 'Europe/Warsaw', notBefore: Date.parse('2026-12-08T09:00:00Z') }).map(
       (o) => o.date
     ),
     ['2026-12-15', '2026-12-22', '2026-12-29']
   );
-  const once = normalizeRule({ freq: 'daily', time: '09:00', start: '2026-12-01', count: 1 }).rule;
+  const once = ruleOf({ freq: 'daily', time: '09:00', start: '2026-12-01', count: 1 });
   assert.equal(
     upcoming({ ...once, until: '2026-12-02' }, { zone: 'Europe/Warsaw', notBefore: 0 }).length,
     2

@@ -38,7 +38,7 @@ test('ordinary speech passes, with English terms and short repetitions', () => {
 });
 
 test('the output token bound is a failure', () => {
-  assert.match(degenerateTranscript('Окей.', 'MAX_TOKENS'), /token bound/);
+  assert.match(String(degenerateTranscript('Окей.', 'MAX_TOKENS')), /token bound/);
 });
 
 test('a runaway transcript with leaked reasoning and a repeated question is caught', () => {
@@ -61,7 +61,7 @@ test('each signal on its own', () => {
     ) ?? '',
     /English/
   );
-  assert.match(degenerateTranscript("Окей. Wait, let's check that.", 'STOP'), /meta-text/);
+  assert.match(String(degenerateTranscript("Окей. Wait, let's check that.", 'STOP')), /meta-text/);
   const repeated = `${'ну давай це '.repeat(40)}і все`;
-  assert.match(degenerateTranscript(repeated, 'STOP'), /repeated/);
+  assert.match(String(degenerateTranscript(repeated, 'STOP')), /repeated/);
 });

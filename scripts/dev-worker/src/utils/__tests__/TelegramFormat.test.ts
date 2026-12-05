@@ -150,7 +150,7 @@ test('question keyboard: options, multi-select marks, own answer; data within 64
   ]) {
     for (const row of keyboard.inline_keyboard) {
       for (const button of row)
-        assert.ok(Buffer.byteLength(button.callback_data) <= CALLBACK_DATA_MAX);
+        assert.ok(Buffer.byteLength(String(button.callback_data)) <= CALLBACK_DATA_MAX);
     }
   }
 });

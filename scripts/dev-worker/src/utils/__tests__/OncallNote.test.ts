@@ -4,7 +4,7 @@ import { oncallNoteForFastLane, pickOncallRuns } from '../SessionState';
 
 const HOUR = 3600 * 1000;
 const now = Date.parse('2026-11-16T22:00:00Z');
-const run = (id, hoursAgo) => ({
+const run = (id: number, hoursAgo: number) => ({
   id,
   html_url: `https://github.com/example/repo/actions/runs/${id}`,
   updated_at: new Date(now - hoursAgo * HOUR).toISOString(),
@@ -30,7 +30,9 @@ test('pickOncallRuns: new runs within the window, at most max; every run looked 
 
 test('oncallNoteForFastLane: links and local times only, oldest first; null without reports', () => {
   assert.equal(oncallNoteForFastLane([]), null);
-  const note = oncallNoteForFastLane([run(7, 1), run(6, 25)], { timeZone: 'Europe/Warsaw' });
+  const note = String(
+    oncallNoteForFastLane([run(7, 1), run(6, 25)], { timeZone: 'Europe/Warsaw' })
+  );
   assert.match(note, /^\[On-call reports sent to the owner's chat/);
   assert.ok(note.indexOf('runs/6') < note.indexOf('runs/7'), 'oldest first');
   assert.match(note, /\(Europe\/Warsaw\)/);
