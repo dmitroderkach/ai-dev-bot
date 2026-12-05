@@ -1,6 +1,13 @@
+/** One button of an inline keyboard. */
+export interface InlineButton {
+  text: string;
+  callback_data?: string;
+  url?: string;
+}
+
 /** An inline keyboard (reply_markup) of a Telegram message. */
 export interface InlineKeyboard {
-  inline_keyboard: { text: string; callback_data?: string; url?: string }[][];
+  inline_keyboard: InlineButton[][];
 }
 
 /** The part of a Telegram Message the bot uses. */
