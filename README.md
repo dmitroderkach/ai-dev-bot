@@ -33,7 +33,7 @@ A template for running a software project from a Telegram chat with Claude Code 
 
 ## Status
 
-Extracted from its first project ([youtube-pip](https://github.com/dmitroderkach/youtube-pip)), where it runs in production; the docs still use that project's names and figures in examples. Self-hosted CI runners stay in projects that need them; they are not part of the template.
+Extracted from its first project ([youtube-pip](https://github.com/dmitroderkach/youtube-pip)), where it runs in production; the timings and costs in the docs were measured there. Self-hosted CI runners stay in projects that need them; they are not part of the template.
 
 ## License
 

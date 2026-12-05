@@ -174,8 +174,8 @@
           <div class="box b3">
             <h3>🔑 github-gate</h3>
             <p>
-              Merge into main, version tag, the file on the branch <b>release</b> (what users get).
-              Checks the commit and the build attestation.
+              Merge into main, version tag; with a release asset, the file on the protected branch
+              <b>release</b> (what users get), after checking the build attestation.
             </p>
             <p><span class="k">gate App key</span></p>
           </div>
@@ -209,19 +209,27 @@
           </div>
           <div class="box b4">
             <h3>🛡 GitHub rulesets</h3>
-            <p>main, version tags and the branch release: only the owner and the gate App.</p>
+            <p>
+              main, version tags (and the branch release, with a release asset): only the owner and
+              the gate App.
+            </p>
           </div>
         </div>
       </div>
 
       <div class="tier">
-        <div class="lvl c5">5 · CI<small>tests and on-call</small></div>
+        <div class="lvl c5">5 · CI<small>tests, on-call, updates</small></div>
         <div class="row">
           <div class="box b5">
-            <h3>⚙️ Runner App + Fargate runners</h3>
-            <p>Registers runners, dispatches workflows; the on-call runner serves main only.</p>
+            <h3>⚙️ Scheduler Lambda · automation App · GitHub-hosted runners</h3>
             <p>
-              <span class="k">runner App key</span><span class="k">Claude token (on-call)</span>
+              The scheduler starts the on-call and the Claude Code update and opens the template
+              update PR; the jobs get AWS rights through GitHub OIDC, main only. PR checks have no
+              secrets.
+            </p>
+            <p>
+              <span class="k">automation App key</span><span class="k">OIDC ci role (main)</span
+              ><span class="k">Claude token (on-call)</span>
             </p>
           </div>
         </div>
