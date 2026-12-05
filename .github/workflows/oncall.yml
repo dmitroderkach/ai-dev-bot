@@ -37,6 +37,12 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Build the dev worker CLIs (Telegram report)
+        # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
+        run: |
+          npm ci --prefix scripts/dev-worker --no-audit --no-fund
+          npm run build --prefix scripts/dev-worker
+
       - name: AWS credentials (GitHub OIDC, the stack's ci role)
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -126,4 +132,4 @@ jobs:
             echo
             if [ -s oncall/report.txt ]; then cat oncall/report.txt; else echo "Розслідування не вдалося: див. прогін."; fi
           } > oncall/message.txt
-          node scripts/oncall/telegram-send.mjs oncall/message.txt
+          node scripts/dev-worker/dist/cli/oncall-telegram-send.js oncall/message.txt

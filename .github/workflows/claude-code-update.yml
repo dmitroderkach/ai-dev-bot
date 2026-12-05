@@ -52,6 +52,12 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Build the dev worker CLIs (Telegram report, merge request)
+        # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
+        run: |
+          npm ci --prefix scripts/dev-worker --no-audit --no-fund
+          npm run build --prefix scripts/dev-worker
+
       - name: AWS credentials (GitHub OIDC, the stack's ci role)
         if: vars.AWS_CI_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4
@@ -113,6 +119,9 @@ jobs:
           node --check worker.mjs
           node --check fast-lane.mjs
           node --test ./*.test.mjs
+          # The TypeScript against the new SDK's types, its unit tests and the golden scenarios of both lanes
+          npm run type-check
+          npm test
 
       - name: SDK contract smoke test (real Claude)
         id: sdk
@@ -181,7 +190,7 @@ jobs:
           PR_OUTCOME: ${{ steps.pr.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
-        run: node scripts/claude-update/report.mjs
+        run: node scripts/dev-worker/dist/cli/claude-update-report.js
 
       - name: Merge request once the PR's checks pass
         # Only with a stack (its gate); in the template the owner merges the PR
@@ -191,4 +200,4 @@ jobs:
           # Read-only API calls (the PR and its check runs)
           GITHUB_TOKEN: ${{ github.token }}
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
-        run: node scripts/claude-update/request-merge.mjs
+        run: node scripts/dev-worker/dist/cli/claude-update-request-merge.js

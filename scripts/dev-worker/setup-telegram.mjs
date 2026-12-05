@@ -11,6 +11,10 @@
  * Usage: from the dev worker, `dev-ops telegram` (the owner approves; CodeBuild telegram-setup runs this file of a main
  * commit), or locally with AWS credentials of the account, from the repository root:
  *   node scripts/dev-worker/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"
+ *
+ * Why it keeps its own Bot API calls instead of the shared TelegramClient (src/clients): CodeBuild telegram-setup runs
+ * this file straight from a fresh clone, without `npm ci` or a build (its buildspec is part of the gate,
+ * modules/stack/dev_worker_ops.tf); switching it to the bundled client is a gate change, left to the gate PR.
  */
 import { projectConfig } from './project.mjs';
 import { execFileSync } from 'node:child_process';
