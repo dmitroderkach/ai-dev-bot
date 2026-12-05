@@ -44,7 +44,7 @@ variable "terraform_dir" {
 # ------------------------------------------------------------------------------------------------ secrets (filled by hand)
 
 variable "oncall_secret_name" {
-  description = "Secrets Manager secret (JSON: claude_code_oauth_token, telegram_bot_token, telegram_chat_id, optional github_read_token / google_tts_api_key). Empty: `<project_name>-oncall`."
+  description = "Secrets Manager secret (JSON: claude_code_oauth_token, telegram_bot_token, telegram_chat_id, github_read_token (the fast lane's code search needs it), google_tts_api_key (the fast lane's voice; \"\" without voice)). Empty: `<project_name>-oncall`."
   type        = string
   default     = ""
 }

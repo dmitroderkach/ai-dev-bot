@@ -21,19 +21,19 @@ Three Apps per project, each installed on the project repository only, each key 
 
 The worker and the fast lane take GitHub text (PR titles and bodies, workflow runs) as the project's own only from the repository owner and these Apps, by exact login. By default the logins are `<project>-dev-worker[bot]`, `<project>-automation[bot]` and `<project>-gate[bot]`; when your Apps have other names, list the real logins in the module input `trusted_github_logins`, so no name that nobody registered is trusted.
 
-The worker's App is deliberately not used for scheduled jobs (its key stays with the worker alone), and the gate App stays merge / tag only. `github_read_token` (step 3) is not an App and gives no repository access: it is only an optional public read-only token against rate limits.
+The worker's App is deliberately not used for scheduled jobs (its key stays with the worker alone), and the gate App stays merge / tag only. `github_read_token` (step 3) is not an App and gives no repository access: it is only a public read-only token for the fast lane's GitHub reads (code search needs it) and against rate limits.
 
 ## 3. Secrets (Secrets Manager, filled by hand before the first apply)
 
 The module reads these by name (inputs `*_secret_name` override the defaults); all must exist, as JSON objects unless noted:
 
-- `<project>-oncall`: `claude_code_oauth_token`, `telegram_bot_token`, `telegram_chat_id`; optional `github_read_token` (below).
+- `<project>-oncall`: `claude_code_oauth_token`, `telegram_bot_token`, `telegram_chat_id`, `github_read_token` (below); `google_tts_api_key` (the same key as in `<project>-dev-worker`, or `""` without voice): the fast lane reads its voice key from this secret, not from the worker's.
 - `<project>-dev-worker`: `github_app_id`, `github_app_installation_id`, `github_app_private_key` (PEM) of the worker App; `google_tts_api_key` (a JSON key for voice, or `""` without voice). The Telegram webhook secret is added by step 6.
 - `<project>-gate-github-app`: `app_id`, `installation_id`, `private_key` (PEM) of the gate App. Read only by github-gate.
 - `<project>-github-app-private-key`: the automation App's PEM key as a plain string (its ids are the module inputs `automation_github_app_id` / `automation_github_app_installation_id`).
 - `<project>-budget-alert-email`: the e-mail address for the budget alert, as a plain string (`budget_enabled = false` still needs the secret to exist; any value).
 
-`github_read_token` is **optional**: a fine-grained token with "Public repositories (read-only)" access and no permissions, only so that the GitHub API reads of the dev-ops Lambda and the fast lane are not rate-limited (anonymous calls share 60 an hour per IP with every Lambda on that IP and get 429). It can neither write nor read anything private; without it the reads are anonymous. It is never a substitute for the gate App's key, which stays with github-gate.
+`github_read_token`: a fine-grained token with "Public repositories (read-only)" access and no permissions, for the GitHub API reads of the dev-ops Lambda and the fast lane. Without it they are anonymous: the fast lane's `search_code` fails (GitHub's code search refuses anonymous calls with 401), and the other reads share 60 an hour per IP with every Lambda on that IP and get 429. It can neither write nor read anything private. It is never a substitute for the gate App's key, which stays with github-gate.
 
 ## 4. Terraform state and the root configuration
 
