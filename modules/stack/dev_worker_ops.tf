@@ -64,6 +64,7 @@ locals {
     "${local.name_prefix}-tf-apply-role",
     "${local.name_prefix}-image-build-role",
     "${local.name_prefix}-image-publish-role",
+    "${local.name_prefix}-image-candidate-role",
     "${local.name_prefix}-telegram-setup-role",
     "${local.name_prefix}-github-gate-role",
     "${local.name_prefix}-dev-bot-role",
@@ -210,8 +211,14 @@ locals {
     "aws_lambda_permission.dev_bot_function_invoke_via_url",
     "aws_lambda_permission.dev_bot_events",
     "aws_lambda_permission.dev_bot_idle_watch",
-    # Candidate test path (candidate.tf): what Lambda may pull from the candidates repository
-    "aws_ecr_repository_policy.image_candidates_lambda",
+    # Candidate test path (candidate.tf): the executor that copies an approved candidate, the protected repository it
+    # copies into (what the candidate task definition and function run) and who may pull from it
+    "aws_iam_role.image_candidate",
+    "aws_iam_role_policy.image_candidate",
+    "aws_codebuild_project.image_candidate",
+    "aws_ecr_repository.dev_worker_candidate",
+    "aws_ecr_lifecycle_policy.dev_worker_candidate",
+    "aws_ecr_repository_policy.dev_worker_candidate_lambda",
   ]
 
   codebuild_trust = jsonencode({
@@ -657,7 +664,7 @@ resource "aws_ecr_lifecycle_policy" "image_candidates" {
 }
 
 resource "aws_cloudwatch_log_group" "dev_ops" {
-  for_each          = toset([local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project])
+  for_each          = toset([local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project, local.image_candidate_project])
   name              = "/aws/codebuild/${each.value}"
   retention_in_days = 30
 }

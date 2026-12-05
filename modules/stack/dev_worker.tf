@@ -222,6 +222,16 @@ resource "aws_iam_role_policy" "dev_worker_task" {
         Resource = aws_lambda_function.dev_ops.arn
       },
       {
+        # Candidate mode (candidate.tf) is decided in the ops bucket, never by the worker: no writes there, and none to
+        # the old state/ place of the record either (defence in depth; nothing reads it)
+        Effect = "Deny"
+        Action = ["s3:PutObject", "s3:DeleteObject"]
+        Resource = [
+          "${aws_s3_bucket.dev_worker_state.arn}/state/candidate.json",
+          "${aws_s3_bucket.dev_ops.arn}/*",
+        ]
+      },
+      {
         # Whatever else gets attached: no secret values
         Effect      = "Deny"
         Action      = ["secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue"]
@@ -358,26 +368,21 @@ resource "aws_iam_role_policy" "dev_bot" {
         Resource = [aws_lambda_function.fast_lane.arn, aws_lambda_function.fast_lane_candidate.arn]
       },
       {
-        # Candidate mode (candidate.tf), only on the owner's ✅: the candidate fast lane's queue, its image moved to the
-        # approved digest, and the approved worker image retagged to the tag the candidate task definition runs
+        # Candidate mode (candidate.tf): the candidate fast lane's queue; the record in the ops bucket (written by
+        # image-candidate, extended and removed here); the protected candidate tag's digest, checked before each start
         Effect   = "Allow"
         Action   = ["sqs:SendMessage"]
         Resource = aws_sqs_queue.fast_lane_candidate_inbox.arn
       },
       {
         Effect   = "Allow"
-        Action   = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
-        Resource = aws_lambda_function.fast_lane_candidate.arn
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ecr:DescribeImages", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:PutImage", "ecr:GetRepositoryPolicy"]
-        Resource = aws_ecr_repository.image_candidates.arn
-      },
-      {
-        Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/candidate.json"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/${local.candidate_record_key}"
+      },
+      {
+        Effect   = "Allow"
+        Action   = "ecr:DescribeImages"
+        Resource = aws_ecr_repository.dev_worker_candidate.arn
       },
       {
         Effect   = "Allow"
@@ -465,7 +470,7 @@ resource "aws_iam_role_policy" "dev_bot" {
         # Only on the owner's ✅
         Effect   = "Allow"
         Action   = "codebuild:StartBuild"
-        Resource = [aws_codebuild_project.tf_apply.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn, aws_codebuild_project.github_gate.arn]
+        Resource = [aws_codebuild_project.tf_apply.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn, aws_codebuild_project.github_gate.arn, aws_codebuild_project.image_candidate.arn]
       }
     ]
   })
@@ -515,9 +520,10 @@ resource "aws_lambda_function" "dev_bot" {
       CANDIDATE_TASK_DEFINITION_ARN = aws_ecs_task_definition.dev_worker_candidate.arn_without_revision
       CANDIDATE_FAST_LANE_FUNCTION  = local.candidate_fast_lane_function
       CANDIDATE_FAST_LANE_QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox.id
-      CANDIDATES_REPO               = aws_ecr_repository.image_candidates.name
-      CANDIDATES_REPO_URL           = aws_ecr_repository.image_candidates.repository_url
-      CANDIDATE_WORKER_TAG          = local.candidate_worker_tag
+      CANDIDATE_REPO                = aws_ecr_repository.dev_worker_candidate.name
+      CANDIDATE_IMAGE_TAG           = local.candidate_image_tag
+      CANDIDATE_RECORD_KEY          = local.candidate_record_key
+      IMAGE_CANDIDATE_PROJECT       = aws_codebuild_project.image_candidate.name
     }
   }
 }

@@ -1,0 +1,121 @@
+"""Guards of the candidate test path in the module's Terraform (modules/stack/*.tf, candidate.tf): what decides that a
+candidate runs must stay out of reach of every role outside the gate. A check over the sources, so it fails in CI the
+moment a statement or address disappears.
+
+Run: python3 -m unittest discover -s modules/stack/lambda/tests
+"""
+
+import glob
+import os
+import re
+import unittest
+
+STACK = os.path.join(os.path.dirname(__file__), "..", "..")
+
+
+def source(name):
+    with open(os.path.join(STACK, name), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def block(text, header):
+    """The body of the Terraform block that starts with `header` (brace matched)."""
+    start = text.index(header)
+    depth = 0
+    for index in range(text.index("{", start), len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : index + 1]
+    raise ValueError(f"unclosed block {header}")
+
+
+def statements(policy_block):
+    """The IAM statements of a jsonencode'd policy block, as source text (one per `{ … }` of the Statement list)."""
+    body = policy_block[policy_block.index("Statement") :]
+    body = body[body.index("[") + 1 :]
+    found, depth, start = [], 0, None
+    for index, char in enumerate(body):
+        if char == "{":
+            if depth == 0:
+                start = index
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                found.append(body[start : index + 1])
+        elif char == "]" and depth == 0:
+            break
+    return found
+
+
+def all_tf():
+    return {os.path.basename(path): source(os.path.basename(path)) for path in glob.glob(os.path.join(STACK, "*.tf"))}
+
+
+class CandidatePolicies(unittest.TestCase):
+    def test_the_worker_task_role_denies_writing_the_candidate_record(self):
+        policy = block(source("dev_worker.tf"), 'resource "aws_iam_role_policy" "dev_worker_task"')
+        denies = [s for s in statements(policy) if re.search(r'Effect\s*=\s*"Deny"', s)]
+        guard = [s for s in denies if "state/candidate.json" in s]
+        self.assertEqual(len(guard), 1, "dev_worker_task must explicitly deny writing state/candidate.json")
+        self.assertIn('"s3:PutObject"', guard[0])
+        self.assertIn('"s3:DeleteObject"', guard[0])
+        # …and every object of the ops bucket, where the record really lives
+        self.assertIn("${aws_s3_bucket.dev_ops.arn}/*", guard[0])
+
+    def test_the_candidate_record_lives_in_the_ops_bucket(self):
+        self.assertRegex(source("candidate.tf"), r'candidate_record_key\s*=\s*"gate/candidate\.json"')
+        dev_bot = block(source("dev_worker.tf"), 'resource "aws_iam_role_policy" "dev_bot"')
+        record = [s for s in statements(dev_bot) if "local.candidate_record_key" in s]
+        self.assertEqual(len(record), 1)
+        self.assertIn("aws_s3_bucket.dev_ops.arn", record[0])
+        self.assertNotIn("dev_worker_state", record[0])
+
+    def test_only_image_candidate_writes_the_record_and_pushes_to_the_protected_repository(self):
+        writers, pushers = [], []
+        for name, text in all_tf().items():
+            for match in re.finditer(r'resource "aws_iam_role_policy" "(\w+)"', text):
+                for statement in statements(block(text, match.group(0))):
+                    if re.search(r'Effect\s*=\s*"Deny"', statement):
+                        continue
+                    if "local.candidate_record_key" in statement and "s3:PutObject" in statement:
+                        writers.append(match.group(1))
+                    if "aws_ecr_repository.dev_worker_candidate.arn" in statement and "ecr:PutImage" in statement:
+                        pushers.append(match.group(1))
+        self.assertEqual(sorted(set(writers)), ["dev_bot", "image_candidate"])
+        self.assertEqual(pushers, ["image_candidate"])
+
+    def test_image_build_cannot_push_to_the_protected_repository(self):
+        policy = block(source("dev_worker_ops.tf"), 'resource "aws_iam_role_policy" "image_build"')
+        self.assertNotIn("dev_worker_candidate", policy)
+        self.assertNotIn("aws_ecr_repository.dev_worker.arn", policy)
+
+    def test_the_candidate_task_definition_runs_the_protected_repository(self):
+        task = block(source("candidate.tf"), 'resource "aws_ecs_task_definition" "dev_worker_candidate"')
+        self.assertIn("aws_ecr_repository.dev_worker_candidate.repository_url", task)
+        self.assertNotIn("image_candidates", task)
+
+    def test_dev_bot_has_no_rights_on_the_candidates_repository(self):
+        policy = block(source("dev_worker.tf"), 'resource "aws_iam_role_policy" "dev_bot"')
+        self.assertNotIn("image_candidates", policy)
+        self.assertNotIn("UpdateFunctionCode", policy)
+
+    def test_the_gate_addresses_cover_the_executor_and_the_protected_repository(self):
+        addresses = block(source("dev_worker_ops.tf"), "gate_addresses = [")
+        for address in (
+            "aws_iam_role.image_candidate",
+            "aws_iam_role_policy.image_candidate",
+            "aws_codebuild_project.image_candidate",
+            "aws_ecr_repository.dev_worker_candidate",
+            "aws_ecr_lifecycle_policy.dev_worker_candidate",
+            "aws_ecr_repository_policy.dev_worker_candidate_lambda",
+        ):
+            self.assertIn(f'"{address}"', addresses)
+        self.assertIn('"${local.name_prefix}-image-candidate-role"', source("dev_worker_ops.tf"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,11 +8,20 @@ All notable changes to this template are documented in this file. The format is 
 
 ### Added
 
-- **Candidate test path** (`modules/stack/candidate.tf`, docs/DEV_WORKER.md "Candidate test"): `dev-ops test dev-worker <tag>` asks the owner to try a candidate image (`dev-ops build dev-worker <branch>`) on the worker and the fast lane before the merge. On ✅ dev-bot points the new candidate task definition (`<prefix>-dev-worker-candidate`) and the new candidate fast lane function (`<prefix>-fast-lane-candidate`, with its own queue) at the approved digests and turns candidate mode on (`state/candidate.json`): worker starts use the candidate, the fast lane's messages go to the candidate function, the pinned status shows 🧪. It ends on `/down` or an hour without a worker. Before every candidate start dev-bot checks that the candidate tag still points at the approved digest.
+- **Candidate test path** (`modules/stack/candidate.tf`, docs/DEV_WORKER.md "Candidate test"): `dev-ops test dev-worker <tag>` asks the owner to try a candidate image (`dev-ops build dev-worker <branch>`) on the worker and the fast lane before the merge.
+  - On ✅ dev-bot starts the new executor **image-candidate** (CodeBuild, started by dev-bot only). It copies exactly the approved digests into the new protected repository `<prefix>-dev-worker-candidate`, checks the copies, moves the new candidate fast lane function (`<prefix>-fast-lane-candidate`, with its own queue) to the approved Lambda digest and writes the candidate mode record into the ops bucket (`gate/candidate.json`).
+  - While it is on, worker starts use the new candidate task definition (`<prefix>-dev-worker-candidate`), after dev-bot checks that the protected `candidate` tag still has the recorded digest; the fast lane's messages go to the candidate function; the pinned status shows 🧪. It ends on `/down` or after an hour without a worker.
+  - Nothing a role outside the gate can write decides what runs: not the record (ops bucket), not a tag in the candidates repository (image-build runs branch code and can push any tag there).
 
 ### Changed
 
-- **Gate change** (every consumer applies it locally): dev-bot may run the candidate task definition, retag images in the candidates repository, update and invoke the candidate fast lane function, send to its queue and read / write `state/candidate.json`; dev-ops may describe images in the candidates repository; the candidates repository gets a pull policy for the candidate function (a gate address). The fast lane's role also covers the candidate function's log group and queue. The worker's container definition moved into a local (`local.dev_worker_container_definition`) shared with the candidate task definition: no change to the worker's task definition.
+- **Gate change** (every consumer applies it locally):
+  - dev-bot may run the candidate task definition, start image-candidate, invoke the candidate fast lane and send to its queue, read / write / delete `gate/candidate.json` in the ops bucket and describe images in the protected repository. It has no rights on the candidates repository.
+  - dev-ops may describe images in the candidates repository.
+  - The worker's task role explicitly denies writing the ops bucket and `state/candidate.json`.
+  - The fast lane's role also covers the candidate function's log group and queue.
+  - The permissions boundary denies passing the new image-candidate role, like the other gate roles.
+- The worker's container definition moved into a local (`local.dev_worker_container_definition`) shared with the candidate task definition; the worker's task definition does not change.
 - `modules/stack/candidate.tf` counts as a gate file in template update PRs.
 
 ## [0.1.5] - 2026-12-05

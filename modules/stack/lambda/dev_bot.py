@@ -17,10 +17,11 @@ The gate of the dev worker's infrastructure changes (terraform/dev_worker_ops.tf
 pressed message must be the one recorded in the ops bucket, unedited and with the same buttons, and not older than an
 hour; the decision is written once, then ✅ starts tf-apply / image-publish in CodeBuild.
 
-Candidate mode (candidate.tf, docs/DEV_WORKER.md "Candidate test"): ✅ under a dev-ops test request points the candidate
-task definition and the candidate fast lane at the approved image (by digest) and writes state/candidate.json; while it
-is on, worker starts use the candidate task definition and the fast lane's messages go to the candidate function. Off
-on /down or an hour without a candidate worker.
+Candidate mode (candidate.tf, docs/DEV_WORKER.md "Candidate test"): ✅ under a dev-ops test request starts image-candidate,
+which copies the approved digests into the protected candidate repository, moves the candidate fast lane and writes the
+record into the ops bucket (gate/candidate.json); while it is on, worker starts use the candidate task definition (its
+protected tag checked against the record first) and the fast lane's messages go to the candidate function. Off on /down
+or an hour without a worker.
 
 Statuses go to the chat through the Bot API. Always answers Telegram with 200, so it never retries an update.
 """
@@ -137,10 +138,12 @@ FAST_LANE_QUEUE_URL = os.environ.get("FAST_LANE_QUEUE_URL", "")
 CANDIDATE_TASK_DEFINITION_ARN = os.environ.get("CANDIDATE_TASK_DEFINITION_ARN", "")
 CANDIDATE_FAST_LANE_FUNCTION = os.environ.get("CANDIDATE_FAST_LANE_FUNCTION", "")
 CANDIDATE_FAST_LANE_QUEUE_URL = os.environ.get("CANDIDATE_FAST_LANE_QUEUE_URL", "")
-CANDIDATES_REPO = os.environ.get("CANDIDATES_REPO", "")
-CANDIDATES_REPO_URL = os.environ.get("CANDIDATES_REPO_URL", "")
-CANDIDATE_WORKER_TAG = os.environ.get("CANDIDATE_WORKER_TAG", "dev-worker-candidate")
-CANDIDATE_KEY = "state/candidate.json"
+# The protected repository the candidate task definition runs from (only image-candidate pushes to it)
+CANDIDATE_REPO = os.environ.get("CANDIDATE_REPO", "")
+CANDIDATE_IMAGE_TAG = os.environ.get("CANDIDATE_IMAGE_TAG", "candidate")
+IMAGE_CANDIDATE_PROJECT = os.environ.get("IMAGE_CANDIDATE_PROJECT", "")
+# The record lives in the ops bucket next to the gate records: no role outside the gate can write it
+CANDIDATE_KEY = os.environ.get("CANDIDATE_RECORD_KEY", "gate/candidate.json")
 # Candidate mode ends this long after the last candidate worker stopped (or after ✅, when none started)
 CANDIDATE_IDLE_SECONDS = 3600
 # Buttons the fast lane sent: their callback_data starts with this, the rest are the worker's
@@ -269,7 +272,7 @@ def candidate():
     if "record" not in _candidate_cache:
         record = None
         try:
-            record = json.loads(s3.get_object(Bucket=STATE_BUCKET, Key=CANDIDATE_KEY)["Body"].read())
+            record = json.loads(s3.get_object(Bucket=OPS_BUCKET, Key=CANDIDATE_KEY)["Body"].read())
         except Exception as error:
             if not any(code in repr(error) for code in ("NoSuchKey", "AccessDenied", "Not Found")):
                 print(f"candidate record: {error!r}")
@@ -278,13 +281,13 @@ def candidate():
 
 
 def write_candidate(record):
-    s3.put_object(Bucket=STATE_BUCKET, Key=CANDIDATE_KEY, Body=json.dumps(record).encode())
+    s3.put_object(Bucket=OPS_BUCKET, Key=CANDIDATE_KEY, Body=json.dumps(record).encode())
     _candidate_cache["record"] = record
 
 
 def candidate_off(note):
     """Back to :latest: the record goes, the fast lane's messages go to the regular function again."""
-    s3.delete_object(Bucket=STATE_BUCKET, Key=CANDIDATE_KEY)
+    s3.delete_object(Bucket=OPS_BUCKET, Key=CANDIDATE_KEY)
     _candidate_cache["record"] = None
     say(note)
     refresh_status()
@@ -301,9 +304,9 @@ def fast_lane_queue():
 
 
 def candidate_image_digest():
-    """The digest the candidate task definition's tag points at now (None when the tag is missing)."""
+    """The digest the candidate task definition's tag (protected repository) points at now (None when it is missing)."""
     try:
-        details = ecr.describe_images(repositoryName=CANDIDATES_REPO, imageIds=[{"imageTag": CANDIDATE_WORKER_TAG}])
+        details = ecr.describe_images(repositoryName=CANDIDATE_REPO, imageIds=[{"imageTag": CANDIDATE_IMAGE_TAG}])
         images = details.get("imageDetails") or []
         return images[0].get("imageDigest") if images else None
     except Exception as error:
@@ -312,56 +315,12 @@ def candidate_image_digest():
         return None
 
 
-def candidate_activate(record):
-    """✅ under a test request: the approved worker image gets the tag the candidate task definition runs, the candidate
-    fast lane runs the approved Lambda image (both by the digests recorded with the request), candidate mode on.
-    Returns the text for the owner."""
-    image = ecr.batch_get_image(
-        repositoryName=CANDIDATES_REPO,
-        imageIds=[{"imageDigest": record["digest"]}],
-        acceptedMediaTypes=[
-            "application/vnd.oci.image.index.v1+json",
-            "application/vnd.docker.distribution.manifest.list.v2+json",
-            "application/vnd.oci.image.manifest.v1+json",
-            "application/vnd.docker.distribution.manifest.v2+json",
-        ],
-    )["images"]
-    if not image:
-        raise ValueError(f"image {record['digest'][:19]} is gone from {CANDIDATES_REPO}")
-    manifest = image[0]
-    try:
-        ecr.put_image(
-            repositoryName=CANDIDATES_REPO,
-            imageManifest=manifest["imageManifest"],
-            imageManifestMediaType=manifest.get("imageManifestMediaType", "application/vnd.oci.image.index.v1+json"),
-            imageTag=CANDIDATE_WORKER_TAG,
-        )
-    except Exception as error:
-        # The tag already points at this image (a second test of the same candidate)
-        if "ImageAlreadyExists" not in repr(error):
-            raise
-    lambda_client.update_function_code(
-        FunctionName=CANDIDATE_FAST_LANE_FUNCTION, ImageUri=f"{CANDIDATES_REPO_URL}@{record['lambda_digest']}"
-    )
-    now = int(time.time())
-    write_candidate(
-        {
-            "tag": record["tag"],
-            "digest": record["digest"],
-            "lambda_digest": record["lambda_digest"],
-            "since": now,
-            "until": now + CANDIDATE_IDLE_SECONDS,
-        }
-    )
+def candidate_reply(record):
+    """What the owner reads under ✅ of a test request (image-candidate reports the result itself)."""
     running = any(t["lastStatus"] in ("RUNNING", "PROVISIONING", "PENDING") for t in worker_tasks())
     return (
-        f"🧪 Тестовий режим: кандидат {record['tag']}. Швидка лінія вже на ньому"
-        + (
-            "; робочий воркер зараз працює з :latest: /down, потім /up підніме кандидата."
-            if running
-            else "; /up підніме робочий воркер із нього."
-        )
-        + " Вимкнеться на /down або через годину без воркера."
+        f"▶️ Копіюю кандидат {record.get('tag')} у захищений репозиторій і вмикаю тестовий режим… Результат прийде сюди"
+        + (" (робочий воркер зараз працює з :latest: потім /down і /up)." if running else ".")
     )
 
 
@@ -756,6 +715,15 @@ def start_gated_build(record):
         project, env = GITHUB_GATE_PROJECT, {"ACTION": "merge", "SHA": record["sha"], "PR": str(record["pr"])}
     elif record["kind"] == "release":
         project, env = GITHUB_GATE_PROJECT, {"ACTION": "release", "SHA": record["sha"], "VERSION": record["version"]}
+    elif record["kind"] == "test":
+        # Candidate mode (candidate.tf): image-candidate copies exactly these digests into the protected repository
+        project = IMAGE_CANDIDATE_PROJECT
+        env = {
+            "TAG": record["tag"],
+            "DIGEST": record["digest"],
+            "LAMBDA_DIGEST": record["lambda_digest"],
+            "REQUEST_ID": record["id"],
+        }
     else:
         raise ValueError(f"unknown kind {record['kind']}")
     build = codebuild.start_build(
@@ -815,19 +783,6 @@ def gate(query, request_id, decision):
         answer("Відхилено")
         reply("🚫 Відхилено")
         return {"statusCode": 200, "body": "rejected"}
-    if record["kind"] == "test":
-        # Candidate mode: no build, dev-bot switches the candidate resources itself (candidate.tf)
-        try:
-            text = candidate_activate(record)
-        except Exception as error:
-            print(f"gate {request_id}: candidate failed: {error!r}")
-            answer("Не вдалося")
-            reply(f"🔴 Тестовий режим не ввімкнено: {error}")
-            return {"statusCode": 200, "body": "candidate failed"}
-        answer("Тестовий режим")
-        reply(text)
-        refresh_status()
-        return {"statusCode": 200, "body": "candidate"}
     try:
         build_id = start_gated_build(record)
     except Exception as error:
@@ -836,6 +791,9 @@ def gate(query, request_id, decision):
         reply(f"🔴 Не вдалося запустити: {error}")
         return {"statusCode": 200, "body": "start failed"}
     answer("Запущено")
+    if record["kind"] == "test":
+        reply(candidate_reply(record))
+        return {"statusCode": 200, "body": "started"}
     what = {
         "tf": "Застосовую план",
         "image": f"Збираю і публікую {record.get('image')}:latest",

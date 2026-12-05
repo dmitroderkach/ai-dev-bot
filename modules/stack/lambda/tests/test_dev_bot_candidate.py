@@ -20,6 +20,7 @@ TAG = "dev-worker-refactor-v1-20261205202735"
 DIGEST = "sha256:" + "a" * 64
 LAMBDA_DIGEST = "sha256:" + "b" * 64
 REPO_URL = "123.dkr.ecr.eu-central-1.amazonaws.com/p-prod-image-candidates"
+RECORD = ("ops", "gate/candidate.json")
 BOT_ENV = {
     "CLUSTER_ARN": "cluster",
     "TASK_DEFINITION_ARN": "worker-td",
@@ -35,9 +36,10 @@ BOT_ENV = {
     "CANDIDATE_TASK_DEFINITION_ARN": "candidate-td",
     "CANDIDATE_FAST_LANE_FUNCTION": "fast-lane-candidate",
     "CANDIDATE_FAST_LANE_QUEUE_URL": "fast-lane-candidate-queue",
-    "CANDIDATES_REPO": "p-prod-image-candidates",
-    "CANDIDATES_REPO_URL": REPO_URL,
-    "CANDIDATE_WORKER_TAG": "dev-worker-candidate",
+    "CANDIDATE_REPO": "p-prod-dev-worker-candidate",
+    "CANDIDATE_IMAGE_TAG": "candidate",
+    "CANDIDATE_RECORD_KEY": "gate/candidate.json",
+    "IMAGE_CANDIDATE_PROJECT": "p-prod-image-candidate",
 }
 
 
@@ -68,7 +70,7 @@ def load(module_name, env):
 
 
 class StateBucket:
-    """The state bucket's candidate record, in memory."""
+    """S3 objects in memory, by (bucket, key): the candidate record must be in the ops bucket."""
 
     def __init__(self, s3):
         self.objects = {}
@@ -77,20 +79,20 @@ class StateBucket:
         s3.delete_object.side_effect = self.delete
 
     def get(self, Bucket, Key, **_):
-        if Key not in self.objects:
+        if (Bucket, Key) not in self.objects:
             raise Exception("An error occurred (NoSuchKey) when calling the GetObject operation")
-        return {"Body": io.BytesIO(self.objects[Key])}
+        return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
 
     def put(self, Bucket, Key, Body, **_):
-        self.objects[Key] = Body if isinstance(Body, bytes) else Body.encode()
+        self.objects[(Bucket, Key)] = Body if isinstance(Body, bytes) else Body.encode()
         return {}
 
     def delete(self, Bucket, Key, **_):
-        self.objects.pop(Key, None)
+        self.objects.pop((Bucket, Key), None)
         return {}
 
     def candidate(self):
-        raw = self.objects.get("state/candidate.json")
+        raw = self.objects.get(RECORD)
         return json.loads(raw) if raw else None
 
 
@@ -109,8 +111,15 @@ class DevBotCandidate(unittest.TestCase):
         self.bot._candidate_cache.clear()
 
     def turn_on(self, **kwargs):
-        self.state.objects["state/candidate.json"] = json.dumps(candidate_record(**kwargs)).encode()
+        self.state.objects[RECORD] = json.dumps(candidate_record(**kwargs)).encode()
         self.bot._candidate_cache.clear()
+
+    def test_a_record_in_the_state_bucket_is_ignored(self):
+        # The worker can write the state bucket: candidate mode is decided only by the ops bucket's record
+        self.state.objects[("bucket", "state/candidate.json")] = json.dumps(candidate_record()).encode()
+        self.state.objects[("bucket", "gate/candidate.json")] = json.dumps(candidate_record()).encode()
+        self.assertIsNone(self.bot.candidate())
+        self.assertEqual(self.bot.fast_lane_function(), "fast-lane")
 
     def test_without_the_record_everything_is_regular(self):
         self.assertEqual(self.bot.fast_lane_function(), "fast-lane")
@@ -132,6 +141,10 @@ class DevBotCandidate(unittest.TestCase):
         self.assertTrue(self.bot.start_worker(100))
         call = self.clients["ecs"].run_task.call_args.kwargs
         self.assertEqual(call["taskDefinition"], "candidate-td")
+        checked = self.clients["ecr"].describe_images.call_args.kwargs
+        self.assertEqual(
+            checked, {"repositoryName": "p-prod-dev-worker-candidate", "imageIds": [{"imageTag": "candidate"}]}
+        )
         environment = call["overrides"]["containerOverrides"][0]["environment"]
         self.assertIn({"name": "CANDIDATE_TAG", "value": TAG}, environment)
         self.assertIn({"name": "UP_AT", "value": "100"}, environment)
@@ -154,31 +167,7 @@ class DevBotCandidate(unittest.TestCase):
         self.assertEqual(names, ["UP_AT"])
         self.clients["ecr"].describe_images.assert_not_called()
 
-    def test_activation_retags_the_approved_digest_and_moves_the_candidate_fast_lane(self):
-        self.clients["ecr"].batch_get_image.return_value = {
-            "images": [{"imageManifest": "{}", "imageManifestMediaType": "application/vnd.oci.image.index.v1+json"}]
-        }
-        self.bot.worker_tasks = mock.MagicMock(return_value=[])
-        text = self.bot.candidate_activate({"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST})
-        got = self.clients["ecr"].batch_get_image.call_args.kwargs
-        self.assertEqual(got["imageIds"], [{"imageDigest": DIGEST}])
-        put = self.clients["ecr"].put_image.call_args.kwargs
-        self.assertEqual(put["imageTag"], "dev-worker-candidate")
-        self.assertEqual(put["imageManifestMediaType"], "application/vnd.oci.image.index.v1+json")
-        updated = self.clients["lambda"].update_function_code.call_args.kwargs
-        self.assertEqual(updated, {"FunctionName": "fast-lane-candidate", "ImageUri": f"{REPO_URL}@{LAMBDA_DIGEST}"})
-        record = self.state.candidate()
-        self.assertEqual((record["tag"], record["digest"], record["lambda_digest"]), (TAG, DIGEST, LAMBDA_DIGEST))
-        self.assertGreater(record["until"], time.time() + 3500)
-        self.assertIn("/up", text)
-
-    def test_activation_while_a_regular_worker_runs_asks_for_down_and_up(self):
-        self.clients["ecr"].batch_get_image.return_value = {"images": [{"imageManifest": "{}"}]}
-        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
-        text = self.bot.candidate_activate({"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST})
-        self.assertIn("/down", text)
-
-    def test_the_owner_ok_under_a_test_request_turns_candidate_mode_on(self):
+    def gate_request(self):
         request = {
             "kind": "test",
             "id": "11111111-1111-1111-1111-111111111111",
@@ -191,14 +180,34 @@ class DevBotCandidate(unittest.TestCase):
             "digest": DIGEST,
             "lambda_digest": LAMBDA_DIGEST,
         }
-        self.state.objects["gate/11111111-1111-1111-1111-111111111111.json"] = json.dumps(request).encode()
-        self.bot.candidate_activate = mock.MagicMock(return_value="🧪 on")
-        self.bot.refresh_status = mock.MagicMock()
+        self.state.objects[("ops", f"gate/{request['id']}.json")] = json.dumps(request).encode()
         query = {"id": "q", "message": {"message_id": 7, "text": "🧪 …", "chat": {"id": 1}}, "from": {"id": 2}}
+        return request, query
+
+    def test_the_owner_ok_starts_image_candidate_with_the_approved_digests(self):
+        request, query = self.gate_request()
+        self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
         result = self.bot.gate(query, request["id"], "ok")
-        self.assertEqual(result["body"], "candidate")
-        self.bot.candidate_activate.assert_called_once()
-        self.clients["codebuild"].start_build.assert_not_called()
+        self.assertEqual(result["body"], "started")
+        build = self.clients["codebuild"].start_build.call_args.kwargs
+        self.assertEqual(build["projectName"], "p-prod-image-candidate")
+        env = {item["name"]: item["value"] for item in build["environmentVariablesOverride"]}
+        self.assertEqual(
+            env, {"TAG": TAG, "DIGEST": DIGEST, "LAMBDA_DIGEST": LAMBDA_DIGEST, "REQUEST_ID": request["id"]}
+        )
+        # dev-bot itself neither retags nor moves the function: the gate executor does, by digest
+        self.clients["ecr"].put_image.assert_not_called()
+        self.clients["lambda"].update_function_code.assert_not_called()
+        self.assertIsNone(self.state.candidate())
+
+    def test_the_owner_ok_while_a_regular_worker_runs_mentions_down_and_up(self):
+        request, query = self.gate_request()
+        self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        self.bot.gate(query, request["id"], "ok")
+        replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
+        self.assertIn("/down", replies[-1])
 
     def test_down_ends_candidate_mode(self):
         self.turn_on()
