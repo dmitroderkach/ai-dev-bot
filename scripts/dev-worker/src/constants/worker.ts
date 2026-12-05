@@ -1,0 +1,111 @@
+/** The long-running worker (docs/DEV_WORKER.md): its timings, state keys and limits. */
+export const WORKER = {
+  /** Exit code of a failure the worker has already reported in the chat (dev-bot does not report it again). */
+  REPORTED_EXIT_CODE: 10,
+  /** SQS long poll per receive: short enough to notice SIGTERM / idle quickly. */
+  RECEIVE_WAIT_SECONDS: 10,
+  PROGRESS_EDIT_INTERVAL_MS: 4000,
+  /** SIGTERM from ECS leaves stopTimeout (120 s) to save; Claude gets this long to stop its turn first. */
+  CLAUDE_STOP_GRACE_MS: 10_000,
+  /** How often the idle limit is checked. */
+  LIMITS_CHECK_MS: 10_000,
+  /** A Claude session that ends unexpectedly is restarted (resumed) at most this many times per run. */
+  MAX_SESSION_RESTARTS: 3,
+  /** The progress record is written this long after a change (debounced). */
+  PROGRESS_DEBOUNCE_MS: 2000,
+  /** Saves while a turn runs, so a crash in a long turn loses at most this much of it. */
+  PERIODIC_SAVE_MS: 5 * 60 * 1000,
+  /** `/plans` lists this many of the newest plans; the system prompt lists up to PLANS_PROMPT_MAX. */
+  PLANS_LIST_MAX: 10,
+  PLANS_PROMPT_MAX: 30,
+  /** Recent tool calls kept (the command / prompt of a background task). */
+  TOOL_CALLS_KEPT: 300,
+  /** Attempts at a workspace archive with no file changing while tar reads it, and the pause between them. */
+  WORKSPACE_ARCHIVE_ATTEMPTS: 2,
+  WORKSPACE_ARCHIVE_RETRY_MS: 5000,
+  /** A voice reply on its way is sent before the stop (at most this long). */
+  STOP_VOICE_WAIT_MS: 20_000,
+  /** Bounded waits of the last writes before the process exits. */
+  STOP_WRITE_WAIT_MS: 5000,
+  STARTING_RECORD_WAIT_MS: 10_000,
+  /** The output of a shell command (git, tar, aws, gh) is read up to this size. */
+  SHELL_MAX_BUFFER: 64 * 1024 * 1024,
+  /** A token request to the broker waits at most this long for github-app-token. */
+  GITHUB_TOKEN_TIMEOUT_MS: 30_000,
+  /** Usage steps of a plan window that get a (silent) warning in the chat. */
+  LIMIT_WARNING_STEPS: [0.8, 0.9],
+  /** `/agents`: a subagent's text is sent in parts of this size; the steps message shows the last AGENT_STEPS_SHOWN. */
+  AGENT_TEXT_MAX: 3500,
+  AGENT_STEPS_SHOWN: 8,
+  /** A finished subagent's view ends this long after its notification (its last streamed lines are sent first). */
+  AGENT_VIEW_END_DELAY_MS: 1000,
+  /** What the owner saw of a subagent that finished in view is not repeated by the main agent for this long. */
+  FINISHED_IN_VIEW_MS: 15 * 60 * 1000,
+  /** On-call reports (docs/ONCALL.md; the shared settings: constants/oncall.ts). Run ids remembered as handled (reported or checked), newest last. */
+  ONCALL_HANDLED_MAX: 50,
+  ONCALL_MESSAGE_MAX_CHARS: 6000,
+  /** Lengths of error texts shown in the chat. */
+  ERROR_SHORT: 300,
+  ERROR_MEDIUM: 500,
+  ERROR_LONG: 1000,
+  ERROR_FULL: 1500,
+  /** Claude Code's stderr lines logged up to this length. */
+  STDERR_MAX: 2000,
+} as const;
+
+/** The worker's objects in the state bucket. */
+export const WORKER_KEYS = {
+  META: 'state/meta.json',
+  WORKSPACE: 'state/workspace.tar.gz',
+  /** { lastAnswerAt, turnActive, stopping } for dev-bot's idle watchdog. */
+  ACTIVITY: 'state/activity.json',
+  /** What the worker is doing now, for the fast lane's "як там" (progressRecord). */
+  PROGRESS: 'state/progress.json',
+  PROJECTS_PREFIX: 'claude/projects/',
+  /** Session transcripts, kept for good outside the expiring `claude/` prefix. */
+  TRANSCRIPTS_PREFIX: 'transcripts/',
+  /** Live background tasks of the session, one JSON record each (backgroundRecord). */
+  BACKGROUND_PREFIX: 'state/background/',
+  /** Plans from plan mode (Markdown, one object per version, the owner's decision appended); never expire. */
+  PLANS_PREFIX: 'plans/',
+  /** Claude Code's auto memory of each project, outside the expiring prefixes. */
+  MEMORY_PREFIX: 'memory/',
+} as const;
+
+/**
+ * Rebuilt / reinstalled on start or on demand: not worth saving (paths from the working copy's root). The tracked
+ * .gitkeep in the Lambda layer stays ([!.]*), so a restored working copy has no deleted file.
+ */
+export const WORKSPACE_EXCLUDES = [
+  'dist',
+  'playwright-report',
+  'test-results',
+  'coverage',
+  'terraform/.terraform',
+  'terraform/lambda/layer/python/[!.]*',
+  'terraform/lambda/*.zip',
+];
+
+/** Excluded at any depth: every package install and Python caches. */
+export const WORKSPACE_EXCLUDES_ANYWHERE = ['node_modules', '__pycache__'];
+
+/** Plan rate-limit window names as the owner reads them. */
+export const LIMIT_NAMES: Record<string, string> = {
+  five_hour: '5-годинний',
+  seven_day: 'тижневий',
+  seven_day_opus: 'тижневий Opus',
+  seven_day_sonnet: 'тижневий Sonnet',
+  seven_day_overage_included: 'тижневий',
+  overage: 'додаткового використання',
+};
+
+/**
+ * Worker mode → SDK permission mode. `bypass` and `manual` both run Claude Code's `default` mode, so every permission
+ * prompt reaches canUseTool: bypass allows it there, manual asks the owner.
+ */
+export const SDK_MODES: Record<string, string> = {
+  bypass: 'default',
+  auto: 'auto',
+  manual: 'default',
+  plan: 'plan',
+};

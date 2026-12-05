@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake gh of the integration tests: empty JSON lists
+echo "[]"

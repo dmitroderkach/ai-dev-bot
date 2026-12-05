@@ -27,11 +27,16 @@ Run the flows step by step in the order the rule gives; when a step fails (e.g. 
 
 Run what the change touches (CI runs all of them: `.github/workflows/ci.yml`, jobs `lint`, `node-tests`, `python-tests`, `terraform`):
 
-- `npm ci && npm run lint && npm run prettier`
-- `npm test` (the worker, fast lane and on-call unit tests; it clears the worker's own environment so tests see the example project)
+- `npm ci && npm ci --prefix scripts/dev-worker && npm run lint && npm run prettier`
+- `npm --prefix scripts/dev-worker run type-check` and `npm --prefix scripts/dev-worker run duplicates` (no copy-paste in `src/`)
+- `npm test` (the standalone scripts' node tests, then the build and every Vitest suite of the worker and the fast lane: unit tests and the integration tests; it clears the worker's own environment so tests see the example project)
 - `cd modules/stack/lambda && python3 -m unittest discover -s tests` (Python 3.12, boto3, PyJWT, tzdata), `python3 -m py_compile modules/stack/lambda/*.py modules/stack/codebuild/*.py modules/stack/gate/*.py`
 - `terraform fmt -check -recursive`, `terraform -chdir=examples/project init -backend=false && terraform -chdir=examples/project validate`
 - The worker image (`modules/stack/dev-worker/`, `scripts/dev-worker/`): `dev-worker-image.yml` builds it and runs the isolation check on the PR.
+
+## Dev worker code (`scripts/dev-worker`)
+
+TypeScript, strict, `moduleResolution: bundler` (imports without file suffixes), bundled by esbuild (`build.mjs`); the userscript's conventions: one class per file named after it, dependency injection (`@injectable()`, `@inject(Token)`, one composition root per process), a logger per class, typed errors, no magic numbers (`src/constants/`). Layers (dependencies point down only): `core/` → `clients/` (one per external service, the only place that talks to it) → `services/` and `commands/` (shared by both lanes) → `lanes/worker/`, `lanes/fast-lane/`, `cli/`. Both lanes reuse the shared classes; a lane-specific class only where behaviour differs. Failures: a client retries what is retryable and throws after the last attempt; each call is critical (reaches the boundary, one chat line) or best effort (`BestEffort.run`, log and metric): `docs/DEV_WORKER.md`, "Failures"; ESLint forbids swallowed errors. Tests: `.cursor/rules/tests.mdc`; a behaviour change shows as a changed integration test fixture (`scripts/dev-worker/tests/`) and needs the owner.
 
 ## Module compatibility
 

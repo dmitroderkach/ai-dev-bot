@@ -1,5 +1,5 @@
 /**
- * Contract smoke test of the Claude Agent SDK against the surfaces the dev worker relies on (worker.mjs), with the
+ * Contract smoke test of the Claude Agent SDK against the surfaces the dev worker relies on (src/lanes/worker/), with the
  * real Claude and the cheapest model: run by the weekly Claude Code update job (.github/workflows/claude-code-update.yml)
  * on a candidate SDK version. Needs CLAUDE_CODE_OAUTH_TOKEN. Prints one line per check and exits 1 when one fails.
  *
@@ -223,7 +223,11 @@ try {
   );
   const history = started
     ? await getSubagentMessages(r.seen.init?.session_id ?? sessionId, started.task_id).catch(
-        () => []
+        (error) => {
+          // The check below reports the empty history as the failure
+          console.error(`getSubagentMessages: ${error?.message ?? error}`);
+          return [];
+        }
       )
     : [];
   check(
@@ -251,7 +255,10 @@ try {
     bg && r.seen.resultStatuses.get(bg.tool_use_id) === 'async_launched',
     String(r.seen.resultStatuses.get(bg?.tool_use_id))
   );
-  await r.q.interrupt().catch(() => {});
+  await r.q.interrupt().catch((error) => {
+    // Best effort: the session is closed right after
+    console.error(`interrupt: ${error?.message ?? error}`);
+  });
   r.q.close();
 } catch (error) {
   check('session ran to the end', false, String(error.message ?? error).slice(0, 300));

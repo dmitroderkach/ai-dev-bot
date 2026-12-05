@@ -1,0 +1,48 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [],
+  "s3": {
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    }
+  },
+  "s3Written": ["put state/status.json"],
+  "results": [
+    {
+      "refreshed": true
+    }
+  ]
+}

@@ -126,7 +126,7 @@ variable "transcribe_language" {
 }
 
 variable "trusted_github_logins" {
-  description = "GitHub logins whose PR text and workflow runs the worker and the fast lane take as the project's own (assistant-tools.mjs trustedGithubUser): the owner and the project's Apps, exact logins (an App as `<slug>[bot]`). Empty: the code's default, the repository owner and the Apps `<project_name>-dev-worker`, `-automation` and `-gate`; set it when the project's Apps have other names, so no name that nobody registered is trusted."
+  description = "GitHub logins whose PR text and workflow runs the worker and the fast lane take as the project's own (scripts/dev-worker/src/lanes/fast-lane/AssistantTools.ts trustedGithubUser): the owner and the project's Apps, exact logins (an App as `<slug>[bot]`). Empty: the code's default, the repository owner and the Apps `<project_name>-dev-worker`, `-automation` and `-gate`; set it when the project's Apps have other names, so no name that nobody registered is trusted."
   type        = list(string)
   default     = []
 
@@ -361,4 +361,10 @@ variable "release_branch" {
   description = "Protected branch that serves release_asset_name (only the gate App and the owner may update it)."
   type        = string
   default     = "release"
+}
+
+variable "error_metric_filter_enabled" {
+  description = "Turn the ECS worker's failure log lines into the CloudWatch metric DevWorker/Errors (the fast lane's Lambda does it by itself), for alarms and dashboards. A log metric filter on the worker's log group: no cost while nothing fails."
+  type        = bool
+  default     = true
 }

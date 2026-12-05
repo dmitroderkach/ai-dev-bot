@@ -1,0 +1,286 @@
+/**
+ * The figures behind the pinned status, shared by both lanes (`state/status.json`, conditional writes): the pinned
+ * message's id, a section per lane (`worker`, `fastLane`: what each knows of itself) and `shared` (Claude's plan
+ * windows, voice, time zone, scheduled tasks; whoever saw them last). Each lane writes its own section and the shared
+ * figures it has, then renders the whole message from the record, so the other lane's last known figures stay.
+ */
+import type { ProgressRecord } from '../types/progress';
+import { workerLiveness } from './SessionState';
+import { autoCompactState } from './Settings';
+
+export const STATUS_KEY = 'state/status.json';
+
+/** One of Claude's plan windows: how much is used (0-1) and when it resets (unix seconds). */
+export interface PlanWindow {
+  utilization: number;
+  resetsAt: number | null;
+}
+
+/** One lane's section of the status record. */
+export interface LaneFigures {
+  state?: string;
+  since?: string;
+  task?: string | null;
+  model?: string;
+  effort?: string | null;
+  mode?: string;
+  ctx?: number | null;
+  autoCompactWindow?: number | null;
+  ctxWindow?: number | null;
+  ctxWindowSource?: string | null;
+  ctxThreshold?: number | null;
+  lastAnswerAt?: string | null;
+  handoverAt?: string;
+  /** Candidate mode (modules/stack/candidate.tf): the worker's candidate image tag, or true for the candidate fast lane. */
+  candidate?: string | boolean;
+  updatedAt?: string;
+  [key: string]: unknown;
+}
+
+/** The figures both lanes share. */
+export interface SharedFigures {
+  windows?: Record<string, PlanWindow>;
+  speech?: string;
+  voice?: { mode?: string; model?: string; name?: string };
+  timeZone?: string;
+  scheduled?: number;
+  series?: number;
+}
+
+/** state/status.json. */
+export interface StatusRecord {
+  statusMessageId?: number | null;
+  worker?: LaneFigures;
+  fastLane?: LaneFigures;
+  shared?: SharedFigures;
+}
+
+/** A rate_limit_event's info as the SDK gives it. */
+export interface RateLimitInfo {
+  unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number | null }>;
+  rateLimitType?: string;
+  utilization?: number;
+  resetsAt?: number | null;
+}
+
+/** Plan windows of a `rate_limit_event` (`unifiedWindows`, or one window from older CLIs). */
+export function rateWindows(info: RateLimitInfo = {}): Record<string, PlanWindow> {
+  const windows = info.unifiedWindows ?? (info.rateLimitType ? { [info.rateLimitType]: info } : {});
+  const out: Record<string, PlanWindow> = {};
+  for (const [name, window] of Object.entries(windows)) {
+    if (typeof window?.utilization === 'number')
+      out[name] = { utilization: window.utilization, resetsAt: window.resetsAt ?? null };
+  }
+  return out;
+}
+
+/**
+ * The record with one lane's section replaced (`lane`: `worker` | `fastLane`) and the shared figures given merged in
+ * (undefined ones keep the last known value; plan windows merge per window).
+ */
+export function mergeStatus(
+  current: StatusRecord | null | undefined,
+  {
+    lane,
+    figures,
+    shared = {},
+    now = new Date(),
+  }: { lane?: 'worker' | 'fastLane'; figures?: LaneFigures; shared?: SharedFigures; now?: Date }
+): StatusRecord {
+  const record: StatusRecord = { ...(current ?? {}) };
+  if (lane) record[lane] = { ...figures, updatedAt: now.toISOString() };
+  const merged: Record<string, unknown> = { ...(record.shared ?? {}) };
+  for (const [name, value] of Object.entries(shared)) {
+    if (value === undefined) continue;
+    merged[name] =
+      name === 'windows'
+        ? { ...((merged.windows as Record<string, PlanWindow>) ?? {}), ...value }
+        : value;
+  }
+  record.shared = merged as SharedFigures;
+  return record;
+}
+
+/** After the fast lane handed a task to a sleeping worker, it shows it as starting this long without a record. */
+const HANDOVER_STARTING_MS = 3 * 60 * 1000;
+
+/** Characters of the worker's task shown in the pinned status. */
+export const TASK_LABEL_CHARS = 40;
+
+/**
+ * What the busy worker is doing, for the pinned status: the first line of its turn's purpose without the bracketed
+ * notes the chat layer puts in front, clipped. Null when there is nothing.
+ */
+export function taskLabel(purpose: unknown, max: number = TASK_LABEL_CHARS): string | null {
+  let text = String(purpose ?? '');
+  // Drop leading bracketed notes (they can span lines); what follows is the owner's (or the task's) own words
+  for (;;) {
+    const trimmed = text.trimStart();
+    if (!trimmed.startsWith('[')) break;
+    const end = trimmed.indexOf(']');
+    if (end < 0) break;
+    text = trimmed.slice(end + 1);
+  }
+  const task = /^\s*Task:\s*(.+)$/m.exec(text)?.[1];
+  const line = (task ?? text.trim().split('\n')[0] ?? '').trim();
+  if (!line) return null;
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/**
+ * The worker's section as another lane shows it (the fast lane): the state from the worker's progress record, not
+ * from its last status section; while the worker does not run, mode / model / effort are the stored ones.
+ */
+export function workerView(
+  section: LaneFigures | null | undefined,
+  {
+    progress,
+    stored,
+    now = Date.now(),
+    handoverAt = null,
+  }: {
+    progress?: ProgressRecord | null;
+    stored?: Record<string, unknown>;
+    now?: number;
+    handoverAt?: string | null;
+  } = {}
+): LaneFigures {
+  const live = section ?? {};
+  const updated = Date.parse(progress?.updatedAt ?? '');
+  let since = Number.isNaN(updated) ? live.since : progress?.updatedAt;
+  // One rule for every reader (workerLiveness): a record nobody refreshed is a worker that does not run
+  const liveness = workerLiveness(progress, now);
+  let state: string | undefined;
+  if (liveness === 'stale') state = 'stopped';
+  else if (liveness === 'unknown') state = live.state;
+  else state = liveness;
+  // This lane just handed a task over to a sleeping worker: it is being started though no record says so yet
+  const handedOver = Date.parse(handoverAt ?? '');
+  if (
+    state === 'stopped' &&
+    !Number.isNaN(handedOver) &&
+    now - handedOver < HANDOVER_STARTING_MS &&
+    (Number.isNaN(updated) || updated < handedOver)
+  ) {
+    state = 'starting';
+    since = handoverAt ?? undefined;
+  }
+  if (state === 'running' || state === 'busy')
+    return {
+      ...stored,
+      ...live,
+      state,
+      task: state === 'busy' ? (taskLabel(progress?.purpose) ?? live.task ?? null) : null,
+    };
+  return { ...live, ...stored, state, since, ctx: live.ctx };
+}
+
+const pct = (value: unknown): string =>
+  typeof value === 'number' ? `${Math.round(value * 100)}%` : '?';
+
+/** How the status text is rendered. */
+export interface StatusRenderOptions {
+  timeZone?: string;
+  modes?: Record<string, { emoji: string }>;
+  voiceModels?: Record<string, { label: string }>;
+  autoCompactSet?: { worker: number | null; fastLane: number | null } | null;
+}
+
+/**
+ * The pinned status text of both lanes. Telegram's pinned bar shows only the start of the first line (~60 characters
+ * on a phone), so the first line is a dense summary (worker state, mode and model, the fast lane's model, Claude's
+ * windows, speech spend); the lanes and the shared lines follow.
+ */
+export function renderStatus(
+  record: StatusRecord | null | undefined,
+  {
+    timeZone = 'Europe/Warsaw',
+    modes = {},
+    voiceModels = {},
+    autoCompactSet = null,
+  }: StatusRenderOptions = {}
+): string {
+  const time = (iso: string | undefined | null, withDay = false) =>
+    iso
+      ? new Date(iso).toLocaleString('uk-UA', {
+          timeZone,
+          ...(withDay ? { weekday: 'short' } : {}),
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '?';
+  const worker = record?.worker ?? {};
+  const fast = record?.fastLane ?? {};
+  const shared = record?.shared ?? {};
+  const windows = shared.windows ?? {};
+  const reset = (name: string, withDay: boolean) => {
+    const resetsAt = windows[name]?.resetsAt;
+    return resetsAt ? time(new Date(resetsAt * 1000).toISOString(), withDay) : '?';
+  };
+  const emojis: Record<string, string> = {
+    busy: '🔵',
+    running: '🟢',
+    starting: '⏳',
+    stopping: '😴',
+    stopped: '💤',
+  };
+  const stateEmoji = emojis[String(worker.state)] ?? '❔';
+  const mode = modes[String(worker.mode)];
+  const ctx = (value: unknown) => (typeof value === 'number' ? ` · ctx ${Math.round(value)}%` : '');
+  // Candidate mode: a worker running the candidate image (its tag), the candidate fast lane answering. Only a live
+  // worker counts: a stopped one keeps its last section until the next worker writes its own
+  const workerCandidate =
+    worker.candidate && ['busy', 'running', 'starting'].includes(String(worker.state))
+      ? String(worker.candidate)
+      : null;
+  const candidate = workerCandidate || fast.candidate ? '🧪' : '';
+  const summary =
+    candidate +
+    // The pinned bar shows only this line: both lanes' context is here, not only in the lines below
+    `${stateEmoji}${mode?.emoji ?? ''} ${worker.model ?? '?'}${ctx(worker.ctx)} · ⚡${fast.model ?? '?'}` +
+    `${typeof fast.ctx === 'number' ? ` ctx ${Math.round(fast.ctx)}%` : ''} · ` +
+    `5г ${pct(windows.five_hour?.utilization)} · тж ${pct(windows.seven_day?.utilization)}` +
+    `${shared.speech ? ` · 🔊${shared.speech}` : ''}`;
+  const states: Record<string, string> = {
+    busy: worker.task ? `🔵 працює над «${worker.task}»` : '🔵 працює над задачею',
+    running: '🟢 запущений, вільний',
+    starting: `⏳ піднімається з ${time(worker.since ?? worker.updatedAt)}`,
+    stopping: '😴 засинає, зберігає контекст',
+    stopped: `💤 спить з ${time(worker.since ?? worker.updatedAt)}`,
+  };
+  const workerState = states[String(worker.state)] ?? '❔ стан невідомий';
+  const voice = shared.voice;
+  // The window set per lane and the one in force; "(з наступної сесії: …)" while the set one waits for a new session
+  const setOf = (lane: LaneFigures, name: 'worker' | 'fastLane') =>
+    autoCompactSet && name in autoCompactSet ? autoCompactSet[name] : lane.autoCompactWindow;
+  const autoCompact = (lane: LaneFigures, name: 'worker' | 'fastLane') =>
+    autoCompactState(setOf(lane, name), {
+      inForce: lane.ctxWindow,
+      source: lane.ctxWindowSource,
+    }).text;
+  const showAutoCompact =
+    Boolean(autoCompactSet) ||
+    'autoCompactWindow' in worker ||
+    'autoCompactWindow' in fast ||
+    typeof worker.ctxWindow === 'number' ||
+    typeof fast.ctxWindow === 'number';
+  return [
+    summary,
+    '',
+    `🛠 Воркер: ${workerState} · режим ${worker.mode ?? '?'} · ${worker.model ?? '?'} · effort ${worker.effort ?? 'default'}${ctx(worker.ctx)}${workerCandidate ? ` · 🧪 ${workerCandidate}` : ''}`,
+    `⚡ Лямбда: ${fast.model ?? '?'} · effort ${fast.effort ?? 'default'}${ctx(fast.ctx)}${fast.lastAnswerAt ? ` · відповідь ${time(fast.lastAnswerAt)}` : ''}${fast.candidate ? ' · 🧪 кандидат' : ''}`,
+    ...(showAutoCompact
+      ? [
+          `🗜 Автокомпакт: воркер ${autoCompact(worker, 'worker')} · лямбда ${autoCompact(fast, 'fastLane')}`,
+        ]
+      : []),
+    `📊 5 год ↻${reset('five_hour', false)} · тиждень ↻${reset('seven_day', true)}`,
+    ...(voice
+      ? [
+          `🔊 ${voice.mode ?? 'auto'} · ${voiceModels[String(voice.model)]?.label ?? voice.model ?? '?'} · ${voice.name ?? '?'}`,
+        ]
+      : []),
+    // ⏰ one-off scheduled tasks, 🔁 recurring series (active and paused)
+    `🕐 ${shared.timeZone ?? timeZone}${shared.scheduled ? ` · ⏰ ${shared.scheduled}` : ''}${shared.series ? ` · 🔁 ${shared.series}` : ''}`,
+  ].join('\n');
+}

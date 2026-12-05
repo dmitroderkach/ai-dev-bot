@@ -5,7 +5,7 @@
 # {"wake": true}; one invocation at a time (reserved concurrency 1) reads the queue until about a minute of silence.
 #
 # Secrets: the on-call secret (Claude token, Telegram bot), read into the handler's memory at start, never into
-# environment variables; Claude Code gets only the token proxy's placeholder (scripts/dev-worker/anthropic-proxy.mjs).
+# environment variables; Claude Code gets only the token proxy's placeholder (scripts/dev-worker/src/services/AnthropicTokenProxy.ts).
 
 locals {
   fast_lane_function = "${local.name_prefix}-fast-lane"
@@ -63,6 +63,8 @@ resource "aws_lambda_function" "fast_lane" {
       DEV_BOT_FUNCTION  = aws_lambda_function.dev_bot.function_name
       ONCALL_SECRET_ARN = data.aws_secretsmanager_secret.oncall.arn
       GITHUB_REPO       = "${var.github_owner}/${var.github_repo}"
+      # The workflow whose runs carry the on-call reports; empty: no daily on-call, no reports to look for
+      ONCALL_WORKFLOW = var.oncall_enabled ? var.oncall_workflow : ""
       # Claude Code's debug log in CloudWatch: on while the slow session start (28-101 s) is diagnosed
       FAST_LANE_CLAUDE_DEBUG = "1"
       },
@@ -144,7 +146,7 @@ resource "aws_iam_role_policy" "fast_lane" {
       {
         Effect = "Allow"
         Action = "s3:PutObject"
-        # settings.json: both lanes' settings (settings.mjs); status.json: the pinned status of both lanes; memory/ and
+        # settings.json: both lanes' settings (scripts/dev-worker/src/utils/Settings.ts); status.json: the pinned status of both lanes; memory/ and
         # plans/: the worker's memory and plans, written by the fast lane only while the worker sleeps (memory_write,
         # plan_write)
         Resource = [for key in [
@@ -155,28 +157,28 @@ resource "aws_iam_role_policy" "fast_lane" {
       {
         Effect = "Allow"
         Action = "s3:DeleteObject"
-        # busy.json: the busy marker dev-bot routes by (fast-lane-core.mjs BUSY_KEY), cleared after each answer
+        # busy.json: the busy marker dev-bot routes by (scripts/dev-worker/src/utils/FastLaneCore.ts BUSY_KEY), cleared after each answer
         Resource = [
           "${aws_s3_bucket.dev_worker_state.arn}/state/scheduled/*",
           "${aws_s3_bucket.dev_worker_state.arn}/fast-lane/busy.json",
         ]
       },
       {
-        # Voice messages: AWS Transcribe when Gemini fails (voice.mjs transcribeAws): the audio in inbox/ for the job,
+        # Voice messages: AWS Transcribe when Gemini fails (scripts/dev-worker/src/services/VoiceService.ts transcribeAws): the audio in inbox/ for the job,
         # deleted after it
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/inbox/*"
       },
       {
-        # Only jobs with the project's prefix (voice.mjs names them <prefix>-voice-<time>); the permissions boundary
+        # Only jobs with the project's prefix (scripts/dev-worker/src/services/VoiceService.ts names them <prefix>-voice-<time>); the permissions boundary
         # allows the same ARNs (dev_worker_ops.tf, a gate change applied first)
         Effect   = "Allow"
         Action   = ["transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob", "transcribe:DeleteTranscriptionJob"]
         Resource = "arn:aws:transcribe:${var.aws_region}:${data.aws_caller_identity.current.account_id}:transcription-job/${local.project_glob}"
       },
       {
-        # Logs the fast lane reads itself (assistant-tools.mjs log_groups / logs): listing groups is not resource-level
+        # Logs the fast lane reads itself (scripts/dev-worker/src/lanes/fast-lane/AssistantTools.ts log_groups / logs): listing groups is not resource-level
         Effect   = "Allow"
         Action   = "logs:DescribeLogGroups"
         Resource = "*"

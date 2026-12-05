@@ -1,0 +1,257 @@
+import { inject, injectable } from '../../di/decorators';
+import { BestEffort } from '../../core/BestEffort';
+import { Config } from '../../core/Config';
+import { LoggerFactory } from '../../core/LoggerFactory';
+import type { Logger } from '../../core/Logger';
+import { Chat } from '../../services/Chat';
+import { ChatLog } from '../../services/ChatLog';
+import { IncomingAssembler } from '../../services/IncomingAssembler';
+import { Interactions } from '../../services/Interactions';
+import { VOICE_NOTE, VoiceService } from '../../services/VoiceService';
+import { voiceReplyWanted } from '../../utils/SessionState';
+import type { IncomingMessage } from '../../types/chat';
+import { AgentsView } from './AgentsView';
+import { ClaudeInput } from './ClaudeInput';
+import { OncallNotes } from './OncallNotes';
+import { RateLimits } from './RateLimits';
+import { TurnTracker } from './TurnTracker';
+import { WorkerActivity } from './WorkerActivity';
+import { WorkerSettings } from './WorkerSettings';
+import { WorkerState } from './WorkerState';
+import { elapsedText } from './WorkerText';
+
+/** Longest reason of a /stop shown in the chat. */
+const STOP_REASON_MAX = 200;
+const MS_PER_SECOND = 1000;
+
+/** A message of the worker's queue (dev-bot or the fast lane wrote it). */
+export interface QueuedMessage extends IncomingMessage {
+  watchdog?: string;
+  lastAnswerAt?: string;
+  minutes?: number;
+}
+
+/**
+ * The owner's messages into the session: the prompt (transcripts, files, replies), the notes for Claude (the fast
+ * lane's exchanges since the last turn, unseen on-call reports, a new time zone, the voice reply note), and the
+ * delivery itself: a new turn, or while Claude works, at its next step with the running commands moved to the
+ * background (like Ctrl+B). Also `/stop`, `/compact` of the worker, the retry button of an API error and dev-bot's
+ * idle watchdog.
+ */
+@injectable()
+export class MessageDelivery {
+  private readonly logger: Logger;
+  private readonly voiceKey: boolean;
+
+  constructor(
+    @inject(WorkerState) private readonly state: WorkerState,
+    @inject(Chat) private readonly chat: Chat,
+    @inject(ClaudeInput) private readonly input: ClaudeInput,
+    @inject(TurnTracker) private readonly turns: TurnTracker,
+    @inject(WorkerSettings) private readonly settings: WorkerSettings,
+    @inject(RateLimits) private readonly limits: RateLimits,
+    @inject(AgentsView) private readonly agents: AgentsView,
+    @inject(IncomingAssembler) private readonly incoming: IncomingAssembler,
+    @inject(Interactions) private readonly interactions: Interactions,
+    @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(WorkerActivity) private readonly activity: WorkerActivity,
+    @inject(OncallNotes) private readonly oncall: OncallNotes,
+    @inject(ChatLog) private readonly chatLog: ChatLog,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Config) config: Config,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('MessageDelivery');
+    this.voiceKey = Boolean(config.string('GOOGLE_TTS_API_KEY'));
+  }
+
+  /** One JSON line per delivered message: how long it took from the owner's message and from SQS to the session. */
+  private logTiming(message: QueuedMessage, receivedAt: number, kind: string): void {
+    const now = Date.now();
+    this.logger.info('worker-deliver', {
+      timing: 'worker-deliver',
+      kind,
+      fromReceiveMs: now - receivedAt,
+      fromOwnerMs: message.date ? now - message.date * MS_PER_SECOND : null,
+      handover: Boolean(message.handover),
+    });
+  }
+
+  /** Deliver one message from the owner; while Claude works, its running commands go to the background first. */
+  public async deliver(message: QueuedMessage, receivedAt = Date.now()): Promise<void> {
+    const { state } = this;
+    // The fast lane's /autocompact for the worker is read here (no control message carries it)
+    await this.settings.syncAutoCompact();
+    // The plan limit is still in force: Claude would refuse it, so say when it resets instead of running a turn
+    if (this.limits.limitInForce()) {
+      await this.chat.say(
+        `${this.limits.limitMessage()}\nЦе повідомлення не передав: надішли його ще раз після скидання.`
+      );
+      return;
+    }
+    let status: { message_id: number } | null = null;
+    const setStatus = async (text: string): Promise<void> => {
+      if (status) await this.chat.edit(status.message_id, text);
+      else status = await this.chat.call<{ message_id: number }>('sendMessage', { text });
+    };
+    let text = await this.incoming.buildPrompt(message, setStatus);
+    if (!text) {
+      await this.chat.say('ℹ️ Нічого передати: порожнє повідомлення');
+      return;
+    }
+    if (state.viewing) {
+      text = this.agents.forShownAgent(text);
+      await this.chat.say(
+        `📨 Для 🤖 ${state.agents.get(state.viewing.taskId)?.description ?? 'субагента'} (передає основний агент)`
+      );
+    }
+    state.turnPurpose = text;
+    // A voice message, or a hand-over of one (the fast lane transcribed it and marks it `spoken`)
+    const spokenByOwner =
+      (message.attachments ?? []).some((a) => a.kind === 'voice') ||
+      (message.handover === true && message.spoken === true);
+    void this.chatLog.append('owner', text, { kind: spokenByOwner ? 'voice' : 'text' });
+    this.activity.scheduleProgress();
+    if (state.notesForClaude.length)
+      text = `${state.notesForClaude.splice(0).join('\n')}\n\n${text}`;
+    // What the owner and the fast lane said since the previous turn (two-way sync)
+    const laneNote = await this.bestEffort.run(
+      { reason: 'fast lane note', service: 'S3', operation: 'getObject' },
+      () => this.activity.fastLaneNote()
+    );
+    if (laneNote) text = `${laneNote}\n\n${text}`;
+    const oncall = await this.bestEffort.run(
+      { reason: 'on-call reports', service: 'GitHub', operation: 'runs' },
+      () => this.oncall.note()
+    );
+    if (oncall) text = `${oncall}\n\n${text}`;
+    // A voice message wins over a text one in the same answer
+    if (state.voiceTrigger !== 'voice') state.voiceTrigger = spokenByOwner ? 'voice' : 'text';
+    if (this.voiceKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
+      text = `${text}\n\n${VOICE_NOTE}`;
+    }
+    if (state.turn && state.session) {
+      // Blocking commands in the foreground go to the background (Ctrl+B), so the turn reaches its next step at once
+      let moved = false;
+      if (state.foregroundToolIds.size) {
+        const session = state.session;
+        moved =
+          (await this.bestEffort.run(
+            {
+              reason: 'running commands to the background',
+              service: 'Claude',
+              operation: 'backgroundTasks',
+            },
+            async () => Boolean(await session.backgroundTasks())
+          )) ?? false;
+      }
+      state.deliveredMidTurn = true;
+      // 'next': read at the turn's next step without cutting off what the model is writing now
+      this.logTiming(message, receivedAt, 'mid-turn');
+      this.input.send(
+        `[New message from the owner while you were working.${
+          moved
+            ? ' Your running commands were moved to the background and keep running; you get a notification when they finish.'
+            : ''
+        } Read this first and then decide what to do with the previous task.]\n\n${text}`,
+        'next'
+      );
+      await this.chat.say(
+        moved ? '📨 Передав одразу; поточні команди пішли у фон' : '📨 Передав одразу'
+      );
+    } else {
+      state.lastPrompt = text;
+      this.logTiming(message, receivedAt, 'turn');
+      this.input.send(text);
+      this.turns.ensureTurn();
+    }
+  }
+
+  /** A text (or voice) message from the owner while a question / plan / prompt waits: it is the answer. */
+  public async answerPending(message: QueuedMessage): Promise<void> {
+    this.interactions.answerText(await this.incoming.spokenText(message));
+    this.activity.scheduleProgress();
+  }
+
+  /** `🔁 Повторити` under an API error: the same message to Claude again, once. */
+  public async onRetryButton(messageId: number, id: string): Promise<void> {
+    const { state } = this;
+    const prompt = state.retryPrompts.get(id);
+    await this.chat.editButtons(messageId);
+    if (!prompt) {
+      await this.chat.say('ℹ️ Цей повтор уже неактуальний');
+      return;
+    }
+    state.retryPrompts.delete(id);
+    if (this.limits.limitInForce()) {
+      await this.chat.say(this.limits.limitMessage());
+      return;
+    }
+    if (state.turn) {
+      this.input.send(prompt, 'next');
+    } else {
+      state.lastPrompt = prompt;
+      this.input.send(prompt);
+      this.turns.ensureTurn();
+    }
+  }
+
+  /** `/stop` (or a message with `interrupt`, the fast lane's stop_worker): the current turn ends at once. */
+  public async stopTurn(message: QueuedMessage): Promise<void> {
+    const why =
+      message.interrupt && message.reason
+        ? ` (${String(message.reason).slice(0, STOP_REASON_MAX)})`
+        : '';
+    const session = this.state.session;
+    if (!this.state.turn || !session) {
+      await this.chat.say(`ℹ️ Робочий воркер зараз нічого не виконує${why}`);
+      return;
+    }
+    this.logger.info(`turn interrupted by the owner${why}`);
+    this.state.stoppedByOwner = true;
+    await this.bestEffort.run(
+      { reason: 'interrupt', service: 'Claude', operation: 'interrupt' },
+      () => session.interrupt()
+    );
+    void this.chatLog.append('owner', `/stop${why}`, { kind: 'text' });
+    await this.chat.say(`⏹ Поточну задачу зупинено${why}`);
+  }
+
+  /** `/compact` of this session: its result (context before → after) is reported instead of an answer. */
+  public async compact(instructions?: string): Promise<void> {
+    const session = this.state.session;
+    if (this.state.turn || !session) {
+      await this.chat.say('⏳ Зараз іде хід Claude: /compact — після відповіді');
+      return;
+    }
+    const before = await this.settings.contextUsage();
+    this.state.compacting = { before };
+    this.input.send(`/compact${instructions ? ` ${instructions.trim()}` : ''}`);
+    this.turns.ensureTurn();
+  }
+
+  /**
+   * dev-bot's idle watchdog: the worker is still up long after its last answer with no turn running, i.e.
+   * background tasks keep the idle timer from firing. Claude gets the list and stops only the orphaned ones. Ignored
+   * when outdated (an answer since), during a turn, or with no background task.
+   */
+  public handleIdleWatchdog(message: QueuedMessage): void {
+    const { state } = this;
+    if (message.lastAnswerAt !== state.lastAnswerAt || state.turn || !state.backgroundTasks.size) {
+      this.logger.info(
+        `idle watchdog ignored: answer ${message.lastAnswerAt} vs ${state.lastAnswerAt}, turn ${Boolean(state.turn)}, background ${state.backgroundTasks.size}`
+      );
+      return;
+    }
+    const tasks = Array.from(state.backgroundTasks.entries())
+      .map(
+        ([id, task], i) =>
+          `${i + 1}. ${task.type} · ${task.description || '(no description)'} · running ${elapsedText(task.since)} (task id ${id})`
+      )
+      .join('\n');
+    this.input.send(
+      `[Idle watchdog (dev-bot): your last answer was ${message.minutes} min ago and no turn is running, but the worker cannot go idle: these background tasks are still running:\n${tasks}\nStop only the orphaned ones, the tasks nobody waits for any more (a forgotten sleep / watch / server, a check whose result you already reported), with TaskStop; keep the ones you deliberately wait for. Then answer in one or two lines: what you stopped, what you kept and why. The owner already got the bot's warning; with no background task left, the idle timer stops the worker.]`
+    );
+    this.turns.ensureTurn();
+  }
+}

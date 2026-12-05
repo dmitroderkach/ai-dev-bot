@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+/**
+ * Fake `aws` CLI of the integration tests: S3 against the directory bucket shared with the fake SDK (../s3-dir.cjs),
+ * the worker's SQS queue as files ($INTEGRATION_ROOT/sqs/<queue name>), writes recorded. Only what the worker calls.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const bucket = require('../s3-dir.cjs');
+
+function record(kind, fields) {
+  fs.appendFileSync(
+    path.join(process.env.INTEGRATION_ROOT, 'events.jsonl'),
+    `${JSON.stringify({ at: Date.now(), pid: process.pid, kind, ...fields })}\n`
+  );
+}
+
+let args = process.argv.slice(2);
+const option = (name) => {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
+};
+const region = args.indexOf('--region');
+if (region >= 0) args.splice(region, 2);
+args = args
+  .filter((arg) => !['--quiet', '--no-follow-symlinks', '--only-show-errors'].includes(arg))
+  .flatMap((arg) =>
+    arg.startsWith('--exclude=')
+      ? ['--exclude', arg.slice(10)]
+      : arg.startsWith('--include=')
+        ? ['--include', arg.slice(10)]
+        : [arg]
+  );
+const keyOf = (uri) => uri.replace(/^s3:\/\/[^/]+\/?/, '');
+const isS3 = (value) => String(value).startsWith('s3://');
+const glob = (pattern, rel) =>
+  new RegExp(
+    `^${pattern
+      .replace(/[.+^${}()|\\]/g, '\\$&')
+      .replace(/\[!/g, '[^')
+      .replace(/\*/g, '.*')}$`
+  ).test(rel);
+const walk = (dir) =>
+  fs.existsSync(dir)
+    ? fs
+        .readdirSync(dir, { withFileTypes: true })
+        .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+    : [];
+const missing = (key) => {
+  process.stderr.write(
+    `An error occurred (NoSuchKey) when calling the GetObject operation: ${key}\n`
+  );
+  process.exit(1);
+};
+
+const [service, command, ...rest] = args;
+if (service === 's3' && command === 'cp') {
+  const [source, target] = rest.filter(
+    (arg, i) => !arg.startsWith('--') && !(rest[i - 1] ?? '').startsWith('--')
+  );
+  if (isS3(source)) {
+    const object = bucket.get(keyOf(source));
+    if (!object) missing(keyOf(source));
+    if (target === '-') process.stdout.write(object.body);
+    else {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, object.body);
+    }
+  } else {
+    const body = source === '-' ? fs.readFileSync(0) : fs.readFileSync(source);
+    bucket.put(keyOf(target), body);
+    record('s3', { op: 'put', key: keyOf(target), via: 'cli' });
+  }
+} else if (service === 's3' && command === 'rm') {
+  const key = keyOf(rest[0]);
+  if (rest.includes('--recursive')) {
+    for (const k of bucket.list(key)) {
+      bucket.remove(k);
+      record('s3', { op: 'delete', key: k, via: 'cli' });
+    }
+  } else {
+    bucket.remove(key);
+    record('s3', { op: 'delete', key, via: 'cli' });
+  }
+} else if (service === 's3' && command === 'sync') {
+  const positional = [];
+  const filters = [];
+  let del = false;
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--exclude' || rest[i] === '--include') filters.push([rest[i], rest[++i]]);
+    else if (rest[i] === '--delete') del = true;
+    else if (!rest[i].startsWith('--')) positional.push(rest[i]);
+  }
+  const [source, target] = positional;
+  const included = (rel) => {
+    let ok = true;
+    for (const [type, pattern] of filters) if (glob(pattern, rel)) ok = type === '--include';
+    return ok;
+  };
+  if (isS3(source)) {
+    const prefix = keyOf(source).replace(/\/?$/, '/');
+    const seen = new Set();
+    for (const key of bucket.list(prefix === '/' ? '' : prefix)) {
+      const rel = key.slice(prefix.length);
+      if (!included(rel)) continue;
+      seen.add(rel);
+      const file = path.join(target, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, bucket.get(key).body);
+    }
+    if (del)
+      for (const f of walk(target))
+        if (!seen.has(path.relative(target, f)) && included(path.relative(target, f))) fs.rmSync(f);
+  } else {
+    const prefix = keyOf(target).replace(/\/?$/, '/');
+    const seen = new Set();
+    for (const f of walk(source)) {
+      const rel = path.relative(source, f).split(path.sep).join('/');
+      if (!included(rel)) continue;
+      seen.add(rel);
+      const body = fs.readFileSync(f);
+      const current = bucket.get(prefix + rel);
+      if (current && Buffer.compare(current.body, body) === 0) continue;
+      bucket.put(prefix + rel, body);
+      record('s3', { op: 'put', key: prefix + rel, via: 'cli' });
+    }
+    if (del)
+      for (const key of bucket.list(prefix)) {
+        const rel = key.slice(prefix.length);
+        if (!seen.has(rel) && included(rel)) {
+          bucket.remove(key);
+          record('s3', { op: 'delete', key, via: 'cli' });
+        }
+      }
+  }
+} else if (service === 's3api' && command === 'head-object') {
+  process.exit(bucket.get(option('--key')) ? 0 : 1);
+} else if (service === 's3api' && command === 'get-object') {
+  const key = option('--key');
+  const object = bucket.get(key);
+  if (!object) missing(key);
+  const target = rest[rest.length - 1];
+  fs.writeFileSync(target, object.body);
+  console.log(JSON.stringify({ ETag: object.etag }));
+} else if (service === 's3api' && command === 'list-objects-v2') {
+  const keys = bucket.list(option('--prefix') ?? '');
+  console.log(JSON.stringify(keys.length ? keys : null));
+} else if (service === 'sqs' && command === 'receive-message') {
+  const dir = path.join(
+    process.env.INTEGRATION_ROOT,
+    'sqs',
+    String(option('--queue-url')).split('/').pop()
+  );
+  const files = fs.existsSync(dir)
+    ? fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith('.json'))
+        .sort()
+    : [];
+  if (!files.length) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    console.log('');
+  } else {
+    const body = fs.readFileSync(path.join(dir, files[0]), 'utf8');
+    console.log(JSON.stringify({ Messages: [{ Body: body, ReceiptHandle: files[0] }] }));
+  }
+} else if (service === 'sqs' && command === 'delete-message') {
+  const dir = path.join(
+    process.env.INTEGRATION_ROOT,
+    'sqs',
+    String(option('--queue-url')).split('/').pop()
+  );
+  fs.rmSync(path.join(dir, option('--receipt-handle')), { force: true });
+} else {
+  record('aws-cli', { args: args.slice(0, 6) });
+  console.log('');
+}

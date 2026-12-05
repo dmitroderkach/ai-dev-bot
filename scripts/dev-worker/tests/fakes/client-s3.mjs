@@ -1,0 +1,101 @@
+/**
+ * Fake @aws-sdk/client-s3 (integration tests): the commands the dev worker sends, against the directory bucket
+ * (s3-dir.cjs), with the conditional writes (IfMatch / IfNoneMatch → 412) and NoSuchKey errors of the real API.
+ */
+import { createRequire } from 'node:module';
+import { record } from './record.mjs';
+
+const require = createRequire(import.meta.url);
+const bucket = require('./s3-dir.cjs');
+
+const failure = (name, status) =>
+  Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status } });
+
+class Command {
+  constructor(input) {
+    this.input = input ?? {};
+  }
+}
+export class GetObjectCommand extends Command {}
+export class PutObjectCommand extends Command {}
+export class DeleteObjectCommand extends Command {}
+export class DeleteObjectsCommand extends Command {}
+export class ListObjectsV2Command extends Command {}
+export class HeadObjectCommand extends Command {}
+export class CopyObjectCommand extends Command {}
+
+async function bodyBuffer(body) {
+  if (body === undefined || body === null) return Buffer.alloc(0);
+  if (typeof body === 'string' || body instanceof Uint8Array) return Buffer.from(body);
+  if (typeof body[Symbol.asyncIterator] === 'function') {
+    const chunks = [];
+    for await (const chunk of body) chunks.push(Buffer.from(chunk));
+    return Buffer.concat(chunks);
+  }
+  return Buffer.from(String(body));
+}
+
+function streamBody(buffer) {
+  return {
+    transformToString: async (encoding = 'utf8') => buffer.toString(encoding),
+    transformToByteArray: async () => new Uint8Array(buffer),
+    async *[Symbol.asyncIterator]() {
+      yield buffer;
+    },
+  };
+}
+
+export class S3Client {
+  constructor(config = {}) {
+    this.config = config;
+  }
+
+  async send(command) {
+    const input = command.input;
+    if (command instanceof GetObjectCommand || command instanceof HeadObjectCommand) {
+      const object = bucket.get(input.Key);
+      if (!object)
+        throw failure(command instanceof GetObjectCommand ? 'NoSuchKey' : 'NotFound', 404);
+      return command instanceof GetObjectCommand
+        ? { Body: streamBody(object.body), ETag: object.etag, ContentLength: object.body.length }
+        : { ETag: object.etag, ContentLength: object.body.length };
+    }
+    if (command instanceof PutObjectCommand) {
+      const current = bucket.get(input.Key);
+      if (input.IfNoneMatch === '*' && current) {
+        record('s3', { op: 'put-conflict', key: input.Key });
+        throw failure('PreconditionFailed', 412);
+      }
+      if (input.IfMatch && current?.etag !== input.IfMatch) {
+        record('s3', { op: 'put-conflict', key: input.Key });
+        throw failure('PreconditionFailed', 412);
+      }
+      const etag = bucket.put(input.Key, await bodyBuffer(input.Body));
+      record('s3', { op: 'put', key: input.Key });
+      return { ETag: etag };
+    }
+    if (command instanceof DeleteObjectCommand) {
+      bucket.remove(input.Key);
+      record('s3', { op: 'delete', key: input.Key });
+      return {};
+    }
+    if (command instanceof DeleteObjectsCommand) {
+      for (const { Key } of input.Delete?.Objects ?? []) {
+        bucket.remove(Key);
+        record('s3', { op: 'delete', key: Key });
+      }
+      return { Deleted: input.Delete?.Objects ?? [] };
+    }
+    if (command instanceof ListObjectsV2Command) {
+      const keys = bucket.list(input.Prefix ?? '');
+      return {
+        Contents: keys.map((Key) => ({ Key, Size: bucket.get(Key)?.body.length ?? 0 })),
+        KeyCount: keys.length,
+        IsTruncated: false,
+      };
+    }
+    throw new Error(`integration S3 fake: ${command.constructor.name} is not supported`);
+  }
+
+  destroy() {}
+}

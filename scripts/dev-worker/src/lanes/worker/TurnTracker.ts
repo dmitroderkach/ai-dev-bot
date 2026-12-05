@@ -1,0 +1,292 @@
+import { inject, injectable } from '../../di/decorators';
+import { BestEffort } from '../../core/BestEffort';
+import { Config } from '../../core/Config';
+import { FailureReporter } from '../../core/FailureReporter';
+import { LoggerFactory } from '../../core/LoggerFactory';
+import type { Logger } from '../../core/Logger';
+import { DEFAULT_MODE, MODES } from '../../constants/chat';
+import { WORKER } from '../../constants/worker';
+import { ChatLog } from '../../services/ChatLog';
+import { Interactions } from '../../services/Interactions';
+import { PinnedStatus } from '../../services/PinnedStatus';
+import { VoiceReplies } from '../../services/VoiceReplies';
+import { TTS_MAX_CHARS, VoiceService } from '../../services/VoiceService';
+import { compactResultText, type CompactResult } from '../../utils/CompactText';
+import { ownerReason } from '../../utils/OwnerErrorText';
+import type { ContextUsage } from '../../types/settings';
+import { apiErrorKind, voiceReplyWanted } from '../../utils/SessionState';
+import { callbackData } from '../../utils/TelegramFormat';
+import { AgentsView } from './AgentsView';
+import { RateLimits, LIMIT_TEXT_RE } from './RateLimits';
+import { SessionPersistence } from './SessionPersistence';
+import { WorkerActivity } from './WorkerActivity';
+import { WorkerChat } from './WorkerChat';
+import { WorkerSettings } from './WorkerSettings';
+import { WorkerState, type TurnState } from './WorkerState';
+
+/** The end of a turn as the SDK reports it (`result`). */
+export interface TurnResult {
+  subtype?: string;
+  is_error?: boolean;
+  result?: unknown;
+  errors?: string[];
+}
+
+const MS_PER_SECOND = 1000;
+
+/**
+ * The turns of the session in the chat: "⏳ Працюю…" when one starts, edited with its steps (at most every few
+ * seconds), and at its end the final status, the answer (with the mode label outside the default mode, a retry button
+ * for a transient API error, the limit message when the plan refused it), the voice reply, the outbox files and a
+ * save of the session.
+ */
+@injectable()
+export class TurnTracker {
+  private readonly logger: Logger;
+  private readonly voiceKey: boolean;
+
+  constructor(
+    @inject(WorkerState) private readonly state: WorkerState,
+    @inject(WorkerChat) private readonly chat: WorkerChat,
+    @inject(WorkerActivity) private readonly activity: WorkerActivity,
+    @inject(WorkerSettings) private readonly settings: WorkerSettings,
+    @inject(RateLimits) private readonly limits: RateLimits,
+    @inject(AgentsView) private readonly agents: AgentsView,
+    @inject(SessionPersistence) private readonly persistence: SessionPersistence,
+    @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(VoiceReplies) private readonly voiceReplies: VoiceReplies,
+    @inject(Interactions) private readonly interactions: Interactions,
+    @inject(ChatLog) private readonly chatLog: ChatLog,
+    @inject(PinnedStatus) private readonly pinned: PinnedStatus,
+    @inject(FailureReporter) private readonly failures: FailureReporter,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Config) config: Config,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('TurnTracker');
+    this.voiceKey = Boolean(config.string('GOOGLE_TTS_API_KEY'));
+  }
+
+  /** Start tracking a turn (a message from the owner, or a turn Claude starts for a finished background task). */
+  public ensureTurn(): TurnState {
+    if (this.state.turn) return this.state.turn;
+    const current: TurnState = { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
+    this.state.turn = current;
+    this.state.currentStep = null;
+    this.activity.publishActivity(true);
+    this.activity.scheduleProgress();
+    // Kept as a promise: a fast turn can end before Telegram has returned the message to edit
+    current.progressSent = this.bestEffort
+      .run({ reason: 'turn progress message', service: 'Telegram', operation: 'sendMessage' }, () =>
+        this.chat.call<{ message_id: number }>('sendMessage', { text: '⏳ Працюю…' })
+      )
+      .then((progress) => {
+        current.progress = progress ?? null;
+        return current.progress;
+      });
+    return current;
+  }
+
+  /** A tool call of the turn: one more step, shown at most every few seconds. */
+  public onToolUse(what: string): void {
+    const current = this.ensureTurn();
+    current.steps++;
+    this.state.currentStep = what;
+    this.activity.scheduleProgress();
+    const now = Date.now();
+    if (!current.progress || now - current.lastEdit < WORKER.PROGRESS_EDIT_INTERVAL_MS) return;
+    current.lastEdit = now;
+    const count = this.state.backgroundTasks.size;
+    const messageId = current.progress.message_id;
+    void this.bestEffort.run(
+      { reason: 'turn progress step', service: 'Telegram', operation: 'editMessageText' },
+      () =>
+        this.chat.edit(
+          messageId,
+          `⏳ Працюю… крок ${current.steps}\n${what}${count ? `\nУ фоні: ${count}` : ''}`
+        )
+    );
+  }
+
+  /** Edit "⏳ Працюю…" (best effort: the answer itself follows). */
+  private async editProgress(messageId: number, text: string): Promise<void> {
+    await this.bestEffort.run(
+      { reason: 'turn status', service: 'Telegram', operation: 'editMessageText' },
+      () => this.chat.edit(messageId, text)
+    );
+  }
+
+  /** The answer went out (or the turn ended with nothing to say). */
+  private answered(): void {
+    this.state.lastAnswerAt = new Date().toISOString();
+    this.activity.publishActivity(false);
+  }
+
+  private async saveAfterAnswer(): Promise<void> {
+    await this.bestEffort.run(
+      { reason: 'session save after an answer', service: 'S3', operation: 'save' },
+      () => this.persistence.save()
+    );
+  }
+
+  /** The end of a turn (the SDK's `result`). */
+  public async finishTurn(result: TurnResult): Promise<void> {
+    const { state } = this;
+    const current = state.turn ?? { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
+    state.turn = null;
+    state.currentStep = null;
+    this.activity.scheduleProgress();
+    // Wait for "⏳ Працюю…" to exist, so it is edited to the final status instead of being left behind the answer
+    if (!current.progress && current.progressSent) await current.progressSent;
+    state.foregroundToolIds.clear();
+    const failed = result.subtype !== 'success' || Boolean(result.is_error);
+    const answer = typeof result.result === 'string' ? result.result.trim() : '';
+    // A turn cut off by the owner's new message ends with an internal error and no answer: not an error to report
+    const superseded = failed && !answer && state.deliveredMidTurn;
+    state.deliveredMidTurn = false;
+    // A turn the owner stopped ends with the SDK's internal error (e.g. "[ede_diagnostic] result_type=user …"):
+    // "⏹ Поточну задачу зупинено" already said it, so neither the error nor its text is shown (the owner, 2026-12-05)
+    const stopped = failed && !answer && state.stoppedByOwner;
+    state.stoppedByOwner = false;
+    const seconds = Math.round((Date.now() - current.started) / MS_PER_SECOND);
+    const limited =
+      failed &&
+      (this.limits.limitInForce() ||
+        LIMIT_TEXT_RE.test(`${answer} ${(result.errors ?? []).join(' ')}`));
+    const background = state.backgroundTasks.size;
+    if (current.progress) {
+      const status = superseded
+        ? '↪️ Перервано новим повідомленням'
+        : stopped
+          ? '⏹ Зупинено'
+          : limited
+            ? '⛔ Ліміт Claude вичерпано'
+            : failed
+              ? '⚠️ Завершено з помилкою'
+              : '✅ Готово';
+      await this.editProgress(
+        current.progress.message_id,
+        `${status} за ${seconds} с, кроків: ${current.steps}` +
+          (background ? `; у фоні: ${background}` : '')
+      );
+    }
+    if (superseded) {
+      this.logger.info(`turn superseded: ${result.subtype} ${(result.errors ?? []).join(' ')}`);
+      return;
+    }
+    if (stopped) {
+      this.logger.info(
+        `turn stopped by the owner: ${result.subtype} ${(result.errors ?? []).join(' ')}`
+      );
+      this.answered();
+      state.voiceTrigger = null;
+      await this.chat.flushOutbox();
+      await this.saveAfterAnswer();
+      return;
+    }
+    if (state.compacting) {
+      await this.chat.say(await this.compactReport(result));
+      this.answered();
+      state.voiceTrigger = null;
+      return;
+    }
+    const voiced = this.voice.splitVoiceBlock(answer);
+    // The owner has just watched a subagent finish in its view: its final message is already in the chat
+    const text = this.agents.notAgainAfterView(voiced.text);
+    const spoken = voiced.spoken;
+    if (!text && voiced.text && !failed) {
+      this.answered();
+      state.voiceTrigger = null;
+      await this.chat.flushOutbox();
+      await this.saveAfterAnswer();
+      return;
+    }
+    if (state.viewing && text && !failed) {
+      // A subagent is shown: the main agent's answer waits for the switch back (like Claude Code's agent view)
+      state.heldAnswers.push(text);
+      await this.chat.say('💬 Основний агент відповів: /agents → 🧠 Основний агент');
+      this.answered();
+      state.voiceTrigger = null;
+      await this.chat.flushOutbox();
+      await this.saveAfterAnswer();
+      return;
+    }
+    // Outside the default mode every answer says which mode Claude is in
+    const mode = this.settings.currentMode();
+    const label = mode === DEFAULT_MODE ? '' : `${MODES[mode].emoji} ${mode}\n`;
+    // A successful turn with nothing to say (e.g. Claude only took note of background tasks that ended) posts nothing
+    const errors = result.errors ?? [];
+    const raw = text || errors.join('\n');
+    // A Claude API failure Claude Code gave up on: plain words and a retry button if transient. The SDK's error text
+    // itself (e.g. "[ede_diagnostic] …") stays in the log, never in the chat (the owner, 2026-12-05)
+    const apiError = failed && !limited ? apiErrorKind(raw) : null;
+    const message = limited
+      ? this.limits.limitMessage()
+      : apiError
+        ? apiError.text
+        : text ||
+          (failed
+            ? `⚠️ Claude не зміг завершити хід: ${ownerReason(errors.length ? errors : result.subtype)}`
+            : '');
+    if (limited)
+      this.logger.warn(`turn refused by the plan limit: ${answer.slice(0, WORKER.ERROR_SHORT)}`);
+    else if (failed)
+      this.logger.warn(`turn failed: ${result.subtype}`, {
+        errors,
+        answer: answer.slice(0, WORKER.ERROR_MEDIUM),
+      });
+    let answerMessageId: number | null = null;
+    if (apiError?.retry && state.lastPrompt) {
+      const id = this.interactions.newPendingId();
+      state.retryPrompts.set(id, state.lastPrompt);
+      await this.chat.call('sendMessage', {
+        text: `${label}${message}`,
+        reply_markup: {
+          inline_keyboard: [[{ text: '🔁 Повторити', callback_data: callbackData('retry', id) }]],
+        },
+      });
+    } else if (message)
+      answerMessageId = (await this.chat.say(`${label}${message}`))?.message_id ?? null;
+    if (message) void this.chatLog.append('worker', message);
+    this.pinned.scheduleUpdate();
+    this.answered();
+    if (text && !failed) this.replyByVoice(text, spoken, answerMessageId);
+    else state.voiceTrigger = null;
+    await this.chat.flushOutbox();
+    try {
+      await this.persistence.save();
+    } catch (error) {
+      this.logger.error('save failed', { error });
+      this.failures.reported({
+        what: 'зберегти контекст у S3',
+        service: 'S3',
+        operation: 'save',
+        error,
+      });
+      await this.chat.say('⚠️ Не вдалося зберегти контекст у S3 (див. логи воркера).');
+    }
+  }
+
+  /** The answer to `/compact`: context before → after. */
+  private async compactReport(result: TurnResult): Promise<string> {
+    const before = this.state.compacting?.before;
+    this.state.compacting = null;
+    const after = await this.settings.contextUsage();
+    if (result.subtype !== 'success' || result.is_error)
+      this.logger.warn(`compact failed: ${result.subtype}`, { errors: result.errors ?? [] });
+    return compactResultText(result as CompactResult, before as ContextUsage | null, after);
+  }
+
+  /**
+   * After the text answer: the voice message, when the voice mode of this moment wants one, made in the background
+   * (the owner's next message never waits for it) and sent as a reply to the text answer.
+   */
+  private replyByVoice(text: string, spoken: string | null, replyTo: number | null): void {
+    const trigger = this.state.voiceTrigger;
+    this.state.voiceTrigger = null;
+    // The mode of this moment: switched while Claude worked, it still counts
+    if (!this.voiceKey || !voiceReplyWanted(this.voice.voiceMode(), trigger)) return;
+    const speech = (spoken ?? this.voice.speakable(text)).slice(0, TTS_MAX_CHARS * 2);
+    void this.voiceReplies.enqueue(speech, replyTo);
+  }
+}

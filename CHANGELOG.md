@@ -4,6 +4,44 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
+The first major version: the dev worker and the fast lane rewritten in TypeScript with dependency injection and one client per external service, with the behaviour kept (proved by process-level integration tests recorded from the old code). No gate change.
+
+### What a project on the module does
+
+1. Move the module source to `?ref=v1.0.0` (with template updates on, the bump PR does it).
+2. `dev-ops publish dev-worker` → ✅: the worker image from the template at v1.0.0 (with `template_repository` set it is built from the template); image-publish then sends the plan request itself.
+3. `dev-ops plan` → ✅: the new metric filter `<prefix>-dev-worker-errors` is added (`error_metric_filter_enabled`, default true) and the fast lane moves to the new image.
+
+Nothing else: no input removed or renamed, no resource replaced, the image keeps its entry points (`/entrypoint.sh`, the fast lane's `/opt/dev-worker/fast-lane.mjs`, `/usr/local/bin/{schedule,dev-ops,github-app-token,github-token,gh}`), state in the bucket keeps its format.
+
+### Changed
+
+- **`scripts/dev-worker` is a TypeScript project** (strict, `moduleResolution: bundler`, esbuild bundles per process root in `dist/`; the image carries the compiled JavaScript only): `src/core/` (Config, Logger, HttpClient, FailureReporter, BestEffort, Metrics), `src/clients/` (one class per external service: Telegram, the state bucket, SQS, Lambda, Secrets Manager, Transcribe, CloudWatch Logs, Google auth / Gemini speech / TTS / Pub/Sub, GitHub with App tokens, `gh`, dev-ops, geocoding, the Claude SDK), `src/services/` and `src/commands/` (the chat both lanes share), `src/lanes/worker/`, `src/lanes/fast-lane/`, `src/cli/`. A small DI container (the userscript's) with one composition root per process. docs/DEV_WORKER.md, "Code layout"; docs/ARCHITECTURE_DECISIONS.md, decision 5.
+- **Failures are never quiet**: a client retries what is retryable and throws a typed error after the last attempt (`telegram.mjs` never threw before); each call is critical (one folded `⚠️ Не вдалося: …` line in the chat, an ERROR log line, the `DevWorker/Errors` metric) or best effort (log and metric; one "degraded" line when it keeps failing: 5 times in 10 minutes). ESLint forbids swallowed errors in every script; CI forbids copy-paste in `src/` (jscpd).
+- Small behaviour changes that came with it (the integration test fixtures are unchanged): the pinned status is not redrawn while a button press or a voice transcription is handled (a race the tests exposed); an asynchronous Lambda invoke counts as sent only on HTTP 202; a control message that stops a background task must carry a valid task id; a failure while handling one message of the Claude stream is reported and the session goes on (it restarted the session before); `/context` shows what it has when the usage call fails; the worker reads and writes its own state through the AWS SDK (Claude's files still through the AWS CLI as Claude's user); logs are JSON lines.
+- The on-call and Claude Code update jobs build the scripts first and send through the bundled CLIs (`dist/cli/oncall-telegram-send.js`, `claude-update-report.js`, `claude-update-request-merge.js`, `anthropic-proxy.js`, `fast-lane-smoke.js`); the Claude Code update's worker end to end (`worker-e2e.sh`) runs the bundled worker on the integration test fakes with the real Claude.
+- README: for people new to the template (what it is, who it is for, what to use it for, how it works in short, getting started), with a short workflow diagram (`docs/images/workflow.png`) in place of the trust tiers diagram, which stays in the workflow overview and DEV_WORKER.md.
+- The workflows that use the CI role (`oncall.yml`, `dev-worker-publish.yml`) skip with a notice when the repository variable `AWS_CI_ROLE_ARN` is not set (a copy of the template without a stack) instead of failing.
+
+### Added
+
+- Integration tests (`scripts/dev-worker/tests/`, `npm run test:integration`): each lane as a real process against fakes of Telegram, AWS, Google, GitHub and a scripted Claude; 23 scenarios recorded from the code before the refactor and replayed against it.
+- `error_metric_filter_enabled` (default true): a log metric filter that turns the ECS worker's failure lines into `DevWorker/Errors` (the fast lane's Lambda extracts the same metric by itself). Alarms on it need `cloudwatch:PutMetricAlarm` and SNS in the gated apply's policy: a gate change, in a later release.
+
+### Removed
+
+- The JavaScript modules of the worker and the fast lane (`worker.mjs`, `fast-lane-*.mjs`, `telegram.mjs`, `voice.mjs`, …) and their `node:test` suites (ported to Vitest with their expectations); `scripts/oncall/telegram-send.mjs`, `scripts/claude-update/report.mjs` and `request-merge.mjs` (now bundled CLIs). `fast-lane.mjs` stays as the Lambda's one-line entry shim; `setup-telegram.mjs` stays plain JavaScript (the gate's telegram-setup runs it from a clone without a build).
+
+### Fixed
+
+- `/agents` lists a subagent resumed with SendMessage after it finished (it said "Субагентів зараз немає" while the subagent ran, before the refactor too). The resumed run's start carries SendMessage's tool call, whose result comes at once and was taken as the subagent's end; a late notice of the earlier run ended it as well. Now only a first start in the foreground ends with its tool result, notices of an earlier run are ignored, and the SDK's live background tasks (`background_tasks_changed`) list a running subagent even without its start event. Integration test `agents-resumed`.
+- No raw technical text in the chat: every worker line that carried an error's text (a failed turn, a failed `/compact`, a session restart or crash, a failed start, the per-message boundary, a refused mode / model / effort, a background task stop, an attachment download) now gives a short cause in plain words (`ownerReason`, `scripts/dev-worker/src/utils/OwnerErrorText.ts`: timeout, connection, rate limit, overloaded, unavailable, access, not found, disk, context; otherwise an internal error) with a pointer to the logs, and logs the raw error. dev-bot's own lines (a gate file) follow in the next gate release.
+- A turn stopped with `/stop` ends with `⏹ Зупинено за …` on its progress line and nothing else. It ended as an error before (`⚠️ Завершено з помилкою` and the SDK's internal error text in the chat: `(error_during_execution)`, now `[ede_diagnostic] result_type=user …`), before the refactor too. The integration fake's interrupted turn carries that error, as Claude Code's does.
+- One chat line per hand-over: `/stop` and the worker's `/compact` sent from the fast lane showed the hand-over twice (the fast lane's "⏹ / 🗜 Передав робочому воркеру" and dev-bot's "🛠 Передано робочому воркеру"; "🗜 Піднімаю робочий воркер" with dev-bot's "🛠 Довга задача: піднімаю робочий воркер…"), as before the refactor. The fast lane no longer sends its own line; dev-bot's stays (a failed hand-over is still reported). The `/background` stop button keeps the fast lane's line: dev-bot says nothing for a control message.
+- On-call reports: both lanes looked for them in youtube-pip's `e2e-manual.yml` (hard-coded since the move), which a project on the template does not have; the lookup failed with 404, silently before and as a "degraded" chat line under the new failure policy. They now read `ONCALL_WORKFLOW`, which the module sets from `oncall_workflow` (empty when `oncall_enabled` is off: no lookups, and the fast lane's on-call tool says there is no on-call). The worker's task definition and the fast lane's environment get the variable (a gated plan, no local apply).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
@@ -90,7 +128,8 @@ All notable changes to this template are documented in this file. The format is 
 - Template updates (`docs/TEMPLATE_UPDATES.md`): publishing a release of the template notifies the subscribed projects. The reusable workflow `template-update.yml` and `scripts/template-update/` open one PR in a project that moves its template pins to the newest published release (drafts, pre-releases and bare tags are ignored; gate changes are flagged); module inputs `template_update_enabled` (default false), `template_update_schedule` (default hourly), `template_update_workflow`; `template_repository` / `template_source_file` make the gate build the worker image and run telegram-setup from the template at the pinned version.
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
-[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.3...v0.1.4

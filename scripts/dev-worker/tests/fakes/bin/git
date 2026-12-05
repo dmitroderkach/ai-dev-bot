@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake git of the integration tests: nothing to do, empty output
+echo ""

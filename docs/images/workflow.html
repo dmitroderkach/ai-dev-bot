@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        background: #0f1419;
+        font-family: -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+        color: #e6e6e6;
+      }
+      #card {
+        width: 1400px;
+        padding: 28px 32px 30px;
+        box-sizing: border-box;
+      }
+      h1 {
+        font-size: 30px;
+        margin: 0 0 4px;
+      }
+      .sub {
+        color: #9aa4ad;
+        font-size: 18px;
+        margin: 0 0 26px;
+      }
+      .row {
+        display: flex;
+        align-items: stretch;
+        gap: 0;
+      }
+      .step {
+        flex: 1;
+        border: 2px solid #3a4a5c;
+        border-radius: 14px;
+        padding: 16px 16px 18px;
+        background: #17212b;
+      }
+      .step .n {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        margin-bottom: 6px;
+      }
+      .step .t {
+        font-size: 21px;
+        font-weight: 700;
+        margin-bottom: 8px;
+      }
+      .step .d {
+        font-size: 16.5px;
+        line-height: 1.4;
+        color: #c9d1d9;
+      }
+      .step .eg {
+        margin-top: 10px;
+        font-size: 15px;
+        color: #9aa4ad;
+        font-style: italic;
+      }
+      .arrow {
+        width: 38px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #6b7b8c;
+        font-size: 30px;
+      }
+      .you {
+        border-color: #4f8cc9;
+      }
+      .you .n {
+        color: #79b8ff;
+      }
+      .fast {
+        border-color: #c9a227;
+      }
+      .fast .n {
+        color: #e3c25b;
+      }
+      .worker {
+        border-color: #3fa66b;
+      }
+      .worker .n {
+        color: #7fd1a6;
+      }
+      .ok {
+        border-color: #b8653a;
+      }
+      .ok .n {
+        color: #f0a37e;
+      }
+      .done {
+        border-color: #8a6fd1;
+      }
+      .done .n {
+        color: #b9a5f0;
+      }
+      .loop {
+        margin-top: 22px;
+        display: flex;
+        gap: 18px;
+      }
+      .side {
+        flex: 1;
+        border: 2px dashed #3a4a5c;
+        border-radius: 14px;
+        padding: 14px 18px;
+        font-size: 16.5px;
+        line-height: 1.45;
+        color: #c9d1d9;
+        background: #131b23;
+      }
+      .side b {
+        color: #e6e6e6;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="card">
+      <h1>How a day with the template looks</h1>
+      <div class="sub">
+        You talk to one Telegram chat. Claude Code does the work in the cloud; nothing outside a
+        branch changes without your button.
+      </div>
+      <div class="row">
+        <div class="step you">
+          <div class="n">1 · You</div>
+          <div class="t">💬 Write or say it</div>
+          <div class="d">
+            A task, a question, a screenshot, a voice message: from your phone, any time.
+          </div>
+          <div class="eg">"Add a dark theme to the settings page"</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="step fast">
+          <div class="n">2 · Fast lane</div>
+          <div class="t">⚡ Answers in seconds</div>
+          <div class="d">
+            Quick questions (status, CI, logs, plans) are answered at once. Real work goes to the
+            worker.
+          </div>
+          <div class="eg">"CI is green, 2 PRs are open"</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="step worker">
+          <div class="n">3 · Dev worker</div>
+          <div class="t">🛠 Does the work</div>
+          <div class="d">
+            Claude Code wakes up in your AWS, picks up where it stopped, codes, tests, opens a PR
+            and reports back with links and screenshots.
+          </div>
+          <div class="eg">"PR #42 is ready, checks are green"</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="step ok">
+          <div class="n">4 · You</div>
+          <div class="t">✅ Approve</div>
+          <div class="d">
+            Merge, release or an infrastructure change: a request with the facts and one button.
+          </div>
+          <div class="eg">"Merge PR #42?" ✅</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="step done">
+          <div class="n">5 · Gate</div>
+          <div class="t">🔐 Exactly that, nothing more</div>
+          <div class="d">
+            A separate component does what you approved. The worker saves everything and sleeps
+            after 10 idle minutes.
+          </div>
+        </div>
+      </div>
+      <div class="loop">
+        <div class="side">
+          <b>🌅 Every morning:</b> the on-call runs the project's checks, Claude investigates what
+          failed and posts a report. Answer "fix it" and the worker takes it from step 3.
+        </div>
+        <div class="side">
+          <b>⏰ Later:</b> "remind me at 6 pm to check the release", or "every Monday, summarise the
+          week's PRs": scheduled tasks come back to the chat on time.
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

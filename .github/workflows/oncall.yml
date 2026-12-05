@@ -24,7 +24,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  no-stack:
+    # A copy of the template without a deployed stack (no repository variable AWS_CI_ROLE_ARN, docs/SETUP.md step 7):
+    # nothing to do, and no red run
+    if: vars.AWS_CI_ROLE_ARN == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: No stack
+        run: |
+          echo "::notice::Skipped: the repository variable AWS_CI_ROLE_ARN is not set (no stack; docs/SETUP.md, step 7)"
+
   oncall:
+    if: vars.AWS_CI_ROLE_ARN != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -36,6 +48,12 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+
+      - name: Build the dev worker CLIs (Telegram report)
+        # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
+        run: |
+          npm ci --prefix scripts/dev-worker --no-audit --no-fund
+          npm run build --prefix scripts/dev-worker
 
       - name: AWS credentials (GitHub OIDC, the stack's ci role)
         uses: aws-actions/configure-aws-credentials@v4
@@ -126,4 +144,4 @@ jobs:
             echo
             if [ -s oncall/report.txt ]; then cat oncall/report.txt; else echo "Розслідування не вдалося: див. прогін."; fi
           } > oncall/message.txt
-          node scripts/oncall/telegram-send.mjs oncall/message.txt
+          node scripts/dev-worker/dist/cli/oncall-telegram-send.js oncall/message.txt

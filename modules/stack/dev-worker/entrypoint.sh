@@ -17,4 +17,4 @@ as_claude() {
 as_claude git config --global user.name "${GIT_USER_NAME:-Dev worker}"
 as_claude git config --global user.email "${GIT_USER_EMAIL:-dev-worker@users.noreply.github.com}"
 
-exec node /opt/dev-worker/worker.mjs
+exec node /opt/dev-worker/dist/lanes/worker/main.js

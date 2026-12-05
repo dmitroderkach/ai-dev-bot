@@ -1,0 +1,341 @@
+import { inject, injectable } from '../di/decorators';
+import { StateStore } from '../clients/StateStore';
+import { EFFORT_LEVELS, LANES, MODES, type LaneCode } from '../constants/chat';
+import { BestEffort } from '../core/BestEffort';
+import type { Logger } from '../core/Logger';
+import { LoggerFactory } from '../core/LoggerFactory';
+import { Chat } from '../services/Chat';
+import type { InlineKeyboard } from '../types/telegram';
+import type { ContextWindow, MetaFile, ResolvedSettings, SettingsFile } from '../types/settings';
+import {
+  effortKeyboard,
+  laneSwitchRow,
+  modeKeyboard,
+  modeText,
+  modelKeyboard,
+  modelText,
+} from '../utils/Keyboards';
+import {
+  AUTO_COMPACT_CHOICES,
+  LANE_SECTIONS,
+  MODEL_CHOICES,
+  SETTINGS_KEY,
+  autoCompactState,
+  describeControl,
+  formatWindow,
+  parseAutoCompactWindow,
+  resolveSettings,
+  settingsUpdate,
+  validModel,
+} from '../utils/Settings';
+import { callbackData, escapeHtml, type ParsedCallback } from '../utils/TelegramFormat';
+
+/** When a lane's new auto-compact window takes effect (Claude Code reads it at session start). */
+export const NEXT_SESSION: Record<LaneCode, string> = {
+  f: 'з наступної сесії Лямбди',
+  w: 'з наступного старту робочого воркера',
+};
+
+export const MODE_HEADER =
+  '⚡ Лямбда: завжди лише читає (режимів не має).\n🛠 Режим робочого воркера:\n\n';
+const ERROR_SHOWN_MAX = 200;
+
+/** What the hosting lane does for these commands. */
+export interface SettingsHost {
+  /** The lane `/model <name>` / `/effort <level>` set, shown first. */
+  lane: LaneCode;
+  /** The worker's meta.json (the old settings, a fallback). */
+  readMeta(): Promise<MetaFile | null>;
+  /** The host's own lane takes a change in its live session; false when it refused (nothing is written then). */
+  applyLive(lane: LaneCode, patch: Record<string, unknown>): Promise<boolean>;
+  /** The other lane is told about a change of its lane; returns a line for the owner. */
+  notifyOther(lane: LaneCode, patch: Record<string, unknown>): Promise<string>;
+  /** The lane's auto-compact window in force now, for /autocompact. */
+  windowInForce(lane: LaneCode): Promise<ContextWindow | null>;
+}
+
+/** A view of one command: its HTML and buttons. */
+interface View {
+  html: string;
+  keyboard: InlineKeyboard;
+  pending?: boolean;
+}
+
+/**
+ * `/model`, `/effort`, `/autocompact` and `/mode` for both lanes: the same buttons in the fast lane and in the worker,
+ * with a lane switch (⚡ Лямбда / 🛠 Воркер). A change is written to the lane's section of `state/settings.json`; the
+ * host applies a change of its own lane to its live session and tells the other lane about a change of its lane.
+ * `/mode` is the worker's only: the fast lane always just reads. The host sets `host` before the first command.
+ */
+@injectable()
+export class SettingsCommands {
+  private readonly logger: Logger;
+  public host: SettingsHost = {
+    lane: 'f',
+    readMeta: async () => null,
+    applyLive: async () => true,
+    notifyOther: async () => '',
+    windowInForce: async () => null,
+  };
+
+  constructor(
+    @inject(Chat) private readonly chat: Chat,
+    @inject(StateStore) private readonly store: StateStore,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(LoggerFactory) loggerFactory: LoggerFactory
+  ) {
+    this.logger = loggerFactory.create('SettingsCommands');
+  }
+
+  /** Every setting resolved (settings.json, the old meta.json, the defaults); an unreadable file counts as none. */
+  public async current(): Promise<ResolvedSettings> {
+    const [settings, meta] = await Promise.all([
+      this.bestEffort.run({ reason: 'settings read', service: 'S3', operation: 'getObject' }, () =>
+        this.store.getJson<SettingsFile>(SETTINGS_KEY)
+      ),
+      this.bestEffort.run({ reason: 'meta read', service: 'S3', operation: 'getObject' }, () =>
+        this.host.readMeta()
+      ),
+    ]);
+    return resolveSettings(settings ?? null, meta ?? null);
+  }
+
+  private laneOf(value: string): LaneCode {
+    return value === 'w' || value === 'f' ? value : this.host.lane;
+  }
+
+  private async laneSettings(lane: LaneCode): Promise<Record<string, unknown>> {
+    return (await this.current())[LANE_SECTIONS[lane]] as unknown as Record<string, unknown>;
+  }
+
+  private async modelView(lane: LaneCode): Promise<View> {
+    const { model } = await this.laneSettings(lane);
+    const keyboard = modelKeyboard(MODEL_CHOICES, String(model), { lane });
+    keyboard.inline_keyboard.push(laneSwitchRow('model', lane));
+    const header = `${LANES[lane].emoji} Модель (${LANES[lane].name})`;
+    return { html: modelText(MODEL_CHOICES, String(model), { header }), keyboard };
+  }
+
+  private async effortView(lane: LaneCode): Promise<View> {
+    const { model, effort } = await this.laneSettings(lane);
+    const html =
+      `${LANES[lane].emoji} Effort (${LANES[lane].name}): <b>${escapeHtml(effort ?? 'за замовчуванням моделі')}</b> · модель ${escapeHtml(model)}\n` +
+      '<i>Або текстом: /effort low | medium | high | xhigh | max | default</i>';
+    const keyboard = effortKeyboard(EFFORT_LEVELS, (effort as string | null) ?? null, { lane });
+    keyboard.inline_keyboard.push(laneSwitchRow('effort', lane));
+    return { html, keyboard };
+  }
+
+  /** The /autocompact message of a lane: the window set, the one in force, the buttons and the lane switch. */
+  private async autoCompactView(lane: LaneCode): Promise<View> {
+    const set = (await this.laneSettings(lane)).autoCompactWindow as number | null;
+    const live = await this.bestEffort.run(
+      { reason: 'auto-compact window in force', service: 'Claude', operation: 'getContextUsage' },
+      () => this.host.windowInForce(lane)
+    );
+    const state = autoCompactState(set, { inForce: live?.window, source: live?.source });
+    const lines = [
+      `${LANES[lane].emoji} Автокомпакт (${LANES[lane].name}): <b>${escapeHtml(state.text)}</b>`,
+    ];
+    if (typeof live?.window === 'number')
+      lines.push(
+        `Діє зараз: вікно ${formatWindow(live.window)}` +
+          (typeof live.threshold === 'number'
+            ? `, стиснення з ~${formatWindow(live.threshold)}`
+            : '')
+      );
+    if (state.pending) lines.push(`<i>Нове значення застосується ${NEXT_SESSION[lane]}</i>`);
+    lines.push('<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>');
+    const row = AUTO_COMPACT_CHOICES.map((choice) => ({
+      text: `${choice.value === set ? '✅ ' : ''}${choice.value === null ? 'Авто' : formatWindow(choice.value)}`,
+      callback_data: callbackData('acw', choice.id, lane),
+    }));
+    return {
+      html: lines.join('\n'),
+      keyboard: { inline_keyboard: [row, laneSwitchRow('acw', lane)] },
+      pending: state.pending,
+    };
+  }
+
+  private async modeView(): Promise<View> {
+    const { mode } = await this.laneSettings('w');
+    return {
+      html: `${MODE_HEADER}${modeText(String(mode))}`,
+      keyboard: modeKeyboard(String(mode)),
+    };
+  }
+
+  /**
+   * Change a lane's setting: the host's own lane is applied to its session first (a refusal writes nothing), then the
+   * lane's section of settings.json; the other lane is told.
+   */
+  private async change(
+    lane: LaneCode,
+    patch: Record<string, unknown>
+  ): Promise<{ ok: boolean; note: string }> {
+    if (lane === this.host.lane && !(await this.host.applyLive(lane, patch)))
+      return { ok: false, note: '' };
+    try {
+      await this.store.updateJson<SettingsFile>(SETTINGS_KEY, settingsUpdate(lane, patch));
+    } catch (error) {
+      this.logger.warn('settings write failed', { error });
+      await this.chat.say(
+        `⚠️ Налаштування не збереглося: ${String((error as Error).message ?? error).slice(0, ERROR_SHOWN_MAX)}`
+      );
+      return { ok: false, note: '' };
+    }
+    const note = lane === this.host.lane ? '' : await this.host.notifyOther(lane, patch);
+    return { ok: true, note };
+  }
+
+  private async confirm(
+    lane: LaneCode,
+    patch: Record<string, unknown>,
+    note: string
+  ): Promise<void> {
+    await this.chat.say(
+      `${LANES[lane].emoji} ${LANES[lane].name}: ${describeControl(patch)}${note ? ` (${note})` : ''}`
+    );
+  }
+
+  private async modelCommand(argument: string): Promise<void> {
+    const lane = this.host.lane;
+    if (!argument) {
+      const { html, keyboard } = await this.modelView(lane);
+      await this.chat.sayHtml(html, keyboard);
+      return;
+    }
+    const model = validModel(argument);
+    if (!model) {
+      await this.chat.say('ℹ️ /model <назва>, наприклад /model haiku');
+      return;
+    }
+    const { ok, note } = await this.change(lane, { model });
+    if (ok) await this.confirm(lane, { model }, note);
+  }
+
+  private async effortCommand(argument: string): Promise<void> {
+    const lane = this.host.lane;
+    const level = argument.toLowerCase();
+    if (!level) {
+      const { html, keyboard } = await this.effortView(lane);
+      await this.chat.sayHtml(html, keyboard);
+      return;
+    }
+    if (level !== 'default' && !EFFORT_LEVELS.includes(level)) {
+      await this.chat.say('ℹ️ /effort low | medium | high | xhigh | max | default');
+      return;
+    }
+    const patch = { effort: level === 'default' ? null : level };
+    const { ok, note } = await this.change(lane, patch);
+    if (ok) await this.confirm(lane, patch, note);
+  }
+
+  private async autoCompactCommand(argument: string): Promise<void> {
+    const lane = this.host.lane;
+    if (!argument) {
+      const { html, keyboard } = await this.autoCompactView(lane);
+      await this.chat.sayHtml(html, keyboard);
+      return;
+    }
+    const parsed = parseAutoCompactWindow(argument);
+    if (parsed.error !== undefined) {
+      await this.chat.say('ℹ️ /autocompact auto | 400k | 600k | 1m (вікно від 100k до 1m токенів)');
+      return;
+    }
+    const patch = { autoCompactWindow: parsed.value };
+    const { ok, note } = await this.change(lane, patch);
+    if (!ok) return;
+    // Claude Code takes the window at session start: say when the one set is not in force yet
+    const live = await this.bestEffort.run(
+      { reason: 'auto-compact window in force', service: 'Claude', operation: 'getContextUsage' },
+      () => this.host.windowInForce(lane)
+    );
+    const state = autoCompactState(parsed.value, { inForce: live?.window, source: live?.source });
+    await this.confirm(
+      lane,
+      patch,
+      [note, state.pending ? `застосується ${NEXT_SESSION[lane]}` : ''].filter(Boolean).join('; ')
+    );
+  }
+
+  private async modeCommand(argument: string): Promise<void> {
+    const mode = argument.toLowerCase();
+    if (!mode) {
+      const { html, keyboard } = await this.modeView();
+      await this.chat.sayHtml(html, keyboard);
+      return;
+    }
+    if (!MODES[mode]) {
+      await this.chat.say('ℹ️ /mode bypass | auto | manual | plan');
+      return;
+    }
+    const { ok, note } = await this.change('w', { mode });
+    if (ok) await this.confirm('w', { mode }, note);
+  }
+
+  /** `/model`, `/effort`, `/autocompact`, `/mode` [argument]; false for any other command. */
+  public async handleCommand(name: string, argument = ''): Promise<boolean> {
+    const handlers: Record<string, (argument: string) => Promise<void>> = {
+      model: (a) => this.modelCommand(a),
+      effort: (a) => this.effortCommand(a),
+      autocompact: (a) => this.autoCompactCommand(a),
+      mode: (a) => this.modeCommand(a),
+    };
+    if (!handlers[name]) return false;
+    await handlers[name](String(argument ?? '').trim());
+    return true;
+  }
+
+  /**
+   * A button of these commands (`model:<index|show>:<lane>`, `effort:<level|show>:<lane>`, `acw:<choice|show>:<lane>`,
+   * `mode:<mode>`); the message is edited to show the lane's setting now. False for any other button.
+   */
+  public async handleCallback(
+    messageId: number,
+    { kind, id, value }: ParsedCallback
+  ): Promise<boolean> {
+    if (kind === 'model' || kind === 'effort') {
+      const lane = this.laneOf(value);
+      let note = '';
+      if (kind === 'model' && id !== 'show') {
+        const model = MODEL_CHOICES[Number(id)];
+        if (model) ({ note } = await this.change(lane, { model: model.value }));
+      } else if (kind === 'effort' && (id === 'default' || EFFORT_LEVELS.includes(id))) {
+        ({ note } = await this.change(lane, { effort: id === 'default' ? null : id }));
+      }
+      const { html, keyboard } =
+        kind === 'model' ? await this.modelView(lane) : await this.effortView(lane);
+      await this.chat.editHtml(
+        messageId,
+        note ? `${html}\n\n<i>${escapeHtml(note)}</i>` : html,
+        keyboard
+      );
+      return true;
+    }
+    if (kind === 'acw') {
+      const lane = this.laneOf(value);
+      const choice = AUTO_COMPACT_CHOICES.find((item) => item.id === id);
+      let note = '';
+      if (choice) ({ note } = await this.change(lane, { autoCompactWindow: choice.value }));
+      const { html, keyboard, pending } = await this.autoCompactView(lane);
+      // The view already says when it applies: the other lane's note would say it a second time
+      const extra = note && !pending ? `\n\n<i>${escapeHtml(note)}</i>` : '';
+      await this.chat.editHtml(messageId, `${html}${extra}`, keyboard);
+      return true;
+    }
+    if (kind === 'mode') {
+      // Also the current mode: pressing it again re-applies it to the session (resync)
+      let note = '';
+      if (MODES[id]) ({ note } = await this.change('w', { mode: id }));
+      const { html, keyboard } = await this.modeView();
+      await this.chat.editHtml(
+        messageId,
+        note ? `${html}\n\n<i>${escapeHtml(note)}</i>` : html,
+        keyboard
+      );
+      return true;
+    }
+    return false;
+  }
+}

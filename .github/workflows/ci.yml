@@ -42,10 +42,15 @@ jobs:
         run: npm ci --prefix scripts/dev-worker --no-audit --no-fund
       - name: Syntax of the entry points
         run: |
-          node --check scripts/dev-worker/worker.mjs
           node --check scripts/dev-worker/fast-lane.mjs
           bash -n scripts/dev-worker/*.sh scripts/oncall/*.sh scripts/claude-update/*.sh scripts/build-dev-worker-image.sh
-      - name: Unit tests (worker, fast lane, on-call helpers)
+      - name: Type check (scripts/dev-worker, TypeScript)
+        working-directory: scripts/dev-worker
+        run: npm run type-check
+      - name: No copy-paste between the lanes (jscpd over src/, 8 lines / 60 tokens)
+        working-directory: scripts/dev-worker
+        run: npm run duplicates
+      - name: Tests (node:test of the standalone scripts; build, then Vitest of src/ and the integration tests of both lanes)
         run: npm test
 
   python-tests:

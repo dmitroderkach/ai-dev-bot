@@ -1,14 +1,39 @@
 # ai-dev-bot
 
-A template for running a software project from a Telegram chat with Claude Code doing the hands-on work, on the owner's own AWS account, with the owner's button in front of every step that changes something outside a branch.
+**Run a software project from a Telegram chat.** You write or say what you need; Claude Code does the hands-on work in the cloud (code, tests, pull requests, releases, investigating failures) and asks for your button before anything leaves a branch. It runs in your own AWS account and GitHub repository, and costs nothing while nobody works.
 
-- **Dev worker**: Claude Code (Agent SDK) on an on-demand ECS Fargate task. `/up` in Telegram (or just a task) starts it; it restores the conversation, the working copy and its memory from S3, works in the repository (branches, PRs, CI) and stops itself after 10 idle minutes. Voice in and out, photos and files both ways, questions and plans as buttons, scheduled tasks.
-- **Fast lane**: a small Lambda assistant in the same chat that takes every message first, answers quick questions in seconds without waking the worker, and hands real work over to it.
-- **Gate**: the worker cannot merge, tag or change AWS. `dev-ops merge`, `dev-ops release`, `dev-ops plan` and `dev-ops publish` send the owner a request built from GitHub / AWS facts with ✅; only then does a separate GitHub App merge or tag, or CodeBuild apply exactly the plan the owner saw. IAM, not the bot, is the barrier: a permissions boundary keeps every gated apply inside the project.
-- **On-call**: a daily job runs the project's checks on a GitHub-hosted runner, has Claude investigate failures in an isolated, read-only session and posts the report to the chat; the worker continues from it on request.
-- **Claude Code updates**: a weekly job tries the newest Claude Code against the worker's tests and opens a PR for the owner's ✅.
+This repository is a template: create your project from it, follow the setup checklist, and your project gets its own bot.
 
-![Trust tiers](docs/images/dev-worker-trust-tiers.png)
+![How a day with the template looks](docs/images/workflow.png)
+
+## Who it is for
+
+- **A solo developer or a small team owner** who wants to keep a project moving from the phone: between meetings, on the road, in the evening, without opening a laptop.
+- **Someone who wants an AI developer with real access, but on a leash**: it can work in the repository on its own, yet merges, releases and infrastructure changes happen only after you press ✅, and AWS permissions (not the bot's good behaviour) are what enforce it.
+- **Projects with a live product to look after**: a daily on-call checks it and tells you what broke and why.
+
+## What you can use it for
+
+- **Build features and fix bugs by message or voice.** "Add a dark theme to the settings page", a screenshot of a bug, a voice note on the way home: the worker makes the change on a branch, runs the tests, opens a PR and sends you the link, screenshots or a built file.
+- **Ask about the project any time.** "Is CI green?", "what did the worker do today?", "show yesterday's errors from the logs": the fast lane answers in seconds without starting anything.
+- **Release safely.** Version bumps, changelogs, pre-releases and releases follow the project's flow; the merge and the version tag are done by a separate component after your ✅.
+- **Change infrastructure by button.** Terraform plans and image builds run in CodeBuild; you see the plan in the chat and approve exactly that plan.
+- **Wake up to a report, not to a broken site.** Every morning the project's checks run; when something fails, Claude investigates it in an isolated session and posts what it found. "Fix it" hands it to the worker.
+- **Plan and schedule.** Plans you can approve or revise with buttons, decisions as buttons, one-off and recurring tasks ("every Monday, summarise the week's PRs").
+
+## How it works, in short
+
+- **One chat, two helpers.** The **fast lane** (a small Lambda assistant) reads every message first and answers quick questions in seconds. The **dev worker** (Claude Code on an on-demand ECS task) gets the real work: it starts on demand, restores its conversation, working copy and memory, and stops itself after 10 idle minutes.
+- **A button before every outward step.** The worker can push branches and open PRs, and it can read the project's AWS resources, but it holds no credentials to merge, tag or change AWS. It asks; you approve in Telegram; a separate gate does exactly what you approved.
+- **Your accounts, your data.** Everything runs in your AWS account, against your repository, with your Claude subscription. Template updates arrive as pull requests in your project.
+
+Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), with the trust tiers diagram (who holds which credential).
+
+## Getting started
+
+1. Create a repository from this template (or add the Terraform module to an existing project).
+2. Follow [SETUP.md](docs/SETUP.md): an AWS account, a Telegram bot, a Claude subscription, three GitHub Apps, a few secrets and a `terraform apply`.
+3. Say hello to your bot.
 
 ## Layout
 
@@ -16,7 +41,7 @@ A template for running a software project from a Telegram chat with Claude Code 
 | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `modules/stack/`         | the Terraform module: worker, dev-bot, fast lane, gate, scheduler, CI role (GitHub OIDC), boundary, budget |
 | `examples/project/`      | a root configuration that calls the module                                                                 |
-| `scripts/dev-worker/`    | the worker and the fast lane (Node), their prompts and tests                                               |
+| `scripts/dev-worker/`    | the worker and the fast lane (TypeScript, DI, one client per service), their prompts and tests             |
 | `scripts/claude-update/` | the weekly Claude Code update job                                                                          |
 | `scripts/oncall/`        | the on-call frame: the isolated agent, secret scrubbing, report delivery                                   |
 | `.github/workflows/`     | CI, the worker image, the on-call and update jobs (GitHub-hosted runners)                                  |

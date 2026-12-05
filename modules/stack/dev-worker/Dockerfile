@@ -1,6 +1,17 @@
 # Dev worker image (docs/DEV_WORKER.md): Claude Code driven from Telegram. Build context = repository root:
 #   scripts/build-dev-worker-image.sh (or CodeBuild image-build / image-publish, modules/stack/dev_worker_ops.tf)
 # Docker official images from their ECR Public mirror: CodeBuild's shared addresses hit Docker Hub's pull limits
+
+# Build stage: the TypeScript of scripts/dev-worker/src bundled to JavaScript (esbuild, build.mjs: one ESM file per
+# process root, npm packages external); the image carries the output only, no TypeScript toolchain
+FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS build
+WORKDIR /build
+COPY scripts/dev-worker/package.json scripts/dev-worker/package-lock.json ./
+RUN npm ci --no-audit --no-fund --ignore-scripts
+COPY scripts/dev-worker/tsconfig.json scripts/dev-worker/build.mjs ./
+COPY scripts/dev-worker/src ./src
+RUN npm run build
+
 FROM public.ecr.aws/docker/library/node:24-bookworm-slim
 
 # Keep in sync with @playwright/test in package-lock.json (browsers for narrowed local e2e runs).
@@ -78,19 +89,12 @@ ENV TF_PLUGIN_CACHE_DIR=/home/worker/.terraform.d/plugin-cache
 # Agent SDK (bundles the Claude Code executable for linux-x64), installed from the lockfile
 COPY scripts/dev-worker/package.json scripts/dev-worker/package-lock.json /opt/dev-worker/
 RUN cd /opt/dev-worker && npm ci --omit=dev --no-audit --no-fund && rm -rf /root/.npm
-COPY scripts/dev-worker/worker.mjs scripts/dev-worker/telegram-format.mjs scripts/dev-worker/session-state.mjs \
-     scripts/dev-worker/isolation.mjs scripts/dev-worker/subagent-history.mjs scripts/dev-worker/system-prompt.md \
-     scripts/dev-worker/english-only-hook.mjs scripts/dev-worker/anthropic-proxy.mjs \
-     scripts/dev-worker/telegram.mjs scripts/dev-worker/voice.mjs scripts/dev-worker/transcript-guard.mjs scripts/dev-worker/incoming.mjs \
-     scripts/dev-worker/interactions.mjs scripts/dev-worker/status.mjs \
-     scripts/dev-worker/fast-lane.mjs scripts/dev-worker/fast-lane-core.mjs scripts/dev-worker/fast-lane-prompt.md \
-     scripts/dev-worker/fast-lane-web.mjs \
-     scripts/dev-worker/assistant-tools.mjs scripts/dev-worker/scheduled-tasks.mjs \
-     scripts/dev-worker/recurrence.mjs scripts/dev-worker/schedule-cli.mjs \
-     scripts/dev-worker/fast-lane-commands.mjs scripts/dev-worker/s3-objects.mjs \
-     scripts/dev-worker/timezone-search.mjs scripts/dev-worker/settings.mjs scripts/dev-worker/settings-commands.mjs scripts/dev-worker/compact-command.mjs \
-     scripts/dev-worker/voice-queue.mjs scripts/dev-worker/project.mjs \
+# The prompts beside the bundles (looked up from dist/ upwards) and the fast lane's handler path (fast_lane.tf), a
+# shim to its bundle
+COPY scripts/dev-worker/system-prompt.md scripts/dev-worker/fast-lane-prompt.md scripts/dev-worker/fast-lane.mjs \
      /opt/dev-worker/
+# The compiled TypeScript (build stage above)
+COPY --from=build /build/dist /opt/dev-worker/dist
 # User settings: the PreToolUse hook that keeps text sent to GitHub / git history in English
 COPY --chown=worker:worker scripts/dev-worker/claude-settings.json /home/worker/.claude/settings.json
 COPY modules/stack/dev-worker/entrypoint.sh /entrypoint.sh
@@ -99,19 +103,20 @@ COPY scripts/dev-worker/dev-ops.sh /usr/local/bin/dev-ops
 COPY scripts/dev-worker/schedule.sh /usr/local/bin/schedule
 # GitHub as the worker's own App: tokens for git (credential helper) and gh (a wrapper ahead of /usr/bin/gh); Claude's
 # user gets them from devworker's token broker (github-token, a Unix socket in /srv/dev-worker)
-COPY scripts/dev-worker/github-app-token.mjs /usr/local/bin/github-app-token
 COPY scripts/dev-worker/github-token.sh /usr/local/bin/github-token
 COPY scripts/dev-worker/gh-wrapper.sh /usr/local/bin/gh
-RUN chmod +x /entrypoint.sh /usr/local/bin/dev-ops /usr/local/bin/schedule /usr/local/bin/github-app-token \
+RUN printf '#!/bin/sh\nexec node /opt/dev-worker/dist/cli/github-app-token.js "$@"\n' > /usr/local/bin/github-app-token \
+    && chmod +x /entrypoint.sh /usr/local/bin/dev-ops /usr/local/bin/schedule /usr/local/bin/github-app-token \
       /usr/local/bin/github-token /usr/local/bin/gh \
     && chmod 755 /opt/dev-worker && chmod 644 /opt/dev-worker/*.mjs /opt/dev-worker/*.md \
+    && chmod -R a+rX /opt/dev-worker/dist \
     && git config --file /home/worker/.gitconfig credential.https://github.com.helper \
       '!f() { [ "$1" = get ] || exit 0; echo username=x-access-token; echo "password=$(github-token)"; }; f' \
     && git config --file /home/worker/.gitconfig init.defaultBranch main \
     && git config --file /home/worker/.gitconfig pull.rebase false \
     && chown worker:worker /home/worker/.gitconfig
 
-# Claude Code's user and home (isolation.mjs); the broker's socket
+# Claude Code's user and home (src/utils/Isolation.ts); the broker's socket
 ENV CLAUDE_USER=worker CLAUDE_HOME=/home/worker GITHUB_BROKER_SOCKET=/srv/dev-worker/github.sock
 # The App token cache in devworker's private home, not in the shared /tmp
 ENV GITHUB_APP_CACHE_FILE=/var/lib/dev-worker/github-app-token.json

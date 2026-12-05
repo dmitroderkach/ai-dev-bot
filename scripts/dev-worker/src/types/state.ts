@@ -1,0 +1,57 @@
+/** An object of the state bucket as text, with its ETag (for a conditional write). */
+export interface StateObject {
+  text: string;
+  etag?: string;
+}
+
+/** Conditions of a write: ifMatch (replace exactly this version) or ifNoneMatch '*' (create only). */
+export interface PutConditions {
+  ifMatch?: string;
+  ifNoneMatch?: string;
+  contentType?: string;
+}
+
+/** A read-modify-write step: the new body from the current one (null: the object does not exist); null = no write. */
+export type ObjectChange = (current: string | null) => string | null | undefined;
+
+/** A message of an SQS queue. */
+export interface QueueMessage {
+  body: string;
+  receiptHandle: string;
+  messageId?: string;
+}
+
+/** Options of a FIFO send. */
+export interface QueueSendOptions {
+  groupId?: string;
+  deduplicationId?: string;
+}
+
+/** A CloudWatch Logs event. */
+export interface LogEvent {
+  timestamp: number;
+  message: string;
+}
+
+/** A bounded CloudWatch Logs query. */
+export interface LogFilter {
+  group: string;
+  start: number;
+  end: number;
+  pattern?: string;
+  limit: number;
+}
+
+/** The answer of a log query: events oldest first, and whether the range had more. */
+export interface LogFilterResult {
+  events: LogEvent[];
+  truncated: boolean;
+}
+
+/** An AWS Transcribe job of one audio file already in S3. */
+export interface TranscribeJob {
+  name: string;
+  mediaUri: string;
+  format: string;
+  language: string;
+}

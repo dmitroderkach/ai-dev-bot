@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import {
+  changedSettings,
+  controlText,
+  describeControl,
+  resolveSettings,
+  settingsUpdate,
+  splitControl,
+  validControl,
+} from '../Settings';
+
+const ONE_M = 1000000;
+const LONG_ID = 'x'.repeat(65);
+
+describe('Settings', () => {
+  it('resolveSettings: settings.json first, then the old meta.json, then the defaults', () => {
+    expect(resolveSettings(null, null)).toEqual({
+      fastLane: { model: 'sonnet', effort: 'low', autoCompactWindow: null },
+      worker: { model: 'opus', effort: null, mode: 'bypass', autoCompactWindow: ONE_M },
+      shared: {
+        timeZone: 'Europe/Warsaw',
+        voiceMode: undefined,
+        voiceName: undefined,
+        voiceModel: undefined,
+      },
+    });
+    const meta = {
+      model: 'fable',
+      effort: 'high',
+      mode: 'plan',
+      timeZone: 'Europe/Kyiv',
+      voiceMode: 'on',
+    };
+    const fromMeta = resolveSettings({}, meta);
+    expect(fromMeta.worker).toEqual({
+      model: 'fable',
+      effort: 'high',
+      mode: 'plan',
+      autoCompactWindow: ONE_M,
+    });
+    expect(fromMeta.shared.timeZone).toBe('Europe/Kyiv');
+    expect(fromMeta.shared.voiceMode).toBe('on');
+    const file = {
+      fastLane: { model: 'haiku', effort: null },
+      worker: { model: 'opus', effort: null, mode: 'manual' },
+      shared: { timeZone: 'Mars/Base' },
+    };
+    const fromFile = resolveSettings(file, meta);
+    expect(fromFile.fastLane).toEqual({ model: 'haiku', effort: null, autoCompactWindow: null });
+    expect(fromFile.worker).toEqual({
+      model: 'opus',
+      effort: null,
+      mode: 'manual',
+      autoCompactWindow: ONE_M,
+    });
+    expect(fromFile.shared.timeZone).toBe('Europe/Warsaw');
+    expect(settingsUpdate('w', { mode: 'auto' })(file).worker).toEqual({
+      model: 'opus',
+      effort: null,
+      mode: 'auto',
+    });
+  });
+
+  it('validControl: only known keys with valid values; controlText is the same command', () => {
+    expect(
+      validControl({
+        model: 'opus',
+        effort: 'default',
+        mode: 'auto',
+        timeZone: 'Europe/Kyiv',
+        voiceMode: 'on',
+        voiceName: 'Kore',
+        voiceModel: 'flash',
+        evil: 'rm -rf /',
+      })
+    ).toEqual({
+      model: 'opus',
+      effort: null,
+      mode: 'auto',
+      timeZone: 'Europe/Kyiv',
+      voiceMode: 'on',
+      voiceName: 'Kore',
+      voiceModel: 'flash',
+    });
+    expect(validControl({ model: 'opus; rm', mode: 'god', timeZone: 'x' })).toBeNull();
+    expect(validControl(null)).toBeNull();
+    expect(controlText({ model: 'haiku' })).toBe('/model haiku');
+    expect(controlText({ effort: null })).toBe('/effort default');
+    expect(controlText({ timeZone: 'Europe/Kyiv' })).toBe('/timezone Europe/Kyiv');
+    expect(controlText({ voiceModel: 'pro' })).toBe('/voice');
+    expect(describeControl({ model: 'opus', effort: null })).toBe(
+      'модель opus, effort за замовчуванням моделі'
+    );
+  });
+
+  it('splitControl: what the worker applies to its live session and what to its shared settings', () => {
+    expect(
+      splitControl({ model: 'haiku', effort: null, timeZone: 'Europe/Kyiv', voiceName: 'Kore' })
+    ).toEqual({
+      session: { model: 'haiku', effort: null },
+      shared: { timeZone: 'Europe/Kyiv', voiceName: 'Kore' },
+      stopTask: null,
+    });
+    expect(splitControl({ mode: 'plan' })).toEqual({
+      session: { mode: 'plan' },
+      shared: {},
+      stopTask: null,
+    });
+    expect(splitControl({ model: '../../etc' })).toBeNull();
+  });
+
+  it('stopTask control: validated, split apart from the settings, shown as /background', () => {
+    expect(validControl({ stopTask: 'b7x2k' })).toEqual({ stopTask: 'b7x2k' });
+    expect(validControl({ stopTask: 'a/b' })).toBeNull();
+    expect(validControl({ stopTask: LONG_ID })).toBeNull();
+    expect(splitControl({ stopTask: 'b7x2k', model: 'opus' })).toEqual({
+      session: { model: 'opus' },
+      shared: {},
+      stopTask: 'b7x2k',
+    });
+    expect(splitControl({ model: 'opus' })?.stopTask).toBeNull();
+    expect(controlText({ stopTask: 'b7x2k' })).toBe('/background');
+  });
+
+  it('changedSettings: only the keys that differ, so the worker never writes back a whole section', () => {
+    const previous = {
+      worker: { model: 'opus', effort: 'high', mode: 'bypass' },
+      shared: { timeZone: 'Europe/Warsaw' },
+    };
+    expect(changedSettings(previous, previous)).toEqual({});
+    expect(
+      changedSettings(
+        {
+          worker: { model: 'opus', effort: 'high', mode: 'auto' },
+          shared: { timeZone: 'Europe/Warsaw' },
+        },
+        previous
+      )
+    ).toEqual({ worker: { mode: 'auto' } });
+    expect(
+      changedSettings({ worker: { effort: null }, shared: {} }, { worker: { effort: 'low' } })
+    ).toEqual({
+      worker: { effort: null },
+    });
+    expect(
+      changedSettings({ worker: { model: 'opus' }, shared: { voiceMode: 'on' } }, null)
+    ).toEqual({
+      worker: { model: 'opus' },
+      shared: { voiceMode: 'on' },
+    });
+  });
+});

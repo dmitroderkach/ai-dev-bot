@@ -1,0 +1,621 @@
+/**
+ * Integration test harness (tests/README.md): runs a lane of the dev worker as a real process against the fakes in
+ * tests/fakes (Telegram, S3, SQS, Lambda, Secrets Manager, Google, GitHub, a scripted Claude), drives it through its
+ * public boundaries (the worker's SQS queue and signals, the fast lane's Lambda handler and queue), and turns what it
+ * did into a normalized record that is compared with a fixture. The same fixtures replay against the refactored code:
+ * INTEGRATION_WORKER_ENTRY / INTEGRATION_FAST_LANE_ENTRY point the harness at another entry point.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {
+  IntegrationEvent,
+  IntegrationRecord,
+  RecordOptions,
+  TelegramCall,
+  WaitOptions,
+} from './types';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FAKES = join(HERE, 'fakes');
+const PRELOAD = join(FAKES, 'preload.mjs');
+const FAST_LANE_RUNNER = join(HERE, 'run-fast-lane.mjs');
+
+/** The entry points under test (the old .mjs by default; the refactor points these at its build). */
+export const WORKER_ENTRY = resolve(
+  HERE,
+  process.env.INTEGRATION_WORKER_ENTRY ?? '../dist/lanes/worker/main.js'
+);
+export const FAST_LANE_ENTRY = resolve(
+  HERE,
+  process.env.INTEGRATION_FAST_LANE_ENTRY ?? '../dist/lanes/fast-lane/handler.js'
+);
+
+export const BUCKET = 'golden-state-bucket';
+export const WORKER_QUEUE = 'golden-worker-queue.fifo';
+export const FAST_LANE_QUEUE = 'golden-fast-lane-queue.fifo';
+export const CHAT_ID = 4242;
+export const OWNER_ID = 4242;
+const QUEUE_URL = (name: string) => `https://sqs.eu-central-1.amazonaws.com/000000000000/${name}`;
+
+const POLL_MS = 100;
+const DEFAULT_WAIT_MS = 20_000;
+const STOP_WAIT_MS = 30_000;
+/** Quiet time that counts as "the process is done reacting". */
+const SETTLE_MS = 1500;
+
+/** A throwaway service account (the fast lane and voice sign Google JWTs with it; the fake accepts any). */
+function fakeServiceAccount(): string {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  return JSON.stringify({
+    type: 'service_account',
+    project_id: 'golden-project',
+    client_email: 'golden@golden-project.iam.gserviceaccount.com',
+    private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    token_uri: 'https://oauth2.googleapis.com/token',
+  });
+}
+
+let serviceAccount: string | undefined;
+
+/** One scenario's world: the directory every fake reads and writes, and helpers to drive and observe it. */
+export class IntegrationWorld {
+  public readonly root: string;
+  private enqueued = 0;
+
+  constructor() {
+    this.root = mkdtempSync(join(tmpdir(), 'integration-'));
+    for (const dir of [
+      's3',
+      `sqs/${WORKER_QUEUE}`,
+      `sqs/${FAST_LANE_QUEUE}`,
+      'home/example-project/.git',
+      'telegram-files',
+    ]) {
+      mkdirSync(join(this.root, dir), { recursive: true });
+    }
+    writeFileSync(join(this.root, 'events.jsonl'), '');
+    serviceAccount ??= fakeServiceAccount();
+    this.writeJson('secrets.json', {
+      claude_code_oauth_token: 'sk-ant-oat01-golden-real-token',
+      telegram_bot_token: 'golden-bot-token',
+      telegram_chat_id: String(CHAT_ID),
+      github_read_token: 'golden-github-read',
+      google_tts_api_key: serviceAccount,
+    });
+  }
+
+  /** A file of the scenario (claude.json, github.json, google.json, lambda.json, …). */
+  public writeJson(name: string, value: unknown): void {
+    writeFileSync(join(this.root, name), JSON.stringify(value, null, 2));
+  }
+
+  /** An object of the state bucket before the run. */
+  public seedS3(key: string, value: unknown): void {
+    const file = join(this.root, 's3', key);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
+  }
+
+  /** A file the owner sent (Telegram getFile / download). */
+  public seedTelegramFile(fileId: string, content: string | Buffer): void {
+    writeFileSync(join(this.root, 'telegram-files', `files_${fileId}`), content);
+  }
+
+  /** A message on the worker's queue (as dev-bot puts it there). */
+  public enqueueWorker(body: Record<string, unknown>): void {
+    this.enqueue(WORKER_QUEUE, body);
+  }
+
+  /** A message on the fast lane's queue (as dev-bot puts it there). */
+  public enqueueFastLane(body: Record<string, unknown>): void {
+    this.enqueue(FAST_LANE_QUEUE, body);
+  }
+
+  private enqueue(queue: string, body: Record<string, unknown>): void {
+    const name = `${String(++this.enqueued).padStart(4, '0')}.json`;
+    writeFileSync(join(this.root, 'sqs', queue, name), JSON.stringify(body));
+  }
+
+  /**
+   * The owner presses a button: the newest Bot API message (sent or edited) with a button whose text matches; the
+   * press goes to the lane's queue as dev-bot puts it there ({ callback: { data, message_id }, date }).
+   */
+  public pressButton(pattern: RegExp, lane: 'worker' | 'fast-lane' = 'worker'): string {
+    const events = this.events()
+      .filter((e) => e.kind === 'telegram')
+      .reverse();
+    for (const event of events) {
+      const body = (event.body ?? {}) as Record<string, unknown>;
+      if (!body.reply_markup) continue;
+      const markup = (
+        typeof body.reply_markup === 'string' ? JSON.parse(body.reply_markup) : body.reply_markup
+      ) as { inline_keyboard?: { text: string; callback_data?: string }[][] };
+      const button = (markup.inline_keyboard ?? []).flat().find((b) => pattern.test(b.text));
+      if (!button?.callback_data) continue;
+      const messageId = Number(event.messageId ?? body.message_id);
+      const press = {
+        callback: { data: button.callback_data, message_id: messageId },
+        date: nowSeconds(),
+      };
+      if (lane === 'worker') this.enqueueWorker(press);
+      else this.enqueueFastLane(press);
+      return button.callback_data;
+    }
+    throw new Error(`integration: no button ${pattern} in the chat`);
+  }
+
+  /** Wait for a message with a button matching `pattern`, then press it. */
+  public async waitAndPress(
+    pattern: RegExp,
+    lane: 'worker' | 'fast-lane' = 'worker',
+    options: WaitOptions = {}
+  ): Promise<string> {
+    await this.waitFor(
+      `button ${pattern}`,
+      (events) =>
+        events.some(
+          (e) =>
+            e.kind === 'telegram' &&
+            JSON.stringify((e.body as Record<string, unknown>)?.reply_markup ?? '').includes(
+              'callback_data'
+            ) &&
+            buttonTexts((e.body as Record<string, unknown>)?.reply_markup).some((text) =>
+              pattern.test(text)
+            )
+        ),
+      options
+    );
+    return this.pressButton(pattern, lane);
+  }
+
+  /** Every event the fakes recorded so far. */
+  public events(): IntegrationEvent[] {
+    return readFileSync(join(this.root, 'events.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as IntegrationEvent);
+  }
+
+  /** The Bot API calls so far. */
+  public telegram(): TelegramCall[] {
+    return this.events()
+      .filter((event) => event.kind === 'telegram')
+      .map((event) => ({
+        method: String(event.method),
+        body: (event.body ?? {}) as Record<string, unknown>,
+      }));
+  }
+
+  /** Wait until `check` holds for the recorded events (polled), or fail after the timeout. */
+  public async waitFor(
+    description: string,
+    check: (events: IntegrationEvent[]) => boolean,
+    { timeoutMs = DEFAULT_WAIT_MS, process: child }: WaitOptions = {}
+  ): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (check(this.events())) return;
+      if (child && child.exitCode !== null) {
+        throw new Error(
+          `integration: process exited (${child.exitCode}) while waiting for ${description}`
+        );
+      }
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+    throw new Error(`integration: timed out waiting for ${description}`);
+  }
+
+  /** Wait until nothing new was recorded for `quietMs` (the process finished reacting). */
+  public async settle(quietMs = SETTLE_MS, timeoutMs = DEFAULT_WAIT_MS): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    let count = -1;
+    let since = Date.now();
+    while (Date.now() < deadline) {
+      const now = this.events().length;
+      if (now !== count) {
+        count = now;
+        since = Date.now();
+      } else if (Date.now() - since >= quietMs) return;
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  }
+
+  /** Wait for a Bot API call whose text (or caption) matches. */
+  public waitForTelegram(
+    method: string,
+    pattern: RegExp,
+    options: WaitOptions = {}
+  ): Promise<void> {
+    return this.waitFor(
+      `${method} ${pattern}`,
+      (events) =>
+        events.some(
+          (e) =>
+            e.kind === 'telegram' &&
+            e.method === method &&
+            pattern.test(
+              String(
+                (e.body as Record<string, unknown>)?.text ??
+                  (e.body as Record<string, unknown>)?.caption ??
+                  ''
+              )
+            )
+        ),
+      options
+    );
+  }
+
+  /** The environment both lanes share. */
+  public baseEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+    return {
+      PATH: `${join(FAKES, 'bin')}:${process.env.PATH ?? ''}`,
+      HOME: join(this.root, 'home'),
+      TMPDIR: join(this.root, 'home'),
+      NODE_OPTIONS: `--import ${PRELOAD}`,
+      INTEGRATION_ROOT: this.root,
+      AWS_REGION: 'eu-central-1',
+      AWS_ACCESS_KEY_ID: 'golden',
+      AWS_SECRET_ACCESS_KEY: 'golden',
+      STATE_BUCKET: BUCKET,
+      GITHUB_REPO: 'example-owner/example-project',
+      PROJECT_NAME: 'example-project',
+      NAME_PREFIX: 'example-project-prod',
+      DEV_BOT_FUNCTION: 'example-project-prod-dev-bot',
+      DEV_OPS_FUNCTION: 'example-project-prod-dev-ops',
+      TZ: 'UTC',
+      LANG: 'C.UTF-8',
+      ...extra,
+    };
+  }
+
+  /** Start the worker (ECS task entry) against this world. */
+  public startWorker(extra: Record<string, string> = {}): ChildProcess {
+    const env = this.baseEnv({
+      QUEUE_URL: QUEUE_URL(WORKER_QUEUE),
+      TELEGRAM_BOT_TOKEN: 'golden-bot-token',
+      TELEGRAM_CHAT_ID: String(CHAT_ID),
+      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-golden-real-token',
+      GOOGLE_TTS_API_KEY: serviceAccount ?? '',
+      CLAUDE_HOME: join(this.root, 'home'),
+      CLAUDE_MODEL: 'opus',
+      UP_AT: '0',
+      IDLE_TIMEOUT_SECONDS: '600',
+      ...extra,
+    });
+    const child = spawn(process.execPath, [WORKER_ENTRY], {
+      cwd: join(this.root, 'home'),
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const log = join(this.root, 'worker.log');
+    child.stdout?.on('data', (chunk) => writeFileSync(log, chunk, { flag: 'a' }));
+    child.stderr?.on('data', (chunk) => writeFileSync(log, chunk, { flag: 'a' }));
+    return child;
+  }
+
+  /** SIGTERM (as ECS StopTask) and wait for the exit. */
+  public async stop(
+    child: ChildProcess,
+    signal: NodeJS.Signals = 'SIGTERM'
+  ): Promise<number | null> {
+    if (child.exitCode !== null) return child.exitCode;
+    const exited = new Promise<number | null>((r) => child.once('exit', (code) => r(code)));
+    child.kill(signal);
+    const timer = setTimeout(() => child.kill('SIGKILL'), STOP_WAIT_MS);
+    const code = await exited;
+    clearTimeout(timer);
+    return code;
+  }
+
+  /** Wait for the process to exit by itself (idle stop, a crash). */
+  public async exited(child: ChildProcess, timeoutMs = DEFAULT_WAIT_MS): Promise<number | null> {
+    if (child.exitCode !== null) return child.exitCode;
+    return new Promise((resolveExit, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('integration: the process did not exit')),
+        timeoutMs
+      );
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        resolveExit(code);
+      });
+    });
+  }
+
+  /** The worker's log (for a failing test's message). */
+  public workerLog(): string {
+    const file = join(this.root, 'worker.log');
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+
+  /**
+   * One fast lane invocation (the Lambda handler) in its own process: resolves with the handler's result. Messages
+   * enqueued before (or while) it runs are received through the fake SQS.
+   */
+  public invokeFastLane(
+    event: Record<string, unknown> = { wake: true },
+    extra: Record<string, string> = {}
+  ): { process: ChildProcess; result: Promise<unknown> } {
+    const env = this.baseEnv({
+      QUEUE_URL: QUEUE_URL(FAST_LANE_QUEUE),
+      ONCALL_SECRET_ARN: 'arn:aws:secretsmanager:eu-central-1:000000000000:secret:golden',
+      FAST_LANE_HOME: join(this.root, 'fast-lane-home'),
+      IDLE_SECONDS: '2',
+      TRUSTED_GITHUB_LOGINS: 'example-owner',
+      ...extra,
+    });
+    const child = spawn(
+      process.execPath,
+      [FAST_LANE_RUNNER, FAST_LANE_ENTRY, JSON.stringify(event)],
+      {
+        cwd: this.root,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+    const log = join(this.root, 'fast-lane.log');
+    let out = '';
+    child.stdout?.on('data', (chunk) => {
+      out += String(chunk);
+      writeFileSync(log, chunk, { flag: 'a' });
+    });
+    child.stderr?.on('data', (chunk) => writeFileSync(log, chunk, { flag: 'a' }));
+    const result = new Promise<unknown>((resolveResult, reject) => {
+      child.once('exit', (code) => {
+        const line = out.split('\n').find((l) => l.startsWith('INTEGRATION_RESULT '));
+        if (code === 0 && line) resolveResult(JSON.parse(line.slice('INTEGRATION_RESULT '.length)));
+        else
+          reject(
+            new Error(`integration: fast lane exited ${code}\n${this.fastLaneLog().slice(-4000)}`)
+          );
+      });
+    });
+    return { process: child, result };
+  }
+
+  public fastLaneLog(): string {
+    const file = join(this.root, 'fast-lane.log');
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+
+  /** The normalized record of the run (what the fixture holds). */
+  public record(options: RecordOptions = {}): IntegrationRecord {
+    return buildRecord(this, options);
+  }
+
+  /** The state bucket now: key → JSON (parsed) or text; binary objects as their size class. */
+  public s3Snapshot(): Record<string, unknown> {
+    const base = join(this.root, 's3');
+    const out: Record<string, unknown> = {};
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name);
+        return statSync(path).isDirectory() ? walk(path) : [path];
+      });
+    for (const file of walk(base).sort()) {
+      const key = relative(base, file).split('\\').join('/');
+      const buffer = readFileSync(file);
+      const text = buffer.toString('utf8');
+      if (looksBinary(buffer)) out[key] = '<binary>';
+      else {
+        try {
+          out[key] = JSON.parse(text);
+        } catch {
+          out[key] = text.length > 4000 ? `${text.slice(0, 4000)}…` : text;
+        }
+      }
+    }
+    return out;
+  }
+
+  public cleanup(): void {
+    if (!process.env.INTEGRATION_KEEP) rmSync(this.root, { recursive: true, force: true });
+  }
+}
+
+/** Bytes that are not text (a control byte other than tab / newline / carriage return in the first 2 KB). */
+function looksBinary(buffer: Buffer): boolean {
+  return buffer.subarray(0, 2048).some((byte) => byte < 9 || (byte > 13 && byte < 32));
+}
+
+/** Seconds since the epoch (the `date` of a queue message). */
+export function nowSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+/** The texts of a reply markup's buttons. */
+function buttonTexts(markup: unknown): string[] {
+  const parsed = (typeof markup === 'string' ? JSON.parse(markup) : markup) as {
+    inline_keyboard?: { text: string }[][];
+  } | null;
+  return (parsed?.inline_keyboard ?? []).flat().map((b) => b.text);
+}
+
+/** Buttons of a reply markup as [text, callback data] rows. */
+function buttons(markup: unknown): unknown {
+  const keyboard = (
+    markup as { inline_keyboard?: { text: string; callback_data?: string; url?: string }[][] }
+  )?.inline_keyboard;
+  if (!keyboard) return undefined;
+  return keyboard.map((row) => row.map((b) => [b.text, b.callback_data ?? b.url ?? null]));
+}
+
+function telegramEntry(call: TelegramCall): Record<string, unknown> {
+  const body = call.body;
+  const entry: Record<string, unknown> = { method: call.method };
+  for (const key of [
+    'text',
+    'caption',
+    'parse_mode',
+    'disable_notification',
+    'callback_query_id',
+    'emoji',
+  ] as const) {
+    if (body[key] !== undefined) entry[key] = body[key];
+  }
+  if (body.reply_markup !== undefined) {
+    const markup =
+      typeof body.reply_markup === 'string' ? JSON.parse(body.reply_markup) : body.reply_markup;
+    entry.buttons = buttons(markup);
+  }
+  for (const key of ['voice', 'document', 'photo', 'audio'] as const) {
+    if (body[key] !== undefined) entry[key] = (body[key] as { file?: string })?.file ?? '<file>';
+  }
+  if (body.reaction !== undefined) entry.reaction = body.reaction;
+  if (body.commands !== undefined) entry.commands = body.commands;
+  return entry;
+}
+
+/** Methods whose calls depend on timing only (typing indicators), left out of the record. */
+const TIMING_ONLY = new Set(['sendChatAction']);
+
+/**
+ * The pinned status message is redrawn on timers and debounces: of its edits only the last one (the state at the end
+ * of the run) is kept.
+ */
+function withoutIntermediateStatusEdits(events: IntegrationEvent[]): IntegrationEvent[] {
+  const pinned = new Set(
+    events
+      .filter((e) => e.kind === 'telegram' && e.method === 'pinChatMessage')
+      .map((e) => Number((e.body as Record<string, unknown>)?.message_id))
+  );
+  const isStatusEdit = (e: IntegrationEvent) =>
+    e.kind === 'telegram' &&
+    e.method === 'editMessageText' &&
+    pinned.has(Number((e.body as Record<string, unknown>)?.message_id));
+  const last = events.findLastIndex(isStatusEdit);
+  return events.filter((e, index) => !isStatusEdit(e) || index === last);
+}
+
+function buildRecord(world: IntegrationWorld, options: RecordOptions): IntegrationRecord {
+  const events = withoutIntermediateStatusEdits(world.events());
+  const telegram = events
+    .filter((e) => e.kind === 'telegram' && !TIMING_ONLY.has(String(e.method)))
+    .map((e) =>
+      telegramEntry({ method: String(e.method), body: (e.body ?? {}) as Record<string, unknown> })
+    )
+    .filter(
+      (entry) =>
+        !(options.dropTelegram ?? []).some((pattern) => pattern.test(JSON.stringify(entry)))
+    );
+  const claude = events
+    .filter((e) => e.kind.startsWith('claude-'))
+    .map(({ at: _at, pid: _pid, ...rest }) => rest);
+  const lambda = events
+    .filter((e) => e.kind === 'lambda')
+    .map(({ at: _at, pid: _pid, ...rest }) => rest);
+  const other = events
+    .filter((e) =>
+      ['github', 'google', 'telegram-file', 'fetch-blocked', 'sqs-send'].includes(e.kind)
+    )
+    .map(({ at: _at, pid: _pid, ...rest }) => rest);
+  const snapshot = world.s3Snapshot();
+  const s3 = Object.fromEntries(
+    Object.entries(snapshot).filter(
+      ([key]) => !(options.dropS3 ?? []).some((pattern) => pattern.test(key))
+    )
+  );
+  // Which keys were written or deleted during the run (a set: the order of background writes varies)
+  const s3Written = [
+    ...new Set(
+      events
+        .filter((e) => e.kind === 's3' && e.op !== 'put-conflict')
+        .map((e) => `${String(e.op)} ${String(e.key)}`)
+        .filter((entry) => !(options.dropS3 ?? []).some((pattern) => pattern.test(entry)))
+    ),
+  ].sort();
+  return normalize(
+    { telegram, claude, lambda, other, s3, s3Written },
+    world.root
+  ) as IntegrationRecord;
+}
+
+/** Placeholders for what differs from run to run (times, ids, paths, durations). */
+export function normalize(value: unknown, root: string): unknown {
+  const text = JSON.stringify(normalizeEpochNumbers(value))
+    .split(root)
+    .join('<root>')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, '<time>')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}%3A\d{2}%3A\d{2}(\.\d+)?Z/g, '<time>')
+    .replace(
+      /(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{1,2} [A-Z][a-z]+ \d{4}/g,
+      '<date>'
+    )
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
+    // Scheduled task ids (src/utils/ScheduledTasks.ts newId: the creation time and a random number)
+    .replace(/(?<!\d)\d{8}T\d{6}-\d{1,6}(?!\d)/g, '<task-id>')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(-\d{2})?/g, '<stamp>')
+    .replace(/(?<!\d)1[6-9]\d{8}(\d{3})?(?!\d)/g, '<epoch>')
+    .replace(/(?<![\p{L}\d])\d+(\.\d+)?\s?(ms|s|с|сек|хв|min|год|h)(?![\p{L}\d])/gu, '<dur>')
+    .replace(/(?<!\d)\d{1,2}:\d{2}(:\d{2})?(?!\d)/g, '<hh:mm>')
+    .replace(/(?<!\d)\d{2}\.\d{2}(\.\d{4})?(?!\d)/g, '<dd.mm>')
+    .replace(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g, '<date>');
+  return normalizeCallbackIds(JSON.parse(text));
+}
+
+/** Epoch-like numbers (seconds or milliseconds of 2020-2033) as a placeholder. */
+const EPOCH_SECONDS = { MIN: 1_577_836_800, MAX: 2_000_000_000 } as const;
+const MS_PER_SECOND = 1000;
+
+function normalizeEpochNumbers(value: unknown): unknown {
+  if (typeof value === 'number') {
+    const seconds = value > EPOCH_SECONDS.MAX ? value / MS_PER_SECOND : value;
+    return Number.isInteger(value) && seconds >= EPOCH_SECONDS.MIN && seconds <= EPOCH_SECONDS.MAX
+      ? '<epoch>'
+      : value;
+  }
+  if (Array.isArray(value)) return value.map(normalizeEpochNumbers);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, normalizeEpochNumbers(item)])
+    );
+  }
+  return value;
+}
+
+/**
+ * A generated id inside callback data ("p:1tt3h:bypass"; src/services/Interactions.ts: a sequence number and 4 random base36
+ * characters): base36 with a digit, at least 5 characters (option values such as "400k" are shorter).
+ */
+const GENERATED_ID = /^(?=.*\d)[0-9a-z]{5,10}$/;
+
+/** Button callback data with generated ids replaced (the ids differ per run, the shape does not). */
+function normalizeCallbackIds(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    // A button: [text, callback data]
+    if (
+      value.length === 2 &&
+      typeof value[0] === 'string' &&
+      typeof value[1] === 'string' &&
+      value[1].includes(':')
+    ) {
+      return [
+        value[0],
+        value[1]
+          .split(':')
+          .map((part) => (GENERATED_ID.test(part) ? '<id>' : part))
+          .join(':'),
+      ];
+    }
+    return value.map(normalizeCallbackIds);
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, normalizeCallbackIds(item)])
+    );
+  }
+  return value;
+}
