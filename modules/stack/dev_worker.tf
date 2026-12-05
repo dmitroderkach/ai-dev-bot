@@ -231,6 +231,55 @@ resource "aws_iam_role_policy" "dev_worker_task" {
   })
 }
 
+# The worker's container: the task definition below, and the candidate one (candidate.tf) with only the image changed
+locals {
+  dev_worker_container_definition = {
+    name      = local.dev_worker_container
+    image     = "${aws_ecr_repository.dev_worker.repository_url}:latest"
+    essential = true
+    # SIGTERM (/down, StopTask) → the worker saves the session to S3 and reports; Fargate allows at most 120 s
+    stopTimeout = 120
+    environment = concat([
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "QUEUE_URL", value = aws_sqs_queue.dev_worker_inbox.id },
+      { name = "STATE_BUCKET", value = aws_s3_bucket.dev_worker_state.bucket },
+      { name = "GITHUB_REPO", value = "${var.github_owner}/${var.github_repo}" },
+      { name = "CLAUDE_MODEL", value = var.dev_worker_model },
+      { name = "TRANSCRIBE_LANGUAGE", value = var.transcribe_language },
+      { name = "IDLE_TIMEOUT_SECONDS", value = tostring(var.dev_worker_idle_timeout_seconds) },
+      { name = "TTS_MONTHLY_BUDGET_USD", value = tostring(var.dev_worker_tts_monthly_budget_usd) },
+      { name = "GIT_USER_NAME", value = var.dev_worker_git_user_name },
+      { name = "GIT_USER_EMAIL", value = var.dev_worker_git_user_email },
+      ],
+      length(var.trusted_github_logins) > 0 ? [{ name = "TRUSTED_GITHUB_LOGINS", value = join(",", var.trusted_github_logins) }] : [],
+      var.dev_worker_extra_environment, [
+        # dev-ops CLI (scripts/dev-worker/dev-ops.sh, dev_worker_ops.tf)
+        { name = "DEV_OPS_FUNCTION", value = aws_lambda_function.dev_ops.function_name },
+        { name = "OPS_BUCKET", value = aws_s3_bucket.dev_ops.bucket },
+        { name = "DEV_OPS_PROJECTS", value = join(",", [aws_codebuild_project.tf_plan.name, aws_codebuild_project.tf_apply.name, aws_codebuild_project.image_build.name, aws_codebuild_project.image_publish.name, local.telegram_setup_project, local.github_gate_project]) }
+    ])
+    secrets = [
+      { name = "CLAUDE_CODE_OAUTH_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:claude_code_oauth_token::" },
+      { name = "TELEGRAM_BOT_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_bot_token::" },
+      { name = "TELEGRAM_CHAT_ID", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_chat_id::" },
+      # The worker's own GitHub App (docs/DEV_WORKER.md, "Claude Code as a separate user"); the keys must exist in the secret
+      { name = "GITHUB_APP_ID", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:github_app_id::" },
+      { name = "GITHUB_APP_INSTALLATION_ID", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:github_app_installation_id::" },
+      { name = "GITHUB_APP_PRIVATE_KEY", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:github_app_private_key::" },
+      # Voice replies (Google Cloud Text-to-Speech API key, docs/DEV_WORKER.md); the key must exist in the secret
+      { name = "GOOGLE_TTS_API_KEY", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:google_tts_api_key::" }
+    ]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.dev_worker.name
+        awslogs-region        = var.aws_region
+        awslogs-stream-prefix = "dev-worker"
+      }
+    }
+  }
+}
+
 resource "aws_ecs_task_definition" "dev_worker" {
   family                   = "${local.name_prefix}-dev-worker"
   network_mode             = "awsvpc"
@@ -240,53 +289,7 @@ resource "aws_ecs_task_definition" "dev_worker" {
   execution_role_arn       = aws_iam_role.dev_worker_execution.arn
   task_role_arn            = aws_iam_role.dev_worker_task.arn
 
-  container_definitions = jsonencode([
-    {
-      name      = local.dev_worker_container
-      image     = "${aws_ecr_repository.dev_worker.repository_url}:latest"
-      essential = true
-      # SIGTERM (/down, StopTask) → the worker saves the session to S3 and reports; Fargate allows at most 120 s
-      stopTimeout = 120
-      environment = concat([
-        { name = "AWS_REGION", value = var.aws_region },
-        { name = "QUEUE_URL", value = aws_sqs_queue.dev_worker_inbox.id },
-        { name = "STATE_BUCKET", value = aws_s3_bucket.dev_worker_state.bucket },
-        { name = "GITHUB_REPO", value = "${var.github_owner}/${var.github_repo}" },
-        { name = "CLAUDE_MODEL", value = var.dev_worker_model },
-        { name = "TRANSCRIBE_LANGUAGE", value = var.transcribe_language },
-        { name = "IDLE_TIMEOUT_SECONDS", value = tostring(var.dev_worker_idle_timeout_seconds) },
-        { name = "TTS_MONTHLY_BUDGET_USD", value = tostring(var.dev_worker_tts_monthly_budget_usd) },
-        { name = "GIT_USER_NAME", value = var.dev_worker_git_user_name },
-        { name = "GIT_USER_EMAIL", value = var.dev_worker_git_user_email },
-        ],
-        length(var.trusted_github_logins) > 0 ? [{ name = "TRUSTED_GITHUB_LOGINS", value = join(",", var.trusted_github_logins) }] : [],
-        var.dev_worker_extra_environment, [
-          # dev-ops CLI (scripts/dev-worker/dev-ops.sh, dev_worker_ops.tf)
-          { name = "DEV_OPS_FUNCTION", value = aws_lambda_function.dev_ops.function_name },
-          { name = "OPS_BUCKET", value = aws_s3_bucket.dev_ops.bucket },
-          { name = "DEV_OPS_PROJECTS", value = join(",", [aws_codebuild_project.tf_plan.name, aws_codebuild_project.tf_apply.name, aws_codebuild_project.image_build.name, aws_codebuild_project.image_publish.name, local.telegram_setup_project, local.github_gate_project]) }
-      ])
-      secrets = [
-        { name = "CLAUDE_CODE_OAUTH_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:claude_code_oauth_token::" },
-        { name = "TELEGRAM_BOT_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_bot_token::" },
-        { name = "TELEGRAM_CHAT_ID", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_chat_id::" },
-        # The worker's own GitHub App (docs/DEV_WORKER.md, "Claude Code as a separate user"); the keys must exist in the secret
-        { name = "GITHUB_APP_ID", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:github_app_id::" },
-        { name = "GITHUB_APP_INSTALLATION_ID", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:github_app_installation_id::" },
-        { name = "GITHUB_APP_PRIVATE_KEY", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:github_app_private_key::" },
-        # Voice replies (Google Cloud Text-to-Speech API key, docs/DEV_WORKER.md); the key must exist in the secret
-        { name = "GOOGLE_TTS_API_KEY", valueFrom = "${data.aws_secretsmanager_secret.dev_worker.arn}:google_tts_api_key::" }
-      ]
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          awslogs-group         = aws_cloudwatch_log_group.dev_worker.name
-          awslogs-region        = var.aws_region
-          awslogs-stream-prefix = "dev-worker"
-        }
-      }
-    }
-  ])
+  container_definitions = jsonencode([local.dev_worker_container_definition])
 }
 
 # ------------------------------------------------------------------------------------------------ dev-bot Lambda
@@ -315,9 +318,10 @@ resource "aws_iam_role_policy" "dev_bot" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["ecs:RunTask"]
-        Resource = ["${aws_ecs_task_definition.dev_worker.arn_without_revision}:*"]
+        Effect = "Allow"
+        Action = ["ecs:RunTask"]
+        # The candidate one only in candidate mode, after the owner's ✅ (candidate.tf)
+        Resource = ["${aws_ecs_task_definition.dev_worker.arn_without_revision}:*", "${aws_ecs_task_definition.dev_worker_candidate.arn_without_revision}:*"]
       },
       {
         # propagateTags: tagging the task it starts (the account requires ecs:TagResource for tags on create)
@@ -351,7 +355,29 @@ resource "aws_iam_role_policy" "dev_bot" {
       {
         Effect   = "Allow"
         Action   = ["lambda:InvokeFunction"]
-        Resource = aws_lambda_function.fast_lane.arn
+        Resource = [aws_lambda_function.fast_lane.arn, aws_lambda_function.fast_lane_candidate.arn]
+      },
+      {
+        # Candidate mode (candidate.tf), only on the owner's ✅: the candidate fast lane's queue, its image moved to the
+        # approved digest, and the approved worker image retagged to the tag the candidate task definition runs
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage"]
+        Resource = aws_sqs_queue.fast_lane_candidate_inbox.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
+        Resource = aws_lambda_function.fast_lane_candidate.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecr:DescribeImages", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:PutImage", "ecr:GetRepositoryPolicy"]
+        Resource = aws_ecr_repository.image_candidates.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/candidate.json"
       },
       {
         Effect   = "Allow"
@@ -485,6 +511,13 @@ resource "aws_lambda_function" "dev_bot" {
       IMAGE_PUBLISH_PROJECT  = aws_codebuild_project.image_publish.name
       TELEGRAM_SETUP_PROJECT = local.telegram_setup_project
       GITHUB_GATE_PROJECT    = local.github_gate_project
+      # Candidate mode (candidate.tf); names, not resources, where the candidate function's environment names dev-bot
+      CANDIDATE_TASK_DEFINITION_ARN = aws_ecs_task_definition.dev_worker_candidate.arn_without_revision
+      CANDIDATE_FAST_LANE_FUNCTION  = local.candidate_fast_lane_function
+      CANDIDATE_FAST_LANE_QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox.id
+      CANDIDATES_REPO               = aws_ecr_repository.image_candidates.name
+      CANDIDATES_REPO_URL           = aws_ecr_repository.image_candidates.repository_url
+      CANDIDATE_WORKER_TAG          = local.candidate_worker_tag
     }
   }
 }

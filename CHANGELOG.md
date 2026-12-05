@@ -4,6 +4,17 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- **Candidate test path** (`modules/stack/candidate.tf`, docs/DEV_WORKER.md "Candidate test"): `dev-ops test dev-worker <tag>` asks the owner to try a candidate image (`dev-ops build dev-worker <branch>`) on the worker and the fast lane before the merge. On ✅ dev-bot points the new candidate task definition (`<prefix>-dev-worker-candidate`) and the new candidate fast lane function (`<prefix>-fast-lane-candidate`, with its own queue) at the approved digests and turns candidate mode on (`state/candidate.json`): worker starts use the candidate, the fast lane's messages go to the candidate function, the pinned status shows 🧪. It ends on `/down` or an hour without a worker. Before every candidate start dev-bot checks that the candidate tag still points at the approved digest.
+
+### Changed
+
+- **Gate change** (every consumer applies it locally): dev-bot may run the candidate task definition, retag images in the candidates repository, update and invoke the candidate fast lane function, send to its queue and read / write `state/candidate.json`; dev-ops may describe images in the candidates repository; the candidates repository gets a pull policy for the candidate function (a gate address). The fast lane's role also covers the candidate function's log group and queue. The worker's container definition moved into a local (`local.dev_worker_container_definition`) shared with the candidate task definition: no change to the worker's task definition.
+- `modules/stack/candidate.tf` counts as a gate file in template update PRs.
+
 ## [0.1.5] - 2026-12-05
 
 ### Changed
@@ -70,7 +81,8 @@ All notable changes to this template are documented in this file. The format is 
 - Template updates (`docs/TEMPLATE_UPDATES.md`): publishing a release of the template notifies the subscribed projects. The reusable workflow `template-update.yml` and `scripts/template-update/` open one PR in a project that moves its template pins to the newest published release (drafts, pre-releases and bare tags are ignored; gate changes are flagged); module inputs `template_update_enabled` (default false), `template_update_schedule` (default hourly), `template_update_workflow`; `template_repository` / `template_source_file` make the gate build the worker image and run telegram-setup from the template at the pinned version.
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
-[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.2...v0.1.3

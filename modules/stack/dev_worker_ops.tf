@@ -210,6 +210,8 @@ locals {
     "aws_lambda_permission.dev_bot_function_invoke_via_url",
     "aws_lambda_permission.dev_bot_events",
     "aws_lambda_permission.dev_bot_idle_watch",
+    # Candidate test path (candidate.tf): what Lambda may pull from the candidates repository
+    "aws_ecr_repository_policy.image_candidates_lambda",
   ]
 
   codebuild_trust = jsonencode({
@@ -701,6 +703,12 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
         Resource = data.aws_secretsmanager_secret.oncall.arn
+      },
+      {
+        # Test requests (candidate.tf): the candidate's digests, shown to the owner and recorded with the request
+        Effect   = "Allow"
+        Action   = "ecr:DescribeImages"
+        Resource = aws_ecr_repository.image_candidates.arn
       }
     ]
   })
@@ -731,6 +739,7 @@ resource "aws_lambda_function" "dev_ops" {
       ONCALL_SECRET_ARN   = data.aws_secretsmanager_secret.oncall.arn
       GITHUB_REPO         = "${var.github_owner}/${var.github_repo}"
       CANDIDATES_REPO_URL = aws_ecr_repository.image_candidates.repository_url
+      CANDIDATES_REPO     = aws_ecr_repository.image_candidates.name
       # The project's own ⚠️ paths of a merge request, next to the template's defaults (dev_ops.py)
       MERGE_SENSITIVE_PATHS = join(",", var.merge_sensitive_paths)
     }

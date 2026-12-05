@@ -1,0 +1,293 @@
+"""Candidate mode (modules/stack/candidate.tf, docs/DEV_WORKER.md "Candidate test"): dev-ops' test request and dev-bot's
+✅, routing, starts and expiry, with stubbed AWS and Telegram clients.
+
+Run: python3 -m unittest discover -s modules/stack/lambda/tests
+"""
+
+import importlib
+import io
+import json
+import os
+import sys
+import time
+import types
+import unittest
+from datetime import datetime, timezone
+from unittest import mock
+
+LAMBDA_DIR = os.path.join(os.path.dirname(__file__), "..")
+TAG = "dev-worker-refactor-v1-20261205202735"
+DIGEST = "sha256:" + "a" * 64
+LAMBDA_DIGEST = "sha256:" + "b" * 64
+REPO_URL = "123.dkr.ecr.eu-central-1.amazonaws.com/p-prod-image-candidates"
+BOT_ENV = {
+    "CLUSTER_ARN": "cluster",
+    "TASK_DEFINITION_ARN": "worker-td",
+    "SUBNET_IDS": "subnet",
+    "SECURITY_GROUP_IDS": "sg",
+    "QUEUE_URL": "worker-queue",
+    "STATE_BUCKET": "bucket",
+    "ONCALL_SECRET_ARN": "oncall",
+    "DEV_SECRET_ARN": "dev",
+    "FAST_LANE_FUNCTION": "fast-lane",
+    "FAST_LANE_QUEUE_URL": "fast-lane-queue",
+    "OPS_BUCKET": "ops",
+    "CANDIDATE_TASK_DEFINITION_ARN": "candidate-td",
+    "CANDIDATE_FAST_LANE_FUNCTION": "fast-lane-candidate",
+    "CANDIDATE_FAST_LANE_QUEUE_URL": "fast-lane-candidate-queue",
+    "CANDIDATES_REPO": "p-prod-image-candidates",
+    "CANDIDATES_REPO_URL": REPO_URL,
+    "CANDIDATE_WORKER_TAG": "dev-worker-candidate",
+}
+
+
+def load(module_name, env):
+    """Import a Lambda module with stub boto3 clients (one MagicMock per service name)."""
+    clients = {}
+
+    def client(name, **_kwargs):
+        clients.setdefault(name, mock.MagicMock(name=name))
+        return clients[name]
+
+    stubs = {"boto3": types.SimpleNamespace(client=client)}
+    if "botocore.exceptions" not in sys.modules:
+
+        class ClientError(Exception):
+            pass
+
+        stubs["botocore"] = types.ModuleType("botocore")
+        stubs["botocore.exceptions"] = types.SimpleNamespace(ClientError=ClientError)
+    with mock.patch.dict(sys.modules, stubs), mock.patch.dict(os.environ, env, clear=False):
+        sys.path.insert(0, LAMBDA_DIR)
+        try:
+            sys.modules.pop(module_name, None)
+            module = importlib.import_module(module_name)
+        finally:
+            sys.path.remove(LAMBDA_DIR)
+    return module, clients
+
+
+class StateBucket:
+    """The state bucket's candidate record, in memory."""
+
+    def __init__(self, s3):
+        self.objects = {}
+        s3.get_object.side_effect = self.get
+        s3.put_object.side_effect = self.put
+        s3.delete_object.side_effect = self.delete
+
+    def get(self, Bucket, Key, **_):
+        if Key not in self.objects:
+            raise Exception("An error occurred (NoSuchKey) when calling the GetObject operation")
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+    def put(self, Bucket, Key, Body, **_):
+        self.objects[Key] = Body if isinstance(Body, bytes) else Body.encode()
+        return {}
+
+    def delete(self, Bucket, Key, **_):
+        self.objects.pop(Key, None)
+        return {}
+
+    def candidate(self):
+        raw = self.objects.get("state/candidate.json")
+        return json.loads(raw) if raw else None
+
+
+def candidate_record(until_offset=3600):
+    now = int(time.time())
+    return {"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST, "since": now, "until": now + until_offset}
+
+
+class DevBotCandidate(unittest.TestCase):
+    def setUp(self):
+        self.bot, self.clients = load("dev_bot", BOT_ENV)
+        self.bot.say = mock.MagicMock(name="say")
+        self.bot.bot_api = mock.MagicMock(name="bot_api")
+        self.bot.config = mock.MagicMock(return_value={"chat_id": "1", "webhook_secret": "s"})
+        self.state = StateBucket(self.clients["s3"])
+        self.bot._candidate_cache.clear()
+
+    def turn_on(self, **kwargs):
+        self.state.objects["state/candidate.json"] = json.dumps(candidate_record(**kwargs)).encode()
+        self.bot._candidate_cache.clear()
+
+    def test_without_the_record_everything_is_regular(self):
+        self.assertEqual(self.bot.fast_lane_function(), "fast-lane")
+        self.assertEqual(self.bot.fast_lane_queue(), "fast-lane-queue")
+
+    def test_in_candidate_mode_the_fast_lane_messages_go_to_the_candidate_function(self):
+        self.turn_on()
+        self.bot.to_fast_lane({"text": "hi"}, "1", "m1")
+        sent = self.clients["sqs"].send_message.call_args.kwargs
+        self.assertEqual(sent["QueueUrl"], "fast-lane-candidate-queue")
+        invoked = self.clients["lambda"].invoke.call_args.kwargs
+        self.assertEqual(invoked["FunctionName"], "fast-lane-candidate")
+
+    def test_a_candidate_start_runs_the_candidate_task_definition_with_its_tag(self):
+        self.turn_on()
+        self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": DIGEST}]}
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t"}], "failures": []}
+        self.bot.mark_starting = mock.MagicMock()
+        self.assertTrue(self.bot.start_worker(100))
+        call = self.clients["ecs"].run_task.call_args.kwargs
+        self.assertEqual(call["taskDefinition"], "candidate-td")
+        environment = call["overrides"]["containerOverrides"][0]["environment"]
+        self.assertIn({"name": "CANDIDATE_TAG", "value": TAG}, environment)
+        self.assertIn({"name": "UP_AT", "value": "100"}, environment)
+
+    def test_a_moved_candidate_tag_is_refused_and_ends_candidate_mode(self):
+        self.turn_on()
+        self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": "sha256:" + "c" * 64}]}
+        self.assertFalse(self.bot.start_worker(100))
+        self.clients["ecs"].run_task.assert_not_called()
+        self.assertIsNone(self.state.candidate())
+        self.assertIn("змінився", self.bot.say.call_args_list[0].args[0])
+
+    def test_a_regular_start_runs_the_worker_task_definition(self):
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t"}], "failures": []}
+        self.bot.mark_starting = mock.MagicMock()
+        self.assertTrue(self.bot.start_worker(100))
+        call = self.clients["ecs"].run_task.call_args.kwargs
+        self.assertEqual(call["taskDefinition"], "worker-td")
+        names = [e["name"] for e in call["overrides"]["containerOverrides"][0]["environment"]]
+        self.assertEqual(names, ["UP_AT"])
+        self.clients["ecr"].describe_images.assert_not_called()
+
+    def test_activation_retags_the_approved_digest_and_moves_the_candidate_fast_lane(self):
+        self.clients["ecr"].batch_get_image.return_value = {
+            "images": [{"imageManifest": "{}", "imageManifestMediaType": "application/vnd.oci.image.index.v1+json"}]
+        }
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        text = self.bot.candidate_activate({"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST})
+        got = self.clients["ecr"].batch_get_image.call_args.kwargs
+        self.assertEqual(got["imageIds"], [{"imageDigest": DIGEST}])
+        put = self.clients["ecr"].put_image.call_args.kwargs
+        self.assertEqual(put["imageTag"], "dev-worker-candidate")
+        self.assertEqual(put["imageManifestMediaType"], "application/vnd.oci.image.index.v1+json")
+        updated = self.clients["lambda"].update_function_code.call_args.kwargs
+        self.assertEqual(updated, {"FunctionName": "fast-lane-candidate", "ImageUri": f"{REPO_URL}@{LAMBDA_DIGEST}"})
+        record = self.state.candidate()
+        self.assertEqual((record["tag"], record["digest"], record["lambda_digest"]), (TAG, DIGEST, LAMBDA_DIGEST))
+        self.assertGreater(record["until"], time.time() + 3500)
+        self.assertIn("/up", text)
+
+    def test_activation_while_a_regular_worker_runs_asks_for_down_and_up(self):
+        self.clients["ecr"].batch_get_image.return_value = {"images": [{"imageManifest": "{}"}]}
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        text = self.bot.candidate_activate({"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST})
+        self.assertIn("/down", text)
+
+    def test_the_owner_ok_under_a_test_request_turns_candidate_mode_on(self):
+        request = {
+            "kind": "test",
+            "id": "11111111-1111-1111-1111-111111111111",
+            "sha": DIGEST,
+            "message_id": 7,
+            "text": "🧪 …",
+            "reply_markup": {},
+            "created_at": int(time.time()),
+            "tag": TAG,
+            "digest": DIGEST,
+            "lambda_digest": LAMBDA_DIGEST,
+        }
+        self.state.objects["gate/11111111-1111-1111-1111-111111111111.json"] = json.dumps(request).encode()
+        self.bot.candidate_activate = mock.MagicMock(return_value="🧪 on")
+        self.bot.refresh_status = mock.MagicMock()
+        query = {"id": "q", "message": {"message_id": 7, "text": "🧪 …", "chat": {"id": 1}}, "from": {"id": 2}}
+        result = self.bot.gate(query, request["id"], "ok")
+        self.assertEqual(result["body"], "candidate")
+        self.bot.candidate_activate.assert_called_once()
+        self.clients["codebuild"].start_build.assert_not_called()
+
+    def test_down_ends_candidate_mode(self):
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        self.bot.down()
+        self.clients["ecs"].stop_task.assert_called_once()
+        self.assertIsNone(self.state.candidate())
+        self.assertEqual(self.bot.fast_lane_function(), "fast-lane")
+
+    def test_the_tick_ends_candidate_mode_an_hour_after_the_last_worker(self):
+        self.turn_on(until_offset=-1)
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.candidate_tick()
+        self.assertIsNone(self.state.candidate())
+        self.assertIn("година без воркера", self.bot.say.call_args.args[0])
+
+    def test_the_tick_keeps_candidate_mode_while_a_worker_runs_or_before_the_hour(self):
+        self.turn_on(until_offset=-1)
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        self.bot.candidate_tick()
+        self.assertIsNotNone(self.state.candidate())
+        self.turn_on(until_offset=600)
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.candidate_tick()
+        self.assertIsNotNone(self.state.candidate())
+
+    def test_a_stopped_worker_starts_the_hour_again(self):
+        self.turn_on(until_offset=5)
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.mark_stopped = mock.MagicMock()
+        self.bot.start_pending = mock.MagicMock()
+        self.bot.task_stopped({"detail": {"lastStatus": "STOPPED", "containers": [{"name": "dev-worker", "exitCode": 0}]}})
+        self.assertGreater(self.state.candidate()["until"], time.time() + 3500)
+
+
+class DevOpsTest(unittest.TestCase):
+    def setUp(self):
+        env = {
+            "TF_PLAN_PROJECT": "plan",
+            "IMAGE_BUILD_PROJECT": "build",
+            "OPS_BUCKET": "ops",
+            "ONCALL_SECRET_ARN": "oncall",
+            "GITHUB_REPO": "example-owner/example-project",
+            "CANDIDATES_REPO_URL": REPO_URL,
+            "CANDIDATES_REPO": "p-prod-image-candidates",
+        }
+        self.ops, self.clients = load("dev_ops", env)
+        self.ops.ask_owner = mock.MagicMock(return_value="request-id")
+
+    def images(self, found):
+        def describe(repositoryName, imageIds):
+            tag = imageIds[0]["imageTag"]
+            if tag not in found:
+                raise Exception("An error occurred (ImageNotFoundException) when calling the DescribeImages operation")
+            return {"imageDetails": [found[tag]]}
+
+        self.clients["ecr"].describe_images.side_effect = describe
+
+    def test_a_test_request_records_both_digests(self):
+        pushed = datetime(2026, 12, 5, 20, 27, tzinfo=timezone.utc)
+        self.images(
+            {
+                TAG: {"imageDigest": DIGEST, "imagePushedAt": pushed},
+                f"{TAG}-lambda": {"imageDigest": LAMBDA_DIGEST, "imagePushedAt": pushed},
+            }
+        )
+        result = self.ops.handler({"action": "test", "image": "dev-worker", "tag": TAG}, None)
+        self.assertEqual(result, {"request_id": "request-id", "tag": TAG, "digest": DIGEST})
+        kind, sha, text, button, extra = self.ops.ask_owner.call_args.args
+        self.assertEqual((kind, sha, button), ("test", DIGEST, "✅ Тестувати"))
+        self.assertEqual(extra, {"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST})
+        self.assertIn(TAG, text)
+        self.assertIn("2026-12-05 20:27 UTC", text)
+
+    def test_a_missing_lambda_variant_is_refused(self):
+        self.images({TAG: {"imageDigest": DIGEST}})
+        result = self.ops.handler({"action": "test", "image": "dev-worker", "tag": TAG}, None)
+        self.assertIn(f"no image {TAG}-lambda", result["error"])
+        self.ops.ask_owner.assert_not_called()
+
+    def test_tags_that_are_not_candidates_are_refused(self):
+        for tag in ("latest", "dev-worker-candidate", f"{TAG}-lambda", "dev-worker-../x", ""):
+            with self.subTest(tag=tag):
+                result = self.ops.handler({"action": "test", "image": "dev-worker", "tag": tag}, None)
+                self.assertIn("error", result)
+        result = self.ops.handler({"action": "test", "image": "runner", "tag": TAG}, None)
+        self.assertIn("dev-worker", result["error"])
+        self.clients["ecr"].describe_images.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

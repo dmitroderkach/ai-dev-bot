@@ -24,6 +24,9 @@ Usage:
                                         merges with the gate App only that commit and reports to the chat
   dev-ops release                       ask the owner to release the package.json version of the current main commit
                                         (✅ in Telegram); github-gate creates the tag, release.yml publishes
+  dev-ops test dev-worker <tag>         ask the owner to try a candidate image (a tag printed by dev-ops build
+                                        dev-worker) on the worker and the fast lane (✅ in Telegram); then /up runs
+                                        it, 🧪 in the status; off on /down or an hour without a worker
   dev-ops status <build id>             status of a build and the end of its log
   dev-ops runs                          latest builds of the dev-ops CodeBuild projects
 EOF
@@ -140,6 +143,17 @@ case "${1:-}" in
     response="$(invoke '{"action":"release"}')"
     echo "Asked the owner in Telegram: release v$(jq -r .version <<<"$response") from main@$(jq -r '.sha[0:7]' <<<"$response")." \
       "On ✅ github-gate creates the tag; release.yml publishes the release."
+    ;;
+  test)
+    [ "${2:-}" = "dev-worker" ] && [ -n "${3:-}" ] || {
+      usage >&2
+      exit 2
+    }
+    # The full candidate tag, or the image URI dev-ops build printed
+    tag="${3##*:}"
+    response="$(invoke "$(jq -cn --arg tag "$tag" '{action: "test", image: "dev-worker", tag: $tag}')")"
+    echo "Asked the owner in Telegram: test the candidate $tag ($(jq -r '.digest[0:19]' <<<"$response")…) on the" \
+      "worker and the fast lane. On ✅ dev-bot turns candidate mode on: /up runs it; /down ends it."
     ;;
   status)
     [ -n "${2:-}" ] || {

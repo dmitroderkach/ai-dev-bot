@@ -436,6 +436,8 @@ async function statusBody() {
     ctxThreshold: window?.threshold ?? null,
     lastAnswerAt,
     ...(lastHandoverAt ? { handoverAt: lastHandoverAt } : {}),
+    // The candidate function of candidate mode (modules/stack/candidate.tf): the pinned status shows 🧪
+    ...(process.env.CANDIDATE_LANE ? { candidate: true } : {}),
   };
   const shared = {
     windows: Object.keys(planWindows).length ? planWindows : undefined,

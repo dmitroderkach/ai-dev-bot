@@ -17,6 +17,11 @@ The gate of the dev worker's infrastructure changes (terraform/dev_worker_ops.tf
 pressed message must be the one recorded in the ops bucket, unedited and with the same buttons, and not older than an
 hour; the decision is written once, then ✅ starts tf-apply / image-publish in CodeBuild.
 
+Candidate mode (candidate.tf, docs/DEV_WORKER.md "Candidate test"): ✅ under a dev-ops test request points the candidate
+task definition and the candidate fast lane at the approved image (by digest) and writes state/candidate.json; while it
+is on, worker starts use the candidate task definition and the fast lane's messages go to the candidate function. Off
+on /down or an hour without a candidate worker.
+
 Statuses go to the chat through the Bot API. Always answers Telegram with 200, so it never retries an update.
 """
 
@@ -39,6 +44,7 @@ s3 = boto3.client("s3")
 secrets = boto3.client("secretsmanager")
 codebuild = boto3.client("codebuild")
 lambda_client = boto3.client("lambda")
+ecr = boto3.client("ecr")
 # Every PutObject through this client writes only when the key does not exist yet (If-None-Match: *, set on the
 # request itself, so it does not depend on the runtime's boto3 version)
 s3_once = boto3.client("s3")
@@ -127,6 +133,16 @@ GITHUB_GATE_PROJECT = os.environ.get("GITHUB_GATE_PROJECT", "")
 # wake it; it hands long tasks over with the action hand_over. Empty: everything goes to the worker as before.
 FAST_LANE_FUNCTION = os.environ.get("FAST_LANE_FUNCTION", "")
 FAST_LANE_QUEUE_URL = os.environ.get("FAST_LANE_QUEUE_URL", "")
+# Candidate mode (candidate.tf): empty in a stack without it
+CANDIDATE_TASK_DEFINITION_ARN = os.environ.get("CANDIDATE_TASK_DEFINITION_ARN", "")
+CANDIDATE_FAST_LANE_FUNCTION = os.environ.get("CANDIDATE_FAST_LANE_FUNCTION", "")
+CANDIDATE_FAST_LANE_QUEUE_URL = os.environ.get("CANDIDATE_FAST_LANE_QUEUE_URL", "")
+CANDIDATES_REPO = os.environ.get("CANDIDATES_REPO", "")
+CANDIDATES_REPO_URL = os.environ.get("CANDIDATES_REPO_URL", "")
+CANDIDATE_WORKER_TAG = os.environ.get("CANDIDATE_WORKER_TAG", "dev-worker-candidate")
+CANDIDATE_KEY = "state/candidate.json"
+# Candidate mode ends this long after the last candidate worker stopped (or after ✅, when none started)
+CANDIDATE_IDLE_SECONDS = 3600
 # Buttons the fast lane sent: their callback_data starts with this, the rest are the worker's
 FAST_LANE_CALLBACK_PREFIX = "f|"
 # Service messages of a private chat with the bot: never forwarded, never answered
@@ -243,12 +259,144 @@ def worker_stopping():
     return any(t.get("lastStatus") != "STOPPED" for t in tasks)
 
 
+_candidate_cache = {}
+
+
+def candidate():
+    """The candidate mode record (state/candidate.json) while it is on, else None; read once per invocation."""
+    if not CANDIDATE_TASK_DEFINITION_ARN:
+        return None
+    if "record" not in _candidate_cache:
+        record = None
+        try:
+            record = json.loads(s3.get_object(Bucket=STATE_BUCKET, Key=CANDIDATE_KEY)["Body"].read())
+        except Exception as error:
+            if not any(code in repr(error) for code in ("NoSuchKey", "AccessDenied", "Not Found")):
+                print(f"candidate record: {error!r}")
+        _candidate_cache["record"] = record if isinstance(record, dict) and record.get("digest") else None
+    return _candidate_cache["record"]
+
+
+def write_candidate(record):
+    s3.put_object(Bucket=STATE_BUCKET, Key=CANDIDATE_KEY, Body=json.dumps(record).encode())
+    _candidate_cache["record"] = record
+
+
+def candidate_off(note):
+    """Back to :latest: the record goes, the fast lane's messages go to the regular function again."""
+    s3.delete_object(Bucket=STATE_BUCKET, Key=CANDIDATE_KEY)
+    _candidate_cache["record"] = None
+    say(note)
+    refresh_status()
+
+
+def fast_lane_function():
+    record = candidate()
+    return CANDIDATE_FAST_LANE_FUNCTION if record and CANDIDATE_FAST_LANE_FUNCTION else FAST_LANE_FUNCTION
+
+
+def fast_lane_queue():
+    record = candidate()
+    return CANDIDATE_FAST_LANE_QUEUE_URL if record and CANDIDATE_FAST_LANE_QUEUE_URL else FAST_LANE_QUEUE_URL
+
+
+def candidate_image_digest():
+    """The digest the candidate task definition's tag points at now (None when the tag is missing)."""
+    try:
+        details = ecr.describe_images(repositoryName=CANDIDATES_REPO, imageIds=[{"imageTag": CANDIDATE_WORKER_TAG}])
+        images = details.get("imageDetails") or []
+        return images[0].get("imageDigest") if images else None
+    except Exception as error:
+        if "ImageNotFound" not in repr(error):
+            raise
+        return None
+
+
+def candidate_activate(record):
+    """✅ under a test request: the approved worker image gets the tag the candidate task definition runs, the candidate
+    fast lane runs the approved Lambda image (both by the digests recorded with the request), candidate mode on.
+    Returns the text for the owner."""
+    image = ecr.batch_get_image(
+        repositoryName=CANDIDATES_REPO,
+        imageIds=[{"imageDigest": record["digest"]}],
+        acceptedMediaTypes=[
+            "application/vnd.oci.image.index.v1+json",
+            "application/vnd.docker.distribution.manifest.list.v2+json",
+            "application/vnd.oci.image.manifest.v1+json",
+            "application/vnd.docker.distribution.manifest.v2+json",
+        ],
+    )["images"]
+    if not image:
+        raise ValueError(f"image {record['digest'][:19]} is gone from {CANDIDATES_REPO}")
+    manifest = image[0]
+    try:
+        ecr.put_image(
+            repositoryName=CANDIDATES_REPO,
+            imageManifest=manifest["imageManifest"],
+            imageManifestMediaType=manifest.get("imageManifestMediaType", "application/vnd.oci.image.index.v1+json"),
+            imageTag=CANDIDATE_WORKER_TAG,
+        )
+    except Exception as error:
+        # The tag already points at this image (a second test of the same candidate)
+        if "ImageAlreadyExists" not in repr(error):
+            raise
+    lambda_client.update_function_code(
+        FunctionName=CANDIDATE_FAST_LANE_FUNCTION, ImageUri=f"{CANDIDATES_REPO_URL}@{record['lambda_digest']}"
+    )
+    now = int(time.time())
+    write_candidate(
+        {
+            "tag": record["tag"],
+            "digest": record["digest"],
+            "lambda_digest": record["lambda_digest"],
+            "since": now,
+            "until": now + CANDIDATE_IDLE_SECONDS,
+        }
+    )
+    running = any(t["lastStatus"] in ("RUNNING", "PROVISIONING", "PENDING") for t in worker_tasks())
+    return (
+        f"🧪 Тестовий режим: кандидат {record['tag']}. Швидка лінія вже на ньому"
+        + (
+            "; робочий воркер зараз працює з :latest: /down, потім /up підніме кандидата."
+            if running
+            else "; /up підніме робочий воркер із нього."
+        )
+        + " Вимкнеться на /down або через годину без воркера."
+    )
+
+
+def candidate_tick():
+    """Minute tick: candidate mode ends an hour after the last candidate worker stopped (none running)."""
+    record = candidate()
+    if record and time.time() > record.get("until", 0) and not worker_tasks():
+        candidate_off(f"🧪 Тестовий режим вимкнено (година без воркера): знову :latest, кандидат {record.get('tag')}")
+
+
 def start_worker(up_at):
-    """Run the worker task; messages sent before `up_at` (unix seconds) are skipped by it. True on success."""
+    """Run the worker task (the candidate one in candidate mode); messages sent before `up_at` (unix seconds) are skipped
+    by it. True on success."""
+    record = candidate()
+    task_definition, environment = TASK_DEFINITION_ARN, [{"name": "UP_AT", "value": str(up_at)}]
+    if record:
+        # Only the image the owner approved: the tag may have been moved since (image-build runs branch code)
+        try:
+            current = candidate_image_digest()
+        except Exception as error:
+            say(f"🔴 Не вдалося перевірити образ кандидата: {error}")
+            return False
+        if current != record["digest"]:
+            candidate_off(
+                f"🔴 Образ кандидата змінився після ✅ ({(current or 'немає')[:19]} замість {record['digest'][:19]}): "
+                "тестовий режим вимкнено, воркер не піднімаю. Попроси новий запит dev-ops test."
+            )
+            return False
+        task_definition = CANDIDATE_TASK_DEFINITION_ARN
+        environment.append({"name": "CANDIDATE_TAG", "value": record.get("tag", "")})
+        write_candidate({**record, "until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
     try:
         response = ecs.run_task(
             cluster=CLUSTER_ARN,
-            taskDefinition=TASK_DEFINITION_ARN,
+            taskDefinition=task_definition,
             launchType="FARGATE",
             count=1,
             startedBy=STARTED_BY,
@@ -265,8 +413,9 @@ def start_worker(up_at):
                 "containerOverrides": [
                     {
                         "name": CONTAINER_NAME,
-                        # Messages sent before this start (left in the queue) are skipped by the worker
-                        "environment": [{"name": "UP_AT", "value": str(up_at)}],
+                        # Messages sent before this start (left in the queue) are skipped by the worker; CANDIDATE_TAG:
+                        # the pinned status shows 🧪
+                        "environment": environment,
                     }
                 ]
             },
@@ -277,6 +426,8 @@ def start_worker(up_at):
             say(f"🔴 Не вдалося підняти робочий воркер: {reason or 'ECS не створив таск'}")
             return False
         mark_starting()
+        if record:
+            say(f"🧪 Робочий воркер піднімається з кандидата {record.get('tag')}")
         return True
     except Exception as error:
         say(f"🔴 Не вдалося підняти робочий воркер: {error}")
@@ -326,7 +477,7 @@ def refresh_status():
         return
     try:
         lambda_client.invoke(
-            FunctionName=FAST_LANE_FUNCTION,
+            FunctionName=fast_lane_function(),
             InvocationType="Event",
             Payload=json.dumps({"action": "refresh_status"}).encode(),
         )
@@ -392,11 +543,14 @@ def down():
     tasks = worker_tasks()
     if not tasks:
         say("😴 Робочий воркер і так не запущений")
-        return
-    say("😴 Зупиняю робочий воркер, зберігаю контекст…")
-    for task in tasks:
-        # SIGTERM: the worker saves the session to S3, reports and exits (stopTimeout 120 s)
-        ecs.stop_task(cluster=CLUSTER_ARN, task=task["arn"], reason="/down from Telegram")
+    else:
+        say("😴 Зупиняю робочий воркер, зберігаю контекст…")
+        for task in tasks:
+            # SIGTERM: the worker saves the session to S3, reports and exits (stopTimeout 120 s)
+            ecs.stop_task(cluster=CLUSTER_ARN, task=task["arn"], reason="/down from Telegram")
+    record = candidate()
+    if record:
+        candidate_off(f"🧪 Тестовий режим вимкнено: наступний /up знову з :latest (кандидат {record.get('tag')})")
 
 
 def attachments_of(message):
@@ -457,12 +611,14 @@ def to_fast_lane(body, group, dedup):
     """Put a message (or a button press) into the fast lane's queue and wake it (one instance at a time: its own
     loop reads the queue, so a message sent while it answers joins the running answer)."""
     sqs.send_message(
-        QueueUrl=FAST_LANE_QUEUE_URL,
+        QueueUrl=fast_lane_queue(),
         MessageBody=json.dumps(body),
         MessageGroupId=group,
         MessageDeduplicationId=dedup,
     )
-    lambda_client.invoke(FunctionName=FAST_LANE_FUNCTION, InvocationType="Event", Payload=json.dumps({"wake": True}).encode())
+    lambda_client.invoke(
+        FunctionName=fast_lane_function(), InvocationType="Event", Payload=json.dumps({"wake": True}).encode()
+    )
 
 
 def message_body(message, text, attachments):
@@ -659,6 +815,19 @@ def gate(query, request_id, decision):
         answer("Відхилено")
         reply("🚫 Відхилено")
         return {"statusCode": 200, "body": "rejected"}
+    if record["kind"] == "test":
+        # Candidate mode: no build, dev-bot switches the candidate resources itself (candidate.tf)
+        try:
+            text = candidate_activate(record)
+        except Exception as error:
+            print(f"gate {request_id}: candidate failed: {error!r}")
+            answer("Не вдалося")
+            reply(f"🔴 Тестовий режим не ввімкнено: {error}")
+            return {"statusCode": 200, "body": "candidate failed"}
+        answer("Тестовий режим")
+        reply(text)
+        refresh_status()
+        return {"statusCode": 200, "body": "candidate"}
     try:
         build_id = start_gated_build(record)
     except Exception as error:
@@ -792,6 +961,10 @@ def task_stopped(event):
         # The worker said why it stops and that the context is saved; only now is the task really stopped. A new worker
         # may already be starting (a message while this one was stopping): then this is the previous one
         say("😴 Попередній робочий воркер зупинено" if worker_tasks() else "😴 Робочий воркер зупинено")
+    # Candidate mode lasts an hour after its last worker stopped
+    record = candidate()
+    if record:
+        write_candidate({**record, "until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
     # No worker runs any more: a record that still says running or starting (the worker did not write `stopped`
     # itself) says stopped, and the pinned status shows it
     if not worker_tasks():
@@ -1010,7 +1183,7 @@ def due_series(key, stored, task, now, zone):
                 Bucket=STATE_BUCKET, Key=key, Body=json.dumps(marked, ensure_ascii=False).encode(), IfMatch=etag
             )
             lambda_client.invoke(
-                FunctionName=FAST_LANE_FUNCTION,
+                FunctionName=fast_lane_function(),
                 InvocationType="Event",
                 Payload=json.dumps({"action": "confirm_series", "id": task.get("id")}).encode(),
             )
@@ -1025,7 +1198,7 @@ def due_series(key, stored, task, now, zone):
         )
         etag = written.get("ETag", etag)
         lambda_client.invoke(
-            FunctionName=FAST_LANE_FUNCTION,
+            FunctionName=fast_lane_function(),
             InvocationType="Event",
             Payload=json.dumps({"action": "confirm_series", "id": task.get("id")}).encode(),
         )
@@ -1217,6 +1390,8 @@ def hand_over_control(request):
 
 
 def handler(event, _context):
+    # The candidate record is read at most once per invocation
+    _candidate_cache.clear()
     # Direct invocation by the fast lane (anyone can invoke this function directly: hand_over trusts only the S3 object
     # the event names); a webhook event never has a top-level "action"
     if event.get("action") == "hand_over" and "requestContext" not in event:
@@ -1229,6 +1404,10 @@ def handler(event, _context):
         except Exception as error:
             print(f"scheduled tasks failed: {error}")
             fired = 0
+        try:
+            candidate_tick()
+        except Exception as error:
+            print(f"candidate tick failed: {error!r}")
         return {"scheduled": fired, **idle_watch()}
     try:
         return telegram_update(event)

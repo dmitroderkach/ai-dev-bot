@@ -1508,9 +1508,12 @@ async function statusBody({ sleeping }) {
           workerModel: MODEL,
         }).worker
       : null;
+  // Candidate mode (dev-bot passes the candidate's tag at the start): the pinned status shows 🧪
+  const candidate = process.env.CANDIDATE_TAG ? { candidate: process.env.CANDIDATE_TAG } : {};
   const figures = stored
-    ? { state: 'starting', since: startingSince, ...stored, ctx: null }
+    ? { state: 'starting', since: startingSince, ...stored, ctx: null, ...candidate }
     : {
+        ...candidate,
         state: sleeping ? 'stopped' : turn ? 'busy' : 'running',
         ...(sleeping ? { since: sleepingSince } : {}),
         task: turn && !sleeping ? taskLabel(turnPurpose) : null,
