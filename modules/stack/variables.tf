@@ -368,3 +368,9 @@ variable "error_metric_filter_enabled" {
   type        = bool
   default     = true
 }
+
+variable "alarms_enabled" {
+  description = "CloudWatch alarms on the dev worker's failures (DevWorker/Errors of the worker and the fast lane) and on crashes of dev-bot, dev-ops and the fast lane, delivered through an SNS topic to dev-bot, which says one plain-words line in the owner's chat (alarms.tf). The permission for the topic to invoke dev-bot is part of the gate: applied by the owner locally."
+  type        = bool
+  default     = true
+}

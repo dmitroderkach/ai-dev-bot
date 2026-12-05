@@ -4,8 +4,8 @@
 # same metric (namespace DevWorker, dimensions Project / Process / Service). Not part of the gate: a gated apply may
 # change it (project_apply allows logs:* on the project's log groups).
 #
-# Alarms on the metric are not here yet: they need cloudwatch:PutMetricAlarm and an SNS topic in project_apply, a gate
-# change the owner applies locally (a later PR).
+# The alarm on the metric is in alarms.tf (it filters on Project = NAME_PREFIX and Process = PROCESS_NAME, set on the
+# worker's container in dev_worker.tf).
 
 resource "aws_cloudwatch_log_metric_filter" "dev_worker_errors" {
   count          = var.error_metric_filter_enabled ? 1 : 0

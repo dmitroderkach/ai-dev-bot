@@ -34,6 +34,8 @@ import uuid
 
 import boto3
 
+from gate_common import StateStore, TelegramApi
+
 codebuild = boto3.client("codebuild")
 ecr = boto3.client("ecr")
 s3 = boto3.client("s3")
@@ -58,21 +60,18 @@ IMAGES = {
 # A branch name or a commit (no option-like or path-escaping refs)
 REF = re.compile(r"^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$")
 
+# Gate records (what dev-bot compares a pressed message with); only this Lambda and tf-plan write them
+ops_store = StateStore(s3, OPS_BUCKET)
 _telegram = None
 
 
-def telegram(method, payload):
+def telegram():
+    """The Bot API client for the owner's chat (the on-call secret's bot; one per Lambda instance)."""
     global _telegram
     if _telegram is None:
         oncall = json.loads(secrets.get_secret_value(SecretId=ONCALL_SECRET_ARN)["SecretString"])
-        _telegram = {"token": oncall["telegram_bot_token"], "chat_id": str(oncall["telegram_chat_id"])}
-    request = urllib.request.Request(
-        f"https://api.telegram.org/bot{_telegram['token']}/{method}",
-        data=json.dumps({"chat_id": _telegram["chat_id"], **payload}).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return json.loads(response.read())["result"]
+        _telegram = TelegramApi(oncall["telegram_bot_token"], oncall["telegram_chat_id"])
+    return _telegram
 
 
 def main_commit():
@@ -247,22 +246,21 @@ def ask_owner(kind, sha, text, button, extra):
             ]
         ]
     }
-    message = telegram("sendMessage", {"text": text, "reply_markup": markup, "disable_web_page_preview": True})
-    s3.put_object(
-        Bucket=OPS_BUCKET,
-        Key=f"gate/{request_id}.json",
-        Body=json.dumps(
-            {
-                "kind": kind,
-                "id": request_id,
-                "sha": sha,
-                "message_id": message["message_id"],
-                "text": message.get("text", ""),
-                "reply_markup": message.get("reply_markup") or {},
-                "created_at": int(time.time()),
-                **extra,
-            }
-        ).encode(),
+    api = telegram()
+    # Raises after the last attempt: without the message there is no request (the worker gets the error)
+    message = api.call("sendMessage", TelegramApi.plain(api.chat_id, text, reply_markup=markup))
+    ops_store.put(
+        f"gate/{request_id}.json",
+        {
+            "kind": kind,
+            "id": request_id,
+            "sha": sha,
+            "message_id": message["message_id"],
+            "text": message.get("text", ""),
+            "reply_markup": message.get("reply_markup") or {},
+            "created_at": int(time.time()),
+            **extra,
+        },
     )
     return request_id
 

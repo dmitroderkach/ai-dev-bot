@@ -8,11 +8,21 @@ data "aws_secretsmanager_secret" "github_app_private_key" {
   name = local.automation_app_key_secret_name
 }
 
+# The handler and the gate Lambdas' shared module (lambda/gate_common.py)
 data "archive_file" "oncall_schedule" {
   type             = "zip"
-  source_file      = "${path.module}/lambda/oncall_schedule.py"
   output_path      = "${path.module}/lambda/oncall_schedule.zip"
   output_file_mode = "0666"
+
+  source {
+    content  = file("${path.module}/lambda/oncall_schedule.py")
+    filename = "oncall_schedule.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_common.py")
+    filename = "gate_common.py"
+  }
 }
 
 resource "aws_lambda_function" "oncall_schedule" {

@@ -262,6 +262,9 @@ locals {
       { name = "TTS_MONTHLY_BUDGET_USD", value = tostring(var.dev_worker_tts_monthly_budget_usd) },
       { name = "GIT_USER_NAME", value = var.dev_worker_git_user_name },
       { name = "GIT_USER_EMAIL", value = var.dev_worker_git_user_email },
+      # Dimensions of the DevWorker/Errors metric (scripts/dev-worker/src/core/Metrics.ts; alarms.tf filters on them)
+      { name = "NAME_PREFIX", value = local.name_prefix },
+      { name = "PROCESS_NAME", value = local.worker_process_name },
       ],
       length(var.trusted_github_logins) > 0 ? [{ name = "TRUSTED_GITHUB_LOGINS", value = join(",", var.trusted_github_logins) }] : [],
       var.dev_worker_extra_environment, [
@@ -469,6 +472,12 @@ resource "aws_iam_role_policy" "dev_bot" {
         Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*.decision.json"
       },
       {
+        # Alarms (alarms.tf): a notification is said in the chat only when the alarm itself is in that state
+        Effect   = "Allow"
+        Action   = "cloudwatch:DescribeAlarms"
+        Resource = "arn:aws:cloudwatch:${var.aws_region}:${data.aws_caller_identity.current.account_id}:alarm:${local.alarm_name_prefix}*"
+      },
+      {
         # Only on the owner's ✅
         Effect   = "Allow"
         Action   = "codebuild:StartBuild"
@@ -478,12 +487,22 @@ resource "aws_iam_role_policy" "dev_bot" {
   })
 }
 
+# The handler and the gate Lambdas' shared module (lambda/gate_common.py: the Bot API, the S3 records, owner_reason)
 data "archive_file" "dev_bot" {
   type        = "zip"
-  source_file = "${path.module}/lambda/dev_bot.py"
   output_path = "${path.module}/lambda/dev_bot.zip"
   # Same zip (and hash) on every machine: a plan in CodeBuild matches one made locally
   output_file_mode = "0666"
+
+  source {
+    content  = file("${path.module}/lambda/dev_bot.py")
+    filename = "dev_bot.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_common.py")
+    filename = "gate_common.py"
+  }
 }
 
 resource "aws_lambda_function" "dev_bot" {
@@ -526,6 +545,9 @@ resource "aws_lambda_function" "dev_bot" {
       CANDIDATE_IMAGE_TAG           = local.candidate_image_tag
       CANDIDATE_RECORD_KEY          = local.candidate_record_key
       IMAGE_CANDIDATE_PROJECT       = aws_codebuild_project.image_candidate.name
+      # Alarms (alarms.tf): the topic that delivers them and this project's alarm names (a name, not the resource)
+      ALARM_TOPIC_ARN   = var.alarms_enabled ? local.alarm_topic_arn : ""
+      ALARM_NAME_PREFIX = local.alarm_name_prefix
     }
   }
 }

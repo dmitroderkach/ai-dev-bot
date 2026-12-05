@@ -23,7 +23,11 @@ record into the ops bucket (gate/candidate.json); while it is on, worker starts 
 protected tag checked against the record first) and the fast lane's messages go to the candidate function. Off on /down
 or an hour without a worker.
 
-Statuses go to the chat through the Bot API. Always answers Telegram with 200, so it never retries an update.
+- SNS (alarms.tf): a CloudWatch alarm of the project changed its state; one plain-words line goes to the chat, checked
+  against the alarm itself (anyone can invoke this function directly, so the event's own text is never shown).
+
+Statuses go to the chat through the Bot API (gate_common.TelegramApi). Always answers Telegram with 200, so it never
+retries an update.
 """
 
 import hashlib
@@ -32,12 +36,12 @@ import json
 import os
 import re
 import time
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import boto3
-from botocore.exceptions import ClientError
+
+from gate_common import StateConflict, StateStore, TelegramApi, owner_reason
 
 ecs = boto3.client("ecs")
 sqs = boto3.client("sqs")
@@ -46,6 +50,7 @@ secrets = boto3.client("secretsmanager")
 codebuild = boto3.client("codebuild")
 lambda_client = boto3.client("lambda")
 ecr = boto3.client("ecr")
+cloudwatch = boto3.client("cloudwatch")
 # Every PutObject through this client writes only when the key does not exist yet (If-None-Match: *, set on the
 # request itself, so it does not depend on the runtime's boto3 version)
 s3_once = boto3.client("s3")
@@ -62,13 +67,13 @@ QUEUE_URL = os.environ["QUEUE_URL"]
 STATE_BUCKET = os.environ["STATE_BUCKET"]
 ONCALL_SECRET_ARN = os.environ["ONCALL_SECRET_ARN"]
 DEV_SECRET_ARN = os.environ["DEV_SECRET_ARN"]
-# Exit code of a failure the worker has already reported (scripts/dev-worker/worker.mjs)
+# Exit code of a failure the worker has already reported (scripts/dev-worker/src/constants/worker.ts REPORTED_EXIT_CODE)
 REPORTED_EXIT_CODES = {0, 10}
 # Text of a replied-to message passed to the worker (an on-call report is up to ~4000 chars per Telegram message)
 REPLY_MAX_CHARS = 8000
 STARTED_BY = "telegram"
 META_KEY = "state/meta.json"
-# Written by the worker: {lastAnswerAt, turnActive, stopping} (scripts/dev-worker/worker.mjs)
+# Written by the worker: {lastAnswerAt, turnActive, stopping} (scripts/dev-worker/src/lanes/worker/WorkerActivity.ts)
 ACTIVITY_KEY = "state/activity.json"
 # Last answer the watchdog warned about, so it warns once per answer
 IDLE_ALERT_KEY = "state/idle-alert.json"
@@ -79,7 +84,8 @@ PENDING_START_KEY = "state/pending-start.json"
 # Hand-overs of the fast lane (hand_over): one object per task, written by the fast lane, read once by dev-bot
 HANDOVER_KEY = re.compile(r"fast-lane/handover/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json")
 HANDOVER_MAX_AGE_SECONDS = 600
-# The worker's progress record (session-state.mjs progressRecord): while it is in a turn, the fast lane answers
+# The worker's progress record (scripts/dev-worker/src/utils/SessionState.ts progressRecord): while it is in a turn,
+# the fast lane answers
 PROGRESS_KEY = "state/progress.json"
 # An older record is no evidence of a running turn: the message goes to the worker
 PROGRESS_FRESH_SECONDS = 15 * 60
@@ -106,14 +112,15 @@ FAST_LANE_COMMANDS = {
     "/context",
     "/compact",
 }
-# A settings change for a running worker (hand_over "control"; scripts/dev-worker/settings.mjs validControl, which the
-# worker applies after its own check): these keys only, short string values; effort may be null (the default)
+# A settings change for a running worker (hand_over "control"; scripts/dev-worker/src/utils/Settings.ts validControl,
+# which the worker applies after its own check): these keys only, short string values; effort may be null (the default)
 CONTROL_KEYS = {"model", "effort", "mode", "timeZone", "voiceMode", "voiceName", "voiceModel", "stopTask"}
 # stopTask: the id of the worker's background task to stop (/background in the fast lane)
 CONTROL_TASK_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CONTROL_VALUE_MAX = 100
-# Tasks the owner scheduled (scripts/dev-worker/scheduled-tasks.mjs): one-off {id, dueAt (UTC ISO), timeZone, text,
-# createdAt}, or a series with `repeat` (scripts/dev-worker/recurrence.mjs; state draft / active / paused)
+# Tasks the owner scheduled (scripts/dev-worker/src/utils/ScheduledTasks.ts): one-off {id, dueAt (UTC ISO), timeZone,
+# text, createdAt}, or a series with `repeat` (scripts/dev-worker/src/utils/Recurrence.ts; state draft / active /
+# paused)
 SCHEDULED_PREFIX = "state/scheduled/"
 # The owner's working time zone (both lanes' /timezone): a series runs at its wall-clock time in the current one
 SETTINGS_KEY = "state/settings.json"
@@ -122,7 +129,7 @@ DEFAULT_TIME_ZONE = "Europe/Warsaw"
 # A series the owner did not confirm (✅ Створити) within a day is dropped
 DRAFT_TTL_SECONDS = 24 * 3600
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
-# Most occurrences looked at for one answer (recurrence.mjs MAX_STEPS)
+# Most occurrences looked at for one answer (Recurrence.ts MAX_STEPS)
 RECURRENCE_MAX_STEPS = 20000
 # Gate (terraform/dev_worker_ops.tf)
 OPS_BUCKET = os.environ.get("OPS_BUCKET", "")
@@ -161,8 +168,23 @@ SERVICE_MESSAGE_KEYS = (
 )
 GATE_DATA = re.compile(r"^gate:([0-9a-f-]{36}):(ok|no)$")
 GATE_TTL_SECONDS = 3600
+# Alarms (alarms.tf): the topic that delivers them and the names of this project's alarms; empty: alarms are off
+ALARM_TOPIC_ARN = os.environ.get("ALARM_TOPIC_ARN", "")
+ALARM_NAME_PREFIX = os.environ.get("ALARM_NAME_PREFIX", "")
+# An alarm whose state changed longer ago than this is no news (a replayed or forged event): nothing is said
+ALARM_MAX_AGE_SECONDS = 3600
+ALARM_DESCRIPTION_MAX = 300
+# The states the owner hears about (alarms.tf sends no INSUFFICIENT_DATA)
+ALARM_STATES = {"ALARM": ("🚨", "спрацював"), "OK": ("✅", "минув")}
+
+# dev-bot may not list the buckets: a missing record reads as AccessDenied there
+state_store = StateStore(s3, STATE_BUCKET, access_denied_is_missing=True)
+ops_store = StateStore(s3, OPS_BUCKET, access_denied_is_missing=True)
+# Gate decisions: written once (s3_once adds If-None-Match: *), a second write is a StateConflict
+gate_decisions = StateStore(s3_once, OPS_BUCKET)
 
 _config = None
+_telegram = None
 
 
 def config():
@@ -179,23 +201,22 @@ def config():
     return _config
 
 
+def telegram():
+    """The Bot API client for the owner's chat (one per Lambda instance)."""
+    global _telegram
+    if _telegram is None:
+        cfg = config()
+        _telegram = TelegramApi(cfg["bot_token"], cfg["chat_id"])
+    return _telegram
+
+
 def bot_api(method, payload):
     """Call the Bot API; never raises (a status that does not arrive must not fail the command)."""
-    cfg = config()
-    request = urllib.request.Request(
-        f"https://api.telegram.org/bot{cfg['bot_token']}/{method}",
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            response.read()
-    except Exception as error:
-        print(f"telegram {method} failed: {error}")
+    telegram().call_quietly(method, payload)
 
 
 def say(text):
-    bot_api("sendMessage", {"chat_id": config()["chat_id"], "text": text, "disable_web_page_preview": True})
+    bot_api("sendMessage", TelegramApi.plain(config()["chat_id"], text))
 
 
 # A hand-over in the chat: the whole task and the fast lane's context, folded when long (Telegram's message limit is
@@ -217,15 +238,7 @@ def say_task(head, task, context=None):
         parts.append(
             f"Контекст:<blockquote expandable>{html.escape(clip(context, HANDOVER_CONTEXT_MAX))}</blockquote>"
         )
-    bot_api(
-        "sendMessage",
-        {
-            "chat_id": config()["chat_id"],
-            "text": "\n".join(parts),
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        },
-    )
+    bot_api("sendMessage", TelegramApi.html(config()["chat_id"], "\n".join(parts)))
 
 
 def handover_task_and_context(reason, text):
@@ -272,22 +285,22 @@ def candidate():
     if "record" not in _candidate_cache:
         record = None
         try:
-            record = json.loads(s3.get_object(Bucket=OPS_BUCKET, Key=CANDIDATE_KEY)["Body"].read())
+            stored = ops_store.read(CANDIDATE_KEY)
+            record = stored.value if stored else None
         except Exception as error:
-            if not any(code in repr(error) for code in ("NoSuchKey", "AccessDenied", "Not Found")):
-                print(f"candidate record: {error!r}")
+            print(f"candidate record: {error!r}")
         _candidate_cache["record"] = record if isinstance(record, dict) and record.get("digest") else None
     return _candidate_cache["record"]
 
 
 def write_candidate(record):
-    s3.put_object(Bucket=OPS_BUCKET, Key=CANDIDATE_KEY, Body=json.dumps(record).encode())
+    ops_store.put(CANDIDATE_KEY, record)
     _candidate_cache["record"] = record
 
 
 def candidate_off(note):
     """Back to :latest: the record goes, the fast lane's messages go to the regular function again."""
-    s3.delete_object(Bucket=OPS_BUCKET, Key=CANDIDATE_KEY)
+    ops_store.delete(CANDIDATE_KEY)
     _candidate_cache["record"] = None
     say(note)
     refresh_status()
@@ -341,7 +354,8 @@ def start_worker(up_at):
         try:
             current = candidate_image_digest()
         except Exception as error:
-            say(f"🔴 Не вдалося перевірити образ кандидата: {error}")
+            print(f"candidate image check failed: {error!r}")
+            say(f"🔴 Не вдалося перевірити образ кандидата: {owner_reason(error)}")
             return False
         if current != record["digest"]:
             candidate_off(
@@ -389,7 +403,8 @@ def start_worker(up_at):
             say(f"🧪 Робочий воркер піднімається з кандидата {record.get('tag')}")
         return True
     except Exception as error:
-        say(f"🔴 Не вдалося підняти робочий воркер: {error}")
+        print(f"worker start failed: {error!r}")
+        say(f"🔴 Не вдалося підняти робочий воркер: {owner_reason(error)}")
         return False
 
 
@@ -399,18 +414,12 @@ def update_progress_worker(state, *, unless_fresh_running=False, only_if=None):
     wrote in the meantime is never overwritten (on a conflict nothing is written). `unless_fresh_running`: leave a fresh
     `running` record alone; `only_if`: write only when the record's state is one of these. True when written."""
     try:
-        etag = None
-        try:
-            stored = s3.get_object(Bucket=STATE_BUCKET, Key=PROGRESS_KEY)
-            etag = stored.get("ETag")
-            progress = json.loads(stored["Body"].read())
-        except Exception as error:
-            # Only a missing record means "none yet": a failed read must not be written over. dev-bot may not list the
-            # bucket there, so S3 reports a missing record as AccessDenied rather than NoSuchKey; either way the write
-            # below is IfNoneMatch: *, which never replaces a record that does exist
-            if not any(code in repr(error) for code in ("NoSuchKey", "AccessDenied")):
-                raise
-            progress = {}
+        # Only a missing record means "none yet": a failed read raises and is never written over. dev-bot may not list
+        # the bucket there, so S3 reports a missing record as AccessDenied rather than NoSuchKey; either way the write
+        # below is IfNoneMatch: *, which never replaces a record that does exist
+        stored = state_store.read(PROGRESS_KEY)
+        etag = stored.etag if stored else None
+        progress = stored.value if stored else {}
         if not isinstance(progress, dict):
             progress = {}
         if only_if is not None and progress.get("worker") not in only_if:
@@ -421,8 +430,7 @@ def update_progress_worker(state, *, unless_fresh_running=False, only_if=None):
                 return False
         now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         record = {**progress, "worker": state, "turnActive": False, "awaitingAnswer": False, "updatedAt": now}
-        condition = {"IfMatch": etag} if etag else {"IfNoneMatch": "*"}
-        s3.put_object(Bucket=STATE_BUCKET, Key=PROGRESS_KEY, Body=json.dumps(record).encode(), **condition)
+        state_store.put(PROGRESS_KEY, record, if_match=etag, if_none_match=not etag)
         return True
     except Exception as error:
         print(f"progress record ({state}): {error!r}")
@@ -461,11 +469,11 @@ def mark_stopped():
 def request_start_after_stop(up_at):
     """A worker is still stopping: start a new one once it has stopped (its STOPPED event, see task_stopped)."""
     try:
-        existing = json.loads(s3.get_object(Bucket=STATE_BUCKET, Key=PENDING_START_KEY)["Body"].read())
+        existing = state_store.get(PENDING_START_KEY) or {}
         up_at = min(up_at, int(existing.get("up_at", up_at)))
     except Exception:
         pass
-    s3.put_object(Bucket=STATE_BUCKET, Key=PENDING_START_KEY, Body=json.dumps({"up_at": up_at}).encode())
+    state_store.put(PENDING_START_KEY, {"up_at": up_at})
     # It may have stopped between the check and the write: then its event saw no request, so start now (its STOPPED
     # event may still come after this start: task_stopped then names it the previous worker)
     if not worker_stopping() and not worker_tasks():
@@ -474,11 +482,10 @@ def request_start_after_stop(up_at):
 
 def start_pending(announcement="🛠 Піднімаю новий робочий воркер…"):
     """Start the worker for a pending request, if there is one (exactly once: the request is deleted first)."""
-    try:
-        pending = json.loads(s3.get_object(Bucket=STATE_BUCKET, Key=PENDING_START_KEY)["Body"].read())
-    except Exception:
+    pending = state_store.get(PENDING_START_KEY)
+    if pending is None:
         return False
-    s3.delete_object(Bucket=STATE_BUCKET, Key=PENDING_START_KEY)
+    state_store.delete(PENDING_START_KEY)
     say(announcement)
     return start_worker(int(pending.get("up_at", time.time())))
 
@@ -527,7 +534,7 @@ def attachments_of(message):
                     "file_id": item["file_id"],
                     "file_name": item.get("file_name"),
                     "mime_type": item.get("mime_type"),
-                    # Seconds of a voice / audio message: bounds the transcript's length (transcript-guard.mjs)
+                    # Seconds of a voice / audio message: bounds the transcript's length (src/utils/TranscriptGuard.ts)
                     **({"duration": item["duration"]} if isinstance(item.get("duration"), int) else {}),
                 }
             )
@@ -595,7 +602,8 @@ def worker_routing_state():
     (a question, a permission prompt, a plan review: that answer must reach the worker), "busy": it is in a turn}, both
     only from a fresh record; None when the record cannot be read (route as before: to the worker)."""
     try:
-        progress = json.loads(s3.get_object(Bucket=STATE_BUCKET, Key=PROGRESS_KEY)["Body"].read())
+        stored = state_store.read(PROGRESS_KEY)
+        progress = stored.value if stored else None
         if not isinstance(progress, dict):
             return None
         updated = datetime.fromisoformat(str(progress["updatedAt"]).replace("Z", "+00:00"))
@@ -613,13 +621,14 @@ def fast_lane_busy():
     """True only when the fast lane's marker exists and is fresh: it still handles earlier messages. A missing marker,
     a stale one or any read error is False (the message is routed as if the fast lane were idle)."""
     try:
-        marker = json.loads(s3.get_object(Bucket=STATE_BUCKET, Key=FAST_LANE_BUSY_KEY)["Body"].read())
-        updated = datetime.fromisoformat(str(marker["updatedAt"]).replace("Z", "+00:00"))
+        # No marker is the usual case (None); without s3:ListBucket S3 reports a missing key as AccessDenied (403)
+        stored = state_store.read(FAST_LANE_BUSY_KEY)
+        if stored is None:
+            return False
+        updated = datetime.fromisoformat(str(stored.value["updatedAt"]).replace("Z", "+00:00"))
         return 0 <= time.time() - updated.timestamp() <= FAST_LANE_BUSY_FRESH_SECONDS
     except Exception as error:
-        # No marker is the usual case; without s3:ListBucket S3 reports a missing key as AccessDenied (403)
-        if not any(code in str(error) for code in ("NoSuchKey", "Not Found", "AccessDenied", "403")):
-            print(f"fast lane busy marker: {error}")
+        print(f"fast lane busy marker: {error}")
         return False
 
 
@@ -739,21 +748,17 @@ def gate(query, request_id, decision):
     chat_id = config()["chat_id"]
 
     def answer(text):
-        bot_api("answerCallbackQuery", {"callback_query_id": query["id"], "text": text})
+        bot_api("answerCallbackQuery", TelegramApi.callback_answer(query["id"], text))
 
     def reply(text):
-        bot_api(
-            "sendMessage",
-            {
-                "chat_id": chat_id,
-                "text": text,
-                "reply_parameters": {"message_id": message.get("message_id"), "allow_sending_without_reply": True},
-            },
-        )
+        bot_api("sendMessage", TelegramApi.reply(chat_id, text, message.get("message_id")))
 
     record = None
     try:
-        record = json.loads(s3.get_object(Bucket=OPS_BUCKET, Key=f"gate/{request_id}.json")["Body"].read())
+        stored = ops_store.read(f"gate/{request_id}.json")
+        record = stored.value if stored else None
+        if stored is None:
+            print(f"gate {request_id}: no record")
     except Exception as error:
         print(f"gate {request_id}: no record ({error})")
     problem = gate_problem(record, message)
@@ -763,22 +768,16 @@ def gate(query, request_id, decision):
         return {"statusCode": 200, "body": "refused"}
     # Once: a second press (or a retried update) finds the decision already written
     try:
-        s3_once.put_object(
-            Bucket=OPS_BUCKET,
-            Key=f"gate/{request_id}.decision.json",
-            Body=json.dumps({"decision": decision, "at": int(time.time()), "user": (query.get("from") or {}).get("id")}),
+        gate_decisions.put(
+            f"gate/{request_id}.decision.json",
+            {"decision": decision, "at": int(time.time()), "user": (query.get("from") or {}).get("id")},
         )
-    except ClientError as error:
+    except StateConflict:
         # 412: already written; 409: written at the same moment by a parallel press
-        if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") in (409, 412):
-            answer("Вже вирішено")
-            return {"statusCode": 200, "body": "decided"}
-        raise
+        answer("Вже вирішено")
+        return {"statusCode": 200, "body": "decided"}
     # The buttons go; the message stays as the record of the request
-    bot_api(
-        "editMessageReplyMarkup",
-        {"chat_id": chat_id, "message_id": message["message_id"], "reply_markup": {"inline_keyboard": []}},
-    )
+    bot_api("editMessageReplyMarkup", TelegramApi.no_buttons(chat_id, message["message_id"]))
     if decision == "no":
         answer("Відхилено")
         reply("🚫 Відхилено")
@@ -788,7 +787,7 @@ def gate(query, request_id, decision):
     except Exception as error:
         print(f"gate {request_id}: start failed: {error!r}")
         answer("Не вдалося запустити")
-        reply(f"🔴 Не вдалося запустити: {error}")
+        reply(f"🔴 Не вдалося запустити: {owner_reason(error)}")
         return {"statusCode": 200, "body": "start failed"}
     answer("Запущено")
     if record["kind"] == "test":
@@ -815,7 +814,7 @@ def callback(query):
         return gate(query, *gated.groups())
     if FAST_LANE_FUNCTION and (query.get("data") or "").startswith(FAST_LANE_CALLBACK_PREFIX):
         # A button of the fast lane's message: to its queue (it wakes and resolves the waiting question)
-        bot_api("answerCallbackQuery", {"callback_query_id": query["id"]})
+        bot_api("answerCallbackQuery", TelegramApi.callback_answer(query["id"]))
         to_fast_lane(
             {
                 "callback": {"data": query.get("data", ""), "message_id": query["message"]["message_id"]},
@@ -826,11 +825,9 @@ def callback(query):
         )
         return {"statusCode": 200, "body": "fast lane"}
     running = any(t["lastStatus"] == "RUNNING" for t in worker_tasks())
-    answer = {"callback_query_id": query["id"]}
-    if not running:
-        # The question it answers went away with the worker's run
-        answer["text"] = "Робочий воркер не запущений: /up"
-    bot_api("answerCallbackQuery", answer)
+    # The question it answers went away with the worker's run
+    notice = None if running else "Робочий воркер не запущений: /up"
+    bot_api("answerCallbackQuery", TelegramApi.callback_answer(query["id"], notice))
     if not running:
         return {"statusCode": 200, "body": "no worker"}
     now = int(time.time())
@@ -945,10 +942,8 @@ def report_unexpected_stop(detail, containers, exit_code):
 
 
 def read_json(key):
-    try:
-        return json.loads(s3.get_object(Bucket=STATE_BUCKET, Key=key)["Body"].read())
-    except Exception:
-        return None
+    """A record of the state bucket, or None when it is missing or unreadable."""
+    return state_store.get(key)
 
 
 def idle_watch():
@@ -978,7 +973,7 @@ def idle_watch():
         return {"status": "already warned"}
     # Marked before the message: a failed mark (and EventBridge's retry of the invocation) never warns twice
     now = int(time.time())
-    s3.put_object(Bucket=STATE_BUCKET, Key=IDLE_ALERT_KEY, Body=json.dumps({"lastAnswerAt": last, "at": now}))
+    state_store.put(IDLE_ALERT_KEY, {"lastAnswerAt": last, "at": now})
     say(
         f"🟡 Робочий воркер працює вже {int(minutes)} хв після останньої відповіді, а задачі в роботі немає: "
         "можливо, висить фонова задача, що не дає йому заснути. Передав воркеру: осиротілі фонові задачі він "
@@ -1013,7 +1008,7 @@ def owner_zone():
 
 
 def iso_seconds(moment):
-    """UTC datetime -> "2026-12-08T08:00:00Z" (recurrence.mjs isoSeconds)."""
+    """UTC datetime -> "2026-12-08T08:00:00Z" (Recurrence.ts isoSeconds)."""
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -1022,7 +1017,7 @@ def parse_instant(value):
 
 
 def wall_to_utc(day, clock, zone):
-    """The UTC instant of wall-clock `clock` ("HH:MM") on local date `day` in `zone`; fold=0, as recurrence.mjs
+    """The UTC instant of wall-clock `clock` ("HH:MM") on local date `day` in `zone`; fold=0, as Recurrence.ts
     wallToUtc: a time in a DST gap or overlap uses the offset in force before the switch."""
     hour, minute = (int(part) for part in clock.split(":"))
     local = datetime(day.year, day.month, day.day, hour, minute, tzinfo=ZoneInfo(zone), fold=0)
@@ -1037,7 +1032,7 @@ def month_day(year, month, day):
 
 
 def occurrence_days(rule):
-    """Occurrence dates of a rule, ascending, from its start up to `until` (recurrence.mjs occurrenceDays)."""
+    """Occurrence dates of a rule, ascending, from its start up to `until` (Recurrence.ts occurrenceDays)."""
     start = date.fromisoformat(rule["start"])
     until = date.fromisoformat(rule["until"]) if rule.get("until") else None
     interval = int(rule.get("interval") or 1)
@@ -1062,7 +1057,7 @@ def occurrence_days(rule):
 
 def next_occurrence(rule, zone, after_date=None, not_before=None, exceptions=()):
     """The first occurrence after local date `after_date` (exclusive) and after the instant `not_before` (exclusive),
-    skipping `exceptions`: (date ISO, UTC datetime) or None (recurrence.mjs nextOccurrence)."""
+    skipping `exceptions`: (date ISO, UTC datetime) or None (Recurrence.ts nextOccurrence)."""
     after = date.fromisoformat(after_date) if after_date else None
     skip = set(exceptions or [])
     for day in occurrence_days(rule):
@@ -1078,7 +1073,7 @@ def next_occurrence(rule, zone, after_date=None, not_before=None, exceptions=())
 
 
 def fire_series(record, now, zone):
-    """The minute tick for one series at `now` (UTC datetime) in the owner's current `zone` (recurrence.mjs
+    """The minute tick for one series at `now` (UTC datetime) in the owner's current `zone` (Recurrence.ts
     fireSeries): {fire, changed, finished, missed, record}. Drafts and paused series never fire; a changed zone re-times
     the next occurrence (after the last run's date and `anchorAt`); several past occurrences run once (`missed`)."""
     record = dict(record)
@@ -1127,19 +1122,17 @@ def due_series(key, stored, task, now, zone):
     """One series record of state/scheduled/: expire an old draft, re-time it for a changed zone, or run it (the
     record is rewritten first, conditionally on the ETag read: a retried or overlapping tick, or a change the fast lane
     made meanwhile, fails the write and sends nothing). Returns 1 when it ran."""
-    etag = stored.get("ETag")
+    etag = stored.etag
     if task.get("state") == "draft":
         created = parse_instant(task.get("createdAt") or "1970-01-01T00:00:00Z")
         if (now - created).total_seconds() > DRAFT_TTL_SECONDS:
-            s3.delete_object(Bucket=STATE_BUCKET, Key=key)
+            state_store.delete(key)
         elif not task.get("announcedAt") and FAST_LANE_FUNCTION:
             # A draft the worker wrote (the fast lane announces its own at once): the fast lane renders the rule and
             # sends the owner the confirm / cancel buttons; marked first, so a failed send is not repeated every minute
             # (the draft still shows in /scheduled with the same buttons)
             marked = {**task, "announcedAt": iso_seconds(now)}
-            s3.put_object(
-                Bucket=STATE_BUCKET, Key=key, Body=json.dumps(marked, ensure_ascii=False).encode(), IfMatch=etag
-            )
+            state_store.put(key, marked, if_match=etag, ensure_ascii=False)
             lambda_client.invoke(
                 FunctionName=fast_lane_function(),
                 InvocationType="Event",
@@ -1151,10 +1144,7 @@ def due_series(key, stored, task, now, zone):
         # A change of a series the worker wrote (schedule update; the fast lane announces its own at once): the owner
         # gets the confirm / cancel buttons from the fast lane, as for a new draft; the series runs as before meanwhile
         task = {**task, "pending": {**pending, "announcedAt": iso_seconds(now)}}
-        written = s3.put_object(
-            Bucket=STATE_BUCKET, Key=key, Body=json.dumps(task, ensure_ascii=False).encode(), IfMatch=etag
-        )
-        etag = written.get("ETag", etag)
+        etag = state_store.put(key, task, if_match=etag, ensure_ascii=False) or etag
         lambda_client.invoke(
             FunctionName=fast_lane_function(),
             InvocationType="Event",
@@ -1165,11 +1155,9 @@ def due_series(key, stored, task, now, zone):
         return 0
     if result["finished"]:
         # The last run (or a series with nothing left): removed before it is sent, as a one-off task
-        s3.delete_object(Bucket=STATE_BUCKET, Key=key)
+        state_store.delete(key)
     else:
-        s3.put_object(
-            Bucket=STATE_BUCKET, Key=key, Body=json.dumps(result["record"], ensure_ascii=False).encode(), IfMatch=etag
-        )
+        state_store.put(key, result["record"], if_match=etag, ensure_ascii=False)
     if not result["fire"]:
         return 0
     after = result["record"]
@@ -1202,10 +1190,10 @@ def due_tasks():
     listing = s3.list_objects_v2(Bucket=STATE_BUCKET, Prefix=SCHEDULED_PREFIX)
     for item in listing.get("Contents", []):
         try:
-            stored = s3.get_object(Bucket=STATE_BUCKET, Key=item["Key"])
-            task = json.loads(stored["Body"].read())
+            stored = state_store.read(item["Key"])
         except Exception:
             continue
+        task = stored.value if stored else None
         if not isinstance(task, dict):
             continue
         if task.get("repeat"):
@@ -1223,7 +1211,7 @@ def due_tasks():
         if due > now_ts:
             continue
         # Removed before it is sent: a retried invocation never sends it twice
-        s3.delete_object(Bucket=STATE_BUCKET, Key=item["Key"])
+        state_store.delete(item["Key"])
         text = str(task.get("text", ""))[:4000]
         task_zone = task.get("timeZone") or "UTC"
         say(f"⏰ Запланована задача: {text[:300]}")
@@ -1249,14 +1237,17 @@ def hand_over(event):
     if not HANDOVER_KEY.fullmatch(key):
         return {"handed_over": False, "error": "bad key"}
     try:
-        stored = s3.get_object(Bucket=STATE_BUCKET, Key=key)
-        request = json.loads(stored["Body"].read())
+        stored = state_store.read(key)
     except Exception as error:
         print(f"hand-over {key}: {error}")
         return {"handed_over": False, "error": "unreadable"}
-    s3.delete_object(Bucket=STATE_BUCKET, Key=key)
+    if stored is None:
+        print(f"hand-over {key}: missing")
+        return {"handed_over": False, "error": "unreadable"}
+    request = stored.value
+    state_store.delete(key)
     now = int(time.time())
-    if now - stored["LastModified"].timestamp() > HANDOVER_MAX_AGE_SECONDS:
+    if stored.last_modified is None or now - stored.last_modified.timestamp() > HANDOVER_MAX_AGE_SECONDS:
         return {"handed_over": False, "error": "stale"}
     if "control" in request:
         return hand_over_control(request)
@@ -1347,6 +1338,65 @@ def hand_over_control(request):
     return {"handed_over": True, "control": True, "running": True}
 
 
+def is_alarm_event(event):
+    """An SNS delivery (alarms.tf); a webhook event never has top-level Records."""
+    records = event.get("Records")
+    return (
+        "requestContext" not in event
+        and isinstance(records, list)
+        and bool(records)
+        and all(isinstance(r, dict) and r.get("EventSource") == "aws:sns" for r in records)
+    )
+
+
+def alarm_events(event):
+    """The alarm topic's deliveries: one plain-words line per alarm state change. Anyone can invoke this function
+    directly, so the event only names an alarm: the line is said only for this project's alarm (ALARM_NAME_PREFIX) from
+    the alarm topic, when the alarm itself (DescribeAlarms) is in that state now and changed to it recently; its words
+    are the alarm's description (alarms.tf), never text from the event."""
+    said = 0
+    for record in event.get("Records") or []:
+        try:
+            line = alarm_line(record.get("Sns") or {})
+        except Exception as error:
+            print(f"alarm: {error!r}")
+            continue
+        if line:
+            say(line)
+            said += 1
+    return {"alarms": said}
+
+
+def alarm_line(sns):
+    """The chat line of one SNS alarm notification, or None when it is not one to tell the owner about."""
+    if not ALARM_TOPIC_ARN or not ALARM_NAME_PREFIX or sns.get("TopicArn") != ALARM_TOPIC_ARN:
+        print("alarm: not from the alarm topic: ignored")
+        return None
+    try:
+        message = json.loads(sns.get("Message") or "")
+    except ValueError:
+        message = None
+    if not isinstance(message, dict):
+        print("alarm: not an alarm notification: ignored")
+        return None
+    name, new_state = str(message.get("AlarmName") or ""), str(message.get("NewStateValue") or "")
+    if not name.startswith(ALARM_NAME_PREFIX) or new_state not in ALARM_STATES:
+        print(f"alarm {name[:100]!r} ({new_state[:20]!r}): not ours or not a state to report: ignored")
+        return None
+    alarms = cloudwatch.describe_alarms(AlarmNames=[name], AlarmTypes=["MetricAlarm"]).get("MetricAlarms") or []
+    alarm = alarms[0] if alarms else None
+    if not alarm or alarm.get("StateValue") != new_state:
+        print(f"alarm {name}: is {alarm.get('StateValue') if alarm else 'missing'}, not {new_state}: ignored")
+        return None
+    changed = alarm.get("StateUpdatedTimestamp")
+    if not hasattr(changed, "timestamp") or time.time() - changed.timestamp() > ALARM_MAX_AGE_SECONDS:
+        print(f"alarm {name}: state changed at {changed}, too long ago: ignored")
+        return None
+    icon, words = ALARM_STATES[new_state]
+    description = clip(alarm.get("AlarmDescription") or name[len(ALARM_NAME_PREFIX) :], ALARM_DESCRIPTION_MAX)
+    return f"{icon} Аларм: {description} ({words})"
+
+
 def handler(event, _context):
     # The candidate record is read at most once per invocation
     _candidate_cache.clear()
@@ -1354,6 +1404,8 @@ def handler(event, _context):
     # the event names); a webhook event never has a top-level "action"
     if event.get("action") == "hand_over" and "requestContext" not in event:
         return hand_over(event)
+    if is_alarm_event(event):
+        return alarm_events(event)
     if event.get("source") == "aws.ecs":
         return task_stopped(event)
     if event.get("source") == "aws.events" and event.get("detail-type") == "Scheduled Event":

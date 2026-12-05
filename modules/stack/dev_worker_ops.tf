@@ -211,6 +211,8 @@ locals {
     "aws_lambda_permission.dev_bot_function_invoke_via_url",
     "aws_lambda_permission.dev_bot_events",
     "aws_lambda_permission.dev_bot_idle_watch",
+    # Alarms (alarms.tf): the alarm topic may invoke dev-bot
+    "aws_lambda_permission.dev_bot_alarms",
     # Candidate test path (candidate.tf): the executor that copies an approved candidate, the protected repository it
     # copies into (what the candidate task definition and function run) and who may pull from it
     "aws_iam_role.image_candidate",
@@ -444,6 +446,13 @@ resource "aws_iam_policy" "project_read" {
         Resource = "arn:aws:ecr:${var.aws_region}:${local.account_id}:repository/${local.project_glob}"
       },
       {
+        # The alarm topic (alarms.tf) and its subscription; the alarms themselves: cloudwatch:Describe* / List* above
+        Sid      = "ProjectAlarmTopics"
+        Effect   = "Allow"
+        Action   = ["sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:GetSubscriptionAttributes", "sns:ListSubscriptionsByTopic"]
+        Resource = "arn:aws:sns:${var.aws_region}:${local.account_id}:${local.name_prefix}-*"
+      },
+      {
         # User data of other projects' instances and launch templates can hold their secrets
         Sid       = "OtherInstancesUserData"
         Effect    = "Deny"
@@ -595,6 +604,24 @@ resource "aws_iam_policy" "project_apply" {
         Resource  = "*"
         Condition = { StringEquals = { "iam:AWSServiceName" = ["ecs.amazonaws.com", "appregistry.servicecatalog.amazonaws.com"] } }
       },
+      {
+        # Alarms (alarms.tf): this stack's metric alarms, by name
+        Sid      = "ProjectAlarms"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource", "cloudwatch:TagResource", "cloudwatch:UntagResource"]
+        Resource = "arn:aws:cloudwatch:${var.aws_region}:${local.account_id}:alarm:${local.name_prefix}-*"
+      },
+      {
+        # The alarm topic (alarms.tf) and its subscriptions (their ARNs extend the topic's)
+        Sid    = "ProjectAlarmTopics"
+        Effect = "Allow"
+        Action = [
+          "sns:CreateTopic", "sns:DeleteTopic", "sns:GetTopicAttributes", "sns:SetTopicAttributes", "sns:TagResource",
+          "sns:UntagResource", "sns:ListTagsForResource", "sns:Subscribe", "sns:Unsubscribe", "sns:GetSubscriptionAttributes",
+          "sns:SetSubscriptionAttributes", "sns:ListSubscriptionsByTopic"
+        ]
+        Resource = "arn:aws:sns:${var.aws_region}:${local.account_id}:${local.name_prefix}-*"
+      },
     ]
   })
 }
@@ -721,11 +748,21 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
   })
 }
 
+# The handler and the gate Lambdas' shared module (lambda/gate_common.py)
 data "archive_file" "dev_ops" {
   type             = "zip"
-  source_file      = "${path.module}/lambda/dev_ops.py"
   output_path      = "${path.module}/lambda/dev_ops.zip"
   output_file_mode = "0666"
+
+  source {
+    content  = file("${path.module}/lambda/dev_ops.py")
+    filename = "dev_ops.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_common.py")
+    filename = "gate_common.py"
+  }
 }
 
 resource "aws_lambda_function" "dev_ops" {
