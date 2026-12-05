@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { inject, injectable } from '../../di/decorators';
 import { ClaudeSdk } from '../../clients/ClaudeSdk';
@@ -9,6 +10,7 @@ import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
+import { AppRuntimeError } from '../../errors/AppRuntimeError';
 import { ClaudeSessionError } from '../../errors/ClaudeSessionError';
 import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
 import { Chat } from '../../services/Chat';
@@ -56,6 +58,24 @@ export interface SessionOptionsInput {
     input: Record<string, unknown>,
     options: { signal: AbortSignal }
   ) => Promise<PermissionAnswer>;
+}
+
+const PROMPT_FILE = 'fast-lane-prompt.md';
+
+/**
+ * The fast lane's prompt file: it sits beside src/ and dist/ (scripts/dev-worker, /opt/dev-worker in the image), so it
+ * is looked up from the running file upwards (src/lanes/fast-lane, dist/lanes/fast-lane, dist/cli).
+ */
+function promptFile(): string {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (;;) {
+    const candidate = join(dir, PROMPT_FILE);
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir)
+      throw new AppRuntimeError(`${PROMPT_FILE} not found above ${import.meta.url}`);
+    dir = parent;
+  }
 }
 
 /**
@@ -114,10 +134,7 @@ export class FastLaneSession {
     this.home = config.string('FAST_LANE_HOME', FAST_LANE.HOME);
     this.workDir = join(this.home, 'work');
     this.debug = config.string('FAST_LANE_CLAUDE_DEBUG', '') === '1';
-    // The prompt file sits beside src/ and dist/ (scripts/dev-worker, /opt/dev-worker in the image)
-    this.prompt = renderPrompt(
-      readFileSync(new URL('../../../fast-lane-prompt.md', import.meta.url), 'utf8')
-    );
+    this.prompt = renderPrompt(readFileSync(promptFile(), 'utf8'));
   }
 
   // ------------------------------------------------------------------------------------------ state
