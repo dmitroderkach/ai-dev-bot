@@ -93,9 +93,9 @@ export default [
     },
   },
   {
-    // The production code (not its tests): no swallowed failures
-    files: ['scripts/dev-worker/src/**/*.ts'],
-    ignores: ['scripts/dev-worker/src/**/__tests__/**'],
+    // All production code of the scripts (not tests or the golden harness's fakes): no swallowed failures
+    files: ['scripts/**/*.{ts,mjs,js,cjs}'],
+    ignores: ['scripts/**/__tests__/**', 'scripts/**/*.test.*', 'scripts/dev-worker/golden/**'],
     rules: { 'no-restricted-syntax': noSwallowedFailures },
   },
   eslintConfigPrettier,
