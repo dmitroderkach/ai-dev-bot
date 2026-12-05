@@ -126,7 +126,7 @@ variable "transcribe_language" {
 }
 
 variable "trusted_github_logins" {
-  description = "GitHub logins whose PR text and workflow runs the worker and the fast lane take as the project's own (assistant-tools.mjs trustedGithubUser): the owner and the project's Apps, exact logins (an App as `<slug>[bot]`). Empty: the code's default, the repository owner and the Apps `<project_name>-dev-worker`, `-automation` and `-gate`; set it when the project's Apps have other names, so no name that nobody registered is trusted."
+  description = "GitHub logins whose PR text and workflow runs the worker and the fast lane take as the project's own (scripts/dev-worker/src/lanes/fast-lane/AssistantTools.ts trustedGithubUser): the owner and the project's Apps, exact logins (an App as `<slug>[bot]`). Empty: the code's default, the repository owner and the Apps `<project_name>-dev-worker`, `-automation` and `-gate`; set it when the project's Apps have other names, so no name that nobody registered is trusted."
   type        = list(string)
   default     = []
 

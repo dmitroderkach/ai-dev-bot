@@ -17,7 +17,7 @@
 set -euo pipefail
 
 PREFIX="s3://${STATE_BUCKET:?}/state/scheduled"
-# Series operations: the same module as the fast lane's tools (scheduled-tasks.mjs, recurrence.mjs)
+# Series operations: the same module as the fast lane's tools (src/utils/ScheduledTasks.ts, src/utils/Recurrence.ts)
 CLI="${SCHEDULE_CLI:-/opt/dev-worker/dist/cli/schedule.js}"
 [[ -f "${CLI}" ]] || CLI="$(dirname "$(readlink -f "$0")")/dist/cli/schedule.js"
 

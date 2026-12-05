@@ -1,5 +1,5 @@
 /**
- * Contract smoke test of the Claude Agent SDK against the surfaces the dev worker relies on (worker.mjs), with the
+ * Contract smoke test of the Claude Agent SDK against the surfaces the dev worker relies on (src/lanes/worker/), with the
  * real Claude and the cheapest model: run by the weekly Claude Code update job (.github/workflows/claude-code-update.yml)
  * on a candidate SDK version. Needs CLAUDE_CODE_OAUTH_TOKEN. Prints one line per check and exits 1 when one fails.
  *

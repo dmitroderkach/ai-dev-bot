@@ -555,7 +555,7 @@ export function normalize(value: unknown, root: string): unknown {
       '<date>'
     )
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
-    // Scheduled task ids (scheduled-tasks.mjs newId: the creation time and a random number)
+    // Scheduled task ids (src/utils/ScheduledTasks.ts newId: the creation time and a random number)
     .replace(/(?<!\d)\d{8}T\d{6}-\d{1,6}(?!\d)/g, '<task-id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(-\d{2})?/g, '<stamp>')
     .replace(/(?<!\d)1[6-9]\d{8}(\d{3})?(?!\d)/g, '<epoch>')
@@ -587,7 +587,7 @@ function normalizeEpochNumbers(value: unknown): unknown {
 }
 
 /**
- * A generated id inside callback data ("p:1tt3h:bypass"; interactions.mjs: a sequence number and 4 random base36
+ * A generated id inside callback data ("p:1tt3h:bypass"; src/services/Interactions.ts: a sequence number and 4 random base36
  * characters): base36 with a digit, at least 5 characters (option values such as "400k" are shorter).
  */
 const GENERATED_ID = /^(?=.*\d)[0-9a-z]{5,10}$/;

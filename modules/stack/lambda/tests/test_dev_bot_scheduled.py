@@ -1,5 +1,5 @@
 """dev-bot's scheduled tasks (docs/DEV_WORKER.md, "Scheduled tasks"): the recurrence of a series against the vectors
-shared with scripts/dev-worker/recurrence.mjs, and the minute tick with stubbed AWS clients.
+shared with scripts/dev-worker/src/utils/Recurrence.ts, and the minute tick with stubbed AWS clients.
 
 Run: python3 -m unittest discover -s terraform/lambda/tests
 """
@@ -23,7 +23,7 @@ def at(value):
 
 
 class SharedVectors(unittest.TestCase):
-    """The same answers as recurrence.mjs for every vector (DST gaps and overlaps, month ends, zones)."""
+    """The same answers as scripts/dev-worker/src/utils/Recurrence.ts for every vector (DST gaps and overlaps, month ends, zones)."""
 
     @classmethod
     def setUpClass(cls):

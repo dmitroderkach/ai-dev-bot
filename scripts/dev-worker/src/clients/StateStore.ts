@@ -148,7 +148,7 @@ export class StateStore {
       try {
         current = text ? (JSON.parse(text) as T) : current;
       } catch {
-        // An unreadable object is replaced: the same as the old store (s3-objects.mjs updateJson)
+        // An unreadable object is replaced (as the store before the refactor did)
         current = {} as T;
       }
       merged = typeof patch === 'function' ? patch(current) : ({ ...current, ...patch } as T);
