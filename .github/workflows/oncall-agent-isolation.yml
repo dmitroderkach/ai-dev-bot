@@ -41,7 +41,7 @@ jobs:
       - name: Scrub and token proxy unit tests
         run: |
           node --test scripts/oncall/scrub-secrets.test.mjs
-          (cd scripts/dev-worker && npx vitest run src/services/__tests__/AnthropicTokenProxyCases.test.js)
+          (cd scripts/dev-worker && npx vitest run src/services/__tests__/AnthropicTokenProxyCases.test.ts)
 
       - name: Run the agent with a fake token
         env:
