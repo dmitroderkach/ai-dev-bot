@@ -1,0 +1,880 @@
+{
+  "comment": "Shared test vectors of recurrence.mjs and dev_bot.py (next_occurrence, fire_series): generated once, checked by hand for the DST and month-end cases; both test suites must reproduce them.",
+  "next": [
+    {
+      "name": "daily across the spring DST switch",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "daily",
+        "interval": 1,
+        "time": "09:00",
+        "start": "2027-03-26"
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2027-03-26",
+          "at": "2027-03-26T08:00:00Z"
+        },
+        {
+          "date": "2027-03-27",
+          "at": "2027-03-27T08:00:00Z"
+        },
+        {
+          "date": "2027-03-28",
+          "at": "2027-03-28T07:00:00Z"
+        },
+        {
+          "date": "2027-03-29",
+          "at": "2027-03-29T07:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "every 2 weeks on Monday and Thursday",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "weekly",
+        "interval": 2,
+        "time": "18:30",
+        "start": "2026-12-02",
+        "byWeekday": ["MO", "TH"]
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2026-12-03",
+          "at": "2026-12-03T17:30:00Z"
+        },
+        {
+          "date": "2026-12-14",
+          "at": "2026-12-14T17:30:00Z"
+        },
+        {
+          "date": "2026-12-17",
+          "at": "2026-12-17T17:30:00Z"
+        },
+        {
+          "date": "2026-12-28",
+          "at": "2026-12-28T17:30:00Z"
+        },
+        {
+          "date": "2026-12-31",
+          "at": "2026-12-31T17:30:00Z"
+        }
+      ]
+    },
+    {
+      "name": "monthly on the 31st falls on the last day of shorter months",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "monthly",
+        "interval": 1,
+        "time": "10:00",
+        "start": "2027-01-31",
+        "byMonthDay": 31
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2027-01-31",
+          "at": "2027-01-31T09:00:00Z"
+        },
+        {
+          "date": "2027-02-28",
+          "at": "2027-02-28T09:00:00Z"
+        },
+        {
+          "date": "2027-03-31",
+          "at": "2027-03-31T08:00:00Z"
+        },
+        {
+          "date": "2027-04-30",
+          "at": "2027-04-30T08:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "monthly on the last day, leap February",
+      "zone": "Europe/Kyiv",
+      "rule": {
+        "freq": "monthly",
+        "interval": 1,
+        "time": "20:00",
+        "start": "2028-01-15",
+        "byMonthDay": -1
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2028-01-31",
+          "at": "2028-01-31T18:00:00Z"
+        },
+        {
+          "date": "2028-02-29",
+          "at": "2028-02-29T18:00:00Z"
+        },
+        {
+          "date": "2028-03-31",
+          "at": "2028-03-31T17:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "yearly on Feb 29 falls on Feb 28 in other years",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "yearly",
+        "interval": 1,
+        "time": "12:00",
+        "start": "2028-02-29"
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2028-02-29",
+          "at": "2028-02-29T11:00:00Z"
+        },
+        {
+          "date": "2029-02-28",
+          "at": "2029-02-28T11:00:00Z"
+        },
+        {
+          "date": "2030-02-28",
+          "at": "2030-02-28T11:00:00Z"
+        },
+        {
+          "date": "2031-02-28",
+          "at": "2031-02-28T11:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "a time in the spring DST gap moves forward",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "daily",
+        "interval": 1,
+        "time": "02:30",
+        "start": "2027-03-27"
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2027-03-27",
+          "at": "2027-03-27T01:30:00Z"
+        },
+        {
+          "date": "2027-03-28",
+          "at": "2027-03-28T01:30:00Z"
+        },
+        {
+          "date": "2027-03-29",
+          "at": "2027-03-29T00:30:00Z"
+        }
+      ]
+    },
+    {
+      "name": "a time in the autumn DST overlap takes the first instant",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "daily",
+        "interval": 1,
+        "time": "02:30",
+        "start": "2027-10-30"
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2027-10-30",
+          "at": "2027-10-30T00:30:00Z"
+        },
+        {
+          "date": "2027-10-31",
+          "at": "2027-10-31T00:30:00Z"
+        },
+        {
+          "date": "2027-11-01",
+          "at": "2027-11-01T01:30:00Z"
+        }
+      ]
+    },
+    {
+      "name": "every 3 days until a date, one exception",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "daily",
+        "interval": 3,
+        "time": "07:15",
+        "start": "2026-12-01",
+        "until": "2026-12-15"
+      },
+      "exceptions": ["2026-12-07"],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2026-12-01",
+          "at": "2026-12-01T06:15:00Z"
+        },
+        {
+          "date": "2026-12-04",
+          "at": "2026-12-04T06:15:00Z"
+        },
+        {
+          "date": "2026-12-10",
+          "at": "2026-12-10T06:15:00Z"
+        },
+        {
+          "date": "2026-12-13",
+          "at": "2026-12-13T06:15:00Z"
+        },
+        null
+      ]
+    },
+    {
+      "name": "not before an instant",
+      "zone": "Europe/Kyiv",
+      "rule": {
+        "freq": "daily",
+        "interval": 1,
+        "time": "09:00",
+        "start": "2026-12-01"
+      },
+      "exceptions": [],
+      "notBefore": "2026-12-02T08:00:00Z",
+      "expect": [
+        {
+          "date": "2026-12-03",
+          "at": "2026-12-03T07:00:00Z"
+        },
+        {
+          "date": "2026-12-04",
+          "at": "2026-12-04T07:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "weekly on Sunday across the US DST switch",
+      "zone": "America/New_York",
+      "rule": {
+        "freq": "weekly",
+        "interval": 1,
+        "time": "09:00",
+        "start": "2027-03-07",
+        "byWeekday": ["SU"]
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2027-03-07",
+          "at": "2027-03-07T14:00:00Z"
+        },
+        {
+          "date": "2027-03-14",
+          "at": "2027-03-14T13:00:00Z"
+        },
+        {
+          "date": "2027-03-21",
+          "at": "2027-03-21T13:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "monthly default day is the start day, every 2 months",
+      "zone": "Asia/Tokyo",
+      "rule": {
+        "freq": "monthly",
+        "interval": 2,
+        "time": "08:00",
+        "start": "2026-11-30",
+        "byMonthDay": 30
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2026-11-30",
+          "at": "2026-11-29T23:00:00Z"
+        },
+        {
+          "date": "2027-01-30",
+          "at": "2027-01-29T23:00:00Z"
+        },
+        {
+          "date": "2027-03-30",
+          "at": "2027-03-29T23:00:00Z"
+        },
+        {
+          "date": "2027-05-30",
+          "at": "2027-05-29T23:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "weekdays",
+      "zone": "Europe/Warsaw",
+      "rule": {
+        "freq": "weekly",
+        "interval": 1,
+        "time": "08:00",
+        "start": "2026-12-04",
+        "byWeekday": ["MO", "TU", "WE", "TH", "FR"]
+      },
+      "exceptions": [],
+      "notBefore": null,
+      "expect": [
+        {
+          "date": "2026-12-04",
+          "at": "2026-12-04T07:00:00Z"
+        },
+        {
+          "date": "2026-12-07",
+          "at": "2026-12-07T07:00:00Z"
+        },
+        {
+          "date": "2026-12-08",
+          "at": "2026-12-08T07:00:00Z"
+        },
+        {
+          "date": "2026-12-09",
+          "at": "2026-12-09T07:00:00Z"
+        }
+      ]
+    }
+  ],
+  "fire": [
+    {
+      "name": "not due yet",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-08T07:59:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": false,
+        "changed": false,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 5,
+          "dueAt": "2026-12-08T08:00:00Z",
+          "dueDate": "2026-12-08",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-07",
+          "anchorAt": "2026-12-01T07:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "due: runs, the next is tomorrow",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-08T08:00:30Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": true,
+        "changed": true,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 6,
+          "dueAt": "2026-12-09T08:00:00Z",
+          "dueDate": "2026-12-09",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-08",
+          "anchorAt": "2026-12-01T07:00:00Z",
+          "lastFiredAt": "2026-12-08T08:00:30Z"
+        }
+      }
+    },
+    {
+      "name": "after an outage: one run, three missed",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-11T12:00:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": true,
+        "changed": true,
+        "finished": false,
+        "missed": 3,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 6,
+          "dueAt": "2026-12-12T08:00:00Z",
+          "dueDate": "2026-12-12",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-11",
+          "anchorAt": "2026-12-01T07:00:00Z",
+          "lastFiredAt": "2026-12-11T12:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "the last run of a count",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-08T08:01:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01",
+          "count": 6
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": true,
+        "changed": true,
+        "finished": true,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01",
+            "count": 6
+          },
+          "exceptions": [],
+          "fired": 6,
+          "dueAt": "2026-12-09T08:00:00Z",
+          "dueDate": "2026-12-09",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-08",
+          "anchorAt": "2026-12-01T07:00:00Z",
+          "lastFiredAt": "2026-12-08T08:01:00Z"
+        }
+      }
+    },
+    {
+      "name": "the last date before until",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-08T08:01:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01",
+          "until": "2026-12-08"
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": true,
+        "changed": true,
+        "finished": true,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01",
+            "until": "2026-12-08"
+          },
+          "exceptions": [],
+          "fired": 6,
+          "dueAt": "2026-12-08T08:00:00Z",
+          "dueDate": "2026-12-08",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-08",
+          "anchorAt": "2026-12-01T07:00:00Z",
+          "lastFiredAt": "2026-12-08T08:01:00Z"
+        }
+      }
+    },
+    {
+      "name": "an exception skips the next date",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-08T08:01:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": ["2026-12-09"],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": true,
+        "changed": true,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": ["2026-12-09"],
+          "fired": 6,
+          "dueAt": "2026-12-10T08:00:00Z",
+          "dueDate": "2026-12-10",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-08",
+          "anchorAt": "2026-12-01T07:00:00Z",
+          "lastFiredAt": "2026-12-08T08:01:00Z"
+        }
+      }
+    },
+    {
+      "name": "zone changed after today's run: tomorrow in the new zone",
+      "zone": "America/New_York",
+      "now": "2026-12-08T15:00:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 6,
+        "dueAt": "2026-12-09T08:00:00Z",
+        "dueDate": "2026-12-09",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-08",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": false,
+        "changed": true,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 6,
+          "dueAt": "2026-12-09T14:00:00Z",
+          "dueDate": "2026-12-09",
+          "dueZone": "America/New_York",
+          "lastFiredDate": "2026-12-08",
+          "anchorAt": "2026-12-01T07:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "zone changed before today's run: today in the new zone, due now",
+      "zone": "Asia/Kolkata",
+      "now": "2026-12-08T04:00:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": true,
+        "changed": true,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 6,
+          "dueAt": "2026-12-09T03:30:00Z",
+          "dueDate": "2026-12-09",
+          "dueZone": "Asia/Kolkata",
+          "lastFiredDate": "2026-12-08",
+          "anchorAt": "2026-12-01T07:00:00Z",
+          "lastFiredAt": "2026-12-08T04:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "zone changed before the first run: not before the activation",
+      "zone": "Asia/Tokyo",
+      "now": "2026-12-08T07:30:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "active",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 0,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "anchorAt": "2026-12-08T07:00:00Z"
+      },
+      "expect": {
+        "fire": false,
+        "changed": true,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "active",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 0,
+          "dueAt": "2026-12-09T00:00:00Z",
+          "dueDate": "2026-12-09",
+          "dueZone": "Asia/Tokyo",
+          "anchorAt": "2026-12-08T07:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "paused never fires",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-09T12:00:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "paused",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": false,
+        "changed": false,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "paused",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 5,
+          "dueAt": "2026-12-08T08:00:00Z",
+          "dueDate": "2026-12-08",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-07",
+          "anchorAt": "2026-12-01T07:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "a draft never fires",
+      "zone": "Europe/Warsaw",
+      "now": "2026-12-09T12:00:00Z",
+      "record": {
+        "id": "k3f9",
+        "text": "t",
+        "state": "draft",
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "time": "09:00",
+          "start": "2026-12-01"
+        },
+        "exceptions": [],
+        "fired": 5,
+        "dueAt": "2026-12-08T08:00:00Z",
+        "dueDate": "2026-12-08",
+        "dueZone": "Europe/Warsaw",
+        "lastFiredDate": "2026-12-07",
+        "anchorAt": "2026-12-01T07:00:00Z"
+      },
+      "expect": {
+        "fire": false,
+        "changed": false,
+        "finished": false,
+        "missed": 0,
+        "record": {
+          "id": "k3f9",
+          "text": "t",
+          "state": "draft",
+          "repeat": {
+            "freq": "daily",
+            "interval": 1,
+            "time": "09:00",
+            "start": "2026-12-01"
+          },
+          "exceptions": [],
+          "fired": 5,
+          "dueAt": "2026-12-08T08:00:00Z",
+          "dueDate": "2026-12-08",
+          "dueZone": "Europe/Warsaw",
+          "lastFiredDate": "2026-12-07",
+          "anchorAt": "2026-12-01T07:00:00Z"
+        }
+      }
+    }
+  ]
+}
