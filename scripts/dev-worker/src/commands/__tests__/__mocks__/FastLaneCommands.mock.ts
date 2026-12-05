@@ -47,6 +47,7 @@ export interface CommandsFixture {
   applied: AppliedSettings[];
   toWorker: IncomingMessage[];
   chat: MockProxy<Chat>;
+  handOver: MockProxy<HandOverService>;
   session: MockProxy<FastLaneSession>;
   voice: MockProxy<VoiceService>;
   geocoding: MockProxy<GeocodingClient>;
@@ -120,6 +121,7 @@ export function bindCommandsFixture(
     applied: [],
     toWorker: [],
     chat: recordingChat(sent),
+    handOver: mock<HandOverService>(),
     session: mock<FastLaneSession>(),
     voice: mock<VoiceService>(),
     geocoding: mock<GeocodingClient>(),
@@ -129,7 +131,7 @@ export function bindCommandsFixture(
       return text === null ? undefined : (JSON.parse(text) as Record<string, unknown>);
     },
   };
-  const handOver = mock<HandOverService>();
+  const handOver = fixture.handOver;
   handOver.handOverRaw.mockImplementation(async (message) => {
     fixture.toWorker.push(message);
     return HANDED_OVER;
