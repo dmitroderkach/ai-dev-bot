@@ -6,3 +6,4 @@ export {
 } from './test-container';
 export { stubFetch, timeoutError, type FetchStep } from './fetch';
 export * from './project-env';
+export * from './series';

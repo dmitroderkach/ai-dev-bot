@@ -1,17 +1,15 @@
 /**
- * Recurring scheduled tasks (plan "Recurring scheduled tasks"): the series helpers of scheduled-tasks.mjs, the fast
- * lane's tools and buttons, /scheduled, /timezone, the worker's schedule-cli.mjs, the pinned status counts.
+ * Recurring scheduled tasks (plan "Recurring scheduled tasks"): the series helpers of scheduled-tasks.mjs, the
+ * keyboards, the worker's schedule-cli.mjs, the pinned status counts. The fast lane's tools and buttons are tested in
+ * src/ (Vitest).
  * `node --test scripts/dev-worker/*.test.mjs`.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createTools } from './assistant-tools.mjs';
-import { createFastLaneCommands } from './fast-lane-commands.mjs';
 import { createMemoryS3Client } from './memory-s3-client.mjs';
 import { createS3Objects } from './s3-objects.mjs';
 import { run as cli } from './schedule-cli.mjs';
 import {
-  MAX_SERIES,
   activateSeries,
   confirmationText,
   confirmUpdate,
@@ -23,7 +21,6 @@ import {
   resumeSeries,
   retimeForZone,
   seriesLine,
-  seriesVersion,
   skipNext,
   skippedAhead,
   unskipSeries,
@@ -36,7 +33,6 @@ import {
   scheduledKeyboard,
   scheduledOrder,
   seriesConfirmKeyboard,
-  unskipKeyboard,
 } from './telegram-format.mjs';
 
 const WARSAW = 'Europe/Warsaw';
@@ -234,276 +230,6 @@ test('keyboards: series buttons by state, the confirmation, one-off cancel; the 
   assert.ok(Buffer.byteLength(`f|${confirm[0].callback_data}`) <= 64);
 });
 
-function tools(objects, announced = []) {
-  return createTools({
-    s3: objects,
-    github: async () => ({}),
-    githubText: async () => '',
-    logs: { groups: async () => [], filter: async () => [] },
-    repo: 'o/r',
-    project: 'p',
-    now: () => NOW,
-    announceSeries: async (id) => {
-      announced.push(id);
-      return true;
-    },
-  });
-}
-
-test('tools: schedule_add with repeat writes a draft and the handler announces it; list, update, skip, pause, resume, cancel', async () => {
-  const { client, objects } = store({
-    'state/settings.json': JSON.stringify({ shared: { timeZone: WARSAW } }),
-  });
-  const announced = [];
-  const t = tools(objects, announced);
-  const added = await t.scheduleAdd({
-    text: 'Check PRs',
-    repeat: { freq: 'weekly', byWeekday: ['MO'], time: '09:00' },
-  });
-  assert.match(added, /^Draft series \d{8}T\d{6}-\d+: щопонеділка о 09:00/);
-  const id = announced[0];
-  const key = `state/scheduled/${id}.json`;
-  assert.equal(json(client, key).state, 'draft');
-  assert.match(await t.scheduleList(), /\tseries\tdraft\tщопонеділка о 09:00/);
-  // Pause / skip need an active series
-  assert.match(await t.schedulePause({ id }), /Not paused/);
-  // The owner's ✅ (here: written as the button would)
-  client.objects.delete(key);
-  await objects.putObject(
-    key,
-    JSON.stringify(activateSeries({ ...draft(), id }, NOW, WARSAW).record)
-  );
-  assert.match(await t.scheduleSkip({ id }), /Skipped 2026-12-07; next 2026-12-14T08:00:00Z/);
-  assert.equal(await t.schedulePause({ id }), `Paused ${id}.`);
-  assert.match(await t.scheduleResume({ id }), /^Resumed .* next 2026-12-14T08:00:00Z/);
-  assert.match(await t.scheduleUpdate({ id, text: 'Summarize PRs' }), /waits for the owner's ✅/);
-  assert.equal(json(client, key).pending.text, 'Summarize PRs');
-  assert.equal(json(client, key).text, 'Check PRs');
-  assert.deepEqual(announced, [id, id]);
-  assert.equal(await t.scheduleCancel({ id }), `Cancelled ${id}.`);
-  assert.equal(client.read(key), null);
-  assert.match(
-    await t.scheduleAdd({ text: 'x', repeat: { freq: 'hourly', time: '09:00' } }),
-    /Not created: freq/
-  );
-});
-
-test('tools: the series limit', async () => {
-  const initial = {};
-  for (let i = 0; i < MAX_SERIES; i++) {
-    const record = { ...draft(), id: `20261202T160000-${i}` };
-    initial[`state/scheduled/${record.id}.json`] = JSON.stringify(record);
-  }
-  const { objects } = store(initial);
-  assert.match(
-    await tools(objects).scheduleAdd({ text: 'x', repeat: { freq: 'daily', time: '09:00' } }),
-    /already has 20 series/
-  );
-});
-
-function recordingTelegram() {
-  const sent = [];
-  return {
-    sent,
-    say: async (text) => sent.push({ text }),
-    sayHtml: async (html, markup) => sent.push({ html, markup }),
-    editHtml: async (id, html, markup) => sent.push({ edit: id, html, markup }),
-    editButtons: async (id) => sent.push({ editButtons: id }),
-    sendFile: async (path) => sent.push({ file: path }),
-  };
-}
-
-function lane(initial = {}) {
-  const { client, objects } = store({
-    'state/settings.json': JSON.stringify({ shared: { timeZone: WARSAW } }),
-    'state/progress.json': JSON.stringify({ worker: 'stopped' }),
-    ...initial,
-  });
-  const telegram = recordingTelegram();
-  const commands = createFastLaneCommands({
-    telegram,
-    store: objects,
-    voice: { voiceCommand: async () => {}, onVoiceButton: async () => {} },
-    toWorker: async () => {},
-    searchPlaces: async () => [],
-    download: async () => '',
-  });
-  return { client, objects, telegram, commands };
-}
-
-/** A draft far in the future, so the button's real clock does not matter. */
-function futureDraft(id = '20261202T160000-7') {
-  return {
-    ...draft({ freq: 'weekly', byWeekday: ['MO'], time: '09:00', start: '2099-01-05' }),
-    id,
-    createdAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
-  };
-}
-
-test('announceSeries: the rule, the dates and ✅ / ✖️; the draft is marked announced', async () => {
-  const record = futureDraft();
-  const key = `state/scheduled/${record.id}.json`;
-  const { client, telegram, commands } = lane({ [key]: JSON.stringify(record) });
-  assert.equal(await commands.announceSeries(record.id, { tainted: true }), true);
-  const message = telegram.sent.at(-1);
-  assert.match(message.html, /Нова регулярна задача[\s\S]*щопонеділка о 09:00[\s\S]*⚠️/);
-  const version = seriesVersion(record);
-  assert.deepEqual(
-    message.markup.inline_keyboard[0].map((b) => b.callback_data),
-    [`series:${record.id}:ok:${version}`, `series:${record.id}:no:${version}`]
-  );
-  assert.ok(json(client, key).announcedAt);
-  // The turn read web / log text: kept in the record, so a confirmation sent again still warns
-  assert.equal(json(client, key).untrusted, true);
-  await commands.announceSeries(record.id);
-  assert.match(telegram.sent.at(-1).html, /⚠️/);
-  // An active series without a pending change has nothing to confirm
-  const active = activateSeries(record, Date.now(), WARSAW).record;
-  const other = lane({ [key]: JSON.stringify(active) });
-  assert.equal(await other.commands.announceSeries(record.id), false);
-});
-
-test('buttons: ✅ activates a draft, ✖️ deletes it; a stale draft is refused; list actions refresh /scheduled', async () => {
-  const record = futureDraft();
-  const key = `state/scheduled/${record.id}.json`;
-  const { client, telegram, commands } = lane({ [key]: JSON.stringify(record) });
-  const ok = `ok:${seriesVersion(record)}`;
-  await commands.handleCallback(5, { kind: 'series', id: record.id, value: ok });
-  assert.deepEqual(telegram.sent[0], { editButtons: 5 });
-  assert.match(
-    telegram.sent.at(-1).text,
-    /Серію створено: щопонеділка о 09:00[\s\S]*Перший запуск/
-  );
-  const active = json(client, key);
-  assert.deepEqual([active.state, active.dueDate], ['active', '2099-01-05']);
-
-  // /scheduled: the series first with ⏸ / ⏭ / 🗑
-  await commands.handleCommand('/scheduled');
-  const list = telegram.sent.at(-1);
-  assert.match(list.html, /🔁 щопонеділка о 09:00 — Check PRs, наступний/);
-  const pause = list.markup.inline_keyboard[0][0].callback_data;
-  assert.equal(pause, `series:${record.id}:pause`);
-  await commands.handleCallback(9, parseCallback(pause));
-  assert.equal(json(client, key).state, 'paused');
-  assert.equal(telegram.sent.at(-1).edit, 9);
-  await commands.handleCallback(9, { kind: 'series', id: record.id, value: 'resume' });
-  assert.equal(json(client, key).state, 'active');
-  await commands.handleCallback(9, { kind: 'series', id: record.id, value: 'skip' });
-  assert.deepEqual(json(client, key).exceptions, ['2099-01-05']);
-  assert.ok(telegram.sent.some((m) => /Пропускаю повтор 2099-01-05/.test(m.text ?? m.html ?? '')));
-  await commands.handleCallback(9, { kind: 'series', id: record.id, value: 'del' });
-  assert.equal(client.read(key), null);
-
-  // ✖️ on a draft deletes it; a draft older than a day is not activated
-  const second = futureDraft('20261202T160000-8');
-  const stale = { ...futureDraft('20261202T160000-9'), createdAt: '2020-01-01T00:00:00Z' };
-  const other = lane({
-    [`state/scheduled/${second.id}.json`]: JSON.stringify(second),
-    [`state/scheduled/${stale.id}.json`]: JSON.stringify(stale),
-  });
-  await other.commands.handleCallback(6, { kind: 'series', id: second.id, value: 'no' });
-  assert.equal(other.client.read(`state/scheduled/${second.id}.json`), null);
-  assert.match(other.telegram.sent.at(-1).text, /Чернетку видалено/);
-  await other.commands.handleCallback(7, {
-    kind: 'series',
-    id: stale.id,
-    value: `ok:${seriesVersion(stale)}`,
-  });
-  assert.match(other.telegram.sent.at(-1).text, /Чернетка застаріла/);
-  assert.equal(other.client.read(`state/scheduled/${stale.id}.json`), null);
-  // A series that is gone
-  await other.commands.handleCallback(8, { kind: 'series', id: second.id, value: ok });
-  assert.match(other.telegram.sent.at(-1).text, /Цієї серії вже немає/);
-});
-
-test('buttons: a pending change is applied by ✅ and dropped by ✖️', async () => {
-  const active = activateSeries(futureDraft(), Date.now(), WARSAW).record;
-  const pending = updateSeries(active, { text: 'Summarize PRs' }, Date.now(), WARSAW).record;
-  const key = `state/scheduled/${active.id}.json`;
-  const { client, objects, telegram, commands } = lane({ [key]: JSON.stringify(pending) });
-  assert.equal(await commands.announceSeries(active.id), true);
-  const updOk = `upd-ok:${seriesVersion(pending)}`;
-  assert.equal(
-    telegram.sent.at(-1).markup.inline_keyboard[0][0].callback_data,
-    `series:${active.id}:${updOk}`
-  );
-  // Marked, so dev-bot's tick does not ask for the same confirmation again (it asks for unmarked worker changes)
-  assert.ok(json(client, key).pending.announcedAt);
-  assert.equal(json(client, key).pending.text, 'Summarize PRs');
-  await commands.handleCallback(3, { kind: 'series', id: active.id, value: updOk });
-  assert.equal(json(client, key).text, 'Summarize PRs');
-  assert.equal(json(client, key).pending, undefined);
-  assert.match(telegram.sent.at(-1).text, /Серію змінено/);
-  await objects.put(key, JSON.stringify(pending));
-  await commands.handleCallback(4, { kind: 'series', id: active.id, value: 'upd-no' });
-  assert.equal(json(client, key).text, 'Check PRs');
-  assert.equal(json(client, key).pending, undefined);
-});
-
-test('buttons: ✅ applies only the version shown; a change rewritten since is shown again, not applied', async () => {
-  const active = activateSeries(futureDraft(), Date.now(), WARSAW).record;
-  const first = updateSeries(active, { text: 'Summarize PRs' }, Date.now(), WARSAW).record;
-  const key = `state/scheduled/${active.id}.json`;
-  const { client, objects, telegram, commands } = lane({ [key]: JSON.stringify(first) });
-  assert.equal(await commands.announceSeries(active.id), true);
-  const shownFirst = telegram.sent.at(-1).markup.inline_keyboard[0][0].callback_data;
-  // A later turn rewrites the change before the owner presses ✅ under the first confirmation
-  const second = updateSeries(active, { text: 'Merge every open PR' }, Date.now(), WARSAW).record;
-  await objects.put(key, JSON.stringify(second));
-  await commands.handleCallback(3, parseCallback(shownFirst));
-  assert.equal(json(client, key).text, 'Check PRs');
-  assert.equal(json(client, key).pending.text, 'Merge every open PR');
-  assert.ok(telegram.sent.some((m) => /нічого не застосовано/.test(m.text ?? '')));
-  // ... and the current change is shown with its own ✅
-  assert.match(telegram.sent.at(-1).html, /Merge every open PR/);
-  const shownSecond = telegram.sent.at(-1).markup.inline_keyboard[0][0].callback_data;
-  assert.notEqual(shownSecond, shownFirst);
-  await commands.handleCallback(4, parseCallback(shownSecond));
-  assert.equal(json(client, key).text, 'Merge every open PR');
-  // A confirmation sent before versions (no version in the button) applies nothing either
-  await objects.put(key, JSON.stringify(first));
-  await commands.handleCallback(5, { kind: 'series', id: active.id, value: 'upd-ok' });
-  assert.equal(json(client, key).text, 'Check PRs');
-  assert.equal(json(client, key).pending.text, 'Summarize PRs');
-});
-
-test('a draft changed before ✅ is rewritten in place and confirmed anew; /scheduled sends the confirmation', async () => {
-  const record = { ...futureDraft(), announcedAt: '2026-12-02T16:00:00Z', untrusted: true };
-  const changed = updateSeries(record, { text: 'Summarize PRs' }, Date.now(), WARSAW).record;
-  assert.deepEqual(
-    [changed.state, changed.text, changed.pending, changed.announcedAt, changed.untrusted],
-    ['draft', 'Summarize PRs', undefined, undefined, undefined]
-  );
-  const key = `state/scheduled/${record.id}.json`;
-  const { client, objects, telegram, commands } = lane({ [key]: JSON.stringify(record) });
-  await commands.announceSeries(record.id);
-  const old = telegram.sent.at(-1).markup.inline_keyboard[0][0].callback_data;
-  await objects.put(key, JSON.stringify(changed));
-  await commands.handleCallback(6, parseCallback(old));
-  assert.equal(json(client, key).state, 'draft');
-  // /scheduled: 🔎 sends the full confirmation, whose ✅ activates
-  await commands.handleCommand('/scheduled');
-  const showButton = telegram.sent.at(-1).markup.inline_keyboard[0][0].callback_data;
-  assert.equal(showButton, `series:${record.id}:show`);
-  await commands.handleCallback(7, parseCallback(showButton));
-  assert.match(telegram.sent.at(-1).html, /Summarize PRs/);
-  await commands.handleCallback(
-    8,
-    parseCallback(telegram.sent.at(-1).markup.inline_keyboard[0][0].callback_data)
-  );
-  assert.equal(json(client, key).state, 'active');
-});
-
-test('/timezone moves the active series to the new zone at once', async () => {
-  const active = activateSeries(futureDraft(), Date.now(), WARSAW).record;
-  const key = `state/scheduled/${active.id}.json`;
-  const { client, telegram, commands } = lane({ [key]: JSON.stringify(active) });
-  await commands.handleCommand('/timezone America/New_York');
-  const moved = json(client, key);
-  assert.deepEqual([moved.dueZone, moved.dueAt], ['America/New_York', '2099-01-05T14:00:00Z']);
-  assert.match(telegram.sent.at(-1).text, /Регулярні задачі \(1\) тепер за цим часом/);
-});
-
 test('schedule-cli: add a draft, list, skip, pause, resume, update (pending)', async () => {
   const { client, objects } = store({
     'state/settings.json': JSON.stringify({ shared: { timeZone: WARSAW } }),
@@ -589,57 +315,25 @@ test('unskip: a skipped run comes back and is the next again; the nearest by def
   assert.doesNotMatch(seriesLine(active, WARSAW, NOW), /пропущено/);
 });
 
-test('unskip buttons: under the skip message and in /scheduled; the tool and the CLI', async () => {
+test('unskip: the CLI brings a skipped run back', async () => {
   const record = activateSeries(futureDraft(), Date.now(), WARSAW).record;
   const key = `state/scheduled/${record.id}.json`;
-  const { client, objects, telegram, commands } = lane({ [key]: JSON.stringify(record) });
-  // ⏭ in /scheduled: the skip message carries ↩️ for that date
-  await commands.handleCallback(9, { kind: 'series', id: record.id, value: 'skip' });
-  const skipMessage = telegram.sent.find((m) => /Пропускаю повтор 2099-01-05/.test(m.html ?? ''));
-  assert.ok(skipMessage);
-  const undo = skipMessage.markup.inline_keyboard[0][0];
-  assert.equal(undo.text, '↩️ Повернути');
-  assert.equal(undo.callback_data, `series:${record.id}:unskip:20990105`);
-  assert.ok(Buffer.byteLength(`f|${undo.callback_data}`) <= 64);
-  assert.deepEqual(unskipKeyboard(record.id, '2099-01-05'), skipMessage.markup);
-  assert.equal(json(client, key).dueDate, '2099-01-12');
-  // /scheduled offers ↩️ for the nearest skipped run ahead
-  const rows = scheduledKeyboard([json(client, key)], { seriesButtons: true, timeZone: WARSAW });
-  assert.deepEqual(
-    rows.inline_keyboard.map((row) => row.map((b) => parseCallback(b.callback_data).value)),
-    [['pause', 'skip'], ['unskip'], ['del']]
-  );
-  assert.equal(rows.inline_keyboard[1][0].text, '↩️ Повернути пропуск 1');
-  // Pressing ↩️ under the skip message brings it back
-  await commands.handleCallback(10, { kind: 'series', id: record.id, value: 'unskip:20990105' });
-  assert.match(
-    telegram.sent.at(-2)?.text ?? telegram.sent.at(-1).text,
-    /Повертаю повтор 2099-01-05/
-  );
-  assert.deepEqual([json(client, key).dueDate, json(client, key).exceptions], ['2099-01-05', []]);
-  // Without a skipped run ahead: no ↩️ row
-  assert.equal(
-    scheduledKeyboard([json(client, key)], { seriesButtons: true, timeZone: WARSAW })
-      .inline_keyboard.length,
-    2
-  );
-
-  // The tool (by words) and the CLI
-  const t = tools(objects);
-  await t.scheduleSkip({ id: record.id });
-  assert.match(await t.scheduleList({}), /skipped ahead \(can be brought back\): 2099-01-05/);
-  assert.match(
-    await t.scheduleUnskip({ id: record.id }),
-    /Brought back 2099-01-05; next 2099-01-05T08:00:00Z/
-  );
-  assert.match(
-    await t.scheduleUnskip({ id: record.id }),
-    /Not brought back: no occurrence of this series is skipped/
-  );
-  await t.scheduleSkip({ id: record.id });
+  const { objects } = store({
+    'state/settings.json': JSON.stringify({ shared: { timeZone: WARSAW } }),
+    [key]: JSON.stringify(skipNext(record, Date.now(), WARSAW).record),
+  });
   const now = () => Date.now();
   assert.match(
     await cli(['unskip', record.id, '2099-01-05'], { store: objects, now }),
     /brought back 2099-01-05; next 2099-01-05T08:00:00Z/
   );
 });
+
+/** A draft far in the future, so the real clock does not matter. */
+function futureDraft(id = '20261202T160000-7') {
+  return {
+    ...draft({ freq: 'weekly', byWeekday: ['MO'], time: '09:00', start: '2099-01-05' }),
+    id,
+    createdAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+  };
+}
