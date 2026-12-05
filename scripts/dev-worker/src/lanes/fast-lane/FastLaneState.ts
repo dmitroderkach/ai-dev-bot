@@ -27,7 +27,12 @@ export interface QueuedPrompt {
   message: IncomingMessage;
 }
 
-export const NO_HANDOVERS: TurnHandovers = { messages: 0, handedOver: 0, failed: false, gateAsked: false };
+export const NO_HANDOVERS: TurnHandovers = {
+  messages: 0,
+  handedOver: 0,
+  failed: false,
+  gateAsked: false,
+};
 
 /**
  * The fast lane's state within a sandbox (Lambda keeps the process between invocations of one sandbox): its settings,

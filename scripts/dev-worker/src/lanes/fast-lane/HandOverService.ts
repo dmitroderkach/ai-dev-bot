@@ -106,7 +106,12 @@ export class HandOverService {
     if (workerLiveness(progress ?? null) !== 'busy')
       return 'The worker is not running a turn (progress record): nothing to stop. Tell the owner so.';
     const result = await this.handOverRaw(
-      { text: '/stop', interrupt: true, start: false, reason: String(reason ?? '').slice(0, REASON_MAX) },
+      {
+        text: '/stop',
+        interrupt: true,
+        start: false,
+        reason: String(reason ?? '').slice(0, REASON_MAX),
+      },
       'зупинити поточну задачу'
     );
     return /failed/.test(result) ? result : 'Stop sent: the worker interrupts its turn now.';
