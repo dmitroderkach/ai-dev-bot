@@ -10,6 +10,9 @@ const FAKES = {
   '@aws-sdk/client-secrets-manager': './client-secrets-manager.mjs',
 };
 
+// GOLDEN_REAL_CLAUDE=1 (scripts/claude-update/worker-e2e.sh): the real Agent SDK and Claude, everything else faked
+if (process.env.GOLDEN_REAL_CLAUDE === '1') delete FAKES['@anthropic-ai/claude-agent-sdk'];
+
 export async function resolve(specifier, context, next) {
   const fake = FAKES[specifier];
   if (fake) return { url: new URL(fake, import.meta.url).href, shortCircuit: true };

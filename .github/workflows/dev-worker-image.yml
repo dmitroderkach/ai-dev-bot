@@ -1,7 +1,7 @@
 name: Dev worker image
 
 # Builds the dev worker image on a PR that changes it (and on main, for the layer cache) and runs the isolation check inside it
-# (scripts/dev-worker/isolation-check.mjs; docs/DEV_WORKER.md, "Claude Code as a separate user"): Claude Code's user
+# (scripts/dev-worker/src/cli/isolation-check.ts; docs/DEV_WORKER.md, "Claude Code as a separate user"): Claude Code's user
 # must not see or reach the worker's secrets. Fake secrets only; nothing is pushed.
 on:
   pull_request:
@@ -55,8 +55,7 @@ jobs:
             -e GITHUB_APP_PRIVATE_KEY=fake-app-key \
             -e GOOGLE_TTS_API_KEY=fake-google-key \
             -e GITHUB_APP_ID=1 -e GITHUB_APP_INSTALLATION_ID=1 \
-            -v "$PWD/scripts/dev-worker:/check:ro" \
-            --entrypoint node dev-worker:check /check/isolation-check.mjs
+            --entrypoint node dev-worker:check /opt/dev-worker/dist/cli/isolation-check.js
 
       - name: Fast lane loads as in Lambda (another user, read-only root, writable /tmp)
         # docs/DEV_WORKER.md, "Fast lane": the same image runs the fast lane Lambda

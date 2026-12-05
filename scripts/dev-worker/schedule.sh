@@ -18,8 +18,8 @@ set -euo pipefail
 
 PREFIX="s3://${STATE_BUCKET:?}/state/scheduled"
 # Series operations: the same module as the fast lane's tools (scheduled-tasks.mjs, recurrence.mjs)
-CLI="${SCHEDULE_CLI:-/opt/dev-worker/schedule-cli.mjs}"
-[[ -f "${CLI}" ]] || CLI="$(dirname "$(readlink -f "$0")")/schedule-cli.mjs"
+CLI="${SCHEDULE_CLI:-/opt/dev-worker/dist/cli/schedule.js}"
+[[ -f "${CLI}" ]] || CLI="$(dirname "$(readlink -f "$0")")/dist/cli/schedule.js"
 
 # The owner's working time zone: state/settings.json (shared.timeZone, written by both lanes' /timezone), the old
 # state/meta.json as a fallback

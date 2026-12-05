@@ -1,51 +1,55 @@
 #!/usr/bin/env bash
-# The dev worker end to end with the real Claude (CLAUDE_CODE_OAUTH_TOKEN) and a fake AWS / Telegram: it starts,
-# answers a message from its queue through Claude, and saves its session on SIGTERM. Run by claude-code-update.yml
-# after `npm ci` in scripts/dev-worker. Exit 1 when a step fails.
+# The worker end to end with the real Claude (docs/ONCALL.md, "Claude Code updates"): the bundled worker
+# (scripts/dev-worker/dist/lanes/worker/main.js, `npm run build` first) answers a queued message through Claude Code
+# and its token proxy, and saves the session with its transcript on SIGTERM. Everything else is faked by the golden
+# scenarios' fakes (scripts/dev-worker/golden/fakes: Telegram, S3 and SQS through the AWS SDK and the aws CLI, git, npm,
+# tar), with the real Agent SDK (GOLDEN_REAL_CLAUDE=1). Needs CLAUDE_CODE_OAUTH_TOKEN; prints ok / FAIL lines.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-export FAKE_ROOT="$(mktemp -d)"
-mkdir -p "$FAKE_ROOT/bin" "$FAKE_ROOT/home/project/.git" "$FAKE_ROOT/s3/state" "$FAKE_ROOT/queue"
-cp "$ROOT/scripts/claude-update/fake-aws.cjs" "$FAKE_ROOT/bin/aws"
-printf '#!/bin/sh\necho ""\n' > "$FAKE_ROOT/bin/git"
-printf '#!/bin/sh\nexit 0\n' > "$FAKE_ROOT/bin/npm"
-printf '#!/bin/sh\n[ "$1" = czf ] && : > "$2"\nexit 0\n' > "$FAKE_ROOT/bin/tar"
-chmod +x "$FAKE_ROOT/bin/"*
-echo '{"sessionId":null}' > "$FAKE_ROOT/s3/state/meta.json"
-echo "{\"text\":\"Reply with exactly: worker-ok\",\"date\":$(date +%s)}" > "$FAKE_ROOT/queue/001.json"
+WORKER_DIR="$ROOT/scripts/dev-worker"
+FAKES="$WORKER_DIR/golden/fakes"
+ENTRY="$WORKER_DIR/dist/lanes/worker/main.js"
+[ -f "$ENTRY" ] || { echo "FAIL $ENTRY is missing: npm run build --prefix scripts/dev-worker"; exit 1; }
 
-HOME="$FAKE_ROOT/home" PATH="$FAKE_ROOT/bin:$PATH" STATE_BUCKET=b QUEUE_URL=q TELEGRAM_BOT_TOKEN=x \
-  TELEGRAM_CHAT_ID=1 UP_AT=0 CLAUDE_MODEL=haiku GITHUB_REPO=example/project \
-  node --import "$ROOT/scripts/claude-update/fake-telegram.mjs" "$ROOT/scripts/dev-worker/worker.mjs" \
-  > "$FAKE_ROOT/worker.log" 2>&1 &
+export GOLDEN_ROOT="$(mktemp -d)"
+QUEUE=e2e-worker-queue.fifo
+mkdir -p "$GOLDEN_ROOT/home/project/.git" "$GOLDEN_ROOT/s3/state" "$GOLDEN_ROOT/sqs/$QUEUE"
+echo '{"sessionId":null}' > "$GOLDEN_ROOT/s3/state/meta.json"
+echo "{\"text\":\"Reply with exactly: worker-ok\",\"date\":$(date +%s)}" > "$GOLDEN_ROOT/sqs/$QUEUE/001.json"
+
+env -u CLAUDE_USER -u CLAUDE_HOME -u CLAUDE_CONFIG_DIR HOME="$GOLDEN_ROOT/home" PATH="$FAKES/bin:$PATH" GOLDEN_REAL_CLAUDE=1 NODE_OPTIONS="--import $FAKES/preload.mjs" \
+  AWS_REGION=eu-central-1 AWS_ACCESS_KEY_ID=e2e AWS_SECRET_ACCESS_KEY=e2e STATE_BUCKET=b \
+  QUEUE_URL="https://sqs.eu-central-1.amazonaws.com/000000000000/$QUEUE" TELEGRAM_BOT_TOKEN=x TELEGRAM_CHAT_ID=1 \
+  UP_AT=0 CLAUDE_MODEL=haiku GITHUB_REPO=example/project \
+  node "$ENTRY" > "$GOLDEN_ROOT/worker.log" 2>&1 &
 WORKER=$!
+EVENTS="$GOLDEN_ROOT/events.jsonl"
 
 fail() {
   echo "FAIL $1"
-  tail -40 "$FAKE_ROOT/worker.log" || true
+  tail -40 "$GOLDEN_ROOT/worker.log" || true
   kill "$WORKER" 2>/dev/null || true
   exit 1
 }
 
 for _ in $(seq 1 180); do
-  grep -q 'worker-ok' "$FAKE_ROOT/telegram.log" 2>/dev/null && break
+  grep -q 'worker-ok' "$EVENTS" 2>/dev/null && break
   kill -0 "$WORKER" 2>/dev/null || fail "the worker exited"
   sleep 1
 done
-grep -q 'worker-ok' "$FAKE_ROOT/telegram.log" || fail "no answer from Claude within 3 minutes"
+grep -q 'worker-ok' "$EVENTS" || fail "no answer from Claude within 3 minutes"
 echo "ok   the worker answered a message through Claude"
-# Claude Code got only the proxy's placeholder (anthropic-proxy.mjs): the answer came through the proxy
-grep -q 'claude token proxy on' "$FAKE_ROOT/worker.log" || fail "the Claude token proxy did not start"
+grep -q 'claude token proxy on' "$GOLDEN_ROOT/worker.log" || fail "the Claude token proxy did not start"
 echo "ok   Claude answered through the token proxy"
 
 kill -TERM "$WORKER"
 for _ in $(seq 1 60); do
-  grep -q 'saved: session=' "$FAKE_ROOT/worker.log" && break
+  grep -q 'saved: session=' "$GOLDEN_ROOT/worker.log" && break
   sleep 1
 done
-grep -q 'saved: session=' "$FAKE_ROOT/worker.log" || fail "no save on SIGTERM"
-SESSION="$(grep -o 'saved: session=[^ ]*' "$FAKE_ROOT/worker.log" | tail -1 | cut -d= -f2)"
+grep -q 'saved: session=' "$GOLDEN_ROOT/worker.log" || fail "no save on SIGTERM"
+SESSION="$(grep -o 'saved: session=[^ "]*' "$GOLDEN_ROOT/worker.log" | tail -1 | cut -d= -f2)"
 [ -n "$SESSION" ] && [ "$SESSION" != null ] || fail "the save has no session id"
-ls "$FAKE_ROOT/s3/transcripts/"*/"$SESSION.jsonl" >/dev/null 2>&1 || fail "no transcript under transcripts/"
+ls "$GOLDEN_ROOT/s3/transcripts/"*/"$SESSION.jsonl" >/dev/null 2>&1 || fail "no transcript under transcripts/"
 echo "ok   SIGTERM saved the session ($SESSION) and its transcript"
 wait "$WORKER" 2>/dev/null || true

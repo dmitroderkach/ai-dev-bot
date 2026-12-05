@@ -116,7 +116,6 @@ jobs:
         run: |
           cd scripts/dev-worker
           npm ci --no-audit --no-fund
-          node --check worker.mjs
           node --check fast-lane.mjs
           node --test ./*.test.mjs
           # The TypeScript against the new SDK's types, its unit tests and the golden scenarios of both lanes (the
