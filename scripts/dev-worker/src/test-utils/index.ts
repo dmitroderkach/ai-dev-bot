@@ -5,3 +5,4 @@ export {
   useRealTimers,
 } from './test-container';
 export { stubFetch, timeoutError, type FetchStep } from './fetch';
+export * from './project-env';
