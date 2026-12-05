@@ -13,9 +13,9 @@ permissions:
 
 jobs:
   update:
-    uses: dmitroderkach/ai-dev-bot/.github/workflows/template-update.yml@v0.1.0
+    uses: dmitroderkach/ai-dev-bot/.github/workflows/template-update.yml@v0.1.1
     with:
-      template_version: v0.1.0
+      template_version: v0.1.1
       # The project's ci role (repository variables set from the stack outputs, docs/SETUP.md): the PR is opened with
       # the project's automation App token from its scheduler Lambda
       aws_role_arn: ${{ vars.AWS_CI_ROLE_ARN }}

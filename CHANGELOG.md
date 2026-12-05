@@ -4,6 +4,16 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+
+### Fixed
+
+- The Lambda deps layer is no longer replaced when only the zip's path changes (a project consuming the module keeps it under `.terraform/modules`): `ignore_changes = [filename]`, a new version only when the content changes.
+
+### Added
+
+- `claude_code_update_paused`: keep the weekly Claude Code update schedule without firing it (state `DISABLED`), for a project that now gets Claude Code updates from the template's releases.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
@@ -16,5 +26,6 @@ All notable changes to this template are documented in this file. The format is 
 - Template updates (`docs/TEMPLATE_UPDATES.md`): publishing a release of the template notifies the subscribed projects. The reusable workflow `template-update.yml` and `scripts/template-update/` open one PR in a project that moves its template pins to the newest published release (drafts, pre-releases and bare tags are ignored; gate changes are flagged); module inputs `template_update_enabled` (default false), `template_update_schedule` (default hourly), `template_update_workflow`; `template_repository` / `template_source_file` make the gate build the worker image and run telegram-setup from the template at the pinned version.
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
-[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dmitroderkach/ai-dev-bot/releases/tag/v0.1.0

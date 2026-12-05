@@ -1,6 +1,6 @@
 {
   "name": "ai-dev-bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Template of an AI dev bot: a Claude Code dev worker in Telegram with a fast lane, a gate for merges, releases and infrastructure, and a daily on-call, as a Terraform module",
   "license": "MIT",

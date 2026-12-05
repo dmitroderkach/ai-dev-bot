@@ -137,6 +137,12 @@ resource "aws_lambda_layer_version" "lambda_deps" {
   source_code_hash         = data.archive_file.lambda_deps_layer.output_base64sha256
   compatible_runtimes      = ["python3.12"]
   compatible_architectures = ["x86_64"]
+
+  # The zip's path differs between a root that built the layer itself and a project consuming this module (it lives
+  # under .terraform/modules there); a new version is published only when the content (source_code_hash) changes
+  lifecycle {
+    ignore_changes = [filename]
+  }
 }
 
 # ------------------------------------------------------------------------------------------------ budget

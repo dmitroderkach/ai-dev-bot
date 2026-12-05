@@ -157,6 +157,8 @@ resource "aws_scheduler_schedule" "template_update" {
 resource "aws_scheduler_schedule" "claude_code_update" {
   count = var.claude_code_update_enabled ? 1 : 0
   name  = "${local.name_prefix}-claude-code-update-weekly"
+  # Paused: kept but not fired (a project whose Claude Code updates now come from the template's releases)
+  state = var.claude_code_update_paused ? "DISABLED" : "ENABLED"
 
   schedule_expression          = var.claude_code_update_schedule
   schedule_expression_timezone = var.oncall_schedule_timezone
