@@ -190,7 +190,10 @@ export function planMessages(markdown: string, header: string, max = HTML_CHUNK_
     const body = section.body.join('\n').replace(/^\n+|\n+$/g, '');
     const lines = body ? body.split('\n').length : 0;
     const fold = section.heading && lines > FOLD_SECTION_LINES;
-    const whole = [section.heading ?? '', fold ? `<blockquote expandable>${body}</blockquote>` : body]
+    const whole = [
+      section.heading ?? '',
+      fold ? `<blockquote expandable>${body}</blockquote>` : body,
+    ]
       .filter(Boolean)
       .join('\n');
     if (whole.length <= max) {
@@ -246,7 +249,8 @@ export function planSlug(title: string, date: Date = new Date()): string {
 /** Callback data "<kind>:<id>:<value>" (kind: q question, p plan, perm permission, mode, plans, …). */
 export function callbackData(...parts: (string | number | undefined)[]): string {
   const data = parts.join(':');
-  if (Buffer.byteLength(data) > CALLBACK_DATA_MAX) throw new Error(`callback data too long: ${data}`);
+  if (Buffer.byteLength(data) > CALLBACK_DATA_MAX)
+    throw new Error(`callback data too long: ${data}`);
   return data;
 }
 

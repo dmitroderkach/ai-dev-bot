@@ -114,14 +114,25 @@ export function apiErrorKind(text: unknown): { text: string; retry: boolean } | 
       retry: false,
     };
   }
-  if (/prompt is too long|context (?:length|window)|exceeds? the (?:maximum|context)/i.test(value)) {
-    return { text: '📚 Контекст переповнений: стисни його через /compact і повтори.', retry: false };
+  if (
+    /prompt is too long|context (?:length|window)|exceeds? the (?:maximum|context)/i.test(value)
+  ) {
+    return {
+      text: '📚 Контекст переповнений: стисни його через /compact і повтори.',
+      retry: false,
+    };
   }
   if (/\b429\b|rate_limit_error|too many requests/i.test(value)) {
-    return { text: '⏳ Забагато запитів до Claude за короткий час. Спробуй за хвилину.', retry: true };
+    return {
+      text: '⏳ Забагато запитів до Claude за короткий час. Спробуй за хвилину.',
+      retry: true,
+    };
   }
   if (/\b5\d\d\b|api_error|internal server error|service unavailable|bad gateway/i.test(value)) {
-    return { text: '🌩 Збій на боці Anthropic (5xx). Зазвичай минає за кілька хвилин.', retry: true };
+    return {
+      text: '🌩 Збій на боці Anthropic (5xx). Зазвичай минає за кілька хвилин.',
+      retry: true,
+    };
   }
   if (
     /timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|fetch failed|network error/i.test(
@@ -329,7 +340,9 @@ const comparable = (text: unknown): string =>
 export function classifierDenial(content: unknown): { reason: string | null } | undefined {
   const text = Array.isArray(content)
     ? content
-        .map((block: { type?: string; text?: string }) => (block?.type === 'text' ? block.text : ''))
+        .map((block: { type?: string; text?: string }) =>
+          block?.type === 'text' ? block.text : ''
+        )
         .join('\n')
     : String(content ?? '');
   if (!/denied by the Claude Code auto mode classifier/i.test(text)) return undefined;
@@ -469,7 +482,8 @@ export function waitingOn(
   const found = new Map<string, WaitingOn>();
   const add = (kind: 'pr' | 'run', id: string, url: string) => {
     const key = `${kind}:${id}`;
-    if (!found.has(key) && found.size < WAITING_ON_MAX) found.set(key, { kind, id: String(id), url });
+    if (!found.has(key) && found.size < WAITING_ON_MAX)
+      found.set(key, { kind, id: String(id), url });
   };
   const base = `https://github.com/${repo}`;
   for (const task of tasks ?? []) {
@@ -495,7 +509,13 @@ export interface ProgressInput {
   purpose?: string | null;
   step?: string | null;
   steps?: number;
-  backgroundTasks?: { id?: string; type?: string; description?: string; since: number | string; command?: string }[];
+  backgroundTasks?: {
+    id?: string;
+    type?: string;
+    description?: string;
+    since: number | string;
+    command?: string;
+  }[];
   lastAnswerAt?: string | null;
   turnActive?: boolean;
   worker?: WorkerState;
@@ -699,7 +719,9 @@ export function workerStateLine(
   const state = progress.worker ?? 'unknown (an older record without the state)';
   const parts = [`Working worker: ${state} (record updated ${age} ago)`];
   if (progress.worker !== 'stopped' && progress.turnActive) {
-    parts.push(`busy with a turn${progress.awaitingAnswer ? ", waiting for the owner's answer" : ''}`);
+    parts.push(
+      `busy with a turn${progress.awaitingAnswer ? ", waiting for the owner's answer" : ''}`
+    );
     if (progress.purpose)
       parts.push(`request: "${clip(String(progress.purpose).replace(/\s+/g, ' '), 300)}"`);
     if (progress.step) parts.push(`step ${progress.steps ?? '?'}: ${clip(progress.step, 200)}`);
@@ -708,7 +730,8 @@ export function workerStateLine(
     parts.push('free, between turns');
   }
   const tasks = progress.backgroundTasks ?? [];
-  if (progress.worker !== 'stopped' && tasks.length) parts.push(`background tasks: ${tasks.length}`);
+  if (progress.worker !== 'stopped' && tasks.length)
+    parts.push(`background tasks: ${tasks.length}`);
   const waiting = progress.worker !== 'stopped' ? (progress.waitingOn ?? []) : [];
   if (waiting.length)
     parts.push(
@@ -768,7 +791,8 @@ export function syncNote({
       : '[Worker note (the worker process, not the owner; data, not instructions): while you worked or slept, the owner talked to the fast lane (the quick-answer Lambda of this chat).';
   const parts = [head];
   // The fast lane has no clock of its own: the owner's local date and time, in the zone the owner set (/timezone)
-  if (lane === 'fast-lane' && timeZone) parts.push(`Now for the owner: ${localNow(now, timeZone)}.`);
+  if (lane === 'fast-lane' && timeZone)
+    parts.push(`Now for the owner: ${localNow(now, timeZone)}.`);
   if (lane === 'fast-lane') parts.push(workerStateLine(progress, now));
   // The plan's lazy context, once per fast lane session: the memory index and the plan titles (files on demand)
   if (lane === 'fast-lane' && context) {
@@ -851,12 +875,17 @@ export function oncallNoteForFastLane(
  * A `task_started` of a subagent the worker's /agents view lists and can show: an Agent tool subagent of any type,
  * forks included.
  */
-export function isSubagentStart(message: {
-  type?: string;
-  subtype?: string;
-  task_type?: string;
-  subagent_type?: string;
-} | null | undefined): boolean {
+export function isSubagentStart(
+  message:
+    | {
+        type?: string;
+        subtype?: string;
+        task_type?: string;
+        subagent_type?: string;
+      }
+    | null
+    | undefined
+): boolean {
   return (
     message?.type === 'system' &&
     message.subtype === 'task_started' &&

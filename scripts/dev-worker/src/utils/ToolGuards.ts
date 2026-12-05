@@ -34,10 +34,15 @@ export function logGroupPrefixes(projectName: string = projectConfig().projectNa
 }
 
 /** A log group name from the model's input: one of the project's prefixes, no wildcards. */
-export function safeLogGroup(name: unknown, prefixes: string[] = logGroupPrefixes()): string | null {
+export function safeLogGroup(
+  name: unknown,
+  prefixes: string[] = logGroupPrefixes()
+): string | null {
   const value = String(name ?? '').trim();
   if (!/^[A-Za-z0-9_./-]+$/.test(value) || value.includes('..')) return null;
-  return prefixes.some((prefix) => value.startsWith(prefix) && value.length > prefix.length) ? value : null;
+  return prefixes.some((prefix) => value.startsWith(prefix) && value.length > prefix.length)
+    ? value
+    : null;
 }
 
 /** A logs query's time window as given by the model. */
@@ -177,7 +182,8 @@ export const OUTSIDE_TITLES_NOTE =
  * Exact names, never a prefix. TRUSTED_GITHUB_LOGINS (comma-separated) replaces the default list.
  */
 export function trustedLogins(env: Record<string, string | undefined> = process.env): string[] {
-  if (env.TRUSTED_GITHUB_LOGINS) return env.TRUSTED_GITHUB_LOGINS.split(',').map((login) => login.trim());
+  if (env.TRUSTED_GITHUB_LOGINS)
+    return env.TRUSTED_GITHUB_LOGINS.split(',').map((login) => login.trim());
   const project = projectConfig(env);
   return [
     project.repo.split('/')[0],
@@ -218,7 +224,8 @@ export interface WorkflowRun {
 
 /** A workflow run is the project's own when a trusted user caused it and its head is this repository. */
 export const trustedRun = (run: WorkflowRun | null | undefined, repo: string): boolean =>
-  trustedGithubUser(run?.actor) && (!run?.head_repository?.full_name || run.head_repository.full_name === repo);
+  trustedGithubUser(run?.actor) &&
+  (!run?.head_repository?.full_name || run.head_repository.full_name === repo);
 
 /** A repository file read at any ref other than main is someone's branch or a PR head: untrusted. */
 export const trustedRef = (ref: string | null | undefined): boolean => !ref || ref === 'main';
@@ -233,7 +240,11 @@ export function safeName(name: unknown): string | null {
 /** A repository path from the model's input: relative, no "..", no leading slash. */
 export function safePath(path: unknown): string | null {
   const value = String(path ?? '').trim();
-  if (!value || value.startsWith('/') || value.split('/').some((part) => part === '..' || part === ''))
+  if (
+    !value ||
+    value.startsWith('/') ||
+    value.split('/').some((part) => part === '..' || part === '')
+  )
     return null;
   return /^[A-Za-z0-9._/@+ -]+$/.test(value) ? value : null;
 }
@@ -242,7 +253,11 @@ export function safePath(path: unknown): string | null {
 export const WRITE_MAX_CHARS = 40000;
 
 /** MEMORY.md with `line` for `file`: replaces the line that links to the file, or appends it. */
-export function withIndexLine(index: string | null | undefined, file: string, line: string): string {
+export function withIndexLine(
+  index: string | null | undefined,
+  file: string,
+  line: string
+): string {
   const lines = String(index ?? '')
     .split('\n')
     .filter((item, i, all) => item !== '' || i < all.length - 1);

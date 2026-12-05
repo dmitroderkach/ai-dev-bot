@@ -63,8 +63,7 @@ export interface RateLimitInfo {
 
 /** Plan windows of a `rate_limit_event` (`unifiedWindows`, or one window from older CLIs). */
 export function rateWindows(info: RateLimitInfo = {}): Record<string, PlanWindow> {
-  const windows =
-    info.unifiedWindows ?? (info.rateLimitType ? { [info.rateLimitType]: info } : {});
+  const windows = info.unifiedWindows ?? (info.rateLimitType ? { [info.rateLimitType]: info } : {});
   const out: Record<string, PlanWindow> = {};
   for (const [name, window] of Object.entries(windows)) {
     if (typeof window?.utilization === 'number')
@@ -192,7 +191,12 @@ export interface StatusRenderOptions {
  */
 export function renderStatus(
   record: StatusRecord | null | undefined,
-  { timeZone = 'Europe/Warsaw', modes = {}, voiceModels = {}, autoCompactSet = null }: StatusRenderOptions = {}
+  {
+    timeZone = 'Europe/Warsaw',
+    modes = {},
+    voiceModels = {},
+    autoCompactSet = null,
+  }: StatusRenderOptions = {}
 ): string {
   const time = (iso: string | undefined | null, withDay = false) =>
     iso
@@ -256,7 +260,9 @@ export function renderStatus(
     `🛠 Воркер: ${workerState} · режим ${worker.mode ?? '?'} · ${worker.model ?? '?'} · effort ${worker.effort ?? 'default'}${ctx(worker.ctx)}`,
     `⚡ Лямбда: ${fast.model ?? '?'} · effort ${fast.effort ?? 'default'}${ctx(fast.ctx)}${fast.lastAnswerAt ? ` · відповідь ${time(fast.lastAnswerAt)}` : ''}`,
     ...(showAutoCompact
-      ? [`🗜 Автокомпакт: воркер ${autoCompact(worker, 'worker')} · лямбда ${autoCompact(fast, 'fastLane')}`]
+      ? [
+          `🗜 Автокомпакт: воркер ${autoCompact(worker, 'worker')} · лямбда ${autoCompact(fast, 'fastLane')}`,
+        ]
       : []),
     `📊 5 год ↻${reset('five_hour', false)} · тиждень ↻${reset('seven_day', true)}`,
     ...(voice

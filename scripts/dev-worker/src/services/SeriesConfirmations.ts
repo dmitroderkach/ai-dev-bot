@@ -47,7 +47,10 @@ export class SeriesConfirmations {
   }
 
   /** Send the confirmation of series `id`; true when one was sent (a draft or a change waiting). */
-  public async announce(id: string, { tainted = false }: { tainted?: boolean } = {}): Promise<boolean> {
+  public async announce(
+    id: string,
+    { tainted = false }: { tainted?: boolean } = {}
+  ): Promise<boolean> {
     const taskId = validTaskId(id);
     if (!taskId) return false;
     const record = await this.bestEffort.run(
@@ -66,7 +69,11 @@ export class SeriesConfirmations {
     const mark = <T extends { announcedAt?: string; untrusted?: boolean }>(part: T): T | null =>
       part.announcedAt && (part.untrusted || !tainted)
         ? null
-        : { ...part, announcedAt: part.announcedAt ?? stamp, ...(tainted ? { untrusted: true } : {}) };
+        : {
+            ...part,
+            announcedAt: part.announcedAt ?? stamp,
+            ...(tainted ? { untrusted: true } : {}),
+          };
     const marked = (current: ScheduledRecord): SeriesChange | null => {
       if (seriesVersion(current) !== version) return null;
       if (current.state === 'draft' && !current.pending) {
@@ -79,7 +86,11 @@ export class SeriesConfirmations {
     if (marked(record))
       await this.bestEffort.run(
         { reason: 'series confirmation mark', service: 'S3', operation: 'putObject' },
-        () => this.scheduled.changeSeries(taskId, (current) => marked(current) ?? { error: 'nothing to mark' })
+        () =>
+          this.scheduled.changeSeries(
+            taskId,
+            (current) => marked(current) ?? { error: 'nothing to mark' }
+          )
       );
     return true;
   }

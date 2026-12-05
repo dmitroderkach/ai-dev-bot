@@ -18,7 +18,7 @@ export function setParamMetadata(target: object, index: number, token: ServiceId
  * overrides a method) gets its parent's.
  */
 export function getParamMetadata(target: object): ServiceId[] | undefined {
-  for (let current: object | null = target; current && current !== Function.prototype; ) {
+  for (let current: object | null = target; current && current !== Function.prototype;) {
     const tokens = paramMetadata.get(current);
     if (tokens) return tokens;
     current = Object.getPrototypeOf(current) as object | null;

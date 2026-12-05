@@ -51,7 +51,10 @@ export class CompactCommand {
   }
 
   /** A press of the lane switch (callback data parsed); false for any other button. */
-  public async handleCallback(messageId: number, { kind, id, value }: ParsedCallback): Promise<boolean> {
+  public async handleCallback(
+    messageId: number,
+    { kind, id, value }: ParsedCallback
+  ): Promise<boolean> {
     if (kind !== COMPACT_KIND) return false;
     await this.chat.editButtons(messageId);
     if (id !== 'f' && id !== 'w') {

@@ -24,8 +24,7 @@ export type RepeatInput = Partial<Record<keyof RepeatRule, unknown>>;
 
 /** normalizeRule's answer: the rule, or why it is not one. */
 export type NormalizedRule =
-  | { rule: RepeatRule; error?: undefined }
-  | { error: string; rule?: undefined };
+  { rule: RepeatRule; error?: undefined } | { error: string; rule?: undefined };
 
 /** One occurrence: the local date and its UTC instant. */
 export interface Occurrence {

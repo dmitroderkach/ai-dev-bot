@@ -120,9 +120,9 @@ export function contextWindow(usage: ContextUsage | null | undefined): ContextWi
 }
 
 /** The SDK options for a session's auto-compact window: `settings` (flag settings) at start; none for auto. */
-export function autoCompactOptions(
-  value: number | null | undefined
-): { settings?: { autoCompactWindow: number } } {
+export function autoCompactOptions(value: number | null | undefined): {
+  settings?: { autoCompactWindow: number };
+} {
   return value ? { settings: { autoCompactWindow: value } } : {};
 }
 
@@ -145,9 +145,9 @@ export function changedAutoCompact(
  * The worker's auto-compact window as its settings section carries it to settings.json: only an explicit choice,
  * never the default. {} or { autoCompactWindow }.
  */
-export function explicitAutoCompact(
-  meta: MetaFile | null | undefined
-): { autoCompactWindow?: number | null } {
+export function explicitAutoCompact(meta: MetaFile | null | undefined): {
+  autoCompactWindow?: number | null;
+} {
   if (!meta || !Object.prototype.hasOwnProperty.call(meta, 'autoCompactWindow')) return {};
   const valid = validAutoCompactWindow(meta.autoCompactWindow);
   return valid === undefined ? {} : { autoCompactWindow: valid };

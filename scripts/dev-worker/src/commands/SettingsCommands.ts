@@ -6,12 +6,7 @@ import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { Chat } from '../services/Chat';
 import type { InlineKeyboard } from '../types/telegram';
-import type {
-  ContextWindow,
-  MetaFile,
-  ResolvedSettings,
-  SettingsFile,
-} from '../types/settings';
+import type { ContextWindow, MetaFile, ResolvedSettings, SettingsFile } from '../types/settings';
 import {
   effortKeyboard,
   laneSwitchRow,
@@ -145,7 +140,9 @@ export class SettingsCommands {
     if (typeof live?.window === 'number')
       lines.push(
         `Діє зараз: вікно ${formatWindow(live.window)}` +
-          (typeof live.threshold === 'number' ? `, стиснення з ~${formatWindow(live.threshold)}` : '')
+          (typeof live.threshold === 'number'
+            ? `, стиснення з ~${formatWindow(live.threshold)}`
+            : '')
       );
     if (state.pending) lines.push(`<i>Нове значення застосується ${NEXT_SESSION[lane]}</i>`);
     lines.push('<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>');
@@ -162,15 +159,22 @@ export class SettingsCommands {
 
   private async modeView(): Promise<View> {
     const { mode } = await this.laneSettings('w');
-    return { html: `${MODE_HEADER}${modeText(String(mode))}`, keyboard: modeKeyboard(String(mode)) };
+    return {
+      html: `${MODE_HEADER}${modeText(String(mode))}`,
+      keyboard: modeKeyboard(String(mode)),
+    };
   }
 
   /**
    * Change a lane's setting: the host's own lane is applied to its session first (a refusal writes nothing), then the
    * lane's section of settings.json; the other lane is told.
    */
-  private async change(lane: LaneCode, patch: Record<string, unknown>): Promise<{ ok: boolean; note: string }> {
-    if (lane === this.host.lane && !(await this.host.applyLive(lane, patch))) return { ok: false, note: '' };
+  private async change(
+    lane: LaneCode,
+    patch: Record<string, unknown>
+  ): Promise<{ ok: boolean; note: string }> {
+    if (lane === this.host.lane && !(await this.host.applyLive(lane, patch)))
+      return { ok: false, note: '' };
     try {
       await this.store.updateJson<SettingsFile>(SETTINGS_KEY, settingsUpdate(lane, patch));
     } catch (error) {
@@ -184,7 +188,11 @@ export class SettingsCommands {
     return { ok: true, note };
   }
 
-  private async confirm(lane: LaneCode, patch: Record<string, unknown>, note: string): Promise<void> {
+  private async confirm(
+    lane: LaneCode,
+    patch: Record<string, unknown>,
+    note: string
+  ): Promise<void> {
     await this.chat.say(
       `${LANES[lane].emoji} ${LANES[lane].name}: ${describeControl(patch)}${note ? ` (${note})` : ''}`
     );
@@ -283,7 +291,10 @@ export class SettingsCommands {
    * A button of these commands (`model:<index|show>:<lane>`, `effort:<level|show>:<lane>`, `acw:<choice|show>:<lane>`,
    * `mode:<mode>`); the message is edited to show the lane's setting now. False for any other button.
    */
-  public async handleCallback(messageId: number, { kind, id, value }: ParsedCallback): Promise<boolean> {
+  public async handleCallback(
+    messageId: number,
+    { kind, id, value }: ParsedCallback
+  ): Promise<boolean> {
     if (kind === 'model' || kind === 'effort') {
       const lane = this.laneOf(value);
       let note = '';
@@ -293,8 +304,13 @@ export class SettingsCommands {
       } else if (kind === 'effort' && (id === 'default' || EFFORT_LEVELS.includes(id))) {
         ({ note } = await this.change(lane, { effort: id === 'default' ? null : id }));
       }
-      const { html, keyboard } = kind === 'model' ? await this.modelView(lane) : await this.effortView(lane);
-      await this.chat.editHtml(messageId, note ? `${html}\n\n<i>${escapeHtml(note)}</i>` : html, keyboard);
+      const { html, keyboard } =
+        kind === 'model' ? await this.modelView(lane) : await this.effortView(lane);
+      await this.chat.editHtml(
+        messageId,
+        note ? `${html}\n\n<i>${escapeHtml(note)}</i>` : html,
+        keyboard
+      );
       return true;
     }
     if (kind === 'acw') {
@@ -313,7 +329,11 @@ export class SettingsCommands {
       let note = '';
       if (MODES[id]) ({ note } = await this.change('w', { mode: id }));
       const { html, keyboard } = await this.modeView();
-      await this.chat.editHtml(messageId, note ? `${html}\n\n<i>${escapeHtml(note)}</i>` : html, keyboard);
+      await this.chat.editHtml(
+        messageId,
+        note ? `${html}\n\n<i>${escapeHtml(note)}</i>` : html,
+        keyboard
+      );
       return true;
     }
     return false;

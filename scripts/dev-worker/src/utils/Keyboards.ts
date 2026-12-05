@@ -482,7 +482,9 @@ export function backgroundRestoreHtml(
     const kind = agent
       ? `🤖 субагент${record.subagentType ? ` ${escapeHtml(record.subagentType)}` : ''}`
       : `💻 ${escapeHtml(record.tool ?? 'команда')}`;
-    const lines = [`${mark}<b>${i + 1}.</b> ${kind} · ${escapeHtml(clip(record.description, 120))}`];
+    const lines = [
+      `${mark}<b>${i + 1}.</b> ${kind} · ${escapeHtml(clip(record.description, 120))}`,
+    ];
     if (record.command) lines.push(`<pre>${escapeHtml(clip(record.command, 400))}</pre>`);
     else if (record.prompt) lines.push(`Завдання: <i>${escapeHtml(clip(record.prompt, 300))}</i>`);
     if (record.purpose)
@@ -518,7 +520,10 @@ export function backgroundRestoreKeyboard(
   ]);
   if (picked.size)
     rows.push([
-      { text: `✅ Відновити вибрані (${picked.size})`, callback_data: callbackData('bg', id, 'picked') },
+      {
+        text: `✅ Відновити вибрані (${picked.size})`,
+        callback_data: callbackData('bg', id, 'picked'),
+      },
     ]);
   rows.push([
     { text: '♻️ Відновити всі', callback_data: callbackData('bg', id, 'all') },

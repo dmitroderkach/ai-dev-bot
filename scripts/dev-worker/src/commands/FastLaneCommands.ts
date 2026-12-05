@@ -18,7 +18,12 @@ import { SeriesConfirmations } from '../services/SeriesConfirmations';
 import { VoiceService } from '../services/VoiceService';
 import type { IncomingMessage } from '../types/chat';
 import type { ProgressRecord } from '../types/progress';
-import type { RepeatRule, ScheduledRecord, SeriesChange, SeriesChangeResult } from '../types/scheduled';
+import type {
+  RepeatRule,
+  ScheduledRecord,
+  SeriesChange,
+  SeriesChangeResult,
+} from '../types/scheduled';
 import type { ContextWindow, ControlPatch, MetaFile, SettingsFile } from '../types/settings';
 import {
   backgroundStopKeyboard,
@@ -127,7 +132,9 @@ export class FastLaneCommands {
       readMeta: () => this.meta(),
       applyLive: async (_lane, patch) => {
         const current = (await this.read<SettingsFile>(SETTINGS_KEY)) ?? {};
-        await this.session.applyFastLane(resolveSettings(settingsUpdate('f', patch)(current), null).fastLane);
+        await this.session.applyFastLane(
+          resolveSettings(settingsUpdate('f', patch)(current), null).fastLane
+        );
         return true;
       },
       notifyOther: async (_lane, patch) => {
@@ -149,7 +156,9 @@ export class FastLaneCommands {
   /** An object of the state bucket as JSON; an unreadable one counts as none (best effort). */
   private read<T>(key: string): Promise<T | null> {
     return this.bestEffort
-      .run({ reason: `${key} read`, service: 'S3', operation: 'getObject' }, () => this.store.getJson<T>(key))
+      .run({ reason: `${key} read`, service: 'S3', operation: 'getObject' }, () =>
+        this.store.getJson<T>(key)
+      )
       .then((value) => value ?? null);
   }
 
@@ -178,7 +187,10 @@ export class FastLaneCommands {
   private async sendControl(patch: Record<string, unknown>): Promise<void> {
     const control = validControl(patch);
     if (control)
-      await this.toWorker({ text: controlText(control), control: control as Record<string, unknown> }, 'налаштування');
+      await this.toWorker(
+        { text: controlText(control), control: control as Record<string, unknown> },
+        'налаштування'
+      );
   }
 
   private async windowInForce(lane: LaneCode): Promise<ContextWindow | null> {
@@ -189,7 +201,8 @@ export class FastLaneCommands {
     // The other lane (or no live session here): its last figures in the pinned status record
     const status = await this.read<StatusRecord>(STATE_KEYS.STATUS);
     const figures = status?.[lane === 'f' ? 'fastLane' : 'worker'];
-    if (lane === 'w' && !['running', 'busy'].includes(workerLiveness(await this.progress()))) return null;
+    if (lane === 'w' && !['running', 'busy'].includes(workerLiveness(await this.progress())))
+      return null;
     return typeof figures?.ctxWindow === 'number'
       ? {
           window: figures.ctxWindow,
@@ -201,7 +214,10 @@ export class FastLaneCommands {
 
   /** A shared setting (time zone, voice): settings.json, and the running worker gets it at once. */
   public async setShared(patch: ControlPatch): Promise<void> {
-    await this.store.updateJson<SettingsFile>(SETTINGS_KEY, settingsUpdate('s', patch as Record<string, unknown>));
+    await this.store.updateJson<SettingsFile>(
+      SETTINGS_KEY,
+      settingsUpdate('s', patch as Record<string, unknown>)
+    );
     if (await this.workerRunning()) await this.sendControl(patch as Record<string, unknown>);
   }
 
@@ -243,10 +259,13 @@ export class FastLaneCommands {
     }
     const { choices, auto, guessed } = timeZoneChoices(results, argument);
     if (!choices.length) {
-      await this.chat.say(`🔎 Не знайшов «${argument}». Напиши інакше (наприклад англійською) або /timezone Europe/Kyiv`);
+      await this.chat.say(
+        `🔎 Не знайшов «${argument}». Напиши інакше (наприклад англійською) або /timezone Europe/Kyiv`
+      );
       return;
     }
-    if (auto && !guessed) return this.setTimeZone(auto, choices.length === 1 ? choices[0].label : argument);
+    if (auto && !guessed)
+      return this.setTimeZone(auto, choices.length === 1 ? choices[0].label : argument);
     if (auto) {
       await this.setTimeZone(auto, choices[0].label);
       await this.chat.sayHtml('🔁 Не те місто?', timeZoneZoneKeyboard(choices.slice(1)));
@@ -310,9 +329,12 @@ export class FastLaneCommands {
     const operations: Record<string, (record: ScheduledRecord) => SeriesChange> = {
       ok: (record) =>
         shown(record, () =>
-          draftExpired(record, now) ? { delete: true, expired: true } : activateSeries(record, now, timeZone)
+          draftExpired(record, now)
+            ? { delete: true, expired: true }
+            : activateSeries(record, now, timeZone)
         ),
-      no: (record) => (record.state === 'draft' ? { delete: true } : { error: 'the series is no longer a draft' }),
+      no: (record) =>
+        record.state === 'draft' ? { delete: true } : { error: 'the series is no longer a draft' },
       'upd-ok': (record) => shown(record, () => confirmUpdate(record, now, timeZone)),
       'upd-no': (record) => dropUpdate(record),
       pause: (record) => pauseSeries(record),
@@ -346,7 +368,9 @@ export class FastLaneCommands {
       this.logger.warn(`series ${taskId} ${action} failed`, { error });
       result = { error: errorText(error) };
     }
-    this.logger.info(`series ${taskId}: ${action} by the owner's button: ${result.error ?? 'done'}`);
+    this.logger.info(
+      `series ${taskId}: ${action} by the owner's button: ${result.error ?? 'done'}`
+    );
     if (result.conflict || result.stale) {
       await this.chat.say(
         result.stale
@@ -363,7 +387,9 @@ export class FastLaneCommands {
     const done = result;
     if (!fromConfirmation) {
       if (done.skipped && done.deleted)
-        await this.chat.say(`⏭ Пропускаю повтор ${done.skipped}; більше повторів немає, серію видалено`);
+        await this.chat.say(
+          `⏭ Пропускаю повтор ${done.skipped}; більше повторів немає, серію видалено`
+        );
       else if (done.skipped)
         // A skip can be undone (owner, 2026-12-02): the button brings this date back
         await this.chat.sayHtml(
@@ -404,7 +430,9 @@ export class FastLaneCommands {
     if (action === 'upd-ok') {
       await this.chat.say(
         `✅ Серію змінено: ${describeRule(record.repeat as RepeatRule)} — ${String(record.text).slice(0, SERIES_TEXT_MAX)}` +
-          (record.state === 'active' ? `.\nНаступний запуск: ${localWhen(String(record.dueAt), timeZone)}` : '')
+          (record.state === 'active'
+            ? `.\nНаступний запуск: ${localWhen(String(record.dueAt), timeZone)}`
+            : '')
       );
       return;
     }
@@ -414,7 +442,9 @@ export class FastLaneCommands {
   // ------------------------------------------------------------------------------------------ /plans
 
   private async plansListed(): Promise<string[]> {
-    const keys = (await this.store.list(STATE_KEYS.PLANS_PREFIX)).filter((key) => key.endsWith('.md'));
+    const keys = (await this.store.list(STATE_KEYS.PLANS_PREFIX)).filter((key) =>
+      key.endsWith('.md')
+    );
     return keys
       .map((key) => key.slice(STATE_KEYS.PLANS_PREFIX.length))
       .sort((a, b) => (a.slice(0, -3) < b.slice(0, -3) ? 1 : -1))
@@ -424,7 +454,9 @@ export class FastLaneCommands {
   private async reportPlans(): Promise<void> {
     const names = await this.plansListed();
     if (!names.length) {
-      await this.chat.say('📋 Збережених планів немає (вони зʼявляються в режимі plan: /mode plan)');
+      await this.chat.say(
+        '📋 Збережених планів немає (вони зʼявляються в режимі plan: /mode plan)'
+      );
       return;
     }
     const texts = await Promise.all(
@@ -435,9 +467,14 @@ export class FastLaneCommands {
       const decision = texts[i].match(/_Decision \([^)]*\): (.*)_\s*$/)?.[1] ?? 'not decided';
       return `<b>${i + 1}.</b> ${escapeHtml(title)}\n<i>${escapeHtml(name.slice(0, DECISION_STAMP_CHARS).replace('T', ' '))} · ${escapeHtml(decision)}</i>`;
     });
-    await this.chat.sayHtml(`📋 <b>Плани</b> (s3: ${STATE_KEYS.PLANS_PREFIX})\n\n${lines.join('\n')}`, {
-      inline_keyboard: [names.map((_, i) => ({ text: String(i + 1), callback_data: `plans:${i}` }))],
-    });
+    await this.chat.sayHtml(
+      `📋 <b>Плани</b> (s3: ${STATE_KEYS.PLANS_PREFIX})\n\n${lines.join('\n')}`,
+      {
+        inline_keyboard: [
+          names.map((_, i) => ({ text: String(i + 1), callback_data: `plans:${i}` })),
+        ],
+      }
+    );
   }
 
   private async sendPlan(index: number): Promise<void> {
@@ -477,7 +514,9 @@ export class FastLaneCommands {
       await this.chat.sayHtml(lines.join('\n'), backgroundStopKeyboard(tasks));
       return;
     }
-    const keys = (await this.store.list(STATE_KEYS.BACKGROUND_PREFIX)).filter((key) => key.endsWith('.json'));
+    const keys = (await this.store.list(STATE_KEYS.BACKGROUND_PREFIX)).filter((key) =>
+      key.endsWith('.json')
+    );
     if (!keys.length) {
       await this.chat.say('🧵 Робочий воркер спить, фонових задач немає');
       return;
@@ -553,7 +592,10 @@ export class FastLaneCommands {
       return;
     }
     // Only for the running worker: dev-bot does not start one for it (start: false)
-    const handed = await this.toWorker({ text: '/agents', start: false }, 'показати субагентів (/agents)');
+    const handed = await this.toWorker(
+      { text: '/agents', start: false },
+      'показати субагентів (/agents)'
+    );
     if (!/^Handing over failed/.test(handed)) return;
     const agents = record.agents ?? [];
     if (!agents.length) {
@@ -563,7 +605,9 @@ export class FastLaneCommands {
     await this.chat.say(
       [
         `🤖 Субагенти робочого воркера (${agents.length}):`,
-        ...agents.map((agent, i) => `${i + 1}. ${agent.description} (${this.sinceText(agent.since)})`),
+        ...agents.map(
+          (agent, i) => `${i + 1}. ${agent.description} (${this.sinceText(agent.since)})`
+        ),
         'Не вдалося передати /agents воркеру: спробуй ще раз, щоб перемкнутися на субагента.',
       ].join('\n')
     );
@@ -610,7 +654,9 @@ export class FastLaneCommands {
       await this.chat.say('🗜 Передав робочому воркеру: стиснути контекст');
       return;
     }
-    const yes = instructions ? `compact:yes:${keepPending(this.pendingWorkerCompact, instructions)}` : 'compact:yes';
+    const yes = instructions
+      ? `compact:yes:${keepPending(this.pendingWorkerCompact, instructions)}`
+      : 'compact:yes';
     await this.chat.sayHtml('🗜 Робочий воркер спить. Підняти воркер і стиснути контекст?', {
       inline_keyboard: [
         [
@@ -692,7 +738,10 @@ export class FastLaneCommands {
         const instructions = value ? (this.pendingWorkerCompact.get(value) ?? '') : '';
         this.pendingWorkerCompact.delete(value);
         // The owner confirmed starting the worker for it (the default start of a hand-over)
-        await this.toWorker({ text: `/compact${instructions ? ` ${instructions}` : ''}` }, 'стиснути контекст');
+        await this.toWorker(
+          { text: `/compact${instructions ? ` ${instructions}` : ''}` },
+          'стиснути контекст'
+        );
         await this.chat.say('🗜 Піднімаю робочий воркер: він стисне контекст');
       }
       return true;

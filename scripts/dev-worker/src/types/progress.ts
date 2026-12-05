@@ -3,13 +3,7 @@ export type WorkerState = 'starting' | 'running' | 'stopping' | 'stopped';
 
 /** What the progress record says about the worker, with its age taken into account (workerLiveness). */
 export type WorkerLiveness =
-  | 'busy'
-  | 'running'
-  | 'starting'
-  | 'stopping'
-  | 'stopped'
-  | 'stale'
-  | 'unknown';
+  'busy' | 'running' | 'starting' | 'stopping' | 'stopped' | 'stale' | 'unknown';
 
 /** A PR or workflow run the worker waits on. */
 export interface WaitingOn {

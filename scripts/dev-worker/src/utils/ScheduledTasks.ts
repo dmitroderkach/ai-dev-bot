@@ -8,12 +8,7 @@
  * and conditional writes are services/ScheduledTaskStore.ts.
  */
 import { createHash } from 'node:crypto';
-import type {
-  RepeatRule,
-  ScheduledRecord,
-  SeriesChange,
-  NormalizedRule,
-} from '../types/scheduled';
+import type { RepeatRule, ScheduledRecord, SeriesChange, NormalizedRule } from '../types/scheduled';
 import {
   describeRule,
   isoSeconds,
@@ -443,7 +438,11 @@ const STATE_WORDS: Record<string, string | null> = {
 };
 
 /** One line of a series for the owner (/scheduled): "🔁 щопонеділка о 09:00 — text, наступний пн, 08.12, 09:00". */
-export function seriesLine(record: ScheduledRecord, zone: string, now: number = Date.now()): string {
+export function seriesLine(
+  record: ScheduledRecord,
+  zone: string,
+  now: number = Date.now()
+): string {
   const text = String(record.text).replace(/\n/g, ' ').slice(0, TEXT_LINE_MAX);
   const state = STATE_WORDS[String(record.state)];
   const next =
@@ -480,7 +479,9 @@ export function confirmationText(
   { zone, now = Date.now(), tainted = false }: { zone: string; now?: number; tainted?: boolean }
 ): string {
   const update = Boolean(record.pending);
-  const rule = (update && record.pending?.repeat ? record.pending.repeat : record.repeat) as RepeatRule;
+  const rule = (
+    update && record.pending?.repeat ? record.pending.repeat : record.repeat
+  ) as RepeatRule;
   const text = update && record.pending?.text ? record.pending.text : record.text;
   const dates = upcoming(rule, { zone, notBefore: now, exceptions: record.exceptions ?? [] }).map(
     (o) => localWhen(o.at, zone)
