@@ -1,17 +1,10 @@
 /**
- * Tests of `/compact` with the lane switch (compact-command.mjs) and the fast lane's own compaction (fast-lane.mjs
- * compactOwn), with a stubbed session and Telegram: `node --test scripts/dev-worker/*.test.mjs`.
+ * Tests of `/compact` with the lane switch (compact-command.mjs, the worker's copy until it moves to src/), with a
+ * stubbed Telegram: `node --test scripts/dev-worker/*.test.mjs`. The fast lane's: src/commands/__tests__.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compactKeyboard, compactResultText, createCompactCommand } from './compact-command.mjs';
-import {
-  compactOwn,
-  consumeForTest,
-  pendingInputForTest,
-  useSessionForTest,
-  useTelegramForTest,
-} from './fast-lane.mjs';
 import { parseCallback } from './telegram-format.mjs';
 
 function recordingTelegram() {
@@ -76,37 +69,4 @@ test('compactResultText: before → after, or the failure', () => {
     compactResultText({ subtype: 'error_during_execution', errors: ['boom'] }, before, after),
     '⚠️ /compact не вдався: boom'
   );
-});
-
-test("the fast lane compacts its own live session: '/compact' sent by the handler, one line back", async () => {
-  const telegram = recordingTelegram();
-  useTelegramForTest(telegram);
-
-  // No live session in the sandbox: nothing to compact
-  useSessionForTest(null, { alive: false });
-  assert.equal(await compactOwn('keep it'), 'no session');
-  assert.match(telegram.sent.at(-1).text, /живої сесії зараз немає/);
-
-  const usage = [
-    { percentage: 40, totalTokens: 80_000 },
-    { percentage: 5, totalTokens: 10_000 },
-  ];
-  const session = { getContextUsage: async () => usage.shift() };
-
-  // A turn is running: not now
-  useSessionForTest(session, { turn: true });
-  assert.equal(await compactOwn(''), 'busy');
-  assert.match(telegram.sent.at(-1).text, /зараз відповідає/);
-
-  useSessionForTest(session);
-  const queued = pendingInputForTest().length;
-  assert.equal(await compactOwn('  keep the PR list '), 'started');
-  const input = pendingInputForTest();
-  assert.equal(input.length, queued + 1);
-  assert.equal(input.at(-1).message.content, '/compact keep the PR list');
-
-  // Its result is reported in one line instead of a model answer, and the lane is free again
-  const state = await consumeForTest([{ type: 'result', subtype: 'success', result: '' }]);
-  assert.equal(telegram.sent.at(-1).text, '🗜 Лямбда: Контекст стиснуто: 40% (80k) → 5% (10k)');
-  assert.deepEqual(state, { turnActive: false, compacting: null });
 });
