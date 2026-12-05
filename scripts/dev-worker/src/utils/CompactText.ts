@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { ContextUsage } from '../types/settings';
+import { ownerReason } from './OwnerErrorText';
 
 /** Questions whose instructions are kept (the oldest are dropped). */
 const PENDING_MAX = 20;
@@ -35,7 +36,7 @@ export function compactResultText(
   const usage = (c: ContextUsage | null | undefined) =>
     c ? `${Math.round(c.percentage)}% (${Math.round(Number(c.totalTokens) / THOUSAND)}k)` : '?';
   if (result?.subtype !== 'success' || result?.is_error) {
-    return `⚠️ ${prefix}/compact не вдався: ${(result?.errors ?? []).join(' ') || result?.result || result?.subtype}`;
+    return `⚠️ ${prefix}/compact не вдався: ${ownerReason(result?.errors?.length ? result.errors : (result?.result ?? result?.subtype))}`;
   }
   return `🗜 ${prefix}Контекст стиснуто: ${usage(before)} → ${usage(after)}`;
 }

@@ -85,7 +85,7 @@ describe('CompactCommand (worker cases)', () => {
     );
     assert.equal(
       compactResultText({ subtype: 'error_during_execution', errors: ['boom'] }, before, after),
-      '⚠️ /compact не вдався: boom'
+      '⚠️ /compact не вдався: внутрішня помилка (деталі в логах)'
     );
   });
 });

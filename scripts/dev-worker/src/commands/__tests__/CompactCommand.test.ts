@@ -65,6 +65,6 @@ describe('CompactCommand', () => {
     );
     expect(
       compactResultText({ subtype: 'error_during_execution', errors: ['boom'] }, BEFORE, AFTER)
-    ).toBe('⚠️ /compact не вдався: boom');
+    ).toBe('⚠️ /compact не вдався: внутрішня помилка (деталі в логах)');
   });
 });

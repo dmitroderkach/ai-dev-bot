@@ -483,6 +483,8 @@ export class FastLaneSession {
     state.compacting = null;
     this.typing.stop();
     const after = await this.contextUsage();
+    if (result.subtype !== 'success' || result.is_error)
+      this.logger.warn(`compact failed: ${result.subtype}`, { errors: result.errors ?? [] });
     await this.chat.say(compactResultText(result, before, after, 'Лямбда: '));
     void this.pinned.update();
     // Messages that came meanwhile: their turn starts now

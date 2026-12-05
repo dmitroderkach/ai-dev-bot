@@ -5,7 +5,7 @@ import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { DEFAULT_MODE, MODES } from '../../constants/chat';
-import { SDK_MODES, WORKER, WORKER_KEYS } from '../../constants/worker';
+import { SDK_MODES, WORKER_KEYS } from '../../constants/worker';
 import { STATUS_KEY } from '../../utils/StatusView';
 import { Chat } from '../../services/Chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
@@ -25,14 +25,11 @@ import {
 import type { ContextUsage, ContextWindow, SettingsFile } from '../../types/settings';
 import type { LaneCode } from '../../constants/chat';
 import { WorkerState } from './WorkerState';
+import { ownerReason } from '../../utils/OwnerErrorText';
 
 type Sections = Record<string, Record<string, unknown>>;
 
 const VOICE_KEYS = ['voiceMode', 'voiceName', 'voiceModel'] as const;
-
-/** An SDK error as text for the chat. */
-const errorText = (error: unknown, max: number = WORKER.ERROR_SHORT): string =>
-  String((error as Error)?.message ?? error).slice(0, max);
 
 /**
  * The worker's settings (mode, model, effort, auto-compact window) and the shared ones it mirrors (time zone, voice):
@@ -213,7 +210,8 @@ export class WorkerSettings {
         await this.state.session.setPermissionMode(SDK_MODES[mode] as 'default');
       } catch (error) {
         this.state.patchMeta({ mode: previous });
-        await this.chat.say(`⚠️ Режим ${mode} недоступний: ${errorText(error)}`);
+        this.logger.warn(`mode ${mode} refused by the session`, { error });
+        await this.chat.say(`⚠️ Режим ${mode} недоступний: ${ownerReason(error)}`);
         return false;
       }
     }
@@ -256,7 +254,8 @@ export class WorkerSettings {
     try {
       await this.state.session?.setModel(model);
     } catch (error) {
-      await this.chat.say(`⚠️ Модель ${model} не вдалося вибрати: ${errorText(error)}`);
+      this.logger.warn(`model ${model} refused by the session`, { error });
+      await this.chat.say(`⚠️ Модель ${model} не вдалося вибрати: ${ownerReason(error)}`);
       return false;
     }
     this.state.patchMeta({ model });
@@ -270,7 +269,8 @@ export class WorkerSettings {
     try {
       await this.state.session?.applyFlagSettings({ effortLevel: effort } as never);
     } catch (error) {
-      await this.chat.say(`⚠️ Effort ${level} не вдалося встановити: ${errorText(error)}`);
+      this.logger.warn(`effort ${level} refused by the session`, { error });
+      await this.chat.say(`⚠️ Effort ${level} не вдалося встановити: ${ownerReason(error)}`);
       return false;
     }
     const meta = this.state.patchMeta({ effort });

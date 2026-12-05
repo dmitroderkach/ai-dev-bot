@@ -27,6 +27,7 @@ import { WorkerPaths } from './WorkerPaths';
 import { WorkerSettings } from './WorkerSettings';
 import { WorkerState } from './WorkerState';
 import { describeTool, errorText, type ContentItem } from './WorkerText';
+import { ownerReason } from '../../utils/OwnerErrorText';
 
 /** The parts of the Agent SDK's stream messages the worker reads (the SDK's own union is far wider). */
 interface WorkerStreamMessage {
@@ -272,15 +273,11 @@ export class ClaudeSessionRunner {
           continue;
         }
         if (++restarts > WORKER.MAX_SESSION_RESTARTS) {
-          await this.say(
-            `🔴 Сесія Claude падає знову і знову: ${errorText(error, WORKER.ERROR_LONG)}`
-          );
+          await this.say(`🔴 Сесія Claude падає знову і знову: ${ownerReason(error)}`);
           state.requestStop('crash');
           return;
         }
-        await this.say(
-          `⚠️ Сесія Claude перезапускається: ${errorText(error, WORKER.ERROR_MEDIUM)}`
-        );
+        await this.say(`⚠️ Сесія Claude перезапускається: ${ownerReason(error)}`);
         resumeId = state.meta?.sessionId ?? resumeId;
       }
     }

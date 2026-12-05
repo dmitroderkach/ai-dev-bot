@@ -27,7 +27,7 @@ import { WorkerPaths } from './WorkerPaths';
 import { WorkerSettings } from './WorkerSettings';
 import { WorkerState } from './WorkerState';
 import { WorkerStatus } from './WorkerStatus';
-import { errorText } from './WorkerText';
+import { ownerReason } from '../../utils/OwnerErrorText';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
@@ -135,8 +135,7 @@ export class WorkerLane {
       this.logger.error('startup failed', { error });
       await this.bestEffort.run(
         { reason: 'start failure notice', service: 'Telegram', operation: 'sendMessage' },
-        () =>
-          this.chat.say(`🔴 Не вдалося підготувати воркера: ${errorText(error, WORKER.ERROR_FULL)}`)
+        () => this.chat.say(`🔴 Не вдалося підготувати воркера: ${ownerReason(error)}`)
       );
       process.exit(WORKER.REPORTED_EXIT_CODE);
     }
@@ -247,7 +246,7 @@ export class WorkerLane {
           this.logger.error('deliver failed', { error });
           await this.bestEffort.run(
             { reason: 'worker error notice', service: 'Telegram', operation: 'sendMessage' },
-            () => this.chat.say(`⚠️ Помилка воркера: ${errorText(error, WORKER.ERROR_FULL)}`)
+            () => this.chat.say(`⚠️ Помилка воркера: ${ownerReason(error)}`)
           );
           this.failures.reported({
             what: 'обробити повідомлення',

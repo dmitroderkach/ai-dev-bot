@@ -5,7 +5,7 @@ import { Chat } from '../../services/Chat';
 import { claudeHome, claudeUser } from '../../utils/Isolation';
 import { createWorkerContainer, workerEnvironment } from './container';
 import { WorkerLane } from './WorkerLane';
-import { errorText } from './WorkerText';
+import { ownerReason } from '../../utils/OwnerErrorText';
 
 /**
  * The dev worker (docs/DEV_WORKER.md): Claude Code driven from the owner's Telegram chat, in the `dev-worker` ECS task.
@@ -36,7 +36,7 @@ try {
 } catch (error) {
   logger.error('fatal', { error });
   try {
-    await container.get<Chat>(Chat).say(`🔴 Воркер упав: ${errorText(error, WORKER.ERROR_FULL)}`);
+    await container.get<Chat>(Chat).say(`🔴 Воркер упав: ${ownerReason(error)}`);
   } catch (sayError) {
     logger.error('fatal notice failed', { error: sayError });
   }

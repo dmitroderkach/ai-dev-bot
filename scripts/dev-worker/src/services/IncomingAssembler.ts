@@ -6,6 +6,7 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import type { IncomingMessage } from '../types/chat';
 import { Chat } from './Chat';
 import { VoiceService } from './VoiceService';
+import { ownerReason } from '../utils/OwnerErrorText';
 
 /**
  * Transcripts of the owner's voice / audio messages by Telegram message id ({ id: text }, the newest
@@ -125,7 +126,7 @@ export class IncomingAssembler {
         // The text still goes to Claude; the owner is told the file did not come through
         this.logger.warn('attachment download failed', { error });
         await this.chat.say(
-          `⚠️ Не вдалося завантажити ${attachment.kind === 'photo' ? 'фото' : 'файл'} з Telegram (${errorText(error)}): надішли його ще раз`
+          `⚠️ Не вдалося завантажити ${attachment.kind === 'photo' ? 'фото' : 'файл'} з Telegram (${ownerReason(error)}): надішли його ще раз`
         );
         files.push(
           `a ${attachment.kind} that could not be downloaded (${errorText(error)}); the owner was asked to send it again`

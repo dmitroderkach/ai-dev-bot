@@ -12,6 +12,7 @@ import { PinnedStatus } from '../../services/PinnedStatus';
 import { VoiceReplies } from '../../services/VoiceReplies';
 import { TTS_MAX_CHARS, VoiceService } from '../../services/VoiceService';
 import { compactResultText, type CompactResult } from '../../utils/CompactText';
+import { ownerReason } from '../../utils/OwnerErrorText';
 import type { ContextUsage } from '../../types/settings';
 import { apiErrorKind, voiceReplyWanted } from '../../utils/SessionState';
 import { callbackData } from '../../utils/TelegramFormat';
@@ -214,18 +215,26 @@ export class TurnTracker {
     const mode = this.settings.currentMode();
     const label = mode === DEFAULT_MODE ? '' : `${MODES[mode].emoji} ${mode}\n`;
     // A successful turn with nothing to say (e.g. Claude only took note of background tasks that ended) posts nothing
-    const raw = text || (result.errors ?? []).join('\n');
-    // A Claude API failure Claude Code gave up on: plain words, the raw error as details, a retry button if transient
+    const errors = result.errors ?? [];
+    const raw = text || errors.join('\n');
+    // A Claude API failure Claude Code gave up on: plain words and a retry button if transient. The SDK's error text
+    // itself (e.g. "[ede_diagnostic] …") stays in the log, never in the chat (the owner, 2026-12-05)
     const apiError = failed && !limited ? apiErrorKind(raw) : null;
     const message = limited
       ? this.limits.limitMessage()
       : apiError
-        ? `${apiError.text}\nДеталі: ${raw.slice(0, WORKER.ERROR_SHORT)}`
-        : raw || (failed ? `(${result.subtype})` : '');
+        ? apiError.text
+        : text ||
+          (failed
+            ? `⚠️ Claude не зміг завершити хід: ${ownerReason(errors.length ? errors : result.subtype)}`
+            : '');
     if (limited)
       this.logger.warn(`turn refused by the plan limit: ${answer.slice(0, WORKER.ERROR_SHORT)}`);
-    if (apiError)
-      this.logger.warn(`turn failed with an API error: ${raw.slice(0, WORKER.ERROR_MEDIUM)}`);
+    else if (failed)
+      this.logger.warn(`turn failed: ${result.subtype}`, {
+        errors,
+        answer: answer.slice(0, WORKER.ERROR_MEDIUM),
+      });
     let answerMessageId: number | null = null;
     if (apiError?.retry && state.lastPrompt) {
       const id = this.interactions.newPendingId();
@@ -263,6 +272,8 @@ export class TurnTracker {
     const before = this.state.compacting?.before;
     this.state.compacting = null;
     const after = await this.settings.contextUsage();
+    if (result.subtype !== 'success' || result.is_error)
+      this.logger.warn(`compact failed: ${result.subtype}`, { errors: result.errors ?? [] });
     return compactResultText(result as CompactResult, before as ContextUsage | null, after);
   }
 

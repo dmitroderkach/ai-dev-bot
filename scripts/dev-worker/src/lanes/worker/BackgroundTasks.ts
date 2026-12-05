@@ -3,7 +3,7 @@ import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
-import { WORKER, WORKER_KEYS } from '../../constants/worker';
+import { WORKER_KEYS } from '../../constants/worker';
 import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
@@ -17,7 +17,8 @@ import { ClaudeInput } from './ClaudeInput';
 import { TurnTracker } from './TurnTracker';
 import { WorkerActivity } from './WorkerActivity';
 import { WorkerState } from './WorkerState';
-import { elapsedText, errorText } from './WorkerText';
+import { elapsedText } from './WorkerText';
+import { ownerReason } from '../../utils/OwnerErrorText';
 
 /** A live task as the SDK lists it (`background_tasks_changed`). */
 export interface SdkTask extends LiveTask {
@@ -255,9 +256,7 @@ export class BackgroundTasks {
       await this.chat.say(`⏹ Фонову задачу зупинено: ${task.description || task.type}`);
     } catch (error) {
       this.logger.warn('stop task failed', { error });
-      await this.chat.say(
-        `🔴 Не вдалося зупинити фонову задачу: ${errorText(error, WORKER.ERROR_SHORT)}`
-      );
+      await this.chat.say(`🔴 Не вдалося зупинити фонову задачу: ${ownerReason(error)}`);
     }
   }
 }
