@@ -1,0 +1,23 @@
+node_modules
+*.log
+.DS_Store
+
+# Local PR helper (not committed in the release flow)
+PR_DESCRIPTION.md
+
+# Terraform (local / generated)
+**/.terraform/
+**/*.tfstate*
+**/.terraform.tfstate.lock.info
+**/.terraform.lock.hcl
+modules/stack/lambda/*.zip
+modules/stack/lambda/layer/python/*
+!modules/stack/lambda/layer/python/.gitkeep
+
+# Cursor: only the rules and commands are tracked
+.cursor/*
+!.cursor/rules/
+!.cursor/commands/
+
+# Python bytecode (Lambda sources)
+__pycache__/

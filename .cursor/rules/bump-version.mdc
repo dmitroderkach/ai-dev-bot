@@ -1,0 +1,50 @@
+---
+description: Bump version — "бамп версії" workflow
+alwaysApply: false
+---
+
+# Bump Version Flow
+
+When the user says **"бамп версії"** (or equivalent: bump version, version bump), follow this flow in order. All changes reflect the **diff between the current branch and `main`** (`git diff main`).
+
+**Optional suffix**: patch (default) / minor / major ("бамп версії мінор", "bump version major").
+
+## 1. Run the version command
+
+| Suffix          | Command                 | Example       |
+| --------------- | ----------------------- | ------------- |
+| patch (default) | `npm run version:patch` | 0.1.0 → 0.1.1 |
+| minor           | `npm run version:minor` | 0.1.0 → 0.2.0 |
+| major           | `npm run version:major` | 0.1.0 → 1.0.0 |
+
+Read the version in `package.json` **before** this step: the changelog link needs it.
+
+## 2. Update CHANGELOG.md
+
+- Add a `## [X.Y.Z] - YYYY-MM-DD` section at the top (after the intro, before the previous version); the date from `date +%Y-%m-%d`.
+- Describe the changes from `git diff main` under `### Added`, `### Changed`, `### Fixed`, `### Removed`. Call out what consumers of the Terraform module must do (new required inputs, renamed outputs, `moved` blocks, a gate change that needs a local apply).
+
+## 3. Add the version link at the end of CHANGELOG.md
+
+- At the top of the links section: `[X.Y.Z]: https://github.com/<owner>/<repo>/compare/refs/tags/v<previous>...refs/tags/vX.Y.Z` (the repository from `package.json`).
+
+## 4. Create PR_DESCRIPTION.md
+
+- First line `# <title>`: a short summary of the diff vs main (the PR title and the squash commit message).
+- Body: `## Summary`, then `## Added` / `## Changed` / `## Fixed` as needed.
+
+## 5. Create the branch release-X.Y.Z
+
+- `git checkout -b release-X.Y.Z` with the new version (not `release/X.Y.Z`: a project may protect a `release` branch, and Git refuses `release/…` next to it).
+
+## 6. Stage everything except PR_DESCRIPTION.md
+
+```bash
+git add -A
+git restore --staged PR_DESCRIPTION.md
+```
+
+## Notes
+
+- `PR_DESCRIPTION.md` is never committed.
+- Continue with the Release Flow (`release-flow.mdc`).

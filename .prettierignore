@@ -1,0 +1,5 @@
+node_modules/
+*.min.js
+package-lock.json
+modules/stack/lambda/layer/
+**/.terraform/
