@@ -119,8 +119,10 @@ jobs:
           node --check worker.mjs
           node --check fast-lane.mjs
           node --test ./*.test.mjs
-          # The TypeScript against the new SDK's types, its unit tests and the golden scenarios of both lanes
+          # The TypeScript against the new SDK's types, its unit tests and the golden scenarios of both lanes (the
+          # golden scenarios run the built entry points)
           npm run type-check
+          npm run build
           npm test
 
       - name: SDK contract smoke test (real Claude)
@@ -145,7 +147,8 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID node scripts/dev-worker/fast-lane-smoke.mjs | tee /tmp/fast-lane-smoke.txt
+          (cd scripts/dev-worker && npm run build)
+          env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID node scripts/dev-worker/dist/cli/fast-lane-smoke.js | tee /tmp/fast-lane-smoke.txt
 
       - name: On-call CLI smoke test
         id: cli

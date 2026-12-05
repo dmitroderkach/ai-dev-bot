@@ -7,7 +7,7 @@
  * lastFiredDate, pending (a change waiting for the owner's button), announcedAt }. The dev-bot Lambda checks them
  * every minute and sends a due task as the owner's message; a series is rewritten with its next occurrence.
  *
- * A series is created as a draft and runs only after the owner's ✅ button (fast-lane-commands.mjs); a change of its
+ * A series is created as a draft and runs only after the owner's ✅ button (src/commands/FastLaneCommands.ts); a change of its
  * text or rule waits for the same button as `pending`. Pausing, resuming, skipping one occurrence and cancelling only
  * reduce what runs.
  */
