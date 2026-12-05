@@ -253,6 +253,22 @@ export class Interactions {
   }
 
   /** A waiting entry by id (a button's callback), or undefined. */
+  /**
+   * The pending question / prompt a button belongs to; a stale one (answered, given up or from an earlier run) loses
+   * its buttons and the owner is told, then null.
+   */
+  public async pendingForButton(
+    messageId: number,
+    kind: string,
+    id: string
+  ): Promise<PendingEntry | null> {
+    const entry = this.pending.get(id);
+    if (entry && entry.kind === kind) return entry;
+    await this.chat.editButtons(messageId);
+    await this.chat.say('ℹ️ Це питання вже неактуальне');
+    return null;
+  }
+
   public getPending(id: string): PendingEntry | undefined {
     return this.pending.get(id);
   }

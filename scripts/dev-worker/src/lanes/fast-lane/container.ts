@@ -1,30 +1,15 @@
 import { GitHubTokenSource } from '../../clients/GitHubTokenSource';
-import { ClaudeSdk } from '../../clients/ClaudeSdk';
-import { GeocodingClient } from '../../clients/GeocodingClient';
-import { CompactCommand } from '../../commands/CompactCommand';
 import { FastLaneCommands } from '../../commands/FastLaneCommands';
-import { SettingsCommands } from '../../commands/SettingsCommands';
-import { ChatNotifier } from '../../core/ChatNotifier';
-import { TelegramChatNotifier } from '../../core/TelegramChatNotifier';
 import type { Environment } from '../../core/Config';
 import { bindClients } from '../../di/client-bindings';
 import type { Container } from '../../di/container';
 import { createCoreContainer } from '../../di/container-config';
-import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
+import { bindSharedChatServices } from '../../di/shared-bindings';
 import { Chat } from '../../services/Chat';
-import { ChatLog } from '../../services/ChatLog';
-import { IncomingAssembler } from '../../services/IncomingAssembler';
-import { Interactions } from '../../services/Interactions';
-import { OwnerTimeZone } from '../../services/OwnerTimeZone';
-import { PendingWork } from '../../services/PendingWork';
-import { PinnedStatus } from '../../services/PinnedStatus';
-import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
 import { SeriesConfirmations } from '../../services/SeriesConfirmations';
 import { TaintGate } from '../../services/TaintGate';
 import { TypingKeeper } from '../../services/TypingKeeper';
-import { VoiceReplies } from '../../services/VoiceReplies';
 import { VoiceService } from '../../services/VoiceService';
-import { VoiceSettings } from '../../services/VoiceSettings';
 import { AssistantTools } from './AssistantTools';
 import { BusyMarker } from './BusyMarker';
 import { ClaudeProcesses } from './ClaudeProcesses';
@@ -49,27 +34,13 @@ export function createFastLaneContainer(env: Environment, secrets: FastLaneSecre
   const container = createCoreContainer(env);
   bindClients(container, new GitHubTokenSource(secrets.githubToken));
   container.bind(FastLaneSecrets).toInstance(secrets);
-  container.bind(ChatNotifier).to(TelegramChatNotifier);
   container.bind(Chat).to(FastLaneChat);
+  bindSharedChatServices(container);
   for (const service of [
-    ClaudeSdk,
-    GeocodingClient,
-    AnthropicTokenProxy,
-    ChatLog,
-    IncomingAssembler,
-    Interactions,
-    OwnerTimeZone,
-    PendingWork,
-    PinnedStatus,
-    ScheduledTaskStore,
     SeriesConfirmations,
     TaintGate,
     TypingKeeper,
-    VoiceReplies,
     VoiceService,
-    VoiceSettings,
-    CompactCommand,
-    SettingsCommands,
     FastLaneCommands,
     AssistantTools,
     BusyMarker,

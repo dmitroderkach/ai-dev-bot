@@ -16,6 +16,7 @@ import {
   normalizeRule,
   upcoming,
   wallToUtc,
+  zoneOffset,
 } from './Recurrence';
 
 export const SCHEDULED_PREFIX = 'state/scheduled/';
@@ -32,33 +33,6 @@ const TEXT_LINE_MAX = 300;
 const TEXT_MODEL_MAX = 200;
 const TEXT_CONFIRM_MAX = 1500;
 
-/** Offset of `zone` from UTC (minutes, east positive) at the instant `date`. */
-function zoneOffsetMinutes(zone: string, date: Date): number {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: zone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
-      .formatToParts(date)
-      .map((part) => [part.type, part.value])
-  );
-  const asUtc = Date.UTC(
-    Number(parts.year),
-    Number(parts.month) - 1,
-    Number(parts.day),
-    Number(parts.hour),
-    Number(parts.minute),
-    Number(parts.second)
-  );
-  return Math.round((asUtc - date.getTime()) / MINUTE_MS);
-}
-
 /**
  * The UTC instant of a local wall-clock time "YYYY-MM-DD HH:MM" in `zone` (daylight saving time included), or null
  * for a malformed time or zone.
@@ -74,8 +48,8 @@ export function localToUtc(when: unknown, zone: string): Date | null {
   const [y, mo, d, h, mi] = match.slice(1).map(Number);
   const naive = Date.UTC(y, mo - 1, d, h, mi);
   // Two passes: the offset at the guessed instant can differ around a DST switch
-  let utc = naive - zoneOffsetMinutes(zone, new Date(naive)) * MINUTE_MS;
-  utc = naive - zoneOffsetMinutes(zone, new Date(utc)) * MINUTE_MS;
+  let utc = naive - zoneOffset(zone, naive) * MINUTE_MS;
+  utc = naive - zoneOffset(zone, utc) * MINUTE_MS;
   return new Date(utc);
 }
 

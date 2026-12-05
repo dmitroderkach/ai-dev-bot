@@ -41,15 +41,9 @@ export const WORKER = {
   AGENT_VIEW_END_DELAY_MS: 1000,
   /** What the owner saw of a subagent that finished in view is not repeated by the main agent for this long. */
   FINISHED_IN_VIEW_MS: 15 * 60 * 1000,
-  /** On-call reports (docs/ONCALL.md) younger than this are loaded into the session with the owner's next message. */
-  ONCALL_WORKFLOW: 'e2e-manual.yml',
-  ONCALL_MAX_AGE_MS: 48 * 3600 * 1000,
-  ONCALL_CHECK_INTERVAL_MS: 60_000,
-  /** Run ids remembered as handled (reported or checked), newest last. */
+  /** On-call reports (docs/ONCALL.md; the shared settings: constants/oncall.ts). Run ids remembered as handled (reported or checked), newest last. */
   ONCALL_HANDLED_MAX: 50,
   ONCALL_MESSAGE_MAX_CHARS: 6000,
-  /** At most this many (the newest) unseen reports go into one note; older ones stay in their run artifacts. */
-  ONCALL_REPORTS_MAX: 3,
   /** Lengths of error texts shown in the chat. */
   ERROR_SHORT: 300,
   ERROR_MEDIUM: 500,

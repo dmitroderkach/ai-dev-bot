@@ -38,13 +38,7 @@ export class FailureReporter {
 
   /** A critical call failed for good: log, count and tell the owner once. */
   public async critical(failure: CriticalFailure): Promise<void> {
-    this.logger.error(`failed: ${failure.what}`, {
-      service: failure.service,
-      operation: failure.operation,
-      error: failure.error,
-      ...failure.context,
-    });
-    this.metrics.countError(failure.service, failure.operation);
+    this.logAndCount('error', `failed: ${failure.what}`, failure);
     const now = this.clock.now();
     const key = `${failure.service}\u0000${failure.what}`;
     const sentAt = this.folded.get(key);
@@ -58,7 +52,16 @@ export class FailureReporter {
    * line): logged and counted like a critical one, no second chat line.
    */
   public reported(failure: CriticalFailure): void {
-    this.logger.error(`failed (the owner was told): ${failure.what}`, {
+    this.logAndCount('error', `failed (the owner was told): ${failure.what}`, failure);
+  }
+
+  /** The log line (with the service, operation, error and context) and the `Errors` metric of a failure. */
+  private logAndCount(
+    level: 'error' | 'warn',
+    message: string,
+    failure: CriticalFailure | BestEffortFailure
+  ): void {
+    this.logger[level](message, {
       service: failure.service,
       operation: failure.operation,
       error: failure.error,
@@ -69,13 +72,7 @@ export class FailureReporter {
 
   /** A best-effort call failed: log and count; one "degraded" line when it keeps failing. */
   public async bestEffortFailed(failure: BestEffortFailure): Promise<void> {
-    this.logger.warn(`best effort failed: ${failure.reason}`, {
-      service: failure.service,
-      operation: failure.operation,
-      error: failure.error,
-      ...failure.context,
-    });
-    this.metrics.countError(failure.service, failure.operation);
+    this.logAndCount('warn', `best effort failed: ${failure.reason}`, failure);
     const now = this.clock.now();
     const key = `${failure.service}\u0000${failure.operation}`;
     const entry = this.bestEffort.get(key) ?? { times: [] };

@@ -1,26 +1,11 @@
 import { join } from 'node:path';
-import { ClaudeSdk } from '../../clients/ClaudeSdk';
-import { GeocodingClient } from '../../clients/GeocodingClient';
-import { CompactCommand } from '../../commands/CompactCommand';
-import { SettingsCommands } from '../../commands/SettingsCommands';
-import { ChatNotifier } from '../../core/ChatNotifier';
 import type { Environment } from '../../core/Config';
-import { TelegramChatNotifier } from '../../core/TelegramChatNotifier';
 import { bindClients } from '../../di/client-bindings';
 import type { Container } from '../../di/container';
 import { createCoreContainer } from '../../di/container-config';
-import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
+import { bindSharedChatServices } from '../../di/shared-bindings';
 import { Chat } from '../../services/Chat';
-import { ChatLog } from '../../services/ChatLog';
-import { IncomingAssembler } from '../../services/IncomingAssembler';
-import { Interactions } from '../../services/Interactions';
-import { OwnerTimeZone } from '../../services/OwnerTimeZone';
-import { PendingWork } from '../../services/PendingWork';
-import { PinnedStatus } from '../../services/PinnedStatus';
-import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
-import { VoiceReplies } from '../../services/VoiceReplies';
 import { VoiceService } from '../../services/VoiceService';
-import { VoiceSettings } from '../../services/VoiceSettings';
 import { claudeHome } from '../../utils/Isolation';
 import { AgentsView } from './AgentsView';
 import { BackgroundTasks } from './BackgroundTasks';
@@ -58,7 +43,7 @@ export function workerEnvironment(base: Environment): Environment {
 export function createWorkerContainer(env: Environment): Container {
   const container = createCoreContainer(env);
   bindClients(container);
-  container.bind(ChatNotifier).to(TelegramChatNotifier);
+  bindSharedChatServices(container);
   for (const service of [
     WorkerState,
     WorkerPaths,
@@ -70,24 +55,6 @@ export function createWorkerContainer(env: Environment): Container {
   }
   // The shared services take the worker's variants under their own tokens
   container.bind(Chat).toInstance(container.get(WorkerChat));
-  for (const service of [
-    ClaudeSdk,
-    GeocodingClient,
-    AnthropicTokenProxy,
-    ChatLog,
-    IncomingAssembler,
-    Interactions,
-    OwnerTimeZone,
-    PendingWork,
-    PinnedStatus,
-    ScheduledTaskStore,
-    VoiceReplies,
-    VoiceSettings,
-    CompactCommand,
-    SettingsCommands,
-  ]) {
-    container.bind(service).toSelf();
-  }
   container.bind(VoiceService).toInstance(container.get(WorkerVoiceService));
   for (const service of [
     ClaudeInput,

@@ -1,0 +1,10 @@
+{
+  "path": ["src"],
+  "ignore": ["**/__tests__/**"],
+  "format": ["typescript"],
+  "minLines": 8,
+  "minTokens": 60,
+  "threshold": 0,
+  "reporters": ["console"],
+  "silent": false
+}

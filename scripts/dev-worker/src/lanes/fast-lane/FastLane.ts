@@ -413,13 +413,8 @@ export class FastLane {
     const parsed = parseCallback(data);
     const { kind, id, value } = parsed;
     if (kind !== 'q' && (await this.commands.handleCallback(messageId, parsed))) return;
-    const entry = this.interactions.getPending(id);
-    if (!entry || entry.kind !== kind) {
-      await this.chat.editButtons(messageId);
-      await this.chat.say('ℹ️ Це питання вже неактуальне');
-      return;
-    }
-    if (kind === 'q') await this.interactions.onQuestionButton(entry, value);
+    const entry = await this.interactions.pendingForButton(messageId, kind, id);
+    if (entry && kind === 'q') await this.interactions.onQuestionButton(entry, value);
   }
 
   /** The failed message's task for the worker (a hand-over's reason). */

@@ -1,4 +1,5 @@
 import { inject, injectable } from '../../di/decorators';
+import { ONCALL } from '../../constants/oncall';
 import { CloudWatchLogsClient } from '../../clients/CloudWatchLogsClient';
 import { StateStore } from '../../clients/StateStore';
 import { STATE_KEYS } from '../../constants/state';
@@ -72,7 +73,6 @@ const QUERY_MAX = 200;
 const RUNS_PER_PAGE = 10;
 const JOBS_PER_PAGE = 100;
 const CHECKS_PER_PAGE = 50;
-const ONCALL_REPORTS_MAX = 3;
 const SHA_SHOWN = 7;
 
 /** A pull request as the tools read it. */
@@ -617,11 +617,11 @@ export class AssistantTools {
    * analysis sub-session.
    */
   public async oncallReports({ count }: { count?: number } = {}): Promise<string> {
-    const n = Math.min(Math.max(Number(count) || 1, 1), ONCALL_REPORTS_MAX);
+    const n = Math.min(Math.max(Number(count) || 1, 1), ONCALL.REPORTS_MAX);
     const { workflow_runs: runs = [] } = await this.github.getJson<{
       workflow_runs?: WorkflowRun[];
     }>(
-      `repos/${this.repo}/actions/workflows/e2e-manual.yml/runs?status=completed&per_page=${RUNS_PER_PAGE}`
+      `repos/${this.repo}/actions/workflows/${ONCALL.WORKFLOW}/runs?status=completed&per_page=${RUNS_PER_PAGE}`
     );
     if (!runs.length) return 'No on-call runs.';
     const zone = this.zone.get();

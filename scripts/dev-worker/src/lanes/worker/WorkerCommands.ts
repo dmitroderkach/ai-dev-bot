@@ -180,12 +180,8 @@ export class WorkerCommands {
     if (kind === 'bg') return this.background.onRestoreButton(messageId, id, value);
     if (kind === 'voice') return this.voice.onVoiceButton(messageId, id, value);
     if (kind === 'plans') return this.plans.send(Number(id));
-    const entry = this.interactions.getPending(id);
-    if (!entry || entry.kind !== kind) {
-      await this.chat.editButtons(messageId);
-      await this.chat.say('ℹ️ Це питання вже неактуальне');
-      return;
-    }
+    const entry = await this.interactions.pendingForButton(messageId, kind, id);
+    if (!entry) return;
     if (kind === 'q') await this.interactions.onQuestionButton(entry, value);
     else if (kind === 'p') await this.permissions.onPlanButton(entry, value);
     else if (kind === 'perm') entry.resolve?.({ decision: value });

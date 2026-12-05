@@ -31,10 +31,6 @@ export const FAST_LANE = {
   /** A file the owner sent is opened by view_attachment up to this size. */
   ATTACHMENT_MAX_BYTES: 10 * 1024 * 1024,
   ATTACHMENT_TEXT_CHARS: 30000,
-  /** On-call reports: the daily workflow, how far back, how many, how often the fast lane looks. */
-  ONCALL_WORKFLOW: 'e2e-manual.yml',
-  ONCALL_MAX_AGE_MS: 48 * 3600 * 1000,
-  ONCALL_REPORTS_MAX: 3,
-  ONCALL_CHECK_INTERVAL_MS: 60_000,
+  /** On-call reports read by the analyst (the rest of the on-call settings: constants/oncall.ts). */
   ONCALL_REPORT_MAX_BYTES: 4 * 1024 * 1024,
 } as const;

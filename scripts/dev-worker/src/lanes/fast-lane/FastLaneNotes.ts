@@ -1,11 +1,18 @@
 import { inject, injectable } from '../../di/decorators';
 import { StateStore } from '../../clients/StateStore';
 import { FAST_LANE } from '../../constants/fastLane';
+import { ONCALL } from '../../constants/oncall';
 import { STATE_KEYS } from '../../constants/state';
 import { BestEffort } from '../../core/BestEffort';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { OncallRun, ProgressRecord } from '../../types/progress';
+import {
+  oncallJobsPath,
+  oncallReportSent,
+  oncallRunsPath,
+  type OncallJob,
+} from '../../utils/Oncall';
 import { projectConfig } from '../../utils/Project';
 import {
   laneDelta,
@@ -97,16 +104,10 @@ export class FastLaneNotes {
 
   /** The on-call job of a run sent its report (or its failure notice) to the chat. */
   private async oncallSent(runId: number): Promise<boolean> {
-    const { jobs = [] } = await this.github.getJson<{
-      jobs?: { steps?: { name?: string; conclusion?: string | null }[] }[];
-    }>(`repos/${this.repo}/actions/runs/${runId}/jobs?per_page=50`);
-    return jobs.some((job) =>
-      (job.steps ?? []).some(
-        (step) =>
-          (step.name === 'Send to Telegram' || step.name === 'Report on-call failure') &&
-          step.conclusion === 'success'
-      )
+    const { jobs } = await this.github.getJson<{ jobs?: OncallJob[] }>(
+      oncallJobsPath(this.repo, runId)
     );
+    return oncallReportSent(jobs);
   }
 
   /**
@@ -115,18 +116,17 @@ export class FastLaneNotes {
    * never the report's text. Null when there is nothing new.
    */
   private async oncallNote(): Promise<string | null> {
-    if (Date.now() - this.state.lastOncallCheck < FAST_LANE.ONCALL_CHECK_INTERVAL_MS) return null;
+    if (Date.now() - this.state.lastOncallCheck < ONCALL.CHECK_INTERVAL_MS) return null;
     this.state.lastOncallCheck = Date.now();
-    const since = new Date(Date.now() - FAST_LANE.ONCALL_MAX_AGE_MS).toISOString();
     const { workflow_runs: runs = [] } = await this.github.getJson<{ workflow_runs?: OncallRun[] }>(
-      `repos/${this.repo}/actions/workflows/${FAST_LANE.ONCALL_WORKFLOW}/runs?status=completed&per_page=10&created=${encodeURIComponent(`>=${since}`)}`
+      oncallRunsPath(this.repo)
     );
     let reports: OncallRun[] = [];
     await this.store.updateJson<{ handled?: number[] }>(FAST_LANE.ONCALL_HANDLED_KEY, (current) => {
       const { picked, handled } = pickOncallRuns(runs, {
         handled: current?.handled ?? [],
-        maxAgeMs: FAST_LANE.ONCALL_MAX_AGE_MS,
-        max: FAST_LANE.ONCALL_REPORTS_MAX,
+        maxAgeMs: ONCALL.MAX_AGE_MS,
+        max: ONCALL.REPORTS_MAX,
       });
       reports = picked;
       return { handled };

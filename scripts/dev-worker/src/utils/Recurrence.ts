@@ -72,7 +72,7 @@ function monthDay(y: number, m: number, day: number): number {
 }
 
 /** Offset of `zone` from UTC (minutes, east positive) at the instant `ms`. */
-function zoneOffset(zone: string, ms: number): number {
+export function zoneOffset(zone: string, ms: number): number {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
       timeZone: zone,
