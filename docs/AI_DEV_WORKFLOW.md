@@ -1,6 +1,6 @@
 # AI development workflow: one owner, a phone, and Claude Code in the cloud
 
-> Examples in this document (names, flows, figures) come from the template's first project, youtube-pip. Resource names follow `<prefix>` = `<project_name>-<environment>` (e.g. `myapp-prod`), secret names `<project>-…` (module inputs `*_secret_name` override them), and Terraform paths are those of `modules/stack/`.
+> Figures in this document (timings, costs) were measured on the template's first project, youtube-pip. Resource names follow `<prefix>` = `<project_name>-<environment>` (e.g. `myapp-prod`), secret names `<project>-…` (module inputs `*_secret_name` override them), and Terraform paths are those of `modules/stack/`.
 
 A project on this template is developed, tested, released and operated by one person from a Telegram chat, with Claude Code doing the hands-on work and the owner approving every step that changes something outside a branch. This page is the overview: what the pieces are, how a task flows through them, and why it is safe to run on a public repository. Details live in the linked documents.
 
