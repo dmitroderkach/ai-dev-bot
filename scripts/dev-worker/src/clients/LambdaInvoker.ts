@@ -8,6 +8,9 @@ import { AwsClients } from './AwsClients';
  * Lambda invocations (dev-bot hand-overs, the dev-ops gate, a status refresh): a synchronous call returns the parsed
  * payload; a function error (the handler threw) and a failed call both throw ExternalServiceError.
  */
+/** The status of an accepted asynchronous invoke. */
+const ACCEPTED = 202;
+
 @injectable()
 export class LambdaInvoker {
   constructor(@inject(AwsClients) private readonly aws: AwsClients) {}
@@ -43,16 +46,17 @@ export class LambdaInvoker {
     return text ? (JSON.parse(text) as T) : null;
   }
 
-  /** Invoke without waiting (InvocationType Event). */
+  /** Invoke without waiting (InvocationType Event); anything but 202 Accepted throws. */
   public async invokeAsync(functionName: string, payload: unknown): Promise<void> {
+    let status: number | undefined;
     try {
-      await this.aws.lambda().send(
+      ({ StatusCode: status } = await this.aws.lambda().send(
         new InvokeCommand({
           FunctionName: functionName,
           InvocationType: 'Event',
           Payload: new TextEncoder().encode(JSON.stringify(payload)),
         })
-      );
+      ));
     } catch (error) {
       throw new ExternalServiceError(
         `Lambda ${functionName}: ${awsMessage(error)}`,
@@ -60,6 +64,14 @@ export class LambdaInvoker {
         'invokeAsync',
         awsAttempts(error),
         error
+      );
+    }
+    if (status !== ACCEPTED) {
+      throw new ExternalServiceError(
+        `Lambda ${functionName}: invoke status ${status}`,
+        'Lambda',
+        'invokeAsync',
+        1
       );
     }
   }
