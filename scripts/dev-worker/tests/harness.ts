@@ -205,7 +205,11 @@ export class IntegrationWorld {
 
   /** Every event the fakes recorded so far. */
   public events(): IntegrationEvent[] {
-    return readFileSync(join(this.root, 'events.jsonl'), 'utf8')
+    const text = readFileSync(join(this.root, 'events.jsonl'), 'utf8');
+    // Complete lines only: a lane process may be appending the last one right now (a half line once failed a run with
+    // "Unterminated string in JSON")
+    return text
+      .slice(0, text.lastIndexOf('\n') + 1)
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line) as IntegrationEvent);
