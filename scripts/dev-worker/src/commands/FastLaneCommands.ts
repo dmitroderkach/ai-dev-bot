@@ -1,3 +1,4 @@
+import { languagesFrom } from '../constants/i18n';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inject, injectable } from '../di/decorators';
@@ -264,7 +265,7 @@ export class FastLaneCommands {
     if (isTimeZone(argument)) return this.setTimeZone(argument, null);
     let results;
     try {
-      results = await this.geocoding.searchPlaces(argument);
+      results = await this.geocoding.searchPlaces(argument, languagesFrom(this.i18n.current));
     } catch (error) {
       this.logger.warn('geocoding failed', { error });
       await this.chat.say(this.i18n.t('commands.geocoderDown'));

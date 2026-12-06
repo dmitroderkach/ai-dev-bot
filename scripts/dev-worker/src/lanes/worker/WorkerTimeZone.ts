@@ -1,3 +1,4 @@
+import { languagesFrom } from '../../constants/i18n';
 import { inject, injectable } from '../../di/decorators';
 import { GeocodingClient } from '../../clients/GeocodingClient';
 import { BestEffort } from '../../core/BestEffort';
@@ -91,7 +92,7 @@ export class WorkerTimeZone {
     if (isTimeZone(query)) return this.setTimeZone(query, null);
     let results: GeocodedPlace[] = [];
     try {
-      results = await this.geocoding.searchPlaces(query);
+      results = await this.geocoding.searchPlaces(query, languagesFrom(this.i18n.current));
     } catch (error) {
       this.logger.warn('geocoding failed', { error });
       await this.chat.say(this.i18n.t('worker.geocoderDown'));

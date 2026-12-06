@@ -5,10 +5,8 @@ import type { GeocodedPlace } from '../utils/SessionState';
 
 /** Open-Meteo geocoding: free, no key, names in any language, the place's IANA time zone in the answer. */
 export const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
-/** Languages searched at once (Ukrainian first: its names label the buttons; then English and local languages). */
+/** Languages searched besides the chat languages (local names of places the owner may type). */
 export const GEOCODING_LANGUAGES = [
-  'uk',
-  'en',
   'pl',
   'de',
   'fr',
@@ -48,16 +46,21 @@ const RESULTS_PER_LANGUAGE = '10';
 export class GeocodingClient {
   constructor(@inject(HttpClient) private readonly http: HttpClient) {}
 
-  /** Places named `query`, with their names in every language that found them (Ukrainian names label them). */
-  public async searchPlaces(query: string): Promise<GeocodedPlace[]> {
-    const answers = await Promise.all(
-      GEOCODING_LANGUAGES.map((language) => this.search(query, language))
-    );
+  /**
+   * Places named `query`, with their names in every language that found them; `first` (the chat languages, the chat
+   * language first) are searched too and the first one's names label the buttons.
+   */
+  public async searchPlaces(
+    query: string,
+    first: readonly string[] = []
+  ): Promise<GeocodedPlace[]> {
+    const languages = [...new Set([...first, ...GEOCODING_LANGUAGES])];
+    const answers = await Promise.all(languages.map((language) => this.search(query, language)));
     const places = new Map<number | undefined, { result?: GeocodedPlace; names: Set<string> }>();
     for (const [i, answer] of answers.entries()) {
       for (const result of answer) {
         const place = places.get(result.id) ?? { names: new Set<string>() };
-        // The first language with this place (Ukrainian first) gives the label
+        // The first language with this place (the chat language first) gives the label
         if (!place.result) place.result = result;
         if (result.name) place.names.add(result.name);
         if (i === 0) place.result = result;

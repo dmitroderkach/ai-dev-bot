@@ -152,7 +152,7 @@ export function isTimeZone(name: unknown): boolean {
 const normalise = (text: unknown): string =>
   String(text ?? '')
     .trim()
-    .toLocaleLowerCase('uk')
+    .toLowerCase()
     .replace(/[’ʼ`]/g, "'")
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -848,7 +848,8 @@ export function oncallNoteForFastLane(
 ): string | null {
   if (!reports?.length) return null;
   const when = (iso: string) =>
-    new Date(iso).toLocaleString('uk-UA', {
+    // A note for the model: one fixed 24-hour format, whatever the chat language
+    new Date(iso).toLocaleString('en-GB', {
       timeZone,
       day: '2-digit',
       month: '2-digit',

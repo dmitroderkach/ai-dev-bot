@@ -1,3 +1,4 @@
+import { createTranslator } from '../../../../test-utils/translator';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { AwsClients } from '../../../../clients/AwsClients';
 import { CloudWatchLogsClient } from '../../../../clients/CloudWatchLogsClient';
@@ -54,7 +55,7 @@ export function bindToolsFixture(
     handOver: mock<HandOverService>(),
     taint: mock<TaintGate>(),
     chat: mock<Chat>(),
-    zone: new OwnerTimeZone(),
+    zone: new OwnerTimeZone(createTranslator()),
   };
   fixture.github.getJson.mockImplementation(async (path: string) => {
     githubCalls.push(path);

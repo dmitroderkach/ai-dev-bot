@@ -1,3 +1,4 @@
+import { createTranslator } from '../../../test-utils/translator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { GitHubClient } from '../../../clients/GitHubClient';
@@ -26,7 +27,7 @@ describe('FastLaneGitHub', () => {
     container.bind(GitHubTokenSource).toInstance(new GitHubTokenSource(null));
     container.bind(StateStore).toInstance(store);
     container.bind(Chat).toInstance(mock<Chat>());
-    container.bind(OwnerTimeZone).toInstance(new OwnerTimeZone());
+    container.bind(OwnerTimeZone).toInstance(new OwnerTimeZone(createTranslator()));
     container.bind(BestEffort).toInstance(mock<BestEffort>());
     container.bind(Config).toInstance(new Config({}));
     container.bind(FastLaneGitHub).toSelf();
