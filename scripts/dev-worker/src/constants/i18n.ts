@@ -15,12 +15,10 @@ export interface LanguageProfile {
   locale: string;
   /** Google Text-to-Speech language code (Chirp 3 HD voices `<code>-Chirp3-HD-<name>`, Gemini-TTS). */
   ttsLanguage: string;
-  /** AWS Transcribe language code (the fallback speech to text). */
+  /** AWS Transcribe language code (the fallback speech to text; one of its language identification options). */
   transcribeLanguage: string;
   /** What the transcription prompt calls a mix with other languages, kept as spoken. */
   mixedSpeech: string;
-  /** Written in Latin script: a long run of English words in a transcript is ordinary speech, not a runaway. */
-  latinScript: boolean;
 }
 
 export const LANGUAGE_PROFILES: Record<Language, LanguageProfile> = {
@@ -31,7 +29,6 @@ export const LANGUAGE_PROFILES: Record<Language, LanguageProfile> = {
     ttsLanguage: 'en-US',
     transcribeLanguage: 'en-US',
     mixedSpeech: 'words of other languages',
-    latinScript: true,
   },
   uk: {
     flag: '🇺🇦',
@@ -40,9 +37,13 @@ export const LANGUAGE_PROFILES: Record<Language, LanguageProfile> = {
     ttsLanguage: 'uk-UA',
     transcribeLanguage: 'uk-UA',
     mixedSpeech: 'surzhyk',
-    latinScript: false,
   },
 };
+
+/** Every supported language, `first` first (the chat language before the others the owner may also speak). */
+export function languagesFrom(first: Language): Language[] {
+  return [first, ...LANGUAGES.filter((language) => language !== first)];
+}
 
 /** Note for Claude when the owner switches the chat language in a running session (its system prompt has the old one). */
 export function languageChangedNote(language: Language): string {

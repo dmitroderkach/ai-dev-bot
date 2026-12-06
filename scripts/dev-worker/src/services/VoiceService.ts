@@ -7,7 +7,7 @@ import { StateStore } from '../clients/StateStore';
 import { TranscribeClient } from '../clients/TranscribeClient';
 import { TtsClient } from '../clients/TtsClient';
 import { VOICE_MODELS } from '../constants/chat';
-import { LANGUAGE_PROFILES, type Language } from '../constants/i18n';
+import { LANGUAGE_PROFILES, languagesFrom, type Language } from '../constants/i18n';
 import { BestEffort } from '../core/BestEffort';
 import { Config } from '../core/Config';
 import type { Logger } from '../core/Logger';
@@ -78,12 +78,17 @@ const TRANSCRIBE_MODEL = 'gemini-3.5-flash';
 const TRANSCRIBE_ATTEMPTS = 2;
 /**
  * The Gemini transcription prompt for a chat language (`unclear`: the marker of a word that is not clear, in that
- * language). It allows a mixed language: English terms stay as they are.
+ * language). The speech may be in any supported language whatever the chat language (the owner may speak English in a
+ * Ukrainian chat), or a mix: it is written down in the language spoken, never translated; English terms stay as they are.
  */
 export function transcribePrompt(language: Language, unclear: string): string {
-  const { englishName, mixedSpeech } = LANGUAGE_PROFILES[language];
+  const { mixedSpeech } = LANGUAGE_PROFILES[language];
+  const spoken = languagesFrom(language)
+    .map((code) => LANGUAGE_PROFILES[code].englishName)
+    .join(' or ');
   return (
-    `Transcribe this voice message word for word, exactly as spoken. It is mostly ${englishName} and may contain ` +
+    `Transcribe this voice message word for word, exactly as spoken. It may be in ${spoken}, or a mix of them; ` +
+    'write it in the language spoken, never translate it into another language. It may contain ' +
     'English technical terms (PR, CI, merge, Terraform, Docker, Claude, Gemini, Telegram). Strict rules: never ' +
     'add, drop, reorder, replace or "improve" words; never guess what the speaker meant; keep repetitions, slang, ' +
     `${mixedSpeech} and unfinished sentences as they are; do not translate; write English terms in Latin script; ` +
@@ -128,11 +133,12 @@ const message = (error: unknown): string => String((error as Error)?.message ?? 
  * the fallback), speech synthesis of replies (Chirp 3 HD or Gemini-TTS) with the Gemini budget from Google's own
  * figures (the Cloud Billing budget's Pub/Sub notifications), and the `/voice` settings menu.
  *
- * The language of both directions is the chat language (Translator, `/language`): the TTS language code and the Chirp
- * voice, the Gemini-TTS style prompt, the transcription prompt and the AWS Transcribe language.
+ * Speech out is in the chat language (Translator, `/language`): the TTS language code and the Chirp voice, the
+ * Gemini-TTS style prompt. Speech in may be in any supported language whatever the chat language: the transcription
+ * prompt names them all (the chat language first) and AWS Transcribe identifies the language among them.
  *
- * Env: TRANSCRIBE_LANGUAGE (a regional variant of the chat language for AWS Transcribe, e.g. en-GB; ignored when it
- * is another language), TTS_VOICE, TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); GOOGLE_TTS_API_KEY (GoogleAuth).
+ * Env: TRANSCRIBE_LANGUAGE (a regional variant of a supported language for AWS Transcribe, e.g. en-GB; ignored when
+ * it is another language), TTS_VOICE, TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); GOOGLE_TTS_API_KEY (GoogleAuth).
  */
 @injectable()
 export class VoiceService {
@@ -183,15 +189,18 @@ export class VoiceService {
   }
 
   /**
-   * The AWS Transcribe language code: the chat language's, or TRANSCRIBE_LANGUAGE when it is a regional variant of the
-   * same language (en-GB for English).
+   * The AWS Transcribe language codes the speech may be in, the chat language's first: one per supported language (the
+   * owner may speak English in a Ukrainian chat), each its profile's code or TRANSCRIBE_LANGUAGE when that is a
+   * regional variant of the same language (en-GB for English).
    */
-  public transcribeLanguage(): string {
-    const { transcribeLanguage } = this.i18n.profile;
+  public transcribeLanguages(): string[] {
     const base = (code: string) => code.split('-')[0].toLowerCase();
-    return this.transcribeVariant && base(this.transcribeVariant) === base(transcribeLanguage)
-      ? this.transcribeVariant
-      : transcribeLanguage;
+    return languagesFrom(this.i18n.current).map((language) => {
+      const { transcribeLanguage } = LANGUAGE_PROFILES[language];
+      return this.transcribeVariant && base(this.transcribeVariant) === base(transcribeLanguage)
+        ? this.transcribeVariant
+        : transcribeLanguage;
+    });
   }
 
   /** A Google credential is configured (voice replies are possible). */
@@ -242,9 +251,7 @@ export class VoiceService {
       timeoutMs: transcriptTimeoutMs(length),
       attempts: TRANSCRIBE_ATTEMPTS,
     });
-    const degenerate = degenerateTranscript(result.text, result.finishReason, {
-      latinScript: this.i18n.profile.latinScript,
-    });
+    const degenerate = degenerateTranscript(result.text, result.finishReason);
     if (degenerate) throw new AppRuntimeError(`Gemini transcript looks degenerate: ${degenerate}`);
     return result.text;
   }
@@ -260,7 +267,7 @@ export class VoiceService {
         name: job,
         mediaUri: `s3://${this.store.bucketName}/${key}`,
         format,
-        language: this.transcribeLanguage(),
+        languages: this.transcribeLanguages(),
       });
     } finally {
       await this.bestEffort.run(

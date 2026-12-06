@@ -83,6 +83,7 @@ Fixes of an independent security review of this release (all gate changes, in th
 - dev-bot no longer reports an alarm's OK unless it was in ALARM (a new alarm's INSUFFICIENT_DATA -> OK said "passed" for an alarm that never fired).
 - `/down` ends candidate mode also when the running or stopping worker task is a candidate one (a record written before the `started` flag kept the mode).
 - English voice messages no longer fall back to AWS Transcribe (the transcript runaway check took any 10 Latin-script words in a row for a runaway).
+- A voice message in the other supported language than the chat language (English in a Ukrainian chat, or the other way round) is transcribed as spoken: the Gemini prompt names both languages and asks not to translate, the runaway check no longer rejects English words in a row in a non-Latin chat language (specific meta-text phrases instead), and AWS Transcribe identifies the language among both (`IdentifyLanguage` with `LanguageOptions`) instead of taking the chat language's code.
 
 ## [0.2.0] - 2026-12-05
 

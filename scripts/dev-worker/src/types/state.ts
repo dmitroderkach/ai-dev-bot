@@ -53,5 +53,6 @@ export interface TranscribeJob {
   name: string;
   mediaUri: string;
   format: string;
-  language: string;
+  /** Transcribe language codes the speech may be in (one per language; with two or more Transcribe identifies it). */
+  languages: string[];
 }
