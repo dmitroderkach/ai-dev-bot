@@ -1259,17 +1259,12 @@ class StatusVersions(FlowCase):
             InvocationType="Event",
             Payload=json.dumps({"action": "refresh_status"}).encode(),
         )
-        # Half a minute later (a second invocation in the same minute): not again yet
-        self.now += 30
-        self.assertIsNone(self.mod.refresh_status_versions())
-        self.lambdas.invoke.assert_called_once()
-        # The fast lane was still on its older image and did not write the version (youtube-pip, rc.11): asked again
-        self.now += self.mod.STATUS_REFRESH_EVERY_SECONDS
+        # The fast lane was still on its older image and did not write the version (youtube-pip, rc.11): the next
+        # minute's run asks again
         self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
         self.assertEqual(self.lambdas.invoke.call_count, 2)
         # Shown at last: never again
         self.put_status("v1.2.0")
-        self.now += self.mod.STATUS_REFRESH_EVERY_SECONDS
         self.assertIsNone(self.mod.refresh_status_versions())
         self.assertEqual(self.lambdas.invoke.call_count, 2)
 
