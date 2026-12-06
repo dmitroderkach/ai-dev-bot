@@ -763,6 +763,45 @@ class BeforeMerge(FlowCase):
         self.assertEqual(result["step"], "merge-sent")
         self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
 
+    def test_overlapping_runs_send_the_merge_request_once(self):
+        # Runs every minute may overlap: the second one read the record before the first one claimed the request
+        self.put_record()
+        green = [run("lint")]
+        store = self.mod._state_store()
+        stale = store.read(STATE_KEY)
+        self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-sent")
+        with mock.patch.object(store, "read", return_value=stale), mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.open_pr(check_runs=green)), {"status": "busy"})
+        self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
+
+    def test_a_claim_is_put_back_when_the_request_fails(self):
+        self.put_record()
+        self.dev_ops.error = "timed out"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.open_pr(check_runs=[run("lint")]))["step"], "merge-failed")
+        self.assertNotIn("merge", self.s3.record()["requests"])
+
+    def test_a_claim_whose_run_died_is_sent_after_a_while(self):
+        # The run claimed the merge request and was killed before dev-ops answered
+        claim = {"key": "a" * 40, "sent_at": self.now, "count": 1, "claimed": True, "before": None}
+        self.put_record(requests={"merge": claim})
+        green = [run("lint")]
+        self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-waiting")
+        self.now += self.mod.CLAIM_SECONDS
+        self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-sent")
+        request = self.s3.record()["requests"]["merge"]
+        self.assertEqual((request["count"], request["id"], "claimed" in request), (1, "req-1", False))
+
+    def test_waiting_for_checks_runs_every_minute_without_a_message_or_a_record(self):
+        self.put_record()
+        self.dev_ops.error, self.dev_ops.checks = "PR #5 checks are not green: still running: lint", "pending"
+        for _ in range(3):
+            self.now += 60
+            with mock.patch("builtins.print"):
+                self.assertEqual(self.run_with(self.open_pr(check_runs=[run("lint")]))["step"], "merge-checks")
+        self.assertEqual(self.chat.texts, [])
+        self.assertNotIn("merge", self.s3.record()["requests"])
+
     def test_an_expired_merge_request_is_sent_again_once_a_day(self):
         self.put_record()
         green = [run("lint")]
@@ -1218,11 +1257,53 @@ class AfterMerge(FlowCase):
         with mock.patch.object(store, "read", return_value=stale), mock.patch.object(
             self.mod, "_state_store", return_value=store
         ):
-            # gate_common as the scheduler imported it (load_scheduler restores sys.modules afterwards)
-            with self.assertRaises(self.mod.StateStore.put.__globals__["StateConflict"]):
-                self.run_with(self.main_at())
+            # A run that overlaps another one: it loses the conditional write of its claim and sends nothing
+            with mock.patch("builtins.print"):
+                self.assertEqual(self.run_with(self.main_at()), {"status": "busy"})
         self.assertEqual(self.dev_ops.events, [])
         self.assertEqual(self.chat.texts, [])
+
+
+class EveryMinute(FlowCase):
+    """The schedule runs every minute: idle lines are logged once per container (a failed message is put back and sent
+    by the next run: BeforeMerge)."""
+
+    def test_idle_lines_are_logged_once(self):
+        with mock.patch("builtins.print") as printed:
+            for _ in range(3):
+                self.mod._log_once("example-owner/example-project is on v1.3.0; no newer published release")
+        self.assertEqual(printed.call_count, 1)
+
+
+class InstallationToken(unittest.TestCase):
+    def test_reused_until_shortly_before_it_expires(self):
+        mod = load_scheduler()
+        minted = []
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        def urlopen(_request, timeout):
+            minted.append(timeout)
+            return Response(json.dumps({"token": f"t{len(minted)}", "expires_at": "2027-01-15T08:00:00Z"}).encode())
+
+        expires = 1_800_000_000  # 2027-01-15T08:00:00Z
+        clock = types.SimpleNamespace(time=lambda: expires - 3600)
+        with mock.patch.object(mod.urllib.request, "urlopen", urlopen), mock.patch.object(
+            mod, "_github_app_jwt", return_value="jwt"
+        ), mock.patch.object(mod, "time", clock), mock.patch.dict(os.environ, ENV, clear=False):
+            permissions = {"contents": "write", "pull_requests": "write"}
+            self.assertEqual(mod._github_installation_token(permissions), "t1")
+            self.assertEqual(mod._github_installation_token(permissions), "t1")
+            # Other permissions: another token
+            self.assertEqual(mod._github_installation_token(), "t2")
+            clock.time = lambda: expires - mod.TOKEN_REUSE_MARGIN_SECONDS
+            self.assertEqual(mod._github_installation_token(permissions), "t3")
+        self.assertEqual(len(minted), 3)
 
 
 class InUkrainian(FlowCase):

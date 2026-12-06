@@ -290,9 +290,9 @@ variable "template_update_enabled" {
 }
 
 variable "template_update_schedule" {
-  description = "EventBridge Scheduler expression of the template update check (frequent, so a published release reaches the project soon; the check is a few API calls)."
+  description = "EventBridge Scheduler expression of the template update flow: each run advances the update by at most one step, so every minute (the default) walks it to the end as fast as the owner presses ✅. An idle run is a few GitHub API calls with the App token (reused within the Lambda container); overlapping runs claim each request and message in the record first, so nothing is sent twice."
   type        = string
-  default     = "rate(1 hour)"
+  default     = "rate(1 minute)"
 }
 
 variable "template_update_files" {
