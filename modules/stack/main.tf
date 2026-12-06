@@ -37,7 +37,8 @@ locals {
   worker_security_group_ids = var.create_network ? [aws_security_group.worker[0].id] : var.worker_security_group_ids
 }
 
-# JSON: claude_code_oauth_token, telegram_bot_token, telegram_chat_id (filled by hand, docs/SETUP.md)
+# JSON: claude_code_oauth_token, telegram_bot_token, telegram_chat_id, github_read_token, google_tts_api_key (filled by
+# hand, docs/SETUP.md)
 data "aws_secretsmanager_secret" "oncall" {
   name = local.oncall_secret_name
 }

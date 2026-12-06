@@ -54,6 +54,14 @@ module "stack" {
   automation_github_app_installation_id = "12345678"
 
   oncall_enabled = false
+
+  # Template updates (docs/TEMPLATE_UPDATES.md): the worker image and telegram-setup from the template at the pinned
+  # version, and a PR in this repository for each newer published release
+  # template_repository     = "<owner>/ai-dev-bot"
+  # template_update_enabled = true
+
+  # The repository's OIDC subject when it is the immutable form (docs/SETUP.md, step 4.5)
+  # github_oidc_subject_prefix = "repo:<owner>@<owner id>/<repo>@<repo id>"
 }
 
 # The gate reads these two from the root plan (gate/report.py): keep them under these names
@@ -65,10 +73,19 @@ output "dev_worker_permissions_boundary" {
   value = module.stack.dev_worker_permissions_boundary
 }
 
+# Setup (docs/SETUP.md): the Telegram webhook (step 6) and the repository variables (step 7)
 output "dev_bot_webhook_url" {
   value = module.stack.dev_bot_webhook_url
 }
 
 output "ci_role_arn" {
   value = module.stack.ci_role_arn
+}
+
+output "name_prefix" {
+  value = module.stack.name_prefix
+}
+
+output "state_bucket" {
+  value = module.stack.state_bucket
 }
