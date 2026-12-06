@@ -59,7 +59,7 @@ describe('Settings', () => {
     expect(fromFile.shared.timeZone).toBe('Europe/Warsaw');
     expect(fromFile.shared.language).toBe('en');
     expect(resolveSettings({ shared: { language: 'uk' } }, null).shared.language).toBe('uk');
-    expect(resolveSettings({ shared: { language: 'pl' } }, null).shared.language).toBe('en');
+    expect(resolveSettings({ shared: { language: 'de' } }, null).shared.language).toBe('en');
     expect(settingsUpdate('w', { mode: 'auto' })(file).worker).toEqual({
       model: 'opus',
       effort: null,
@@ -120,7 +120,7 @@ describe('Settings', () => {
   it('language control: a known language (code or name), shared, shown as /language', () => {
     expect(validControl({ language: 'uk' })).toEqual({ language: 'uk' });
     expect(validControl({ language: 'English' })).toEqual({ language: 'en' });
-    expect(validControl({ language: 'pl' })).toBeNull();
+    expect(validControl({ language: 'de' })).toBeNull();
     expect(controlText({ language: 'uk' })).toBe('/language uk');
     expect(splitControl({ language: 'uk', model: 'opus' })).toEqual({
       session: { model: 'opus' },

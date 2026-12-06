@@ -2,13 +2,14 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "🌐 Chat language: <b>English</b>\n<i>Or as text: /language en | uk</i>",
+      "text": "🌐 Chat language: <b>English</b>\n<i>Or as text: /language en | uk | pl</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
           ["✅ 🇬🇧 English", "f|lang:en"],
           ["🇺🇦 Українська", "f|lang:uk"]
-        ]
+        ],
+        [["🇵🇱 Polski", "f|lang:pl"]]
       ]
     },
     {
@@ -99,13 +100,14 @@
     },
     {
       "method": "editMessageText",
-      "text": "🌐 Мова чату: <b>Українська</b>\n<i>Або текстом: /language en | uk</i>",
+      "text": "🌐 Мова чату: <b>Українська</b>\n<i>Або текстом: /language en | uk | pl</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
           ["🇬🇧 English", "f|lang:en"],
           ["✅ 🇺🇦 Українська", "f|lang:uk"]
-        ]
+        ],
+        [["🇵🇱 Polski", "f|lang:pl"]]
       ]
     },
     {

@@ -98,7 +98,7 @@ class Catalogues(unittest.TestCase):
         self.assertEqual(t("en", "scheduled.task", text="x"), "⏰ Scheduled task: x")
         self.assertEqual(t("uk", "scheduled.task", text="x"), "⏰ Запланована задача: x")
         # An unknown language is the default; an unknown key is a bug
-        self.assertEqual(t("pl", "scheduled.task", text="x"), "⏰ Scheduled task: x")
+        self.assertEqual(t("de", "scheduled.task", text="x"), "⏰ Scheduled task: x")
         self.assertEqual(t(None, "scheduled.task", text="x"), "⏰ Scheduled task: x")
         with self.assertRaises(KeyError):
             t("en", "no.such.key")
@@ -114,7 +114,7 @@ class LanguageSources(unittest.TestCase):
             ({"shared": {"timeZone": "Europe/Kyiv"}}, "en"),
             ({"shared": {"language": "uk"}}, "uk"),
             ({"shared": {"language": "en"}}, "en"),
-            ({"shared": {"language": "pl"}}, "en"),
+            ({"shared": {"language": "de"}}, "en"),
             ({"shared": {"language": ["uk"]}}, "en"),
             ({"shared": "uk"}, "en"),
             # Where the lanes keep it: shared.language (scripts/dev-worker/src/utils/Settings.ts), not the top level
@@ -198,7 +198,7 @@ class DevBotLanguage(unittest.TestCase):
     def test_a_running_worker_gets_language_live(self):
         self.assertEqual(self.bot.valid_control({"language": "uk"}), {"language": "uk"})
         self.assertEqual(self.bot.valid_control({"language": "en", "model": "opus"}), {"language": "en", "model": "opus"})
-        for value in ("pl", "Ukrainian", "", None, 1, "uk" * 60):
+        for value in ("de", "Ukrainian", "", None, 1, "uk" * 60):
             with self.subTest(value=value):
                 self.assertIsNone(self.bot.valid_control({"language": value}))
 

@@ -646,8 +646,312 @@ UK = {
     "candidate.failed": "🔴 Тестовий режим не ввімкнено (кандидат {tag}), лог: {build}",
 }
 
+PL = {
+    # ------------------------------------------------------------------ failure reasons (gate_common.owner_reason)
+    "reason.timeout": "nie odpowiedziało na czas",
+    "reason.network": "zerwane połączenie",
+    "reason.rate_limit": "za dużo zapytań, limit",
+    "reason.overloaded": "usługa przeciążona",
+    "reason.unavailable": "usługa chwilowo niedostępna",
+    "reason.access_denied": "brak dostępu",
+    "reason.not_found": "nie znaleziono",
+    "reason.disk_full": "skończyło się miejsce na dysku",
+    "reason.context_full": "kontekst jest pełny: skompresuj go przez /compact",
+    "reason.unknown": "błąd wewnętrzny",
+    "reason.with_details": "{reason} (szczegóły w logach)",
+    # ------------------------------------------------------------------ ECS failures (dev_bot.ecs_reason)
+    "ecs.no_capacity": "AWS nie ma teraz wolnej mocy obliczeniowej, spróbuj trochę później",
+    "ecs.spot": "AWS odebrał moc obliczeniową, na której działał worker",
+    "ecs.secrets": "worker nie zdołał odczytać swoich sekretów",
+    "ecs.image_pull": "nie udało się pobrać obrazu workera",
+    "ecs.out_of_memory": "workerowi zabrakło pamięci",
+    "ecs.task_setup": "AWS nie zdołał przygotować taska do startu",
+    "ecs.down_timeout": "po /down worker nie zdążył zakończyć się sam i został zatrzymany",
+    "ecs.stopped_by_user": "task zatrzymano ręcznie poza botem",
+    "ecs.scheduler": "task zatrzymał planista ECS",
+    "ecs.maintenance": "AWS zatrzymał task z powodu prac konserwacyjnych",
+    "ecs.start_failed": "task nie zdołał wystartować",
+    "ecs.process_failed": "proces workera zakończył się błędem",
+    # ------------------------------------------------------------------ dev-bot: the worker
+    "up.running": "🛠 Worker już działa",
+    "up.starting_already": "🛠 Worker już się uruchamia",
+    "up.previous_stopping": "🛠 Poprzedni worker jeszcze się wyłącza: uruchomię nowy, gdy tylko się zatrzyma",
+    "up.starting": "🛠 Uruchamiam workera…",
+    "down.not_running": "😴 Worker i tak nie jest uruchomiony",
+    "down.stopping": "😴 Zatrzymuję workera, zapisuję kontekst…",
+    "worker.start_failed": "🔴 Nie udało się uruchomić workera: {reason}",
+    "worker.previous_stopped_starting": "🛠 Poprzedni worker już się zatrzymał: uruchamiam nowy…",
+    "worker.starting_new": "🛠 Uruchamiam nowego workera…",
+    "forward.previous_stopping": "🛠 Poprzedni worker jeszcze się wyłącza: uruchomię nowy i przekażę wiadomość",
+    "forward.starting": "🛠 Worker nie był uruchomiony: uruchamiam, przekażę wiadomość, gdy tylko wstanie",
+    "forward.queued": "📥 Otrzymałem, przekażę, gdy tylko worker wstanie",
+    "agents.no_worker": "🤖 Worker nie jest uruchomiony: subagentów nie ma",
+    "callback.no_worker": "Worker nie jest uruchomiony: /up",
+    "update.unsupported.named": "Nie obsługuję takiego typu wiadomości: {kind}.",
+    "update.unsupported.other": "Nie obsługuję takiego typu wiadomości.",
+    "update.supported": "Czytam: {kinds}.",
+    "update.kind.sticker": "naklejka",
+    "update.kind.video_note": "wideowiadomość",
+    "update.kind.video": "wideo",
+    "update.kind.animation": "GIF",
+    "update.kind.story": "relacja",
+    "update.kind.game": "gra",
+    "update.kind.invoice": "faktura",
+    "update.kind.paid_media": "płatne media",
+    "update.kind.giveaway": "losowanie",
+    "update.read.text": "tekst",
+    "update.read.caption": "podpisy do mediów",
+    "update.read.rich_text": "sformatowany tekst",
+    "update.read.photo": "zdjęcia",
+    "update.read.voice": "głosówki",
+    "update.read.audio": "audio",
+    "update.read.file": "pliki",
+    "update.read.checklist": "checklisty",
+    "update.read.poll": "ankiety",
+    "update.read.place": "lokalizacje",
+    "update.read.contact": "kontakty",
+    "update.read.dice": "kostki",
+    "start.help": (
+        "Pisz tutaj: na zwykłe pytania odpowiada szybki pomocnik, długie zadania przekazuje workerowi. "
+        "/up uruchamia workera, /down go zatrzymuje; "
+        "/mode to tryb (bypass, auto, manual, plan), /model, /effort, /agents to subagenci, /plans to zapisane plany, "
+        "/compact kompresuje kontekst, /context to limity, /background to zadania w tle, /voice to głos, "
+        "/timezone to strefa czasowa, /scheduled to zaplanowane zadania, /status przypina status, /language to język."
+    ),
+    "stopped.previous": "😴 Poprzedni worker zatrzymany",
+    "stopped.worker": "😴 Worker zatrzymany",
+    "stopped.no_reason": "ECS nie podał przyczyny",
+    "stopped.exit_code": " (kod wyjścia {code})",
+    "stopped.unexpected": (
+        "🔴 Worker nieoczekiwanie się zatrzymał{code}: {reason}. Kontekst z ostatniego zapisu: {saved}"
+    ),
+    "stopped.never_saved": "brak",
+    "idle.warning": (
+        "🟡 Worker działa już {minutes} min od ostatniej odpowiedzi, a żadnego zadania w toku nie ma: "
+        "może wisi zadanie w tle, które nie pozwala mu zasnąć. Przekazałem to workerowi: osierocone zadania w tle "
+        "zatrzyma sam i zaśnie. /background, aby zobaczyć, /down, aby zatrzymać"
+    ),
+    "handover.to_worker": "🛠 Przekazano workerowi:",
+    "handover.after_stop": "🛠 Długie zadanie: uruchomię workera, gdy tylko poprzedni się zatrzyma",
+    "handover.starting": "🛠 Długie zadanie: uruchamiam workera…",
+    "handover.context": "Kontekst:",
+    "handover.untitled": "bez nazwy",
+    "scheduled.series": "⏰ 🔁 Zadanie cykliczne{missed}: {text}",
+    "scheduled.missed": " (pominięte powtórzenia: {count})",
+    "scheduled.task": "⏰ Zaplanowane zadanie: {text}",
+    # ------------------------------------------------------------------ dev-bot: alarms (alarms.tf)
+    "alarm.line": "{icon} Alarm: {description} ({state})",
+    "alarm.state.alarm": "włączony",
+    "alarm.state.ok": "minął",
+    "alarm.process_errors": "{process}: co najmniej {threshold} awarii wywołań zewnętrznych w {minutes} min",
+    "alarm.process.worker": "worker",
+    "alarm.process.fast-lane": "szybka ścieżka",
+    "alarm.lambda.dev-bot": "dev-bot (webhook Telegrama, przyciski bramki, harmonogram) pada lub nie mieści się w czasie",
+    "alarm.lambda.dev-ops": "dev-ops (prośby workera do bramki) pada lub nie mieści się w czasie",
+    "alarm.lambda.fast-lane": "szybka ścieżka pada lub nie mieści się w czasie",
+    # ------------------------------------------------------------------ dev-bot: candidate mode (candidate.tf)
+    "candidate.copying": (
+        "▶️ Kopiuję kandydata {tag} do chronionego repozytorium i włączam tryb testowy… Wynik przyjdzie tutaj."
+    ),
+    "candidate.copying_while_running": (
+        "▶️ Kopiuję kandydata {tag} do chronionego repozytorium i włączam tryb testowy… Wynik przyjdzie tutaj. "
+        "Worker działa teraz na :latest: z kandydata wystartuje następne uruchomienie (od razu: /down, potem /up)."
+    ),
+    "candidate.off_idle": "🧪 Tryb testowy wyłączony (godzina bez workera): znowu :latest, kandydat {tag}",
+    "candidate.off_down": "🧪 Tryb testowy wyłączony: następny /up znowu z :latest (kandydat {tag})",
+    "candidate.stays": "🧪 Tryb testowy zostaje: następny /up z kandydata {tag}",
+    "candidate.check_failed": "🔴 Nie udało się sprawdzić obrazu kandydata: {reason}",
+    "candidate.image_changed": (
+        "🔴 Obraz kandydata zmienił się po ✅ ({current} zamiast {approved}): tryb testowy wyłączony, workera nie "
+        "uruchamiam. Poproś o nową prośbę dev-ops test."
+    ),
+    "candidate.image_missing": "brak",
+    "candidate.starting": "🧪 Worker uruchamia się z kandydata {tag}",
+    # ------------------------------------------------------------------ dev-bot: the gate's buttons
+    "gate.not_found": "Nie znaleziono prośby",
+    "gate.mismatch": "Wiadomość nie zgadza się z prośbą: niczego nie uruchamiam",
+    "gate.expired": "Prośba jest nieaktualna (ponad godzinę): poproś workera o nową",
+    "gate.decided": "Już rozstrzygnięte",
+    "gate.rejected": "Odrzucono",
+    "gate.rejected_reply": "🚫 Odrzucono",
+    "gate.start_failed": "Nie udało się uruchomić",
+    "gate.start_failed_reply": "🔴 Nie udało się uruchomić: {reason}",
+    "gate.started": "Uruchomiono",
+    "gate.running": "▶️ {what}… Wynik przyjdzie tutaj (CodeBuild {build})",
+    "gate.what.tf": "Stosuję plan",
+    "gate.what.image": "Buduję i publikuję {image}:latest",
+    "gate.what.telegram": "Konfiguruję bota",
+    "gate.what.merge": "Merguję PR #{pr}",
+    "gate.what.release": "Tworzę tag v{version} i publikuję wydanie",
+    "gate.what.other": "Uruchamiam",
+    "gate.reject_button": "🚫 Odrzuć",
+    # ------------------------------------------------------------------ dev-ops: the owner's requests
+    "ops.image.runner": "Runner wykonuje całe CI: nowe joby pójdą już na nim.",
+    "ops.image.dev-worker": "Worker weźmie go przy następnym /up.",
+    "ops.checks.none": "brak sprawdzeń",
+    "ops.checks.pending": "jeszcze trwają: {names}",
+    "ops.checks.failed": "nie przeszły: {names}",
+    "ops.checks.green": "zielone ({count})",
+    "ops.merge.request": (
+        "🔀 Zmergować PR #{number} do main (squash)?\n„{title}”\n\n"
+        "Commit {sha}, plików: {files}, +{additions}/−{deletions}; sprawdzenia {checks}.\n"
+        "{sensitive}"
+        "\nDiff: {url}\n"
+        "github-gate zmerguje tylko ten commit: jeśli do gałęzi coś dopchną, merge się nie odbędzie. Przycisk działa godzinę."
+    ),
+    "ops.merge.sensitive": "⚠️ Wrażliwe ścieżki:\n{paths}\n",
+    "ops.merge.button": "✅ Zmerguj",
+    "ops.release.request": (
+        "🚀 Wydać {tag} z main@{sha}?\n„{subject}”\nSprawdzenia {checks}.\n\n{notes}\n\n"
+        "github-gate utworzy tag na tym commicie; dalej workflow wydań projektu (jeśli są). Przycisk działa godzinę."
+    ),
+    "ops.release.no_notes": "(w CHANGELOG.md nie ma sekcji tej wersji)",
+    "ops.release.button": "✅ Wydaj",
+    "ops.telegram.request": (
+        "🤖 Skonfigurować bota Telegram z main@{sha}?\n„{subject}”\n\n"
+        "Webhook na dev-bot (sekret webhooka zostaje), menu komend:\n{commands}\n\n"
+        "Uruchomi CodeBuild telegram-setup z tego commita. Przycisk działa godzinę."
+    ),
+    "ops.telegram.menu_unreadable": "(nie udało się odczytać menu z botCommands.ts)",
+    "ops.telegram.button": "✅ Skonfiguruj",
+    "ops.publish.request": (
+        "🐳 Opublikować obraz {image}:latest z main@{sha}?\n„{subject}”\nSprawdzenia {checks}.\n\n"
+        "{effect} Zbuduje go CodeBuild z tego commita. Przycisk działa godzinę."
+    ),
+    "ops.publish.button": "✅ Opublikuj",
+    "ops.test.request": (
+        "🧪 Testowe uruchomienie workera i fast lane z kandydata {tag}?\n"
+        "Commit {sha} „{subject}”, sprawdzenia {checks}.\n"
+        "Obraz {digest}…, zbudowany {pushed}.\n\n"
+        "Po ✅: /up uruchomi workera z tego obrazu, szybka ścieżka będzie odpowiadać z niego, w statusie będzie 🧪. "
+        "Wyłączy się po /down albo po godzinie bez /up; potem znowu :latest. Przycisk działa godzinę."
+    ),
+    "ops.test.button": "✅ Testuj",
+    # ------------------------------------------------------------------ the scheduler: template updates
+    "update.gate.unknown": "Zmiana bramki: nie wiadomo (nie udało się porównać wersji), powie raport planu.",
+    "update.gate.yes": "Zmiana bramki: tak (plików bramki: {count}), po merge'u potrzebny twój lokalny apply.",
+    "update.gate.no": "Zmiana bramki: nie, po merge'u apply przyciskiem.",
+    "update.image.unknown": "Nowy obraz: chyba tak (nie udało się porównać), po apply poproszę o publikację.",
+    "update.image.yes": "Nowy obraz: tak, po apply poproszę o publikację dev-worker.",
+    "update.image.no": "Nowy obraz: nie.",
+    "update.announce": (
+        "🧩 Szablon {template} {version} (teraz {current}) → {pr}: {url}\n{gate}\n{image}\n"
+        "Czekam na CI, potem prośba o merge. Wygasłą prośbę ponowię raz na dobę; od razu: poproś workera."
+    ),
+    "update.red": (
+        "🔴 Szablon {version}, {pr}: sprawdzenia nie przeszły na {sha} ({names}). "
+        "Nie proszę o merge, dopóki nie będą zielone: {url}/checks"
+    ),
+    "update.merged": "✅ Szablon {version} w main ({pr}). Poprosiłem o terraform plan, raport przyjdzie osobno.",
+    "update.merged.gate": (
+        "🔒 Zmiana bramki: przycisku Apply nie będzie, potrzebny twój lokalny apply z katalogu głównego repozytorium projektu:"
+    ),
+    "update.merged.gate_unknown": (
+        "Jeśli raport wskaże chronione zasoby (🔒), zastosuj lokalnie z katalogu głównego repozytorium projektu:"
+    ),
+    "update.merged.no_gate": "Bramka się nie zmienia: zastosuj przyciskiem ✅ Apply pod raportem.",
+    "update.merged.untracked": "Nie widzę zastosowania (wersja modułu nieznana), więc dalej tego wydania nie prowadzę.",
+    "update.merged.untracked_publish": (
+        "Nie widzę zastosowania (wersja modułu nieznana), więc dalej tego wydania nie prowadzę; po apply opublikuj "
+        "obraz: poproś workera o dev-ops publish dev-worker."
+    ),
+    "update.merged.image": "Po apply sam to zobaczę i poproszę o publikację obrazu dev-worker.",
+    "update.merged.no_image": "Obraz się nie zmienił, publikować nie trzeba. Po apply sam to zobaczę.",
+    "update.done": "🏁 Szablon {version} gotowy: {pr} zmergowany, infrastruktura zastosowana. Obraz się nie zmienił.",
+    "update.done.published": (
+        "🏁 Szablon {version} gotowy: {pr} zmergowany, infrastruktura zastosowana, obraz dev-worker opublikowany. "
+        "Po publikacji przyszedł jeszcze jeden plan (fast lane na nowym obrazie): zastosuj go przyciskiem, jeśli jeszcze nie."
+    ),
+    "update.rc.moved": (
+        "tag przedwydania {version} w szablonie przeniesiono na inny commit ({recorded} → {sha}) już po sprawdzeniach"
+    ),
+    "update.rc.off_main": "tag przedwydania {version} wskazuje na commit {sha}, którego nie ma w main szablonu",
+    "update.rc.restore": " Jeśli tag wróci na {recorded}, będę kontynuować sam.",
+    "update.rc.merged": (
+        "Nie uruchamiaj plan / apply tej wersji: szablon z tym tagiem to już nie ten, który przeszedł sprawdzenia. "
+        "Możesz przypiąć w projekcie inną wersję szablonu.{restore}"
+    ),
+    "update.rc.open": "Możesz zamknąć PR bez merge'a: aktualizacja ruszy z następnym wydaniem.{restore}",
+    "update.rc.stopped": "⛔ Szablon {version}: {what}. Aktualizację zatrzymałem, więcej próśb nie wysyłam. {todo}",
+    "update.failed": "⚠️ Szablon {version}: nie udało się wysłać: {label}: {reason}. Spróbuję znowu za godzinę.",
+    "update.label.merge": "prośba o merge PR #{number}",
+    "update.label.plan": "prośba o terraform plan",
+    "update.label.publish": "prośba o publikację obrazu",
+    # ------------------------------------------------------------------ tf-plan / tf-apply (gate/report.py)
+    "plan.head": "🏗 Terraform plan: main@{sha}\n„{subject}”",
+    "plan.no_changes": "✅ Brak zmian: AWS odpowiada main.",
+    "plan.replace": "zastąpienie",
+    "plan.replace_paths": "zastąpienie: {paths}",
+    "plan.outputs_only": "Zmieniają się tylko outputs: {outputs}",
+    "plan.rest_in_file": "… (reszta w pliku)",
+    "plan.file_caption": "Pełny plan main@{sha}",
+    "plan.gate": (
+        "🔒 Dotyka chronionych zasobów (bramki workera): {addresses}. Nie stosuje się przyciskiem: terraform apply z main "
+        "lokalnie."
+    ),
+    "plan.unbounded": (
+        "⛔ Role bez permissions boundary: {addresses}. tf-apply takich nie tworzy ani nie zmienia: potrzebne "
+        "permissions_boundary = aws_iam_policy.project_boundary.arn."
+    ),
+    "plan.apply_button": "✅ Apply",
+    "plan.footer": "Pełny plan jest w pliku wyżej. Przycisk działa godzinę.",
+    "plan.failed": "🔴 Terraform plan main@{sha} się nie udał:\n\n{tail}",
+    "apply.done": "✅ Apply main@{sha} zastosowany: {summary}",
+    "apply.failed": "🔴 Apply main@{sha} się nie udał (exit {code}):\n\n{tail}",
+    # ------------------------------------------------------------------ github-gate (codebuild/github_gate.py)
+    "github.token_failed": "🔴 github-gate: nie otrzymano tokenu App ({status}: {message})",
+    "github.unknown_action": "🔴 github-gate: nieznana akcja {action}",
+    "github.no_output": "🔴 github-gate ({action}) nie zadziałał: zob. CloudWatch {log_group}",
+    "github.pr_not_open": "🔴 PR #{number}: nie jest otwarty, nie merguję",
+    "github.pr_not_main": "🔴 PR #{number}: nie do main albo z forka, nie merguję",
+    "github.pr_moved": "🔴 PR #{number}: po prośbie do gałęzi coś dopchnięto ({head} ≠ {sha}), nie merguję",
+    "github.pr_checks": "🔴 PR #{number}: sprawdzenia nie są zielone ({names}), nie merguję",
+    "github.checks_none": "brak",
+    "github.merged": "✅ PR #{number} zmergowany do main (squash {sha}): „{title}”",
+    "github.merged_anyway": (
+        "✅ PR #{number} zmergowany do main ({sha}): GitHub odpowiedział {status}, ale w main jest właśnie "
+        "zatwierdzona treść „{title}”"
+    ),
+    "github.merged_anyway_open": "; PR został otwarty: zamknij go ręcznie",
+    "github.merge_failed": "🔴 PR #{number}: GitHub nie zmergował ({status}: {message})",
+    "github.release_bad_input": "🔴 Wydanie: nieprawidłowa wersja lub commit",
+    "github.release_tag_exists": "🔴 Wydanie: tag v{version} już istnieje",
+    "github.release_not_main": "🔴 Wydanie: commit {sha} nie jest z main",
+    "github.release_version_mismatch": "🔴 Wydanie: w package.json commita {sha} wersja {found}, a nie {version}",
+    "github.release_tag_failed": "🔴 Wydanie: nie utworzono tagu v{version} ({status}: {message})",
+    "github.release_tagged": "✅ Wydanie v{version}: tag utworzony na main@{sha}",
+    "github.release_waiting": "Tag v{version} utworzony na main@{sha}, czekam na release.yml",
+    "github.release_wrong_author": "🔴 Wydanie v{version}: nie utworzył go release.yml ({login})",
+    "github.release_no_asset": "🔴 Wydanie v{version}: brak {asset} od release.yml",
+    "github.release_timeout": "🔴 Wydanie v{version}: release.yml nie opublikował wydania w {minutes} min",
+    "github.release_wrong_version": "🔴 Wydanie v{version}: {asset} z wydania ma inną @version",
+    "github.release_no_attestation": (
+        "🔴 Wydanie v{version}: {asset} bez atestacji release.yml z tagu ({detail}), nie publikuję"
+    ),
+    "github.branch_failed": "🔴 Nie utworzono gałęzi {branch} ({status}: {message})",
+    "github.asset_failed": "🔴 {asset} v{version} nie zapisano w gałęzi {branch} ({status}: {message})",
+    "github.released": (
+        "✅ Wydanie v{version} opublikowane: tag na main@{sha}, release.yml zbudował wydanie, {asset} w gałęzi "
+        "{branch} ({url}); klienci czytający plik z tej gałęzi zaktualizują się stamtąd"
+    ),
+    # ------------------------------------------------------------------ the other builds' result lines (buildspecs)
+    "publish.done": "✅ Obraz {image}:latest opublikowany z main@{ref}",
+    "publish.failed": "🔴 Publikacja {image}:latest z main@{ref} się nie udała, log: {build}",
+    "publish.plan_refused": (
+        "🟡 Po publikacji nie poproszono o plan (przełącza fast lane na nowy obraz): {reason}. "
+        "Worker poprosi o niego przez dev-ops plan, gdy sprawdzenia main będą zielone."
+    ),
+    "telegram.done": "✅ Bot Telegram skonfigurowany z main@{ref}:",
+    "telegram.failed": "🔴 Konfiguracja bota Telegram z main@{ref} się nie udała:",
+    "candidate.on": (
+        "🧪 Tryb testowy: kandydat {tag} ({digest}…). Szybka ścieżka już na nim działa; /up uruchomi z niego "
+        "workera, /down wyłączy (albo godzina bez workera)."
+    ),
+    "candidate.failed": "🔴 Tryb testowy nie został włączony (kandydat {tag}), log: {build}",
+}
+
 # The chat languages: code → catalogue (the codes of scripts/dev-worker/src/constants/i18n.ts)
-MESSAGES = {"en": EN, "uk": UK}
+MESSAGES = {"en": EN, "uk": UK, "pl": PL}
 
 
 def is_language(value):

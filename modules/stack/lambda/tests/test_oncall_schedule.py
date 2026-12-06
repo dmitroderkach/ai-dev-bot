@@ -1247,7 +1247,7 @@ class InUkrainian(FlowCase):
 
     def test_an_unknown_language_is_english(self):
         self.s3.put_object(
-            Bucket="state-bucket", Key="state/settings.json", Body=json.dumps({"shared": {"language": "pl"}}).encode()
+            Bucket="state-bucket", Key="state/settings.json", Body=json.dumps({"shared": {"language": "de"}}).encode()
         )
         self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], compare_files=["docs/SETUP.md"]))
         self.assertIn("🧩 Template ai-dev-bot v1.3.0 (now v1.2.0)", self.chat.texts[0])
