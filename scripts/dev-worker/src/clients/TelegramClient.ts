@@ -18,6 +18,7 @@ import type {
   UploadFile,
 } from '../types/telegram';
 import { htmlToText, splitMessage } from '../utils/TelegramText';
+import { wellFormed } from '../utils/TextClip';
 
 /**
  * The only place that talks to the Telegram Bot API (plan: "Target: entities"). Retries come from HttpClient
@@ -65,7 +66,10 @@ export class TelegramClient {
         : { chat_id: this.chatId, disable_web_page_preview: true, ...body };
     return this.request<T>(
       method,
-      JSON.stringify(payload),
+      // Never half a character: Telegram refuses the whole call ("strings must be encoded in UTF-8")
+      JSON.stringify(payload, (_key, value: unknown) =>
+        typeof value === 'string' ? wellFormed(value) : value
+      ),
       {
         'Content-Type': 'application/json',
       },

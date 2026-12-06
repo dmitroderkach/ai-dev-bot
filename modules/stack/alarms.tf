@@ -3,8 +3,9 @@
 # ("🚨 Alarm: <what it watches> (triggered)", "✅ … (cleared)" after an ALARM only; the words per alarm name in
 # lambda/gate_messages.py, alarm.*, the descriptions below for any other alarm and for the AWS console).
 #
-# - DevWorker/Errors (error_metrics.tf, scripts/dev-worker/src/core/Metrics.ts): every final failure of an external
-#   call, dimensions Project (NAME_PREFIX) / Process (PROCESS_NAME) / Service. The Service values are open-ended, so the
+# - DevWorker/Errors (scripts/dev-worker/src/core/Metrics.ts): every final failure of an external call, a log line in
+#   CloudWatch's embedded metric format that CloudWatch turns into the metric by itself (the ECS worker's log group as
+#   the fast lane's Lambda; a log metric filter on top counted each failure twice, 2026-12-06), dimensions Project (NAME_PREFIX) / Process (PROCESS_NAME) / Service. The Service values are open-ended, so the
 #   alarm sums them with a Metrics Insights query for this project's process.
 # - AWS/Lambda Errors of dev-bot, dev-ops and the fast lane: their handlers catch what they expect, so any error there is
 #   a crash or a timeout.
@@ -34,11 +35,11 @@ locals {
 
   alarm_period_minutes = local.alarm_period_seconds / 60
 
-  # Process → what the owner reads; the worker's metric exists only with its log metric filter
-  process_error_alarms = var.alarms_enabled ? merge(
-    var.error_metric_filter_enabled ? { (local.worker_process_name) = "the worker" } : {},
-    { (local.fast_lane_process_name) = "the fast lane" },
-  ) : {}
+  # Process → what the owner reads
+  process_error_alarms = var.alarms_enabled ? {
+    (local.worker_process_name)    = "the worker"
+    (local.fast_lane_process_name) = "the fast lane"
+  } : {}
 
   lambda_error_alarms = var.alarms_enabled ? {
     "dev-bot" = {

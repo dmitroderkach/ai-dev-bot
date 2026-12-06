@@ -59,11 +59,12 @@ import {
 import { projectConfig } from '../../utils/Project';
 import { FastLaneGitHub } from './FastLaneGitHub';
 import { HandOverService } from './HandOverService';
+import { cutText, wellFormed } from '../../utils/TextClip';
 
 const clip = (text: unknown, max: number): string => {
-  const value = String(text ?? '');
+  const value = wellFormed(String(text ?? ''));
   return value.length > max
-    ? `${value.slice(0, max)}\n… (${value.length - max} more characters)`
+    ? `${cutText(value, max)}\n… (${value.length - max} more characters)`
     : value;
 };
 const errorText = (error: unknown, max: number): string =>

@@ -13,6 +13,7 @@ import { checkChildEnv, checkToolList, childEnv } from '../../utils/FastLaneCore
 import { FastLaneSecrets } from './FastLaneSecrets';
 import { FastLaneState } from './FastLaneState';
 import type { StreamMessage } from './StreamMessage';
+import { cutText, wellFormed } from '../../utils/TextClip';
 
 /** The only tools of the web sub-session (its init must list exactly these). */
 export const WEB_TOOLS = ['WebSearch', 'WebFetch'];
@@ -49,8 +50,8 @@ export const ANALYSIS_PROMPT = [
 ].join('\n');
 
 const clip = (text: unknown, max: number): string => {
-  const value = String(text ?? '');
-  return value.length > max ? `${value.slice(0, max)}\n… (clipped)` : value;
+  const value = wellFormed(String(text ?? ''));
+  return value.length > max ? `${cutText(value, max)}\n… (clipped)` : value;
 };
 
 /** A canUseTool that allows exactly `tools` (the tool list check catches a mismatch first). */
