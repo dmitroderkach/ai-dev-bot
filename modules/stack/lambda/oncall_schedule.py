@@ -951,7 +951,8 @@ STATUS_KEY = "state/status.json"
 # one minutes later, a manual publish later still), and an older fast lane redraws without writing the platform version
 # (youtube-pip, rc.11: asked once, too early, never again)
 _status_versions_asked = {}
-STATUS_REFRESH_EVERY_SECONDS = 300
+# Every scheduled run (once a minute; a little under it, so the next run is never just short of it)
+STATUS_REFRESH_EVERY_SECONDS = 50
 
 
 def refresh_status_versions():

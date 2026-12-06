@@ -1259,8 +1259,8 @@ class StatusVersions(FlowCase):
             InvocationType="Event",
             Payload=json.dumps({"action": "refresh_status"}).encode(),
         )
-        # The next minute: not again yet
-        self.now += 60
+        # Half a minute later (a second invocation in the same minute): not again yet
+        self.now += 30
         self.assertIsNone(self.mod.refresh_status_versions())
         self.lambdas.invoke.assert_called_once()
         # The fast lane was still on its older image and did not write the version (youtube-pip, rc.11): asked again
