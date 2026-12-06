@@ -1,6 +1,6 @@
 import { GitHubTokenSource } from '../../clients/GitHubTokenSource';
-import { FastLaneCommands } from '../../commands/FastLaneCommands';
-import type { Environment } from '../../core/Config';
+import { FastLaneCommands } from './FastLaneCommands';
+import type { Environment } from '../../types/environment';
 import { bindClients } from '../../di/client-bindings';
 import type { Container } from '../../di/container';
 import { createCoreContainer } from '../../di/container-config';

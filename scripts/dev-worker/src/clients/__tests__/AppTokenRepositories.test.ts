@@ -4,7 +4,8 @@ import { describe, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { AppTokenProvider } from '../AppTokenProvider';
 import { Clock } from '../../core/Clock';
-import { Config, type Environment } from '../../core/Config';
+import { Config } from '../../core/Config';
+import type { Environment } from '../../types/environment';
 import { HttpClient } from '../../core/HttpClient';
 
 const repositories = (env: Environment): string[] =>

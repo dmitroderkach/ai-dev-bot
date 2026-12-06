@@ -31,46 +31,8 @@ const LAYERS = {
 };
 
 /**
- * Known violations, to be moved by item 2 of the final queue to 1.0.0 (utils split by domain and the two layer
- * violations; plans/2026-12-05T00-05-dev-worker-refactor-entities-and-di.md). TEMPORARY: each entry is removed with
- * the move, never extended; a new violation is fixed, not listed here.
- */
-const TEMPORARY_EXCEPTIONS = [
-  {
-    // FastLaneCommands (commands) uses the fast lane's session and hand-over: item 2 moves them below commands
-    from: [
-      `${SRC}/commands/FastLaneCommands.ts`,
-      `${SRC}/commands/__tests__/FastLaneCommands.test.ts`,
-      `${SRC}/commands/__tests__/__mocks__/FastLaneCommands.mock.ts`,
-    ],
-    to: [`${SRC}/lanes/fast-lane/FastLaneSession.ts`, `${SRC}/lanes/fast-lane/HandOverService.ts`],
-  },
-  {
-    // TelegramChatNotifier (core) sends through TelegramClient (clients): item 2 moves it to services
-    from: [`${SRC}/core/TelegramChatNotifier.ts`],
-    to: [`${SRC}/clients/TelegramClient.ts`],
-  },
-  {
-    // runCli (utils, shared) builds the CLI boundary from the logger and the container: item 2 moves it to cli/
-    from: [`${SRC}/utils/runCli.ts`],
-    to: [`${SRC}/core/LoggerFactory.ts`, `${SRC}/di/container.ts`],
-  },
-  {
-    // ScrubSecrets (utils, shared) reads the Environment type of core/Config: item 2 (utils split by domain)
-    from: [`${SRC}/utils/ScrubSecrets.ts`],
-    to: [`${SRC}/core/Config.ts`],
-  },
-  {
-    // A cross-lane test of shared state writes lives in utils/__tests__ but drives clients, core and services: item 2
-    // (utils split by domain) moves it next to the services it tests
-    from: [`${SRC}/utils/__tests__/SharedStateWrites.test.ts`],
-    to: [`${SRC}/clients/**`, `${SRC}/core/**`, `${SRC}/services/**`],
-  },
-];
-
-/**
- * By design, not temporary: the fast lane's smoke test (a CLI) builds the fast lane through its root and drives it on
- * an in-memory S3.
+ * By design, the only exception (a new violation is fixed, never listed here): the fast lane's smoke test (a CLI)
+ * builds the fast lane through its root and drives it on an in-memory S3.
  */
 const DESIGNED_EXCEPTIONS = [
   {
@@ -102,7 +64,7 @@ const policies = [
     from: { file: { categories: 'test' } },
     allow: { to: { file: { path: `${SRC}/di/container.ts` } }, dependency: { kind: 'type' } },
   },
-  ...[...TEMPORARY_EXCEPTIONS, ...DESIGNED_EXCEPTIONS].map(({ from, to }) => ({
+  ...DESIGNED_EXCEPTIONS.map(({ from, to }) => ({
     from: { file: { path: from } },
     allow: { to: { file: { path: to } } },
   })),

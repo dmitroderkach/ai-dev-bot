@@ -10,7 +10,7 @@ import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions, type PendingEntry } from '../../services/Interactions';
 import { readPlainFile } from '../../utils/Isolation';
-import { planKeyboard } from '../../utils/Keyboards';
+import { planKeyboard } from '../../utils/InteractionKeyboards';
 import { escapeHtml, planMessages, planSlug, planTitle } from '../../utils/TelegramFormat';
 import type { PermissionAnswer } from '../../types/chat';
 import { IsolationRunner, NO_FOLLOW } from './IsolationRunner';

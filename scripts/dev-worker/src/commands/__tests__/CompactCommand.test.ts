@@ -3,7 +3,7 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import { Chat } from '../../services/Chat';
 import { createTestContainer, createTranslator } from '../../test-utils';
 import { compactResultText } from '../../utils/CompactText';
-import { compactKeyboard } from '../../utils/Keyboards';
+import { compactKeyboard } from '../../utils/SettingsKeyboards';
 import { parseCallback } from '../../utils/TelegramFormat';
 import { CompactCommand } from '../CompactCommand';
 

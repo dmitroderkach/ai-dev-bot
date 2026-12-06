@@ -1,7 +1,7 @@
 import type { scheduled as en } from '../en/scheduled';
 import type { SectionOf } from '../types';
 
-/** Ukrainian: scheduled tasks and series (utils/Recurrence, utils/ScheduledTasks, services/SeriesConfirmations, the series buttons of commands/FastLaneCommands). */
+/** Ukrainian: scheduled tasks and series (utils/Recurrence, utils/ScheduledText, services/SeriesConfirmations, the series buttons of lanes/fast-lane/FastLaneCommands). */
 export const scheduled: SectionOf<typeof en> = {
   'scheduled.ruleAt': '{rule} о {time}',
   'scheduled.daily': 'щодня',

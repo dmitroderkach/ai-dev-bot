@@ -14,7 +14,7 @@ import { claudeEnv, claudeUser, spawnClaudeCode } from '../../utils/Isolation';
 import { packageFile } from '../../utils/PackageFile';
 import { renderPrompt, withChatLanguage } from '../../utils/Project';
 import { Translator } from '../../i18n/Translator';
-import { classifierDenial } from '../../utils/SessionState';
+import { classifierDenial } from '../../utils/ClaudeMessages';
 import { autoCompactOptions } from '../../utils/Settings';
 import { AgentsView } from './AgentsView';
 import { BackgroundTasks, type SdkTask } from './BackgroundTasks';

@@ -4,7 +4,7 @@ import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
-import { DEFAULT_MODE, MODES } from '../../constants/chat';
+import { DEFAULT_MODE, MODES, type LaneCode } from '../../constants/chat';
 import { languageChangedNote, type Language } from '../../constants/i18n';
 import { validLanguage } from '../../i18n/languages';
 import { Translator } from '../../i18n/Translator';
@@ -14,7 +14,7 @@ import { Chat } from '../../services/Chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../services/PinnedStatus';
 import { VoiceSettings, type VoicePreferences } from '../../services/VoiceSettings';
-import { isTimeZone } from '../../utils/SessionState';
+import { isTimeZone } from '../../utils/TimeZones';
 import {
   AUTO_COMPACT_DEFAULTS,
   DEFAULT_TIME_ZONE,
@@ -26,7 +26,6 @@ import {
   resolveSettings,
 } from '../../utils/Settings';
 import type { ContextUsage, ContextWindow, SettingsFile } from '../../types/settings';
-import type { LaneCode } from '../../constants/chat';
 import { WorkerState } from './WorkerState';
 import { ownerReason } from '../../utils/OwnerErrorText';
 

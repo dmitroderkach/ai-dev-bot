@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { TelegramClient } from '../clients/TelegramClient';
 import { createCoreContainer } from '../di/container-config';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 
 // Only the Telegram client: the bundle then carries no AWS SDK import
 const container = createCoreContainer(process.env);

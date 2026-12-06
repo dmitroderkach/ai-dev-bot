@@ -1,7 +1,7 @@
 import { injectable } from '../../di/decorators';
 import type { IncomingMessage } from '../../types/chat';
 import type { ContextUsage } from '../../types/settings';
-import type { TurnHandovers } from '../../utils/FastLaneCore';
+import type { TurnHandovers } from '../../utils/HandOverMessages';
 import type { PlanWindow } from '../../utils/StatusView';
 
 /** The fast lane's settings for this invocation (its own and the shared time zone). */

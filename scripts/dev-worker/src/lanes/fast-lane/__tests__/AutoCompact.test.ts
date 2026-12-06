@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { STATE_KEYS } from '../../constants/state';
-import { createTestContainer, createTranslator } from '../../test-utils';
-import type { ContextUsage } from '../../types/settings';
-import type { InlineButton, InlineKeyboard } from '../../types/telegram';
+import { STATE_KEYS } from '../../../constants/state';
+import { createTestContainer, createTranslator } from '../../../test-utils';
+import type { ContextUsage } from '../../../types/settings';
+import type { InlineButton, InlineKeyboard } from '../../../types/telegram';
 import {
   AUTO_COMPACT_DEFAULTS,
   autoCompactOptions,
@@ -17,12 +17,12 @@ import {
   resolveSettings,
   validAutoCompactWindow,
   validControl,
-} from '../../utils/Settings';
-import { renderStatus } from '../../utils/StatusView';
-import { parseCallback } from '../../utils/TelegramFormat';
-import { Chat } from '../../services/Chat';
+} from '../../../utils/Settings';
+import { renderStatus } from '../../../utils/StatusView';
+import { parseCallback } from '../../../utils/TelegramFormat';
+import { Chat } from '../../../services/Chat';
 import { FastLaneCommands } from '../FastLaneCommands';
-import { SettingsCommands } from '../SettingsCommands';
+import { SettingsCommands } from '../../../commands/SettingsCommands';
 import {
   bindCommandsFixture,
   bindStateStore,

@@ -9,7 +9,8 @@ import {
   seriesDraft,
   WARSAW,
 } from '../../../test-utils';
-import { activateSeries, MAX_SERIES, scheduledKey } from '../../../utils/ScheduledTasks';
+import { scheduledKey } from '../../../utils/ScheduledRecords';
+import { activateSeries, MAX_SERIES } from '../../../utils/SeriesLifecycle';
 import { AssistantTools } from '../AssistantTools';
 import { bindToolsFixture, type ToolsFixture } from './__mocks__/AssistantTools.mock';
 

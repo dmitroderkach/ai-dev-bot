@@ -22,7 +22,7 @@ import { LogSink } from '../core/LogSink';
 import { StderrLogSink } from '../core/StderrLogSink';
 import { createCoreContainer } from '../di/container-config';
 import { ExternalServiceError } from '../errors/ExternalServiceError';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 
 interface PullRequest {
   number: number;

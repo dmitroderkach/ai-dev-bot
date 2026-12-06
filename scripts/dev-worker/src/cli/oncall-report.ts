@@ -22,7 +22,7 @@ import {
   oncallReasons,
   type OncallResults,
 } from '../utils/OncallReport';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 
 const RESULTS = 'oncall/results-summary.json';
 const REASONS = 'oncall/reasons.txt';

@@ -9,7 +9,7 @@ import { Translator } from '../i18n/Translator';
 import { Chat } from '../services/Chat';
 import { ChatMenu } from '../services/ChatMenu';
 import type { InlineKeyboard } from '../types/telegram';
-import { inRows } from '../utils/Keyboards';
+import { inRows } from '../utils/Buttons';
 import { callbackData, escapeHtml } from '../utils/TelegramFormat';
 
 /** Callback data kind of the /language buttons (`lang:<code>`). */

@@ -1,6 +1,6 @@
 /**
  * English: the shared chat services and formatting (services/Chat, Interactions, IncomingAssembler, TaintGate,
- * VoiceReplies; clients/TelegramClient; utils/TelegramFormat, OwnerErrorText, SessionState). Keys `chat.<name>`.
+ * VoiceReplies; clients/TelegramClient; utils/TelegramFormat, OwnerErrorText, ClaudeMessages). Keys `chat.<name>`.
  */
 export const chat = {
   'chat.emptyAnswer': '(empty answer)',

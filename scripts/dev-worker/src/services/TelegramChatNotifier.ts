@@ -1,6 +1,6 @@
 import { inject, injectable } from '../di/decorators';
 import { TelegramClient } from '../clients/TelegramClient';
-import { ChatNotifier } from './ChatNotifier';
+import { ChatNotifier } from '../core/ChatNotifier';
 
 /** The failure reports' chat lines through the owner's chat (bound by the lanes in place of the silent base). */
 @injectable()

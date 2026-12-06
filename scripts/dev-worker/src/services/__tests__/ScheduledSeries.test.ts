@@ -1,6 +1,6 @@
 /**
  * Ported from scheduled-series.test.mjs (expectations unchanged). Recurring scheduled tasks: the series helpers
- * (utils/ScheduledTasks), the keyboards, the worker's schedule command (ScheduleCommand), the pinned status counts.
+ * (utils/SeriesLifecycle, utils/ScheduledText), the keyboards, the worker's schedule command (ScheduleCommand), the pinned status counts.
  */
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
@@ -15,27 +15,29 @@ import { MemoryS3 } from '../../test-utils/MemoryS3';
 import { createMockLoggerFactory, createTranslator } from '../../test-utils';
 import type { ScheduledRecord } from '../../types/scheduled';
 
+import { countScheduled, validTaskId } from '../../utils/ScheduledRecords';
+import { confirmationText, seriesLine } from '../../utils/ScheduledText';
 import {
   activateSeries,
-  confirmationText,
   confirmUpdate,
-  countScheduled,
   draftExpired,
   dropUpdate,
   newSeriesDraft,
   pauseSeries,
   resumeSeries,
   retimeForZone,
-  seriesLine,
   skipNext,
   skippedAhead,
   unskipSeries,
   updateSeries,
-  validTaskId,
-} from '../../utils/ScheduledTasks';
+} from '../../utils/SeriesLifecycle';
 import { renderStatus } from '../../utils/StatusView';
 import { parseCallback } from '../../utils/TelegramFormat';
-import { scheduledKeyboard, scheduledOrder, seriesConfirmKeyboard } from '../../utils/Keyboards';
+import {
+  scheduledKeyboard,
+  scheduledOrder,
+  seriesConfirmKeyboard,
+} from '../../utils/ScheduledKeyboards';
 
 const i18n = createTranslator();
 

@@ -14,26 +14,26 @@ import { TaintGate } from '../../services/TaintGate';
 import type { ProgressRecord } from '../../types/progress';
 import type { RepeatRule, ScheduledRecord } from '../../types/scheduled';
 import { describeRule } from '../../utils/Recurrence';
+import { describeTask, newScheduledTask } from '../../utils/OneOffTasks';
 import {
-  describeSeries,
-  describeTask,
-  draftExpired,
   isSeries,
-  localWhen,
+  SCHEDULED_PREFIX,
+  scheduledKey,
+  validTaskId,
+} from '../../utils/ScheduledRecords';
+import { describeSeries, localWhen } from '../../utils/ScheduledText';
+import {
+  draftExpired,
   MAX_SERIES,
-  newScheduledTask,
   newSeriesDraft,
   pauseSeries,
   resumeSeries,
-  SCHEDULED_PREFIX,
-  scheduledKey,
   seriesInUse,
   skipNext,
   unskipSeries,
   updateSeries,
-  validTaskId,
-} from '../../utils/ScheduledTasks';
-import { workerAsleepFromRead } from '../../utils/SessionState';
+} from '../../utils/SeriesLifecycle';
+import { workerAsleepFromRead } from '../../utils/ProgressRecord';
 import {
   dataNote,
   LIMITS,

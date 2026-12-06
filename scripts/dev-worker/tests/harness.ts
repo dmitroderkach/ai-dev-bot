@@ -614,7 +614,7 @@ export function normalize(value: unknown, root: string): unknown {
       '<date>'
     )
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
-    // Scheduled task ids (src/utils/ScheduledTasks.ts newId: the creation time and a random number)
+    // Scheduled task ids (src/utils/ScheduledRecords.ts newTaskId: the creation time and a random number)
     .replace(/(?<!\d)\d{8}T\d{6}-\d{1,6}(?!\d)/g, '<task-id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(-\d{2})?/g, '<stamp>')
     .replace(/(?<!\d)1[6-9]\d{8}(\d{3})?(?!\d)/g, '<epoch>')

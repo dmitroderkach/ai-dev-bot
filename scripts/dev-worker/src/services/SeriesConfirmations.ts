@@ -4,15 +4,10 @@ import { BestEffort } from '../core/BestEffort';
 import { Translator } from '../i18n/Translator';
 import type { MetaFile, SettingsFile } from '../types/settings';
 import type { ScheduledRecord, SeriesChange } from '../types/scheduled';
-import { seriesConfirmKeyboard } from '../utils/Keyboards';
-import {
-  confirmationText,
-  draftExpired,
-  isSeries,
-  scheduledKey,
-  seriesVersion,
-  validTaskId,
-} from '../utils/ScheduledTasks';
+import { seriesConfirmKeyboard } from '../utils/ScheduledKeyboards';
+import { isSeries, scheduledKey, validTaskId } from '../utils/ScheduledRecords';
+import { confirmationText } from '../utils/ScheduledText';
+import { draftExpired, seriesVersion } from '../utils/SeriesLifecycle';
 import { resolveSettings, SETTINGS_KEY } from '../utils/Settings';
 import { STATE_KEYS } from '../constants/state';
 import { escapeHtml } from '../utils/TelegramFormat';

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { injectable } from '../../di/decorators';
-import { leftoverClaudePids, type ProcReader } from '../../utils/FastLaneCore';
+import { leftoverClaudePids, type ProcReader } from '../../utils/FastLaneInvocations';
 
 /** /proc of this sandbox, as leftoverClaudePids reads it. */
 export const PROC: ProcReader = {

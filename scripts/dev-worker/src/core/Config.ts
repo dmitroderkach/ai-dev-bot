@@ -1,7 +1,5 @@
 import { AppInitializationError } from '../errors/AppInitializationError';
-
-/** The process environment as read by Config. */
-export type Environment = Record<string, string | undefined>;
+import type { Environment } from '../types/environment';
 
 /**
  * The process configuration: typed reads of the environment, validated at start (a missing required value fails the

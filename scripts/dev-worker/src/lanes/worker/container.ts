@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { Environment } from '../../core/Config';
+import type { Environment } from '../../types/environment';
 import { bindClients } from '../../di/client-bindings';
 import type { Container } from '../../di/container';
 import { createCoreContainer } from '../../di/container-config';

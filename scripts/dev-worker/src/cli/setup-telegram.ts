@@ -16,11 +16,11 @@ import { AwsClients } from '../clients/AwsClients';
 import { SecretsProvider } from '../clients/SecretsProvider';
 import { TelegramClient } from '../clients/TelegramClient';
 import { AWS } from '../constants/aws';
-import type { Environment } from '../core/Config';
+import type { Environment } from '../types/environment';
 import { createCoreContainer } from '../di/container-config';
 import { TelegramSetup } from '../services/TelegramSetup';
 import { projectConfig } from '../utils/Project';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 
 const env: Environment = {
   ...process.env,

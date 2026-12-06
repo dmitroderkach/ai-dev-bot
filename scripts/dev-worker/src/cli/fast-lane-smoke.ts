@@ -30,7 +30,7 @@ import { EXPECTED_TOOLS } from '../lanes/fast-lane/FastLaneTools';
 import type { StreamMessage } from '../lanes/fast-lane/StreamMessage';
 import { MemoryS3 } from '../test-utils/MemoryS3';
 import type { TelegramMessage } from '../types/telegram';
-import { checkChildEnv, checkToolList, childEnv } from '../utils/FastLaneCore';
+import { checkChildEnv, checkToolList, childEnv } from '../utils/FastLaneIsolation';
 
 const SMOKE_HOME = '/tmp/fast-lane-smoke';
 const SMOKE_IDLE_SECONDS = '3';

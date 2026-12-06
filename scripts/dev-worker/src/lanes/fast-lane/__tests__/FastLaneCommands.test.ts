@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HANDOVER_FAILED } from '../../lanes/fast-lane/HandOverService';
-import { LANGUAGES } from '../../constants/i18n';
-import { STATE_KEYS } from '../../constants/state';
-import { Translator } from '../../i18n/Translator';
-import { Chat } from '../../services/Chat';
-import { createTestContainer } from '../../test-utils';
-import type { InlineKeyboard } from '../../types/telegram';
-import { prefixCallbacks } from '../../utils/FastLaneCore';
-import type { GeocodedPlace } from '../../utils/SessionState';
-import { parseCallback, type ParsedCallback } from '../../utils/TelegramFormat';
+import { HANDOVER_FAILED } from '../HandOverService';
+import { LANGUAGES } from '../../../constants/i18n';
+import { STATE_KEYS } from '../../../constants/state';
+import { Translator } from '../../../i18n/Translator';
+import { Chat } from '../../../services/Chat';
+import { createTestContainer } from '../../../test-utils';
+import type { InlineKeyboard } from '../../../types/telegram';
+import { prefixCallbacks } from '../../../utils/FastLaneCallbacks';
+import type { GeocodedPlace } from '../../../utils/TimeZones';
+import { parseCallback, type ParsedCallback } from '../../../utils/TelegramFormat';
 import { FastLaneCommands, parseCommand } from '../FastLaneCommands';
-import { SettingsCommands } from '../SettingsCommands';
+import { SettingsCommands } from '../../../commands/SettingsCommands';
 import {
   bindCommandsFixture,
   bindStateStore,

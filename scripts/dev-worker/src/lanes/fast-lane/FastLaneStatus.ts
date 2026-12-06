@@ -12,7 +12,7 @@ import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
 import { VoiceService } from '../../services/VoiceService';
 import type { ProgressRecord } from '../../types/progress';
 import type { MetaFile, SettingsFile } from '../../types/settings';
-import { countScheduled } from '../../utils/ScheduledTasks';
+import { countScheduled } from '../../utils/ScheduledRecords';
 import { contextWindow, resolveSettings, SETTINGS_KEY } from '../../utils/Settings';
 import {
   IMAGE_VERSION_ENV,

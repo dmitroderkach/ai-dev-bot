@@ -1,5 +1,5 @@
 import type { ScheduledRecord } from '../types/scheduled';
-import { newSeriesDraft } from '../utils/ScheduledTasks';
+import { newSeriesDraft } from '../utils/SeriesLifecycle';
 
 /** The owner zone of the series tests. */
 export const WARSAW = 'Europe/Warsaw';

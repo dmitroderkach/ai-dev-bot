@@ -2,7 +2,7 @@
  * On-call (docs/ONCALL.md, "Agent isolation"): the runner's secret values, and a text with them replaced, for files the
  * agent produced before they leave the runner (cli/oncall-scrub-secrets).
  */
-import type { Environment } from '../core/Config';
+import type { Environment } from '../types/environment';
 
 /** Always secrets, whatever their length. */
 const NAMED_SECRETS = ['CLAUDE_CODE_OAUTH_TOKEN', 'TELEGRAM_BOT_TOKEN'];

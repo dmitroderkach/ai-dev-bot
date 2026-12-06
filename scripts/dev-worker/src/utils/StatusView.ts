@@ -7,7 +7,7 @@
 import { languageFlag } from '../i18n/languages';
 import type { Translator } from '../i18n/Translator';
 import type { ProgressRecord } from '../types/progress';
-import { workerLiveness } from './SessionState';
+import { workerLiveness } from './ProgressRecord';
 import { autoCompactState } from './Settings';
 
 export const STATUS_KEY = 'state/status.json';

@@ -3,7 +3,7 @@ import type { SectionOf } from '../types';
 
 /**
  * Polish: the shared chat services and formatting (services/Chat, Interactions, IncomingAssembler, TaintGate,
- * VoiceReplies; clients/TelegramClient; utils/TelegramFormat, OwnerErrorText, SessionState).
+ * VoiceReplies; clients/TelegramClient; utils/TelegramFormat, OwnerErrorText, ClaudeMessages).
  */
 export const chat: SectionOf<typeof en> = {
   'chat.emptyAnswer': '(pusta odpowiedź)',

@@ -23,17 +23,13 @@ import { packageFile } from '../../utils/PackageFile';
 import type { AskQuestion, PermissionAnswer } from '../../types/chat';
 import type { ContextUsage } from '../../types/settings';
 import { compactResultText, type CompactResult } from '../../utils/CompactText';
-import {
-  checkChildEnv,
-  checkToolList,
-  childEnv,
-  shouldSuppressAnswer,
-  tooBigToResume,
-} from '../../utils/FastLaneCore';
+import { tooBigToResume } from '../../utils/FastLaneInvocations';
+import { checkChildEnv, checkToolList, childEnv } from '../../utils/FastLaneIsolation';
+import { shouldSuppressAnswer } from '../../utils/HandOverMessages';
 import { renderPrompt, withChatLanguage } from '../../utils/Project';
 import { languageChangedNote, type Language } from '../../constants/i18n';
 import { Translator } from '../../i18n/Translator';
-import { voiceReplyWanted } from '../../utils/SessionState';
+import { voiceReplyWanted } from '../../utils/VoiceMode';
 import { autoCompactOptions } from '../../utils/Settings';
 import { rateWindows, type RateLimitInfo } from '../../utils/StatusView';
 import { BusyMarker } from './BusyMarker';

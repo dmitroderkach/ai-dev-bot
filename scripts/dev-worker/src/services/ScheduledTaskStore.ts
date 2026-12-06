@@ -4,10 +4,11 @@ import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { StateConflictError } from '../errors/StateConflictError';
 import type { ScheduledRecord, SeriesChange, SeriesChangeResult } from '../types/scheduled';
-import { isSeries, retimeForZone, SCHEDULED_PREFIX, scheduledKey } from '../utils/ScheduledTasks';
+import { isSeries, SCHEDULED_PREFIX, scheduledKey } from '../utils/ScheduledRecords';
+import { retimeForZone } from '../utils/SeriesLifecycle';
 
 /**
- * The owner's scheduled task records in the state bucket (state/scheduled/, utils/ScheduledTasks.ts): read them all,
+ * The owner's scheduled task records in the state bucket (state/scheduled/, utils/ScheduledRecords.ts): read them all,
  * change one series with a conditional write (dev-bot and the other lane write them too), re-time every active series
  * for a new working time zone.
  */

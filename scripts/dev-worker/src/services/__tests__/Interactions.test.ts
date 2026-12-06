@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { createTestContainer, createTranslator } from '../../test-utils';
 import type { TelegramMessage } from '../../types/telegram';
-import { questionKeyboard } from '../../utils/Keyboards';
+import { questionKeyboard } from '../../utils/InteractionKeyboards';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../Chat';
 import { Interactions, type PendingEntry } from '../Interactions';

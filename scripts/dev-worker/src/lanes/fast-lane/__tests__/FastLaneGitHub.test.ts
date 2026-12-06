@@ -11,7 +11,7 @@ import { StateStoreError } from '../../../errors/StateStoreError';
 import { Chat } from '../../../services/Chat';
 import { OwnerTimeZone } from '../../../services/OwnerTimeZone';
 import { createTestContainer } from '../../../test-utils';
-import { tokenWarningKey } from '../../../utils/FastLaneCore';
+import { tokenWarningKey } from '../../../utils/GitHubTokenExpiry';
 import { FastLaneGitHub } from '../FastLaneGitHub';
 
 const KEY = tokenWarningKey('2026-11-16', 'expiring');

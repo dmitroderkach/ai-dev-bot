@@ -15,7 +15,7 @@ import { PinnedStatus } from '../../services/PinnedStatus';
 import { BUDGET_PULL_MS, VoiceService } from '../../services/VoiceService';
 import { VoiceSettings } from '../../services/VoiceSettings';
 import { claudeUser } from '../../utils/Isolation';
-import { PROGRESS_HEARTBEAT_MS } from '../../utils/SessionState';
+import { PROGRESS_HEARTBEAT_MS } from '../../utils/ProgressRecord';
 import { BackgroundTasks } from './BackgroundTasks';
 import { ClaudeSessionRunner } from './ClaudeSessionRunner';
 import { GitHubBroker } from './GitHubBroker';

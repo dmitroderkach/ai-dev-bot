@@ -16,8 +16,8 @@ import { PinnedStatus } from '../../services/PinnedStatus';
 import { TypingKeeper } from '../../services/TypingKeeper';
 import type { IncomingMessage } from '../../types/chat';
 import type { ProgressRecord } from '../../types/progress';
-import { handOverAttachments, handOverMessage, taskText } from '../../utils/FastLaneCore';
-import { workerLiveness } from '../../utils/SessionState';
+import { handOverAttachments, handOverMessage, taskText } from '../../utils/HandOverMessages';
+import { workerLiveness } from '../../utils/ProgressRecord';
 import { FastLaneState } from './FastLaneState';
 
 /** What the tools get back when a hand-over did not reach dev-bot (they tell the owner). */

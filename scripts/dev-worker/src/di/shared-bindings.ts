@@ -4,7 +4,7 @@ import { CompactCommand } from '../commands/CompactCommand';
 import { LanguageCommand } from '../commands/LanguageCommand';
 import { SettingsCommands } from '../commands/SettingsCommands';
 import { ChatNotifier } from '../core/ChatNotifier';
-import { TelegramChatNotifier } from '../core/TelegramChatNotifier';
+import { TelegramChatNotifier } from '../services/TelegramChatNotifier';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
 import { ChatLog } from '../services/ChatLog';
 import { ChatMenu } from '../services/ChatMenu';

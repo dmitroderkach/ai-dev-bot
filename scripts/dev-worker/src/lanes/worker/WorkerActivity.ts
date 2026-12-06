@@ -6,7 +6,9 @@ import { WORKER, WORKER_KEYS } from '../../constants/worker';
 import { CHAT_LOG_KEY } from '../../services/ChatLog';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
-import { laneDelta, lastEntryAt, progressRecord, syncNote } from '../../utils/SessionState';
+import { lastEntryAt } from '../../utils/ChatLogEntries';
+import { laneDelta, syncNote } from '../../utils/LaneSync';
+import { progressRecord } from '../../utils/ProgressRecord';
 import { WorkerState } from './WorkerState';
 
 type ProgressRecord = ReturnType<typeof progressRecord>;

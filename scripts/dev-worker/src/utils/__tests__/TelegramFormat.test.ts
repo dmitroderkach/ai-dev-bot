@@ -1,21 +1,16 @@
 /** Ported from telegram-format.test.mjs (expectations unchanged). */
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { backgroundRestoreHtml, backgroundRestoreKeyboard } from '../BackgroundKeyboards';
 import {
-  backgroundRestoreHtml,
-  backgroundRestoreKeyboard,
-  effortKeyboard,
-  modelKeyboard,
-  modelText,
-  modeKeyboard,
   permissionHtml,
   permissionKeyboard,
   planKeyboard,
   questionHtml,
   questionKeyboard,
-  voiceKeyboard,
-  voiceText,
-} from '../Keyboards';
+} from '../InteractionKeyboards';
+import { effortKeyboard, modelKeyboard, modelText, modeKeyboard } from '../SettingsKeyboards';
+import { voiceKeyboard, voiceText } from '../VoiceKeyboards';
 import {
   CALLBACK_DATA_MAX,
   FOLD_SECTION_LINES,

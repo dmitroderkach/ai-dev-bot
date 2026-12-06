@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { Chat } from '../../services/Chat';
 import { CompactCommand } from '../CompactCommand';
-import { compactKeyboard } from '../../utils/Keyboards';
+import { compactKeyboard } from '../../utils/SettingsKeyboards';
 import { compactResultText } from '../../utils/CompactText';
 import { parseCallback } from '../../utils/TelegramFormat';
 import type { InlineKeyboard } from '../../types/telegram';

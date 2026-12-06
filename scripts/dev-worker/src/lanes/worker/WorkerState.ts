@@ -1,6 +1,6 @@
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { injectable } from '../../di/decorators';
-import type { BackgroundRecord } from '../../utils/Keyboards';
+import type { BackgroundRecord } from '../../utils/BackgroundRecords';
 
 /** meta.json of the worker: the session, the settings it mirrors and the on-call runs it has seen. */
 export interface WorkerMeta {

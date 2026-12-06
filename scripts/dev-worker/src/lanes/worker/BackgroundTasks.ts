@@ -8,12 +8,13 @@ import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
+import { backgroundRestoreHtml, backgroundRestoreKeyboard } from '../../utils/BackgroundKeyboards';
 import {
-  backgroundRestoreHtml,
-  backgroundRestoreKeyboard,
   type BackgroundRecord,
-} from '../../utils/Keyboards';
-import { backgroundRecord, restoreNote, type LiveTask } from '../../utils/SessionState';
+  backgroundRecord,
+  restoreNote,
+  type LiveTask,
+} from '../../utils/BackgroundRecords';
 import { ClaudeInput } from './ClaudeInput';
 import { TurnTracker } from './TurnTracker';
 import { WorkerActivity } from './WorkerActivity';

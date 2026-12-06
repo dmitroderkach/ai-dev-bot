@@ -16,7 +16,7 @@ import {
   modeText,
   modelKeyboard,
   modelText,
-} from '../utils/Keyboards';
+} from '../utils/SettingsKeyboards';
 import {
   AUTO_COMPACT_CHOICES,
   LANE_SECTIONS,

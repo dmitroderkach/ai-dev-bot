@@ -18,10 +18,12 @@ import { build } from 'esbuild';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, 'src');
 const DIST = join(HERE, 'dist');
+/** Files of cli/ the entries share (the CLI boundary), not entries themselves. */
+const CLI_HELPERS = ['runCli.ts'];
 /** The process roots: one composition root per process (lanes) and each command-line entry (cli). */
 const ROOTS = [
   { dir: 'lanes', match: (name) => name === 'main.ts' || name === 'handler.ts', depth: 2 },
-  { dir: 'cli', match: (name) => name.endsWith('.ts'), depth: 1 },
+  { dir: 'cli', match: (name) => name.endsWith('.ts') && !CLI_HELPERS.includes(name), depth: 1 },
 ];
 /** The oldest Node that runs the output: CodeBuild's nodejs 22 runtime; the image and CI run 24. */
 const NODE_TARGET = 'node22';

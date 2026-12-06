@@ -1,7 +1,7 @@
 import { inject, injectable } from '../di/decorators';
 import { StateStore } from '../clients/StateStore';
 import { BestEffort } from '../core/BestEffort';
-import { appendChatLog, chatLogEntry } from '../utils/SessionState';
+import { appendChatLog, chatLogEntry } from '../utils/ChatLogEntries';
 
 /** The conversation both lanes write (state/chat-log.jsonl). */
 export const CHAT_LOG_KEY = 'state/chat-log.jsonl';

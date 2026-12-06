@@ -10,6 +10,12 @@ export function wellFormed(text: string): string {
   return text.replace(LONE_SURROGATE, '');
 }
 
+/** `text` (any value) trimmed, at most `max` characters with "…" when it was longer, never half a character. */
+export function clipText(text: unknown, max: number): string {
+  const value = wellFormed(String(text ?? '').trim());
+  return value.length > max ? `${cutText(value, max - 1)}…` : value;
+}
+
 /** At most `max` UTF-16 units of `text`, never ending in half a character; lone surrogates dropped. */
 export function cutText(text: string, max: number): string {
   const value = wellFormed(text);

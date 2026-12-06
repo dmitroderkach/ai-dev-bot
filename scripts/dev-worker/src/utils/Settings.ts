@@ -25,7 +25,8 @@ import type {
   ResolvedSettings,
   SettingsFile,
 } from '../types/settings';
-import { isTimeZone, validBackgroundTaskId } from './SessionState';
+import { validBackgroundTaskId } from './BackgroundRecords';
+import { isTimeZone } from './TimeZones';
 
 export const SETTINGS_KEY = 'state/settings.json';
 export const DEFAULT_TIME_ZONE = 'Europe/Warsaw';

@@ -46659,7 +46659,7 @@ function projectConfig(env3 = process.env) {
   return { repo, repoName, namePrefix, projectName: projectName2, oncallWorkflow };
 }
 
-// src/utils/runCli.ts
+// src/cli/runCli.ts
 async function runCli(name, container, main) {
   try {
     await main();

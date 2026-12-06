@@ -1,7 +1,8 @@
 import { BestEffort } from '../core/BestEffort';
 import { ChatNotifier } from '../core/ChatNotifier';
 import { Clock } from '../core/Clock';
-import { Config, type Environment } from '../core/Config';
+import { Config } from '../core/Config';
+import type { Environment } from '../types/environment';
 import { FailureReporter } from '../core/FailureReporter';
 import { HttpClient } from '../core/HttpClient';
 import { LoggerFactory } from '../core/LoggerFactory';

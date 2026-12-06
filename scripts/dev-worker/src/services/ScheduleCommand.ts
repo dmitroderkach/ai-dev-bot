@@ -3,24 +3,20 @@ import { StateStore } from '../clients/StateStore';
 import { Clock } from '../core/Clock';
 import { Translator } from '../i18n/Translator';
 import { describeRule } from '../utils/Recurrence';
+import { describeTask } from '../utils/OneOffTasks';
+import { DEFAULT_TIME_ZONE, isSeries, scheduledKey, validTaskId } from '../utils/ScheduledRecords';
+import { describeSeries, localWhen } from '../utils/ScheduledText';
 import {
-  DEFAULT_TIME_ZONE,
   MAX_SERIES,
-  describeSeries,
-  describeTask,
   draftExpired,
-  isSeries,
-  localWhen,
   newSeriesDraft,
   pauseSeries,
   resumeSeries,
-  scheduledKey,
   seriesInUse,
   skipNext,
   unskipSeries,
   updateSeries,
-  validTaskId,
-} from '../utils/ScheduledTasks';
+} from '../utils/SeriesLifecycle';
 import { SETTINGS_KEY, resolveSettings } from '../utils/Settings';
 import type { MetaFile, SettingsFile } from '../types/settings';
 import type { SeriesChange, SeriesChangeResult } from '../types/scheduled';

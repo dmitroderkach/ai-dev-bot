@@ -10,7 +10,7 @@ import { AwsClients } from '../clients/AwsClients';
 import { StateStore } from '../clients/StateStore';
 import { AWS } from '../constants/aws';
 import { createCoreContainer } from '../di/container-config';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 
 const container = createCoreContainer({
   ...process.env,

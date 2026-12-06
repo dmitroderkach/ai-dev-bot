@@ -12,15 +12,12 @@ import {
   oncallReportSent,
   oncallRunsPath,
   type OncallJob,
-} from '../../utils/Oncall';
-import { projectConfig } from '../../utils/Project';
-import {
-  laneDelta,
-  lastEntryAt,
   oncallNoteForFastLane,
   pickOncallRuns,
-  syncNote,
-} from '../../utils/SessionState';
+} from '../../utils/Oncall';
+import { projectConfig } from '../../utils/Project';
+import { lastEntryAt } from '../../utils/ChatLogEntries';
+import { laneDelta, syncNote } from '../../utils/LaneSync';
 import { FastLaneGitHub } from './FastLaneGitHub';
 import { FastLaneSession } from './FastLaneSession';
 import { FastLaneState } from './FastLaneState';

@@ -8,7 +8,7 @@ import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { escapeHtml } from '../../utils/TelegramFormat';
 import { packageFile } from '../../utils/PackageFile';
-import { isSubagentStart, withoutRepeated } from '../../utils/SessionState';
+import { isSubagentStart, withoutRepeated } from '../../utils/Subagents';
 import type { InlineKeyboard } from '../../types/telegram';
 import { IsolationRunner } from './IsolationRunner';
 import { WorkerActivity } from './WorkerActivity';

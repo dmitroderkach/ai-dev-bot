@@ -8,13 +8,13 @@ import { AwsClients } from '../../clients/AwsClients';
 import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
-import { Chat } from '../../services/Chat';
-import { IncomingAssembler } from '../../services/IncomingAssembler';
-import { VoiceService } from '../../services/VoiceService';
+import { Chat } from '../Chat';
+import { IncomingAssembler } from '../IncomingAssembler';
+import { VoiceService } from '../VoiceService';
 import { createTestContainer } from '../../test-utils';
 import { MemoryS3 } from '../../test-utils/MemoryS3';
 import type { SpeechUsage } from '../../types/progress';
-import { mergeSpeechUsage } from '../SessionState';
+import { mergeSpeechUsage } from '../../utils/SpeechBudget';
 
 interface S3Command {
   constructor: { name: string };

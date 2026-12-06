@@ -5,7 +5,7 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import { Translator } from '../i18n/Translator';
 import { Chat } from '../services/Chat';
 import { keepPending } from '../utils/CompactText';
-import { compactKeyboard } from '../utils/Keyboards';
+import { compactKeyboard } from '../utils/SettingsKeyboards';
 import { escapeHtml, type ParsedCallback } from '../utils/TelegramFormat';
 
 /** Callback data kind of the lane switch: `cmp:<lane>[:<token>]`. */

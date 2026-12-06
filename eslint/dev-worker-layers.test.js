@@ -95,11 +95,8 @@ describe('dev worker layers: violations are caught', () => {
     assert.equal(errors.length, 1, JSON.stringify(errors));
   });
 
-  it('a temporary exception covers only its own file', () =>
-    assertCaught(
-      'core/Metrics.ts',
-      "import { TelegramClient } from '../clients/TelegramClient';\n"
-    ));
+  it('the designed exception covers only its own file (another CLI imports a lane)', () =>
+    assertCaught('cli/schedule.ts', "import { FastLane } from '../lanes/fast-lane/FastLane';\n"));
 });
 
 describe('dev worker layers: the allowed directions pass', () => {

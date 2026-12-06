@@ -16,7 +16,11 @@ import { StateConflictError } from '../../errors/StateConflictError';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
-import { tokenExpiryWarning, tokenWarningKey, type TokenWarning } from '../../utils/FastLaneCore';
+import {
+  tokenExpiryWarning,
+  tokenWarningKey,
+  type TokenWarning,
+} from '../../utils/GitHubTokenExpiry';
 
 const execFileAsync = promisify(execFile);
 const HTTP_UNAUTHORIZED = 401;

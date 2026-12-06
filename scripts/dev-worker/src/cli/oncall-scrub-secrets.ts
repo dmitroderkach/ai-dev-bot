@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createCoreContainer } from '../di/container-config';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 import { scrub, secretValues } from '../utils/ScrubSecrets';
 
 const container = createCoreContainer(process.env);

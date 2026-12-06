@@ -8,7 +8,7 @@ import {
   questionHtml,
   questionKeyboard,
   type PermissionDetails,
-} from '../utils/Keyboards';
+} from '../utils/InteractionKeyboards';
 import { Chat } from './Chat';
 
 /** A question / plan / permission prompt nobody answers is given up after this long (the turn ends, idle follows). */

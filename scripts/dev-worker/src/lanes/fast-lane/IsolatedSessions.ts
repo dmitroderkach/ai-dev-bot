@@ -9,7 +9,7 @@ import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { ClaudeSessionError } from '../../errors/ClaudeSessionError';
 import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
-import { checkChildEnv, checkToolList, childEnv } from '../../utils/FastLaneCore';
+import { checkChildEnv, checkToolList, childEnv } from '../../utils/FastLaneIsolation';
 import { FastLaneSecrets } from './FastLaneSecrets';
 import { FastLaneState } from './FastLaneState';
 import type { StreamMessage } from './StreamMessage';

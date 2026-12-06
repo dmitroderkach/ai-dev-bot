@@ -14,7 +14,7 @@ import { TelegramClient } from '../clients/TelegramClient';
 import { createCoreContainer } from '../di/container-config';
 import { ChatLanguageLoader } from '../services/ChatLanguageLoader';
 import { ClaudeUpdateMergeRequest } from '../services/ClaudeUpdateMergeRequest';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 
 const container = createCoreContainer(process.env);
 container.bind(TelegramClient).toSelf();

@@ -8,8 +8,8 @@ import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import type { PinnedStatusSource } from '../../services/PinnedStatus';
 import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
 import { VoiceService } from '../../services/VoiceService';
-import { countScheduled } from '../../utils/ScheduledTasks';
-import { budgetLevel } from '../../utils/SessionState';
+import { countScheduled } from '../../utils/ScheduledRecords';
+import { budgetLevel } from '../../utils/SpeechBudget';
 import { SETTINGS_KEY, contextWindow, resolveSettings } from '../../utils/Settings';
 import {
   IMAGE_VERSION_ENV,

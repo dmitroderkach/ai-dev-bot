@@ -1,7 +1,7 @@
 import { inject, injectable } from '../../di/decorators';
 import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
-import { BUSY_KEY, busyMarkerAction } from '../../utils/FastLaneCore';
+import { BUSY_KEY, busyMarkerAction } from '../../utils/FastLaneInvocations';
 import { FastLaneState } from './FastLaneState';
 
 /**

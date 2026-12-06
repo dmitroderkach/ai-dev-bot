@@ -9,8 +9,13 @@ import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
-import { timeZoneKeyboard, type TimeZoneChoice } from '../../utils/Keyboards';
-import { isTimeZone, timeZoneChoices, type GeocodedPlace } from '../../utils/SessionState';
+import { timeZoneKeyboard } from '../../utils/TimeZoneKeyboards';
+import {
+  type TimeZoneChoice,
+  isTimeZone,
+  timeZoneChoices,
+  type GeocodedPlace,
+} from '../../utils/TimeZones';
 import { callbackData, escapeHtml } from '../../utils/TelegramFormat';
 import type { InlineKeyboard } from '../../types/telegram';
 import { WorkerSettings } from './WorkerSettings';

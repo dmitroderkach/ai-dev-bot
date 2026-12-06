@@ -16,7 +16,7 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import { AppRuntimeError } from '../errors/AppRuntimeError';
 import { Translator } from '../i18n/Translator';
 import type { SpeechUsage } from '../types/progress';
-import { voiceKeyboard, voiceText } from '../utils/Keyboards';
+import { voiceKeyboard, voiceText } from '../utils/VoiceKeyboards';
 import { projectConfig } from '../utils/Project';
 import {
   budgetLevel,
@@ -25,7 +25,7 @@ import {
   mergeSpeechUsage,
   SPEECH_BUDGET_NAME,
   type ReceivedMessage,
-} from '../utils/SessionState';
+} from '../utils/SpeechBudget';
 import { cleanTranscript } from '../utils/TranscriptCleanup';
 import {
   audioSeconds,

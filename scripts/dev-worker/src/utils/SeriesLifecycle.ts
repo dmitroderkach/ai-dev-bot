@@ -1,128 +1,20 @@
 /**
- * Scheduled tasks of the owner (docs/DEV_WORKER.md, "Scheduled tasks"), the pure part: one record per task in the
- * state bucket, `state/scheduled/<id>.json` (types/scheduled.ts). The dev-bot Lambda checks them every minute and sends
- * a due task as the owner's message; a series is rewritten with its next occurrence.
- *
- * A series is created as a draft and runs only after the owner's ✅ button; a change of its text or rule waits for the
- * same button as `pending`. Pausing, resuming, skipping one occurrence and cancelling only reduce what runs. The reads
- * and conditional writes are services/ScheduledTaskStore.ts.
+ * Recurring series of scheduled tasks, the pure part of their lifecycle. A series is created as a draft and runs only
+ * after the owner's ✅ button; a change of its text or rule waits for the same button as `pending`. Pausing, resuming,
+ * skipping one occurrence and cancelling only reduce what runs.
  */
 import { createHash } from 'node:crypto';
-import type { Translator } from '../i18n/Translator';
-import type { RepeatRule, ScheduledRecord, SeriesChange, NormalizedRule } from '../types/scheduled';
-import {
-  describeRule,
-  isoSeconds,
-  nextOccurrence,
-  normalizeRule,
-  upcoming,
-  wallToUtc,
-  zoneOffset,
-} from './Recurrence';
+import type { NormalizedRule, RepeatRule, ScheduledRecord, SeriesChange } from '../types/scheduled';
+import { isoSeconds, nextOccurrence, normalizeRule, wallToUtc } from './Recurrence';
+import { DEFAULT_TIME_ZONE, isSeries, localDate, newTaskId } from './ScheduledRecords';
 
-export const SCHEDULED_PREFIX = 'state/scheduled/';
-export const DEFAULT_TIME_ZONE = 'Europe/Warsaw';
+const VERSION_CHARS = 10;
+
 /** At most this many series (drafts, active and paused) at once: a guard against runaway cost. */
 export const MAX_SERIES = 20;
+
 /** A draft the owner did not confirm is dropped after a day (dev-bot's tick; the lists skip it). */
 export const DRAFT_TTL_MS = 24 * 3600 * 1000;
-const MINUTE_MS = 60000;
-/** Task ids: the creation time and a random number below this. */
-const ID_RANDOM_RANGE = 32768;
-const VERSION_CHARS = 10;
-const TEXT_LINE_MAX = 300;
-const TEXT_MODEL_MAX = 200;
-const TEXT_CONFIRM_MAX = 1500;
-
-/**
- * The UTC instant of a local wall-clock time "YYYY-MM-DD HH:MM" in `zone` (daylight saving time included), or null
- * for a malformed time or zone.
- */
-export function localToUtc(when: unknown, zone: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec(String(when ?? '').trim());
-  if (!match) return null;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone });
-  } catch {
-    return null;
-  }
-  const [y, mo, d, h, mi] = match.slice(1).map(Number);
-  const naive = Date.UTC(y, mo - 1, d, h, mi);
-  // Two passes: the offset at the guessed instant can differ around a DST switch
-  let utc = naive - zoneOffset(zone, naive) * MINUTE_MS;
-  utc = naive - zoneOffset(zone, utc) * MINUTE_MS;
-  return new Date(utc);
-}
-
-const compactStamp = (date: Date): string =>
-  date
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d+Z$/, '');
-
-/** What a new one-off task needs. */
-export interface NewTaskInput {
-  when?: unknown;
-  text?: unknown;
-  zone?: string;
-}
-
-/**
- * A new one-off task record, or { error } (malformed time / zone, not in the future, empty text). `random` and `now`
- * are injectable for tests.
- */
-export function newScheduledTask(
-  { when, text, zone }: NewTaskInput,
-  { now = new Date(), random = Math.random }: { now?: Date; random?: () => number } = {}
-): { task?: ScheduledRecord; error?: string } {
-  const timeZone = zone || DEFAULT_TIME_ZONE;
-  const body = String(text ?? '').trim();
-  if (!body) return { error: 'empty task text' };
-  const due = localToUtc(when, timeZone);
-  if (!due)
-    return {
-      error: `invalid time "${String(when)}" or time zone "${timeZone}" (expected YYYY-MM-DD HH:MM)`,
-    };
-  if (due.getTime() <= now.getTime())
-    return { error: `${String(when)} (${timeZone}) is not in the future` };
-  const id = `${compactStamp(now)}-${Math.floor(random() * ID_RANDOM_RANGE)}`;
-  return {
-    task: {
-      id,
-      dueAt: due.toISOString().replace(/\.\d+Z$/, 'Z'),
-      timeZone,
-      text: body,
-      createdAt: now.toISOString().replace(/\.\d+Z$/, 'Z'),
-    },
-  };
-}
-
-/** A task id from the model or a command line: the shape newScheduledTask makes, nothing else. */
-export function validTaskId(id: unknown): string | null {
-  return /^\d{8}T\d{6}-\d{1,5}$/.test(String(id ?? '')) ? String(id) : null;
-}
-
-/** One line per task for the model / the CLI: id, due time in UTC and local (the chat language's format), text. */
-export function describeTask(i18n: Translator, task: ScheduledRecord): string {
-  const local = new Date(String(task.dueAt)).toLocaleString(i18n.locale, {
-    timeZone: task.timeZone,
-  });
-  const text = String(task.text).replace(/\n/g, ' ').slice(0, TEXT_MODEL_MAX);
-  return `${task.id}\t${task.dueAt}\t${local} ${task.timeZone}\t${text}`;
-}
-
-// ---------------------------------------------------------------------------------------------- recurring series
-
-export const isSeries = (record: unknown): record is ScheduledRecord & { repeat: RepeatRule } =>
-  Boolean(record && typeof record === 'object' && (record as ScheduledRecord).repeat);
-
-/** The key of a task / series record. */
-export const scheduledKey = (id: string): string => `${SCHEDULED_PREFIX}${id}.json`;
-
-/** 'YYYY-MM-DD' of the instant `ms` in `zone`. */
-export function localDate(ms: number, zone: string): string {
-  return new Date(ms).toLocaleDateString('en-CA', { timeZone: zone });
-}
 
 /** A draft older than DRAFT_TTL_MS (dropped by dev-bot; never shown or confirmed). */
 export function draftExpired(record: ScheduledRecord | null | undefined, now: number): boolean {
@@ -144,10 +36,6 @@ export function seriesVersion(record: ScheduledRecord | null | undefined): strin
 /** The record says the turn that wrote its draft or its pending change read web or log text. */
 export function seriesUntrusted(record: ScheduledRecord | null | undefined): boolean {
   return Boolean(record?.pending ? record.pending.untrusted : record?.untrusted);
-}
-
-function newId(now: number, random: () => number): string {
-  return `${compactStamp(new Date(now))}-${Math.floor(random() * ID_RANDOM_RANGE)}`;
 }
 
 /**
@@ -190,7 +78,7 @@ export function newSeriesDraft(
     return { error: 'the rule has no occurrence after now (check start / until)' };
   return {
     record: {
-      id: newId(now, random),
+      id: newTaskId(now, random),
       text: body,
       createdAt: isoSeconds(now),
       state: 'draft',
@@ -389,119 +277,6 @@ export function retimeForZone(
   });
   if (!next) return null;
   return { ...record, dueAt: next.at, dueDate: next.date, dueZone: zone };
-}
-
-/** A local date and time for the owner in the chat language: "Mon 08/12, 09:00" in English. */
-export function localWhen(i18n: Translator, iso: string, zone: string): string {
-  return new Date(iso).toLocaleString(i18n.locale, {
-    timeZone: zone,
-    weekday: 'short',
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-/** 'YYYY-MM-DD' -> 'DD.MM' for the owner's lists. */
-function shortDate(date: string): string {
-  return `${date.slice(8, 10)}.${date.slice(5, 7)}`;
-}
-
-const STATE_WORDS = {
-  draft: 'scheduled.stateDraft',
-  paused: 'scheduled.statePaused',
-} as const;
-
-/** One line of a series for the owner (/scheduled): "🔁 every Monday at 09:00 — text, next Mon 08/12, 09:00". */
-export function seriesLine(
-  i18n: Translator,
-  record: ScheduledRecord,
-  zone: string,
-  now: number = Date.now()
-): string {
-  const text = String(record.text).replace(/\n/g, ' ').slice(0, TEXT_LINE_MAX);
-  const stateKey = STATE_WORDS[String(record.state) as keyof typeof STATE_WORDS];
-  const state = stateKey ? ` (${i18n.t(stateKey)})` : '';
-  const next =
-    record.state === 'active' && record.dueAt
-      ? i18n.t('scheduled.lineNext', { when: localWhen(i18n, record.dueAt, zone) })
-      : '';
-  const change = record.pending ? i18n.t('scheduled.lineChange') : '';
-  const ahead = skippedAhead(record, now, zone);
-  const skipped = ahead.length
-    ? i18n.t('scheduled.lineSkipped', { dates: ahead.map(shortDate).join(', ') })
-    : '';
-  return `🔁 ${describeRule(i18n, record.repeat as RepeatRule)} — ${text}${next}${skipped}${state}${change}`;
-}
-
-/** One line of a series for the model / the CLI (the rule and the dates in the chat language). */
-export function describeSeries(
-  i18n: Translator,
-  record: ScheduledRecord,
-  zone: string,
-  now: number = Date.now()
-): string {
-  const next =
-    record.dueAt && record.state === 'active'
-      ? `next ${record.dueAt} (${localWhen(i18n, record.dueAt, zone)} ${zone})`
-      : 'no next run';
-  const pending = record.pending ? `\tpending change: ${JSON.stringify(record.pending)}` : '';
-  const ahead = skippedAhead(record, now, zone);
-  const skipped = ahead.length ? `\tskipped ahead (can be brought back): ${ahead.join(', ')}` : '';
-  const text = String(record.text).replace(/\n/g, ' ').slice(0, TEXT_MODEL_MAX);
-  return `${record.id}\tseries\t${record.state}\t${describeRule(i18n, record.repeat as RepeatRule)}\t${next}\truns ${record.fired ?? 0}\t${text}${skipped}${pending}`;
-}
-
-/**
- * The confirmation the owner gets for a draft or a pending change (plain text): the rule in words, the next 3 dates,
- * the task, what each occurrence does, and a warning when the turn that wrote it read web or log text.
- */
-export function confirmationText(
-  i18n: Translator,
-  record: ScheduledRecord,
-  { zone, now = Date.now(), tainted = false }: { zone: string; now?: number; tainted?: boolean }
-): string {
-  const update = Boolean(record.pending);
-  const rule = (
-    update && record.pending?.repeat ? record.pending.repeat : record.repeat
-  ) as RepeatRule;
-  const text = update && record.pending?.text ? record.pending.text : record.text;
-  const dates = upcoming(rule, { zone, notBefore: now, exceptions: record.exceptions ?? [] }).map(
-    (o) => localWhen(i18n, o.at, zone)
-  );
-  return [
-    i18n.t(update ? 'scheduled.confirmUpdateTitle' : 'scheduled.confirmNewTitle'),
-    i18n.t('scheduled.confirmRule', { rule: describeRule(i18n, rule), zone }),
-    i18n.t('scheduled.confirmNext', {
-      dates: dates.join('; ') || i18n.t('scheduled.confirmNone'),
-    }),
-    i18n.t('scheduled.confirmTask', { text: String(text).slice(0, TEXT_CONFIRM_MAX) }),
-    ...(update
-      ? [
-          i18n.t('scheduled.confirmBefore', {
-            rule: describeRule(i18n, record.repeat as RepeatRule),
-            text: String(record.text).slice(0, TEXT_LINE_MAX),
-          }),
-        ]
-      : []),
-    i18n.t('scheduled.confirmEach'),
-    ...(tainted || seriesUntrusted(record) ? [i18n.t('scheduled.confirmTainted')] : []),
-    i18n.t(update ? 'scheduled.confirmUpdateNote' : 'scheduled.confirmDraftNote'),
-  ].join('\n');
-}
-
-/** Counts for the pinned status: one-off tasks and series (drafts not counted). */
-export function countScheduled(records: unknown[]): { oneOff: number; series: number } {
-  let oneOff = 0;
-  let series = 0;
-  for (const record of records) {
-    if (!record || typeof record !== 'object') continue;
-    if (isSeries(record)) {
-      if (record.state !== 'draft') series += 1;
-    } else if ((record as ScheduledRecord).dueAt) oneOff += 1;
-  }
-  return { oneOff, series };
 }
 
 /** Series counted against MAX_SERIES (drafts not yet expired, active, paused). */

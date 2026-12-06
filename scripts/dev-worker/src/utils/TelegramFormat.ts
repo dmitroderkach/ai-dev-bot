@@ -1,7 +1,7 @@
 /**
  * Telegram rendering without side effects: Markdown of a plan → Telegram HTML messages (parse_mode HTML): headings in
  * bold, lists with bullets, code in <code> / <pre>, tables as aligned monospace blocks, long sections folded into
- * expandable blockquotes; callback data of the buttons. The keyboards themselves: utils/Keyboards.ts.
+ * expandable blockquotes; callback data of the buttons. The keyboards themselves: utils/*Keyboards.ts.
  */
 
 import type { Translator } from '../i18n/Translator';

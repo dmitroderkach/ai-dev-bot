@@ -1,19 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { StateStore } from '../../clients/StateStore';
-import { STATE_KEYS } from '../../constants/state';
-import { Translator } from '../../i18n/Translator';
-import type { Container } from '../../di/container';
-import { SeriesConfirmations } from '../../services/SeriesConfirmations';
-import { createTestContainer, createTranslator, futureSeriesDraft, WARSAW } from '../../test-utils';
-import type { ScheduledRecord } from '../../types/scheduled';
-import { scheduledKeyboard, unskipKeyboard } from '../../utils/Keyboards';
+import { StateStore } from '../../../clients/StateStore';
+import { STATE_KEYS } from '../../../constants/state';
+import { Translator } from '../../../i18n/Translator';
+import type { Container } from '../../../di/container';
+import { SeriesConfirmations } from '../../../services/SeriesConfirmations';
 import {
-  activateSeries,
-  scheduledKey,
-  seriesVersion,
-  updateSeries,
-} from '../../utils/ScheduledTasks';
-import { parseCallback } from '../../utils/TelegramFormat';
+  createTestContainer,
+  createTranslator,
+  futureSeriesDraft,
+  WARSAW,
+} from '../../../test-utils';
+import type { ScheduledRecord } from '../../../types/scheduled';
+import { scheduledKeyboard, unskipKeyboard } from '../../../utils/ScheduledKeyboards';
+import { scheduledKey } from '../../../utils/ScheduledRecords';
+import { activateSeries, seriesVersion, updateSeries } from '../../../utils/SeriesLifecycle';
+import { parseCallback } from '../../../utils/TelegramFormat';
 import { FastLaneCommands } from '../FastLaneCommands';
 import {
   bindCommandsFixture,

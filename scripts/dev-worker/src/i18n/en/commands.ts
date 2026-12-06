@@ -1,4 +1,4 @@
-/** English: the fast lane's commands (commands/FastLaneCommands). Keys `commands.<name>`. */
+/** English: the fast lane's commands (lanes/fast-lane/FastLaneCommands). Keys `commands.<name>`. */
 export const commands = {
   // How a setting of the other lane takes effect (/model, /effort, /autocompact, /mode with the lane switch)
   'commands.workerFromNextStart': 'the worker applies it from its next start',

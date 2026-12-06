@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { localToUtc, newScheduledTask, validTaskId } from '../ScheduledTasks';
+import { localToUtc, newScheduledTask } from '../OneOffTasks';
+import { validTaskId } from '../ScheduledRecords';
 
 const CREATED = new Date('2026-11-16T10:00:00Z');
 const HALF = 0.5;

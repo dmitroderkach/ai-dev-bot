@@ -10,7 +10,7 @@ import { ChatLog } from '../../services/ChatLog';
 import { IncomingAssembler } from '../../services/IncomingAssembler';
 import { Interactions } from '../../services/Interactions';
 import { voiceNote, VoiceService } from '../../services/VoiceService';
-import { voiceReplyWanted } from '../../utils/SessionState';
+import { voiceReplyWanted } from '../../utils/VoiceMode';
 import type { IncomingMessage } from '../../types/chat';
 import { AgentsView } from './AgentsView';
 import { ClaudeInput } from './ClaudeInput';
