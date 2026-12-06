@@ -94,3 +94,12 @@ test('English speech is no runaway in any chat language (the owner may speak eit
   );
   assert.match(String(degenerateTranscript('Okay so please merge', 'MAX_TOKENS')), /token bound/);
 });
+
+test('a transcript longer than the audio can hold is degenerate (the model answered a spoken instruction)', () => {
+  // 6 s of "introduce yourself to a non-technical person" came back as a 370-character self-introduction
+  const answer = 'x'.repeat(370);
+  assert.match(String(degenerateTranscript(answer, 'STOP', 6)), /370 characters for 6 s/);
+  // the same length for a 20 s message is ordinary speech; an unknown length is not judged
+  assert.equal(degenerateTranscript(answer, 'STOP', 20), null);
+  assert.equal(degenerateTranscript(answer, 'STOP', null), null);
+});

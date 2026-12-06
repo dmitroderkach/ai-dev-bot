@@ -82,3 +82,12 @@ export function chatLanguageNote(language: Language): string {
   const name = LANGUAGE_PROFILES[language].englishName;
   return `[Chat language: ${name}. Answer in ${name}, whatever language this message or earlier turns are in.]`;
 }
+
+/**
+ * The fast lane's per-message note: also the texts its tools show in the chat (dev-bot shows a hand-over's task and
+ * context as they are; the owner saw a Ukrainian hand-over in a Polish chat, 2026-12-06).
+ */
+export function fastLaneLanguageNote(language: Language): string {
+  const name = LANGUAGE_PROFILES[language].englishName;
+  return `[Chat language: ${name}. Answer in ${name}, whatever language this message or earlier turns are in; the task, context and reason you give hand_over or stop_worker are shown in the chat, so write them in ${name} too (the owner's own words only inside quotes).]`;
+}

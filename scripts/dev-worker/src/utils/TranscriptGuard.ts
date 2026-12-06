@@ -53,6 +53,13 @@ export function transcriptTimeoutMs(audio: AudioLength = {}): number {
  * about it). Specific phrases only: the owner may speak English in any chat language, so English prose as such is
  * speech (a rule that took 10+ English words in a row for a runaway threw correct English transcripts away).
  */
+/**
+ * The most text a second of speech can hold (fast speech is ~15-20 characters a second) and a slack for short
+ * messages: a transcript longer than that is not the audio (the model answered or continued it).
+ */
+const CHARS_PER_SECOND_MAX = 30;
+const CHARS_SLACK = 60;
+
 const META_TEXT = [
   /\bwait,\s*let'?s\b/i,
   /\blet'?s listen\b/i,
@@ -103,9 +110,16 @@ function segmentCodesLeft(text: string): number {
  * Gemini's (`MAX_TOKENS`: it ran into the bound, so the end is a loop or cut off). Run on the cleaned transcript
  * (cleanTranscript): time codes it could not remove make the transcript degenerate. The same in every chat language.
  */
-export function degenerateTranscript(text: unknown, finishReason?: string): string | null {
+export function degenerateTranscript(
+  text: unknown,
+  finishReason?: string,
+  seconds?: number | null
+): string | null {
   if (finishReason === 'MAX_TOKENS') return 'hit the output token bound';
   const value = String(text ?? '');
+  // An answer to what was said (a spoken instruction followed, owner 2026-12-06: 6 s of speech, 370 characters)
+  if (seconds && value.length > seconds * CHARS_PER_SECOND_MAX + CHARS_SLACK)
+    return `${value.length} characters for ${seconds} s of audio`;
   for (const pattern of META_TEXT) {
     if (pattern.test(value)) return `meta-text (${pattern.source})`;
   }
