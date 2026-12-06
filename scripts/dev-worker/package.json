@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Dev worker (docs/DEV_WORKER.md): installed into the worker image at /opt/dev-worker",
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.332",
+    "@anthropic-ai/claude-agent-sdk": "0.3.337",
     "@aws-sdk/client-cloudwatch-logs": "3.1169.0",
     "@aws-sdk/client-lambda": "3.1169.0",
     "@aws-sdk/client-s3": "3.1169.0",

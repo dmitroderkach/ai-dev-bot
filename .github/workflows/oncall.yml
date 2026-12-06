@@ -112,7 +112,7 @@ jobs:
           # Its own Linux user with only its Claude token (through a proxy), a copy of the repository and inputs,
           # read-only tools, no network / shell (scripts/oncall/run-agent.sh; docs/ONCALL.md, "Agent isolation")
           status=0
-          bash scripts/oncall/run-agent.sh @anthropic-ai/claude-code@2.1.332 scripts/oncall/investigate-prompt.md \
+          bash scripts/oncall/run-agent.sh @anthropic-ai/claude-code@2.1.337 scripts/oncall/investigate-prompt.md \
             oncall/claude-transcript.jsonl || status=$?
           node scripts/dev-worker/dist/cli/oncall-scrub-secrets.js oncall/claude-transcript.jsonl
           node -e '
