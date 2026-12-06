@@ -1,0 +1,143 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "🔵🚀 opus · ctx 13% · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 🔵 working on “довга задача” · mode bypass · opus · effort default · ctx 13%\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M (from the next session: 1M) · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "довга задача\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": true,
+      "stopping": false
+    },
+    "state/chat-log.jsonl": {
+      "at": "<time>",
+      "role": "owner",
+      "kind": "text",
+      "text": "довга задача"
+    },
+    "state/meta.json": {
+      "sessionId": "golden-session-1",
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "oncallHandled": [],
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "running",
+      "turnActive": true,
+      "awaitingAnswer": false,
+      "purpose": "довга задача",
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass"
+      },
+      "shared": {
+        "timeZone": "Europe/Warsaw"
+      }
+    },
+    "state/status.json": {
+      "worker": {
+        "state": "busy",
+        "task": "довга задача",
+        "mode": "bypass",
+        "model": "opus",
+        "effort": null,
+        "ctx": 12.5,
+        "autoCompactWindow": 1000000,
+        "ctxWindow": 1000000,
+        "ctxWindowSource": "flag",
+        "ctxThreshold": 900000,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    },
+    "state/workspace.tar.gz": ""
+  },
+  "s3Written": [
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
+}

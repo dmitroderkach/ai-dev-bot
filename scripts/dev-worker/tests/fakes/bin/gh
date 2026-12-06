@@ -1,3 +1,29 @@
-#!/bin/sh
-# Fake gh of the integration tests: empty JSON lists
-echo "[]"
+#!/usr/bin/env -S -u NODE_OPTIONS node
+/**
+ * Fake gh of the integration tests (the worker's GitHub reads through its App token): `gh api <path>` answers from
+ * $INTEGRATION_ROOT/gh.json `api` (the path without its query → the JSON body), `gh run download <id> … -D <dir>`
+ * writes the files of gh.json `artifacts["<id>"]` ({ "<file>": "<content>" }) into the directory (none: gh's error).
+ * Anything else, and a path with no canned answer, prints an empty JSON list.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+
+const file = path.join(process.env.INTEGRATION_ROOT ?? '/nonexistent', 'gh.json');
+const canned = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+const args = process.argv.slice(2);
+
+if (args[0] === 'api' && args[1]) {
+  const answer = (canned.api ?? {})[args[1].split('?')[0]];
+  process.stdout.write(`${answer === undefined ? '[]' : JSON.stringify(answer)}\n`);
+} else if (args[0] === 'run' && args[1] === 'download') {
+  const files = (canned.artifacts ?? {})[args[2]];
+  const dir = args[args.indexOf('-D') + 1];
+  if (!files) {
+    process.stderr.write('no artifact matches any of the names or patterns provided\n');
+    process.exit(1);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), content);
+} else {
+  process.stdout.write('[]\n');
+}

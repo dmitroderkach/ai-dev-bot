@@ -15,7 +15,7 @@ export const WORKER = {
   MAX_SESSION_RESTARTS: 3,
   /** The progress record is written this long after a change (debounced; PROGRESS_DEBOUNCE_MS overrides it in the integration tests). */
   PROGRESS_DEBOUNCE_MS: 2000,
-  /** Saves while a turn runs, so a crash in a long turn loses at most this much of it. */
+  /** Saves while a turn runs, so a crash in a long turn loses at most this much of it (PERIODIC_SAVE_MS overrides it in the integration tests). */
   PERIODIC_SAVE_MS: 5 * 60 * 1000,
   /** `/plans` lists this many of the newest plans; the system prompt lists up to PLANS_PROMPT_MAX. */
   PLANS_LIST_MAX: 10,

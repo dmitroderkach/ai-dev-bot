@@ -30,6 +30,8 @@ interface WorkerScenario {
   claude?: Record<string, unknown>;
   google?: Record<string, unknown>;
   files?: Record<string, string>;
+  /** Other canned answers of the fakes, as files of the scenario (gh.json, geocoding.json, transcribe.json). */
+  canned?: Record<string, unknown>;
   env?: Record<string, string>;
   record?: RecordOptions;
   /** Drive the running worker; resolve when the scenario is done (SIGTERM follows unless it exited). */
@@ -141,6 +143,143 @@ const SCENARIO_REPORT_COMMANDS: WorkerScenario = {
   },
 };
 
+/** An on-call run that sent its report to the chat an hour ago (tests/fakes/bin/gh answers the API and the download). */
+const ONCALL_RUN = 9001;
+const REPO_API = 'repos/example-owner/example-project/actions';
+const ONCALL_GH = {
+  api: {
+    [`${REPO_API}/workflows/oncall.yml/runs`]: {
+      workflow_runs: [
+        {
+          id: ONCALL_RUN,
+          html_url: `https://github.com/example-owner/example-project/actions/runs/${ONCALL_RUN}`,
+          updated_at: new Date(Date.now() - 3_600_000).toISOString(),
+        },
+      ],
+    },
+    [`${REPO_API}/runs/${ONCALL_RUN}/jobs`]: {
+      jobs: [
+        {
+          steps: [
+            { name: 'Run the checks', conclusion: 'success' },
+            { name: 'Send to Telegram', conclusion: 'success' },
+          ],
+        },
+      ],
+    },
+  },
+  artifacts: {
+    [ONCALL_RUN]: {
+      'message.txt': '🔴 On-call: the nightly e2e of the checkout flow failed (2 of 40).',
+      'report.txt': 'e2e: checkout.spec.ts failed twice: timeout on the payment step.',
+    },
+  },
+};
+/** The date of a time in the owner's locale (en-GB: 06/12/2026), not one of normalize()'s placeholders. */
+const LOCALE_DATE: [RegExp, string] = [/\d{2}\/\d{2}\/\d{4}/g, '<date>'];
+/** A plan limit's reset: the weekday and the time left ("Sun 19:44 (in 2h00m)"). */
+const RESET_TEXT: [RegExp, string][] = [
+  [/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g, '<weekday>'],
+  [/\d+h\d{2}m/g, '<until>'],
+];
+const HOUR_SECONDS = 3600;
+/** Springfields of Open-Meteo's answer: similar sizes in two time zones, so the owner picks one. */
+const SPRINGFIELDS = [
+  {
+    id: 4250542,
+    name: 'Springfield',
+    admin1: 'Illinois',
+    country: 'United States',
+    timezone: 'America/Chicago',
+    population: 114394,
+  },
+  {
+    id: 4409896,
+    name: 'Springfield',
+    admin1: 'Missouri',
+    country: 'United States',
+    timezone: 'America/Chicago',
+    population: 169176,
+  },
+  {
+    id: 4951788,
+    name: 'Springfield',
+    admin1: 'Massachusetts',
+    country: 'United States',
+    timezone: 'America/New_York',
+    population: 155929,
+  },
+];
+/** The periodic save's interval in the scenario: a save, then quiet time to settle before the next one. */
+const PERIODIC_SAVE_MS = '2500';
+/** A background subagent the session runs (task events as Claude Code streams them). */
+const BACKGROUND_AGENT_STEPS = [
+  {
+    message: {
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_agent',
+            name: 'Agent',
+            input: { description: 'Review the PR', run_in_background: true },
+          },
+        ],
+      },
+    },
+  },
+  {
+    system: {
+      subtype: 'task_started',
+      task_id: 'agent-1',
+      run_id: 'run-1',
+      tool_use_id: 'toolu_agent',
+      description: 'Review the PR',
+      subagent_type: 'general-purpose',
+      task_type: 'local_agent',
+      is_backgrounded: true,
+    },
+  },
+  {
+    message: {
+      type: 'user',
+      parent_tool_use_id: null,
+      tool_use_result: { status: 'async_launched', agentId: 'agent-1' },
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'toolu_agent', content: 'launched' }],
+      },
+    },
+  },
+  {
+    system: {
+      subtype: 'background_tasks_changed',
+      tasks: [
+        {
+          task_id: 'agent-1',
+          run_id: 'run-1',
+          task_type: 'local_agent',
+          subagent_type: 'general-purpose',
+          description: 'Review the PR',
+        },
+      ],
+    },
+  },
+];
+
+/** Wait until the running turn has started (its prompt reached Claude) and the worker is quiet. */
+async function turnStarted(world: IntegrationWorld, worker: ChildProcess, prompt: RegExp) {
+  await world.waitFor(
+    `the turn of ${prompt}`,
+    (events) => events.some((e) => e.kind === 'claude-prompt' && prompt.test(String(e.text))),
+    { process: worker }
+  );
+  await world.settle();
+}
+
 /** One scenario in its own world (the scenarios run concurrently: nothing is shared between them). */
 async function run(name: string, scenario: WorkerScenario): Promise<void> {
   const world = new IntegrationWorld();
@@ -160,6 +299,7 @@ async function runIn(
   for (const [key, value] of Object.entries(scenario.seed ?? {})) world.seedS3(key, value);
   world.writeJson('claude.json', scenario.claude ?? {});
   if (scenario.google) world.writeJson('google.json', scenario.google);
+  for (const [file, value] of Object.entries(scenario.canned ?? {})) world.writeJson(file, value);
   for (const [id, content] of Object.entries(scenario.files ?? {}))
     world.seedTelegramFile(id, content);
   const worker = world.startWorker(scenario.env);
@@ -650,6 +790,217 @@ describe.concurrent('integration: worker', () => {
           // The menu is set before the line that the language changed
           await world.waitForTelegram('sendMessage', /Мова чату: Українська/, { process: worker });
           await languageNoteTaken(world, worker);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a voice message Gemini cannot transcribe (overloaded after its retry): AWS Transcribe takes it',
+    () =>
+      run('voice-transcribe-fallback', {
+        google: { transcriptStatus: 503 },
+        canned: { 'transcribe.json': { transcript: 'Що з CI на main?' } },
+        files: { 'voice-3': 'OggS-golden-voice' },
+        claude: {
+          turns: [
+            {
+              match: 'Що з CI на main',
+              steps: [{ text: 'CI зелений.\n\n<voice>CI зелений.</voice>' }],
+            },
+          ],
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(
+            message('', {
+              attachments: [
+                { kind: 'voice', file_id: 'voice-3', mime_type: 'audio/ogg', duration: 3 },
+              ],
+            })
+          );
+          await world.waitFor(
+            'a voice reply',
+            (events) => events.some((e) => e.kind === 'telegram' && e.method === 'sendVoice'),
+            { process: worker }
+          );
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "an on-call report sent since the session last looked: downloaded, Claude gets the note with the owner's message",
+    () =>
+      run('oncall-note', {
+        seed: {
+          [`oncall/${ONCALL_RUN}/claude-transcript.jsonl`]: '{"type":"assistant"}\n',
+        },
+        canned: { 'gh.json': ONCALL_GH },
+        claude: { turns: [{ match: 'on-call', steps: [{ text: 'Беру розслідування.' }] }] },
+        record: { replace: [LOCALE_DATE] },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('що там в on-call?'));
+          await world.waitForTelegram('sendMessage', /Беру розслідування/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '/timezone <city>: the geocoder finds several, the owner picks one, the zone is saved',
+    () =>
+      run('timezone', {
+        canned: { 'geocoding.json': { en: SPRINGFIELDS } },
+        drive: async (world, worker) => {
+          // The start's speech budget pull first: the geocoder's calls then follow it in the record
+          await world.waitFor(
+            'the speech budget pull',
+            (events) =>
+              events.some((e) => e.kind === 'google' && e.host === 'pubsub.googleapis.com'),
+            { process: worker }
+          );
+          world.enqueueWorker(message('/timezone Springfield'));
+          await world.waitAndPress(/Massachusetts/, 'worker', { process: worker });
+          await world.waitForTelegram('sendMessage', /America\/New_York/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a long turn is saved periodically: the session is in the bucket although the worker is killed (no SIGTERM)',
+    () =>
+      run('periodic-save', {
+        env: { PERIODIC_SAVE_MS },
+        claude: {
+          turns: [
+            {
+              match: 'довга задача',
+              steps: [{ text: 'Починаю…' }, { waitFor: 'interrupt' }, { text: 'не має дійти' }],
+            },
+          ],
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('довга задача'));
+          await turnStarted(world, worker, /довга задача/);
+          // The periodic save: the working copy first, the session's meta.json last
+          await world.waitFor(
+            'the periodic save',
+            (events) => {
+              const archive = events.findIndex(
+                (e) => e.kind === 's3' && e.key === 'state/workspace.tar.gz'
+              );
+              return (
+                archive >= 0 &&
+                events
+                  .slice(archive)
+                  .some((e) => e.kind === 's3' && e.op === 'put' && e.key === 'state/meta.json')
+              );
+            },
+            { process: worker }
+          );
+          await world.settle();
+          // Killed in the middle of the turn: no stop of its own, no save on the way out
+          await world.stop(worker, 'SIGKILL');
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the plan limit: the turn refused, the limit message and the status; the next message is not delivered',
+    () =>
+      run('plan-limit', {
+        claude: {
+          turns: [
+            {
+              match: 'зроби звіт',
+              steps: [
+                {
+                  message: {
+                    type: 'rate_limit_event',
+                    rate_limit_info: {
+                      status: 'rejected',
+                      rateLimitType: 'five_hour',
+                      resetsAt: nowSeconds() + 2 * HOUR_SECONDS,
+                      utilization: 1,
+                    },
+                  },
+                },
+                { result: "You've hit your limit · resets 7pm (UTC)", isError: true },
+              ],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /Claude limit reached/, { process: worker });
+          world.enqueueWorker(message('а тепер?'));
+          await world.settle();
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'an API 429 (rate_limit_error): plain words and the retry button; the press sends the message again',
+    () =>
+      run('api-rate-limit', {
+        claude: {
+          turns: [
+            {
+              match: 'онови залежності',
+              steps: [
+                {
+                  result:
+                    'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the rate limit for your organization"}}',
+                  isError: true,
+                },
+              ],
+            },
+            { match: 'онови залежності', steps: [{ text: 'Залежності оновлено.' }] },
+          ],
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('онови залежності'));
+          await world.waitAndPress(/Retry/, 'worker', { process: worker });
+          await world.waitForTelegram('sendMessage', /Залежності оновлено/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '/stop interrupts only the turn: a background subagent keeps running',
+    () =>
+      run('stop-keeps-background', {
+        claude: {
+          turns: [
+            {
+              match: 'агента фоном',
+              steps: [...BACKGROUND_AGENT_STEPS, { text: 'Агент працює у фоні.' }],
+            },
+            {
+              match: 'довга задача',
+              steps: [{ text: 'Починаю…' }, { waitFor: 'interrupt' }, { text: 'не має дійти' }],
+            },
+          ],
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('запусти агента фоном'));
+          await world.waitForTelegram('sendMessage', /Агент працює у фоні/, { process: worker });
+          world.enqueueWorker(message('довга задача'));
+          await turnStarted(world, worker, /довга задача/);
+          world.enqueueWorker(message('/stop', { interrupt: true }));
+          await world.waitFor(
+            'interrupt',
+            (events) => events.some((e) => e.kind === 'claude-control' && e.call === 'interrupt'),
+            { process: worker }
+          );
+          await world.settle();
+          world.enqueueWorker(message('/background'));
+          await world.settle();
         },
       }),
     SCENARIO_TIMEOUT_MS

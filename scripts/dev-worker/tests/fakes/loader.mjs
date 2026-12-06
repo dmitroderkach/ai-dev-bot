@@ -9,6 +9,7 @@ const FAKES = {
   '@aws-sdk/client-sqs': './client-sqs.mjs',
   '@aws-sdk/client-lambda': './client-lambda.mjs',
   '@aws-sdk/client-secrets-manager': './client-secrets-manager.mjs',
+  '@aws-sdk/client-transcribe': './client-transcribe.mjs',
 };
 
 // INTEGRATION_REAL_CLAUDE=1 (scripts/claude-update/worker-e2e.sh): the real Agent SDK and Claude, everything else faked

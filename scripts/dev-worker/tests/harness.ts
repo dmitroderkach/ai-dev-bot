@@ -1,6 +1,6 @@
 /**
  * Integration test harness (tests/README.md): runs a lane of the dev worker as a real process against the fakes in
- * tests/fakes (Telegram, S3, SQS, Lambda, Secrets Manager, Google, GitHub, a scripted Claude), drives it through its
+ * tests/fakes (Telegram, S3, SQS, Lambda, Secrets Manager, Transcribe, Google, GitHub, the geocoder, a scripted Claude), drives it through its
  * public boundaries (the worker's SQS queue and signals, the fast lane's Lambda handler and queue), and turns what it
  * did into a normalized record that is compared with a fixture. The same fixtures replay against the refactored code:
  * INTEGRATION_WORKER_ENTRY / INTEGRATION_FAST_LANE_ENTRY point the harness at another entry point.
@@ -333,7 +333,7 @@ export class IntegrationWorld {
     child: ChildProcess,
     signal: NodeJS.Signals = 'SIGTERM'
   ): Promise<number | null> {
-    if (child.exitCode !== null) return child.exitCode;
+    if (hasExited(child)) return child.exitCode;
     const exited = new Promise<number | null>((r) => child.once('exit', (code) => r(code)));
     child.kill(signal);
     const timer = setTimeout(() => child.kill('SIGKILL'), STOP_WAIT_MS);
@@ -344,7 +344,7 @@ export class IntegrationWorld {
 
   /** Wait for the process to exit by itself (idle stop, a crash). */
   public async exited(child: ChildProcess, timeoutMs = DEFAULT_WAIT_MS): Promise<number | null> {
-    if (child.exitCode !== null) return child.exitCode;
+    if (hasExited(child)) return child.exitCode;
     return new Promise((resolveExit, reject) => {
       const timer = setTimeout(
         () => reject(new Error('integration: the process did not exit')),
@@ -446,6 +446,11 @@ export class IntegrationWorld {
   public cleanup(): void {
     if (!process.env.INTEGRATION_KEEP) rmSync(this.root, { recursive: true, force: true });
   }
+}
+
+/** The process ended: by itself (an exit code) or by a signal (e.g. a scenario's SIGKILL). */
+function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
 }
 
 /** Bytes that are not text (a control byte other than tab / newline / carriage return in the first 2 KB). */
@@ -552,7 +557,15 @@ function buildRecord(world: IntegrationWorld, options: RecordOptions): Integrati
     .map(({ at: _at, pid: _pid, ...rest }) => rest);
   const other = events
     .filter((e) =>
-      ['github', 'google', 'telegram-file', 'fetch-blocked', 'sqs-send'].includes(e.kind)
+      [
+        'github',
+        'google',
+        'geocoding',
+        'transcribe',
+        'telegram-file',
+        'fetch-blocked',
+        'sqs-send',
+      ].includes(e.kind)
     )
     .map(({ at: _at, pid: _pid, ...rest }) => rest);
   const snapshot = world.s3Snapshot();
@@ -570,10 +583,12 @@ function buildRecord(world: IntegrationWorld, options: RecordOptions): Integrati
         .filter((entry) => !(options.dropS3 ?? []).some((pattern) => pattern.test(entry)))
     ),
   ].sort();
-  return normalize(
-    { telegram, claude, lambda, other, s3, s3Written },
-    world.root
-  ) as IntegrationRecord;
+  const record = normalize({ telegram, claude, lambda, other, s3, s3Written }, world.root);
+  // The scenario's own placeholders (a date format only its texts show)
+  let text = JSON.stringify(record);
+  for (const [pattern, placeholder] of options.replace ?? [])
+    text = text.replace(pattern, placeholder);
+  return JSON.parse(text) as IntegrationRecord;
 }
 
 /** Placeholders for what differs from run to run (times, ids, paths, durations). */
