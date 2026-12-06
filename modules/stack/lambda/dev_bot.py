@@ -1135,7 +1135,7 @@ def start_gated_build(record):
 
 
 # A gate build runs one at a time (concurrent_build_limit 1): a ✅ while another build of the same project runs (two
-# merges approved in a row) waits this many times, this many seconds apart, then gives the button back
+# merges approved in a row) waits this many times, this many seconds apart, then says the request must come again
 GATE_BUSY_RETRIES = 2
 GATE_BUSY_WAIT_SECONDS = 4
 
@@ -1202,15 +1202,8 @@ def gate(query, request_id, decision):
     except Exception as error:
         print(f"gate {request_id}: start failed: {error!r}")
         if gate_busy(error):
-            # Nothing started: the decision is undone and the buttons come back, so the owner presses ✅ again later
-            try:
-                gate_decisions.delete(f"gate/{request_id}.decision.json")
-                bot_api(
-                    "editMessageReplyMarkup",
-                    {"chat_id": chat_id, "message_id": message["message_id"], "reply_markup": message.get("reply_markup")},
-                )
-            except Exception as undo_error:
-                print(f"gate {request_id}: could not give the button back: {undo_error!r}")
+            # Nothing started. The decision stays (written once) and the edited message cannot be approved again
+            # (gate_problem): the request has to come as a new message
             answer(msg("gate.busy"))
             reply(msg("gate.busy_reply"))
             return {"statusCode": 200, "body": "busy"}
