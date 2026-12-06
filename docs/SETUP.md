@@ -4,14 +4,16 @@ The owner's checklist, in order. Names below use `<project>` = `project_name` an
 
 ## 1. Accounts and tools
 
-- An AWS account (or one shared with other projects: everything is named `<project>-*` and the gate is confined to that), the AWS CLI with administrator credentials **on the owner's machine only** (the first apply and every gate change are applied from there).
-- Terraform ≥ 1.5, Docker (the first image build), Node 22.
+- An AWS account (or one shared with other projects: everything is named `<project>-*` and the gate is confined to that), the AWS CLI v2 with administrator credentials **on the owner's machine only** (the first apply and every gate change are applied from there).
+- On that machine: Terraform ≥ 1.5, Docker with buildx (the first image build), Node 22 or newer, Python 3.12 with pip (the Lambda layer), `jq`, `git`.
+- The project repository on GitHub, **public**: the gate's builds clone it (and the template) over anonymous HTTPS, and dev-ops reads its PRs and check runs with a public-only token (`github_read_token`, step 3). A repository created from this template ("Use this template") has the workflows and scripts the on-call and the image builds use; a project that only adds the module to an existing repository copies `.github/workflows/oncall.yml`, `scripts/oncall/` and `scripts/dev-worker/` for the on-call, or sets `template_repository` (step 4) so the gate builds the worker image from the template.
 - A Claude subscription: `claude setup-token` gives the long-lived token the worker, the fast lane and the on-call use.
-- A Telegram bot (BotFather) and the owner's chat id with it.
+- A Telegram bot (BotFather) and the owner's chat id with it: send the bot any message, then `curl -s "https://api.telegram.org/bot<token>/getUpdates" | jq '.result[].message.chat.id'` (before step 6: with a webhook set, `getUpdates` refuses).
+- Optional, for voice: a Google Cloud project (step 3, "Voice: Google Cloud").
 
 ## 2. GitHub Apps
 
-Three Apps per project, each installed on the project repository only, each key kept by exactly one component:
+Three Apps per project (GitHub → Settings → Developer settings → GitHub Apps; no webhook: untick "Active"), each installed on the project repository only, each key kept by exactly one component. Note each App's id (its settings page) and installation id (the number at the end of the installation's settings URL), and generate a private key (PEM):
 
 | App                    | Repository permissions                                                                     | Used by                                                                                                                                                  | Its key lives in                                        |
 | ---------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -25,49 +27,103 @@ The worker's App is deliberately not used for scheduled jobs (its key stays with
 
 ## 3. Secrets (Secrets Manager, filled by hand before the first apply)
 
-The module reads these by name (inputs `*_secret_name` override the defaults); all must exist, as JSON objects unless noted:
+The module reads these by name (inputs `*_secret_name` override the defaults); all must exist, as JSON objects unless noted, with every key listed (an empty string where a value is optional: the worker's task definition reads each key, and ECS does not start the task when one is missing):
 
 - `<project>-oncall`: `claude_code_oauth_token`, `telegram_bot_token`, `telegram_chat_id`, `github_read_token` (below); `google_tts_api_key` (the same key as in `<project>-dev-worker`, or `""` without voice): the fast lane reads its voice key from this secret, not from the worker's.
-- `<project>-dev-worker`: `github_app_id`, `github_app_installation_id`, `github_app_private_key` (PEM) of the worker App; `google_tts_api_key` (a JSON key for voice, or `""` without voice). The Telegram webhook secret is added by step 6.
+- `<project>-dev-worker`: `github_app_id`, `github_app_installation_id`, `github_app_private_key` (PEM) of the worker App; `google_tts_api_key` (the Google service account's JSON key as one string, or `""` without voice: "Voice: Google Cloud" below). The Telegram webhook secret is added by step 6.
 - `<project>-gate-github-app`: `app_id`, `installation_id`, `private_key` (PEM) of the gate App. Read only by github-gate.
 - `<project>-github-app-private-key`: the automation App's PEM key as a plain string (its ids are the module inputs `automation_github_app_id` / `automation_github_app_installation_id`).
 - `<project>-budget-alert-email`: the e-mail address for the budget alert, as a plain string (`budget_enabled = false` still needs the secret to exist; any value).
 
-`github_read_token`: a fine-grained token with "Public repositories (read-only)" access and no permissions, for the GitHub API reads of the dev-ops Lambda and the fast lane. Without it they are anonymous: the fast lane's `search_code` fails (GitHub's code search refuses anonymous calls with 401), and the other reads share 60 an hour per IP with every Lambda on that IP and get 429. It can neither write nor read anything private. It is never a substitute for the gate App's key, which stays with github-gate.
+PEM and JSON key files go in as strings; `jq --rawfile` escapes them, e.g.:
+
+```sh
+aws secretsmanager create-secret --name <project>-dev-worker --secret-string "$(jq -n \
+  --arg id <worker App id> --arg inst <installation id> --rawfile pem worker-app.pem --rawfile g tts-worker.json \
+  '{github_app_id: $id, github_app_installation_id: $inst, github_app_private_key: $pem, google_tts_api_key: $g}')"
+```
+
+(without voice: `--arg g ""` in place of `--rawfile g tts-worker.json`; the same pattern for `<project>-oncall` and `<project>-gate-github-app`; `aws secretsmanager create-secret --name <project>-github-app-private-key --secret-string file://automation-app.pem` for the plain one).
+
+`github_read_token`: a fine-grained token with "Public repositories (read-only)" access and no permissions, for the GitHub API reads of the dev-ops Lambda, the scheduler and the fast lane. Without it they are anonymous: the fast lane's `search_code` fails (GitHub's code search refuses anonymous calls with 401), and the other reads share 60 an hour per IP with every Lambda on that IP and get 429. It can neither write nor read anything private. It is never a substitute for the gate App's key, which stays with github-gate.
+
+### Voice: Google Cloud (optional)
+
+What it gives: voice messages transcribed by Gemini 3.5 Flash on Vertex AI (`gemini-3.5-flash`, location `global`; AWS Transcribe is the fallback and, without a Google key, the only path), and voice replies from Cloud Text-to-Speech: Chirp 3 HD by default, the Gemini-TTS models (`gemini-2.5-flash-tts`, `gemini-2.5-pro-tts`, `gemini-3.1-flash-tts-preview`) when chosen in `/voice`, with a monthly limit on Gemini speech read from a Cloud Billing budget through Pub/Sub. Both lanes use the same key (`scripts/dev-worker/src/clients/GoogleAuth.ts`, `GeminiSpeechClient.ts`, `TtsClient.ts`, `PubSubClient.ts`; docs/DEV_WORKER.md, "Voice replies").
+
+1. **A Google Cloud project** with billing enabled (one per bot or shared; the key's `project_id` is the project every call bills and the budget subscription is looked up in).
+2. **APIs to enable** in it: Vertex AI (`aiplatform.googleapis.com`: Gemini transcription), Cloud Text-to-Speech (`texttospeech.googleapis.com`: Chirp 3 HD and Gemini-TTS), Cloud Pub/Sub (`pubsub.googleapis.com`: the budget figure):
+   ```sh
+   gcloud services enable aiplatform.googleapis.com texttospeech.googleapis.com pubsub.googleapis.com --project <gcp project>
+   ```
+3. **A service account** (e.g. `tts-worker`; the code reads only the key, not the name) with the project roles **Vertex AI User** (`roles/aiplatform.user`: `generateContent`) and **Service Usage Consumer** (`roles/serviceusage.serviceUsageConsumer`: the calls bill the key's project through `x-goog-user-project`), and a **JSON key** for it:
+   ```sh
+   gcloud iam service-accounts create tts-worker --project <gcp project>
+   SA=tts-worker@<gcp project>.iam.gserviceaccount.com
+   gcloud projects add-iam-policy-binding <gcp project> --member "serviceAccount:$SA" --role roles/aiplatform.user
+   gcloud projects add-iam-policy-binding <gcp project> --member "serviceAccount:$SA" --role roles/serviceusage.serviceUsageConsumer
+   gcloud iam service-accounts keys create tts-worker.json --iam-account "$SA"
+   ```
+   The key file goes, as one string, into `google_tts_api_key` of **both** `<project>-dev-worker` and `<project>-oncall` (step 3 above). The worker reads it at the task's start, the fast lane at a cold start. A plain API key in its place gives Chirp 3 HD replies only (Gemini transcription, Gemini-TTS and the budget need the service account).
+4. **The Gemini speech budget** (Gemini-TTS is billed under Cloud Text-to-Speech, which Google's spend caps do not cover): a Pub/Sub topic `tts-budget` (no default subscription), a pull subscription **`tts-budget-worker`** on it in the key's project (the code pulls `projects/<project_id>/subscriptions/tts-budget-worker`), Pub/Sub Subscriber on that subscription for the service account, and a Cloud Billing budget named exactly **`tts-voice-monthly`** (scope: the project, the Cloud Text-to-Speech service; the amount is the limit, e.g. $10) connected to the topic (Billing → Budgets & alerts → the budget → Manage notifications → Connect a Pub/Sub topic → `tts-budget`):
+   ```sh
+   gcloud pubsub topics create tts-budget --project <gcp project>
+   gcloud pubsub subscriptions create tts-budget-worker --topic tts-budget --ack-deadline 60 \
+     --message-retention-duration 7d --expiration-period never --project <gcp project>
+   gcloud pubsub subscriptions add-iam-policy-binding tts-budget-worker --project <gcp project> \
+     --member "serviceAccount:$SA" --role roles/pubsub.subscriber
+   ```
+   Both lanes pull it (the worker at start and every 15 minutes, the fast lane with an invocation when the last pull is older) and keep only notifications of the budget `tts-voice-monthly`. At 80% of the amount one silent `🟡`, at 100% one `🔇` and Chirp 3 HD until the month ends; no figure for 48 h while a Gemini model is chosen: one `🟡` naming the topic, the subscription and the role to check. Without the budget Gemini speech still works, with no limit (and that one `🟡`).
+5. **Module input** `dev_worker_tts_monthly_budget_usd` (default 10, the worker's `TTS_MONTHLY_BUDGET_USD`) is only an off switch, not the limit: `0` turns Gemini speech off in the worker (Chirp 3 HD only); the limit is the budget's amount.
+
+**Without voice**: `google_tts_api_key` is `""` in both secrets: voice messages are transcribed by AWS Transcribe, replies stay text.
+
+**Costs** (Google's prices, not from the code): Chirp 3 HD $30 per 1M characters with 1M free a month (a spoken summary is ~300–500 characters); Gemini transcription ~$0.005 per minute of audio; Gemini-TTS by Google's Text-to-Speech pricing, under the budget above; Pub/Sub and the budget itself cost next to nothing.
 
 ## 4. Terraform state and the root configuration
 
 1. Create the state bucket and lock table once (by hand or a tiny bootstrap configuration): an S3 bucket named `<project>-…` (e.g. `<project>-tf-state-<account id>`, versioned, encrypted) and a DynamoDB table `<project>-terraform-locks` (key `LockID`). The gate's read-only plan role reaches them through these names.
-2. Copy `examples/project/main.tf` to `terraform/main.tf` of the project repository: uncomment the backend, point `source` at this repository with a tag (`git::https://github.com/<owner>/ai-dev-bot.git//modules/stack?ref=vX.Y.Z`), and fill the inputs (`modules/stack/variables.tf` documents each). Keep the root outputs `dev_worker_gate_addresses` and `dev_worker_permissions_boundary` under these names: the gate's plan report reads them. A root directory other than `terraform/` needs `terraform_dir`; a module name other than `stack` needs `module_address`.
-3. Template updates (docs/TEMPLATE_UPDATES.md): `template_repository = "<owner>/ai-dev-bot"` makes the gate build the worker image and run telegram-setup from the template at the version the module source pins (otherwise from the project repository); with it, `template_update_enabled = true` subscribes the project: its scheduler Lambda checks hourly (`template_update_schedule`) for a newer published release of the template and opens a PR with the automation App, which needs Contents and Pull requests: write. No workflow to copy.
-4. Optional parts: `create_network = false` with `worker_subnet_ids` / `worker_security_group_ids` (an existing public subnet and a security group with outbound access) instead of the module's VPC; `oncall_enabled` (default false: turn it on once `scripts/oncall/project-checks.sh` exists); `claude_code_update_enabled`; `budget_enabled`; `ci_oidc_enabled` and `create_github_oidc_provider = false` when the account already has GitHub's OIDC provider.
+2. Copy `examples/project/main.tf` to `terraform/main.tf` of the project repository: uncomment the backend, point `source` at this repository with a tag (`git::https://github.com/<owner>/ai-dev-bot.git//modules/stack?ref=vX.Y.Z`; the gate reads the pin in exactly this form), and fill the inputs (`modules/stack/variables.tf` documents each). Required (no default): `project_name`, `aws_region`, `github_owner`, `github_repo`, `dev_worker_git_user_name`, `dev_worker_git_user_email`; in practice also the automation App's `automation_github_app_id` and `automation_github_app_installation_id` (default empty: no scheduled job can be dispatched without them). Keep the root outputs `dev_worker_gate_addresses` and `dev_worker_permissions_boundary` under these names: the gate's plan report reads them; the example's other outputs serve steps 6 and 7. A root directory other than `terraform/` needs `terraform_dir`; a module name other than `stack` needs `module_address`.
+3. Template updates (docs/TEMPLATE_UPDATES.md): `template_repository = "<owner>/ai-dev-bot"` makes the gate build the worker image and run telegram-setup from the template at the version the module source pins (otherwise from the project repository); with it, `template_update_enabled = true` subscribes the project: its scheduler Lambda checks hourly (`template_update_schedule`) for a newer published release of the template, opens a PR with the automation App and walks it to the end in the chat (merge, plan, publish requests: the owner's ✅ each). `template_update_prereleases = true` also offers the template's release candidates (`vX.Y.Z-rc.N`). No workflow to copy.
+4. Optional parts: `create_network = false` with `worker_subnet_ids` / `worker_security_group_ids` (an existing public subnet and a security group with outbound access) instead of the module's VPC; `oncall_enabled` (default false: the daily on-call dispatches `oncall_workflow`; without `scripts/oncall/project-checks.sh` it only reports that there are no checks: docs/ONCALL.md); `budget_enabled` (default true) with `project_monthly_budget_usd`; `alarms_enabled` and `error_metric_filter_enabled` (default true: the worker's and the fast lane's failures and the Lambda errors of dev-bot, dev-ops and the fast lane, one line each in the chat); `merge_sensitive_paths` (the project's own paths a merge request marks ⚠️); `release_asset_name` / `release_branch`; `transcribe_language` (a regional variant for AWS Transcribe, e.g. `en-GB`); `dev_worker_tts_monthly_budget_usd` (step 3); `ci_oidc_enabled` and `create_github_oidc_provider = false` when the account already has GitHub's OIDC provider. `claude_code_update_enabled` stays false outside the template (default false: a project gets new Claude Code pins with the template update).
 5. The OIDC subject (with `ci_oidc_enabled`): `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`. With `"use_immutable_subject": true` the tokens' subject starts with `sub_claim_prefix` (`repo:<owner>@<owner id>/<repo>@<repo id>`), not `repo:<owner>/<repo>`: set `github_oidc_subject_prefix` to that exact value, or every OIDC job fails at `AssumeRoleWithWebIdentity`. With it set the CI role trusts exactly that subject and no longer the legacy `repo:<owner>/<repo>` one (`StringEquals`, no wildcards: a repository recreated under the same name has other ids). A 404 or `"use_default": true` without the immutable subject: leave it empty (the legacy subject only). The CI role and its policy are part of the gate (tf-plan offers no ✅ Apply for a plan that changes them): a later change of this input is applied by the owner locally.
 
 ## 5. First apply and image (from the owner's machine)
 
-1. `bash .terraform/modules/stack/modules/stack/lambda/build-layer.sh` (after `terraform -chdir=terraform init`; the Lambda layer is not in git), then `terraform -chdir=terraform apply -target=module.stack.aws_ecr_repository.dev_worker`.
+From the project repository's root:
+
+1. `terraform -chdir=terraform init`, then `bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh` (the Lambda layer is not in git), then `terraform -chdir=terraform apply -target=module.stack.aws_ecr_repository.dev_worker`.
 2. In a checkout of this repository at the same tag: `AWS_REGION=<region> ECR_REPO=<prefix>-dev-worker scripts/build-dev-worker-image.sh latest` builds and pushes `:latest` and `latest-lambda` (the fast lane's function needs that tag before it is created).
-3. `terraform -chdir=terraform apply`: the whole stack, including the gate and the OIDC provider / CI role.
+3. `terraform -chdir=terraform apply`: the whole stack, including the gate, the alarms and the OIDC provider / CI role.
+
+Later changes go through the gate (`dev-ops plan` → ✅ Apply). A plan that touches the gate (tf-plan's report says so and offers no button: `dev_worker_ops.tf`, the gate's roles, Lambdas and CodeBuild projects, the permissions boundary, the CI role) is applied by the owner the same way: `git checkout main && git pull`, `terraform -chdir=terraform init`, `bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh`, `terraform -chdir=terraform plan -out=tfplan`, `terraform -chdir=terraform apply tfplan`.
 
 ## 6. Telegram
 
-`node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"` (the committed self-contained bundle: no `npm ci` or build) (with `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults): generates the webhook secret (stored in the secret, never printed), sets the webhook and the command menu (English by default, plus a Ukrainian one for Telegram users whose app is in Ukrainian). Later changes of the menu go through `dev-ops telegram` and the owner's ✅.
+From a checkout at the same tag (the committed self-contained bundle: no `npm ci` or build):
 
-**Chat language**: English by default; `/language` in the chat switches to another supported language (today Ukrainian) and back (kept in `state/settings.json` `shared.language`). A new language is its catalogues and one registry entry ([DEV_WORKER.md](DEV_WORKER.md), "Adding a chat language"). Both lanes, the gate's own lines (dev-bot, dev-ops, the scheduler, the gate's builds) and the workflows that post to the chat (the on-call, the Claude Code update: the CI role reads that one file) follow it; there is no other setting of the chat language.
+```sh
+AWS_REGION=<region> PROJECT_NAME=<project> \
+  node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=<project checkout>/terraform output -raw dev_bot_webhook_url)"
+```
 
-**Upgrading an existing deployment**: its `settings.json` has no `shared.language`, so the chat (the gate's lines too) switches to English with the new version. `/language uk` in the chat brings Ukrainian back, the on-call and the Claude Code update too.
+(`PROJECT_NAME` names the secrets `<project>-oncall` / `<project>-dev-worker`; outside the stack the CLI cannot derive it. `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults; `AWS_REGION` defaults to `eu-central-1`.) It generates the webhook secret (stored in the secret, never printed), sets the webhook and the bot's default command menu (English). Later runs (a new menu after an upgrade) go through `dev-ops telegram` and the owner's ✅.
+
+Say hello to the bot: the fast lane answers, and a longer task starts the worker.
+
+**Chat language**: English by default; `/language` in the chat switches to another supported language (today Ukrainian and Polish) and back (kept in `state/settings.json` `shared.language`), and sets the chat's command menu in that language. A new language is its catalogues and one registry entry ([DEV_WORKER.md](DEV_WORKER.md), "Adding a chat language"). Both lanes, the gate's own lines (dev-bot, dev-ops, the scheduler, the gate's builds) and the workflows that post to the chat (the on-call, the Claude Code update: the CI role reads that one file) follow it; there is no other setting of the chat language.
 
 ## 7. Repository variables (Settings → Secrets and variables → Actions → Variables)
 
-| Variable             | Value                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `AWS_CI_ROLE_ARN`    | `terraform output -raw ci_role_arn`                                                                    |
-| `AWS_REGION`         | the stack's region                                                                                     |
-| `ONCALL_SECRET_NAME` | `<project>-oncall` (or the input's value)                                                              |
-| `NAME_PREFIX`        | `<prefix>` (module output `name_prefix`)                                                               |
-| `STATE_BUCKET`       | module output `state_bucket` (on-call transcripts; the chat language, read from `state/settings.json`) |
+| Variable             | Value                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------- |
+| `AWS_CI_ROLE_ARN`    | `terraform output -raw ci_role_arn`                                                                       |
+| `AWS_REGION`         | the stack's region                                                                                        |
+| `ONCALL_SECRET_NAME` | `<project>-oncall` (or the input's value)                                                                 |
+| `NAME_PREFIX`        | `<prefix>` (`terraform output -raw name_prefix`)                                                          |
+| `STATE_BUCKET`       | `terraform output -raw state_bucket` (on-call transcripts; the chat language, from `state/settings.json`) |
 
-No AWS keys or tokens go into repository secrets: the scheduled workflows get AWS credentials from GitHub OIDC (`<prefix>-ci-role`, trusted only for runs of `main`) and read their secrets from Secrets Manager.
+No AWS keys or tokens go into repository secrets: the scheduled workflows get AWS credentials from GitHub OIDC (`<prefix>-ci-role`, trusted only for runs of `main`) and read their secrets from Secrets Manager. Without `AWS_CI_ROLE_ARN` the workflows that need the stack skip with a notice.
 
 ## 8. The template repository itself (before it has its own stack)
 
@@ -81,12 +137,14 @@ Until the template has its own bot, stack and Apps, its weekly Claude Code updat
 
 The owner merges the PR and then **publishes a release** (docs/TEMPLATE_UPDATES.md): only a published release reaches the projects. GitHub disables a public repository's schedule after 60 days without activity; re-enable it in the Actions tab, or let the template's own stack dispatch the job later.
 
-## 8. Rulesets (last)
+## 9. Rulesets (last)
 
-Once CI has run at least once (so the check names exist):
+Settings → Rules → Rulesets, once CI has run at least once (so the check names exist):
 
 - **main**: require a pull request, squash only; required status checks: `lint`, `node-tests`, `python-tests`, `terraform` (plus the project's own); block force pushes and deletion; bypass: the gate App only.
-- **Tags `v*`**: restrict creation, update and deletion; bypass: the gate App only.
-- With `release_asset_name`: the `release_branch` restricted the same way.
+- **Version tags** `refs/tags/v*`, excluding `refs/tags/v*-rc.*`: restrict creation, update and deletion; bypass: the gate App only.
+- **Pre-release tags** `refs/tags/v*-rc.*`: block update and deletion, creation allowed (the worker tags release candidates on main commits; `release.yml` refuses one whose commit is not on main). A project that publishes no release candidates may instead protect all `v*` tags in the ruleset above.
+- **No version-named branches** `refs/heads/v*`: restrict creation, so no branch can stand in for a version tag.
+- With `release_asset_name`: the `release_branch` restricted the same way as main.
 
-From now on the worker merges and releases only through `dev-ops merge` / `dev-ops release` and the owner's ✅, and infrastructure changes go through `dev-ops plan`. Gate changes (`dev_worker_ops.tf`, the gate's roles and Lambdas, the permissions boundary) get no button: the owner applies them locally.
+From now on the worker merges and releases only through `dev-ops merge` / `dev-ops release` and the owner's ✅, and infrastructure changes go through `dev-ops plan`. Gate changes (`dev_worker_ops.tf`, the gate's roles and Lambdas, the permissions boundary) get no button: the owner applies them locally (step 5).
