@@ -11,6 +11,7 @@ import type { Container } from '../../../di/container';
 import { FastLaneSession } from '../../../lanes/fast-lane/FastLaneSession';
 import { HANDED_OVER, HandOverService } from '../../../lanes/fast-lane/HandOverService';
 import { Chat } from '../../../services/Chat';
+import { ChatMenu } from '../../../services/ChatMenu';
 import { PinnedStatus } from '../../../services/PinnedStatus';
 import { ScheduledTaskStore } from '../../../services/ScheduledTaskStore';
 import { SeriesConfirmations } from '../../../services/SeriesConfirmations';
@@ -53,6 +54,8 @@ export interface CommandsFixture {
   voice: MockProxy<VoiceService>;
   geocoding: MockProxy<GeocodingClient>;
   pinned: MockProxy<PinnedStatus>;
+  /** The owner chat's command menu (set on a /language change). */
+  menu: MockProxy<ChatMenu>;
   /** An object of the bucket as JSON (undefined when missing). */
   json(key: string): Record<string, unknown> | undefined;
 }
@@ -127,6 +130,7 @@ export function bindCommandsFixture(
     voice: mock<VoiceService>(),
     geocoding: mock<GeocodingClient>(),
     pinned: mock<PinnedStatus>(),
+    menu: mock<ChatMenu>(),
     json: (key) => {
       const text = bucket.read(key);
       return text === null ? undefined : (JSON.parse(text) as Record<string, unknown>);
@@ -152,6 +156,7 @@ export function bindCommandsFixture(
   container.bind(HandOverService).toInstance(handOver);
   container.bind(FastLaneSession).toInstance(fixture.session);
   container.bind(PinnedStatus).toInstance(fixture.pinned);
+  container.bind(ChatMenu).toInstance(fixture.menu);
   container.bind(FastLaneCommands).toSelf();
   return fixture;
 }

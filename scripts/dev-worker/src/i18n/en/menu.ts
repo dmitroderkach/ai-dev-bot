@@ -4,7 +4,7 @@ type Menu = typeof BOT_COMMANDS;
 
 /**
  * English: the bot's command menu, one entry per command (`menu.<command>`), from constants/botCommands (the default
- * menu dev-ops reads); the other languages' menus are set from their catalogues (services/TelegramSetup).
+ * menu dev-ops reads); the owner chat's menu is set from the chat language's catalogue (services/ChatMenu).
  */
 export const menu = Object.fromEntries(
   BOT_COMMANDS.map(({ command, description }) => [`menu.${command}`, description])

@@ -3,8 +3,6 @@ import { inject, injectable } from '../di/decorators';
 import { SecretsProvider } from '../clients/SecretsProvider';
 import { TelegramClient } from '../clients/TelegramClient';
 import { BOT_COMMANDS } from '../constants/botCommands';
-import { DEFAULT_LANGUAGE, LANGUAGES, type Language } from '../constants/i18n';
-import { catalogueOf } from '../i18n/catalogues';
 
 /** Random bytes of a generated webhook secret, hex-encoded (Telegram allows A-Z, a-z, 0-9, _ and -, 1–256 chars). */
 const WEBHOOK_SECRET_BYTES = 32;
@@ -27,20 +25,12 @@ interface WebhookInfo {
   last_error_message?: string;
 }
 
-/** The command menu in a chat language (its catalogue's `menu.<command>`). */
-export function botCommands(language: Language): { command: string; description: string }[] {
-  return BOT_COMMANDS.map(({ command }) => ({
-    command,
-    description: catalogueOf(language)[`menu.${command}`] as string,
-  }));
-}
-
 /**
  * One-time Telegram setup of the on-call bot (docs/SETUP.md; cli/setup-telegram): the webhook secret is generated and
  * stored in the dev worker secret when it has none (never printed), the webhook points at dev-bot with that secret,
- * and the command menu is set (BOT_COMMANDS, the default in English; each other chat language's menu for the Telegram
- * users of that language, `language_code`). Safe to re-run: the secret is kept and the webhook set again. Each step
- * is critical: a failure stops the setup with the error.
+ * and the default command menu is set (BOT_COMMANDS, in English, no `language_code`): only the fallback of a chat that
+ * never set /language; the owner chat's own menu follows /language (ChatMenu, chat-scoped). Safe to re-run: the
+ * secret is kept and the webhook set again. Each step is critical: a failure stops the setup with the error.
  */
 @injectable()
 export class TelegramSetup {
@@ -65,12 +55,6 @@ export class TelegramSetup {
     );
     print('webhook: set');
     await this.telegram.call('setMyCommands', { commands: BOT_COMMANDS }, { chat: false });
-    for (const language of LANGUAGES.filter((code) => code !== DEFAULT_LANGUAGE))
-      await this.telegram.call(
-        'setMyCommands',
-        { commands: botCommands(language), language_code: language },
-        { chat: false }
-      );
     print(`commands: ${BOT_COMMANDS.map(({ command }) => `/${command}`).join(', ')}`);
     const info = await this.telegram.call<WebhookInfo>('getWebhookInfo', {}, { chat: false });
     print(

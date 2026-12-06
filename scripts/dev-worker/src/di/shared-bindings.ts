@@ -7,6 +7,7 @@ import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../core/TelegramChatNotifier';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
 import { ChatLog } from '../services/ChatLog';
+import { ChatMenu } from '../services/ChatMenu';
 import { IncomingAssembler } from '../services/IncomingAssembler';
 import { Interactions } from '../services/Interactions';
 import { OwnerTimeZone } from '../services/OwnerTimeZone';
@@ -29,6 +30,7 @@ export function bindSharedChatServices(container: Container): void {
     GeocodingClient,
     AnthropicTokenProxy,
     ChatLog,
+    ChatMenu,
     IncomingAssembler,
     Interactions,
     OwnerTimeZone,

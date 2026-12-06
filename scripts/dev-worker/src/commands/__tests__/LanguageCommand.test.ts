@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
+import { FAILURES } from '../../constants/failures';
 import { LANGUAGES, type Language } from '../../constants/i18n';
+import { BestEffort } from '../../core/BestEffort';
+import { FailureReporter } from '../../core/FailureReporter';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
+import { ChatMenu } from '../../services/ChatMenu';
 import { createTestContainer, registerTestLanguage, TEST_LANGUAGE } from '../../test-utils';
 import type { InlineButton, InlineKeyboard } from '../../types/telegram';
 import { LanguageCommand } from '../LanguageCommand';
@@ -34,14 +38,21 @@ const keyboardOf = (call: unknown[] | undefined): InlineKeyboard => call?.at(-1)
 
 describe('LanguageCommand', () => {
   let chat: MockProxy<Chat>;
+  let menu: MockProxy<ChatMenu>;
+  let failures: MockProxy<FailureReporter>;
   let i18n: Translator;
   let command: LanguageCommand;
   let persist: Mock<(language: Language) => Promise<void>>;
 
   beforeEach(() => {
     chat = mock<Chat>();
+    menu = mock<ChatMenu>();
+    failures = mock<FailureReporter>();
     const container = createTestContainer();
     container.bind(Chat).toInstance(chat);
+    container.bind(ChatMenu).toInstance(menu);
+    container.bind(FailureReporter).toInstance(failures);
+    container.bind(BestEffort).toSelf();
     container.bind(LanguageCommand).toSelf();
     command = container.get(LanguageCommand);
     i18n = container.get(Translator);
@@ -66,6 +77,17 @@ describe('LanguageCommand', () => {
     expect(persist).toHaveBeenCalledWith('uk');
     expect(i18n.current).toBe('uk');
     expect(chat.say).toHaveBeenCalledWith('🌐 Мова чату: Українська');
+    expect(menu.set).toHaveBeenCalledExactlyOnceWith('uk');
+  });
+
+  it('a failed menu update is best effort: the language still changes', async () => {
+    menu.set.mockRejectedValue(new Error('Telegram setMyCommands: 429'));
+    await command.command('uk');
+    expect(i18n.current).toBe('uk');
+    expect(chat.say).toHaveBeenCalledWith('🌐 Мова чату: Українська');
+    expect(failures.bestEffortFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ service: FAILURES.TELEGRAM_SERVICE, operation: 'setMyCommands' })
+    );
   });
 
   it('accepts a language name', async () => {
@@ -80,6 +102,7 @@ describe('LanguageCommand', () => {
     expect(chat.say).toHaveBeenCalledWith(`ℹ️ /language ${codes()}`);
     expect(persist).not.toHaveBeenCalled();
     expect(i18n.current).toBe('en');
+    expect(menu.set).not.toHaveBeenCalled();
   });
 
   it('a failed save: told in the old language, the language stays', async () => {
@@ -87,11 +110,13 @@ describe('LanguageCommand', () => {
     await command.command('uk');
     expect(chat.say).toHaveBeenCalledWith('⚠️ The language was not saved: S3 down');
     expect(i18n.current).toBe('en');
+    expect(menu.set).not.toHaveBeenCalled();
   });
 
   it('a button: saved, the menu redrawn in the new language', async () => {
     await command.onButton(MESSAGE_ID, 'uk');
     expect(persist).toHaveBeenCalledWith('uk');
+    expect(menu.set).toHaveBeenCalledExactlyOnceWith('uk');
     expect(chat.editHtml).toHaveBeenCalledWith(
       MESSAGE_ID,
       `🌐 Мова чату: <b>Українська</b>\n<i>Або текстом: /language ${codes()}</i>`,
@@ -134,6 +159,7 @@ describe('LanguageCommand', () => {
       await command.onButton(MESSAGE_ID, TEST_LANGUAGE.CODE);
       expect(persist).toHaveBeenCalledWith(TEST_LANGUAGE.CODE);
       expect(i18n.current).toBe(TEST_LANGUAGE.CODE);
+      expect(menu.set).toHaveBeenCalledWith(TEST_LANGUAGE.CODE);
       expect(chat.editHtml.mock.calls[0][1]).toBe(
         `${TEST_LANGUAGE.MARKER}🌐 Chat language: <b>${TEST_LANGUAGE.OWN_NAME}</b>\n` +
           `<i>Or as text: /language ${codes()}</i>`
