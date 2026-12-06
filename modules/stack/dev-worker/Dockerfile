@@ -28,9 +28,9 @@ ENV DISABLE_AUTOUPDATER=1
 # CLI, Node, the Agent SDK) and what only some tasks need (Chromium for e2e, Terraform, Python) are separate layers,
 # so a start never fetches pieces of the latter.
 
-# Start: system tools, gh and the AWS CLI (the restore from S3 runs on it)
+# Start: system tools, gh and the AWS CLI (the restore from S3 runs on it); tini, the container's init (ENTRYPOINT)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git gnupg jq less procps sudo tar unzip \
+      ca-certificates curl git gnupg jq less procps sudo tar tini unzip \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli.gpg \
     && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" \
@@ -123,4 +123,7 @@ ENV GITHUB_APP_CACHE_FILE=/var/lib/dev-worker/github-app-token.json
 
 USER devworker
 WORKDIR /var/lib/dev-worker
-ENTRYPOINT ["/entrypoint.sh"]
+# tini is PID 1: it forwards signals to the entrypoint's process (the worker, after its exec), so ECS StopTask's
+# SIGTERM reaches the worker, and reaps orphaned processes (finished builds' children), which Node as PID 1 left as
+# zombies. The fast lane Lambda sets its own entry point (image_config in fast_lane.tf / candidate.tf).
+ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]
