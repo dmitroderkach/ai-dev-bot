@@ -526,7 +526,9 @@ const TIMING_ONLY = new Set(['sendChatAction']);
 
 /**
  * The pinned status message is redrawn on timers and debounces: of its edits only the last one (the state at the end
- * of the run) is kept.
+ * of the run) is kept. A status edit is an edit of a pinned message id whose text ends with the time it was updated
+ * ("… updated 21:05"): each lane process numbers its messages from the same start, so another message of an earlier
+ * invocation (a /language menu) can share a pinned status's id.
  */
 function withoutIntermediateStatusEdits(events: IntegrationEvent[]): IntegrationEvent[] {
   const pinned = new Set(
@@ -537,7 +539,8 @@ function withoutIntermediateStatusEdits(events: IntegrationEvent[]): Integration
   const isStatusEdit = (e: IntegrationEvent) =>
     e.kind === 'telegram' &&
     e.method === 'editMessageText' &&
-    pinned.has(Number((e.body as Record<string, unknown>)?.message_id));
+    pinned.has(Number((e.body as Record<string, unknown>)?.message_id)) &&
+    /\d{1,2}:\d{2}$/.test(String((e.body as Record<string, unknown>)?.text ?? ''));
   const last = events.findLastIndex(isStatusEdit);
   return events.filter((e, index) => !isStatusEdit(e) || index === last);
 }

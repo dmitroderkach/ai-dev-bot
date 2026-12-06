@@ -113,6 +113,7 @@ export class WorkerCommands {
       await this.settings.setLanguage(language);
       this.delivery.deliverLanguageNote();
     };
+    this.language.onChanged = () => this.pinned.scheduleUpdate();
     this.compactSwitch.compactLane = async (lane, instructions) => {
       if (lane === 'w') return this.delivery.compact(instructions);
       // The fast lane's compaction is its own: the worker cannot reach that session (the lane switch's `⚡`)
