@@ -74,7 +74,7 @@ What it gives: voice messages transcribed by Gemini 3.5 Flash on Vertex AI (`gem
      --member "serviceAccount:$SA" --role roles/pubsub.subscriber
    ```
    Both lanes pull it (the worker at start and every 15 minutes, the fast lane with an invocation when the last pull is older) and keep only notifications of the budget `tts-voice-monthly`. At 80% of the amount one silent `🟡`, at 100% one `🔇` and Chirp 3 HD until the month ends; no figure for 48 h while a Gemini model is chosen: one `🟡` naming the topic, the subscription and the role to check. Without the budget Gemini speech still works, with no limit (and that one `🟡`).
-5. **Module input** `dev_worker_tts_monthly_budget_usd` (default 10, the worker's `TTS_MONTHLY_BUDGET_USD`) is only an off switch, not the limit: `0` turns Gemini speech off in the worker (Chirp 3 HD only); the limit is the budget's amount.
+5. **Module input** `dev_worker_tts_monthly_budget_usd` (default 10, `TTS_MONTHLY_BUDGET_USD` of the worker and the fast lane) is only an off switch, not the limit: `0` turns Gemini speech off in both (Chirp 3 HD only); the limit is the budget's amount.
 
 **Without voice**: `google_tts_api_key` is `""` in both secrets: voice messages are transcribed by AWS Transcribe, replies stay text.
 
