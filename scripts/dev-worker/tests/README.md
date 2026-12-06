@@ -17,6 +17,8 @@ Characterization tests of the two lanes of the dev worker (the plan "Refactor of
 
 The scenarios run in the default chat language, English. The "in Ukrainian" runs (`describe(… in Ukrainian)`) repeat the main scenarios with `state/settings.json` seeded as `{"shared":{"language":"uk"}}`; their fixtures are under `fixtures/<lane>/uk/` and carry the Ukrainian catalogue's texts. The owner's messages and the scripted Claude's answers are test input and stay as they are in both.
 
+The workflows' CLIs (`workflow-language.test.ts`) run the same way, as bundled processes against the S3 fake: their chat language comes from `state/settings.json`; `s3-failures.json` in the scenario's directory scripts a key's read failure (`{ "<key>": { "name", "status" } }`).
+
 ## The scripted Claude
 
 `claude.json`: `{ "sessionId", "turns": [{ "match": "<regex on the prompt>", "steps": [...] }], "contextUsage" }`. Steps: `{ "text" }`, `{ "tool", "input", "result" }` (runs without asking), `{ "ask", "input" }` (through `canUseTool`: questions, permission prompts, `ExitPlanMode`), `{ "mcp", "input" }` (one of the lane's own MCP tools, e.g. `hand_over`), `{ "system": {…} }` / `{ "message": {…} }` (raw stream messages), `{ "waitFor": "interrupt" }`, `{ "throw" }` (the Claude Code process fails), `{ "result" }`. A prompt with no matching turn gets "golden ok".

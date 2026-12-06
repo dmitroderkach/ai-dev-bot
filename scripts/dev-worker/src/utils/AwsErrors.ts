@@ -14,6 +14,11 @@ export function isAwsMissing(error: unknown): boolean {
   return name === 'NoSuchKey' || name === 'NotFound' || awsStatus(error) === 404;
 }
 
+/** A request S3 refused (AccessDenied or a 403). */
+export function isAwsAccessDenied(error: unknown): boolean {
+  return (error as { name?: string })?.name === 'AccessDenied' || awsStatus(error) === 403;
+}
+
 /** A conditional write that lost (ETag / If-None-Match): 409 or 412. */
 export function isAwsConflict(error: unknown): boolean {
   const status = awsStatus(error);

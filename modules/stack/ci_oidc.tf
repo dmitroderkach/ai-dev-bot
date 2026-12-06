@@ -4,7 +4,8 @@
 # subject repo:<owner>/<repo>:pull_request (with the immutable subject, github_oidc_subject_prefix, the prefix is
 # repo:<owner>@<id>/<repo>@<id>, and the role trusts only that form). The rights are the narrow ones these jobs need: the on-call secret (the
 # Claude token and the chat), invoking the scheduler (an App token for the update PR) and dev-ops (it posts the owner's
-# ✅ requests), and writing the on-call agent's transcript into the state bucket.
+# ✅ requests), writing the on-call agent's transcript into the state bucket, and reading the owner's chat settings
+# (state/settings.json: the chat language of the jobs' lines, the one source of it).
 #
 # The OIDC provider widens IAM, so it is created by the owner's first local apply (the gate's apply role cannot). The CI
 # role and its policy are part of the gate (dev_worker_ops.tf gate_addresses: tf-plan offers no ✅ Apply for a plan that
@@ -81,6 +82,21 @@ resource "aws_iam_role_policy" "ci" {
         Effect   = "Allow"
         Action   = "s3:PutObject"
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/oncall/*"
+      },
+      {
+        # The owner's chat language (/language: shared.language), for the on-call report and the Claude Code update's
+        # lines (scripts/dev-worker/src/services/ChatLanguageLoader.ts). This one key only
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json"
+      },
+      {
+        # Listing limited to that key: S3 answers a missing key with NoSuchKey (the default language) instead of
+        # AccessDenied, so a real permission problem fails the job instead of passing for "no settings"
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = aws_s3_bucket.dev_worker_state.arn
+        Condition = { StringEquals = { "s3:prefix" = "state/settings.json" } }
       }
     ]
   })

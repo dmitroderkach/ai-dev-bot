@@ -11,6 +11,15 @@ export interface PutConditions {
   contentType?: string;
 }
 
+/**
+ * Options of a read. accessDeniedIsMissing: a 403 AccessDenied counts as a missing object, for a caller whose role may
+ * only GetObject the key (no s3:ListBucket): S3 then answers a key that does not exist with AccessDenied, not NoSuchKey
+ * (the gate's gate_common.StateStore, access_denied_is_missing).
+ */
+export interface ReadOptions {
+  accessDeniedIsMissing?: boolean;
+}
+
 /** A read-modify-write step: the new body from the current one (null: the object does not exist); null = no write. */
 export type ObjectChange = (current: string | null) => string | null | undefined;
 

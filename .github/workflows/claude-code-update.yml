@@ -25,7 +25,7 @@ on:
 
 # The workflow token only reads (versions, the PR's checks); the PR is pushed and opened with the GitHub App's token.
 # id-token: GitHub OIDC for the stack's ci role (repository variables AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME,
-# NAME_PREFIX: docs/SETUP.md)
+# NAME_PREFIX, STATE_BUCKET: docs/SETUP.md)
 permissions:
   contents: read
   pull-requests: read
@@ -205,9 +205,10 @@ jobs:
           PR_OUTCOME: ${{ steps.pr.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
-          # The chat language of the report (a chat language code, checked by the CLI; unset = English): a workflow
-          # cannot read the owner's /language
-          CHAT_LANGUAGE: ${{ vars.CHAT_LANGUAGE }}
+          # The chat language of the report: with a stack, the owner's /language (state/settings.json of the state
+          # bucket, read with the ci role); the template without a stack has no chat settings: English
+          NO_STACK: ${{ vars.AWS_CI_ROLE_ARN == '' }}
+          STATE_BUCKET: ${{ vars.STATE_BUCKET }}
         run: node scripts/dev-worker/dist/cli/claude-update-report.js
 
       - name: Merge request once the PR's checks pass
@@ -218,5 +219,6 @@ jobs:
           # Read-only API calls (the PR and its check runs)
           GITHUB_TOKEN: ${{ github.token }}
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
-          CHAT_LANGUAGE: ${{ vars.CHAT_LANGUAGE }}
+          # The chat language of its notes: state/settings.json of the state bucket
+          STATE_BUCKET: ${{ vars.STATE_BUCKET }}
         run: node scripts/dev-worker/dist/cli/claude-update-request-merge.js

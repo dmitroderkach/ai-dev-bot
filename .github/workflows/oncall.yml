@@ -6,8 +6,9 @@ name: On-call
 # read-only in an isolated user (scripts/oncall/run-agent.sh) when the checks report something, keeps the transcript in
 # the private state bucket and sends the report to the owner's chat. GitHub-hosted runner; AWS rights through GitHub
 # OIDC (the stack's ci role, main only): repository variables AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME,
-# STATE_BUCKET, and CHAT_LANGUAGE (a chat language code, unset or unknown = English: the language of the report; the
-# workflow cannot read the owner's /language; passed on as it is, the CLI checks it) (docs/SETUP.md).
+# STATE_BUCKET (docs/SETUP.md). The report is in the owner's chat language: /language's shared.language in
+# state/settings.json of the state bucket, which the CLIs read with the ci role (no file or key: English; a failed read
+# fails the step).
 on:
   workflow_dispatch:
     inputs:
@@ -90,8 +91,10 @@ jobs:
         env:
           FORCE_REPORT: ${{ inputs.force_report || false }}
           CHECKS_OUTCOME: ${{ steps.checks.outcome }}
-          CHAT_LANGUAGE: ${{ vars.CHAT_LANGUAGE }}
-        # oncall/reasons.txt (why it reports, in the chat language) and oncall/language.txt (for the agent)
+          # The chat language: state/settings.json of the state bucket
+          STATE_BUCKET: ${{ vars.STATE_BUCKET }}
+        # oncall/reasons.txt (why it reports, in the chat language) and oncall/language.txt (the chat language's name,
+        # for the agent, which cannot read the bucket itself)
         run: node scripts/dev-worker/dist/cli/oncall-report.js decide
 
       - name: Investigate (Claude Code, read-only)
@@ -125,7 +128,7 @@ jobs:
         if: steps.decide.outputs.report == 'true'
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          CHAT_LANGUAGE: ${{ vars.CHAT_LANGUAGE }}
+          STATE_BUCKET: ${{ vars.STATE_BUCKET }}
         run: |
           node scripts/dev-worker/dist/cli/oncall-report.js message
           node scripts/dev-worker/dist/cli/oncall-telegram-send.js oncall/message.txt

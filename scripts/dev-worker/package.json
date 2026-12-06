@@ -27,7 +27,7 @@
     "type-check": "tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run src/",
-    "test:integration": "vitest run tests/worker.test.ts tests/fast-lane.test.ts",
+    "test:integration": "vitest run tests/worker.test.ts tests/fast-lane.test.ts tests/workflow-language.test.ts",
     "duplicates": "jscpd --config .jscpd.json"
   },
   "version": "1.0.0"

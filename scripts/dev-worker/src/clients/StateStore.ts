@@ -15,8 +15,14 @@ import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { StateConflictError } from '../errors/StateConflictError';
 import { StateStoreError } from '../errors/StateStoreError';
-import type { ObjectChange, PutConditions, StateObject } from '../types/state';
-import { awsAttempts, awsMessage, isAwsConflict, isAwsMissing } from '../utils/AwsErrors';
+import type { ObjectChange, PutConditions, ReadOptions, StateObject } from '../types/state';
+import {
+  awsAttempts,
+  awsMessage,
+  isAwsAccessDenied,
+  isAwsConflict,
+  isAwsMissing,
+} from '../utils/AwsErrors';
 import { AwsClients } from './AwsClients';
 
 /**
@@ -46,14 +52,18 @@ export class StateStore {
     return this.bucket;
   }
 
-  /** The object as text with its ETag, or null when it does not exist. */
-  public async getObject(key: string): Promise<StateObject | null> {
+  /**
+   * The object as text with its ETag, or null when it does not exist (with `accessDeniedIsMissing`, also when S3
+   * refuses it: ReadOptions).
+   */
+  public async getObject(key: string, options: ReadOptions = {}): Promise<StateObject | null> {
     try {
       const out = await this.aws.s3().send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
       const text = (await out.Body?.transformToString()) ?? '';
       return { text, etag: out.ETag };
     } catch (error) {
-      if (isAwsMissing(error)) return null;
+      if (isAwsMissing(error) || (options.accessDeniedIsMissing && isAwsAccessDenied(error)))
+        return null;
       throw this.wrap('getObject', key, error);
     }
   }
@@ -74,8 +84,8 @@ export class StateStore {
   }
 
   /** The object parsed as JSON, or null when it does not exist (invalid JSON throws). */
-  public async getJson<T>(key: string): Promise<T | null> {
-    const object = await this.getObject(key);
+  public async getJson<T>(key: string, options: ReadOptions = {}): Promise<T | null> {
+    const object = await this.getObject(key, options);
     return object ? (JSON.parse(object.text) as T) : null;
   }
 

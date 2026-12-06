@@ -28,7 +28,7 @@ The dev worker ([DEV_WORKER.md](DEV_WORKER.md)) is a Fargate task with the full 
 
 - **Decision**: The on-call and the Claude Code update run on GitHub-hosted runners, started by the stack's scheduler Lambda through `workflow_dispatch`, with AWS rights from a GitHub OIDC role trusted only for the default branch of the project repository. Self-hosted runners are left to projects that need them.
 - **Why?**: A template should not require a runner fleet to be useful; GitHub-hosted runners cost nothing to keep. OIDC replaces long-lived AWS keys in repository secrets, and a trust limited to `refs/heads/main` keeps pull requests (including forks) away from the role. The Lambda trigger replaces GitHub's `schedule`, which starts runs late and is disabled after 60 idle days in a public repository.
-- **Consequence**: The role's rights are small and listed (`ci_oidc.tf`): read the on-call secret, invoke the scheduler and dev-ops Lambdas, write under `oncall/` of the state bucket. A project whose checks need more (e.g. a test account that a GitHub-hosted IP would get banned on) runs those checks on its own runners and keeps the rest of the frame.
+- **Consequence**: The role's rights are small and listed (`ci_oidc.tf`): read the on-call secret, invoke the scheduler and dev-ops Lambdas, write under `oncall/` of the state bucket, read `state/settings.json` (the chat language). A project whose checks need more (e.g. a test account that a GitHub-hosted IP would get banned on) runs those checks on its own runners and keeps the rest of the frame.
 
 ---
 
