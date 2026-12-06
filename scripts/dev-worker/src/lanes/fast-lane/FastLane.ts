@@ -198,6 +198,8 @@ export class FastLane {
       this.timing('fast-lane-confirm-series', { ms: Date.now() - invoked });
       return { announced: Boolean(sent) };
     }
+    // A voice reply is waited for up to this moment at the end (settle): its synthesis stays within it
+    this.voice.setSpeechDeadline(deadline - FAST_LANE.VOICE_SETTLE_MARGIN_MS);
     this.session.dropDeadSession();
     this.timing('fast-lane-session', { reused: this.session.exists });
     this.timing('fast-lane-leftovers', {

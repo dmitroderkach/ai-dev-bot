@@ -8,6 +8,8 @@ import { Config } from '../../core/Config';
 import { HttpClient } from '../../core/HttpClient';
 import { GOOGLE } from '../../constants/google';
 import { GoogleApiError } from '../../errors/GoogleApiError';
+import { TimeoutError } from '../../errors/TimeoutError';
+import type { TtsRequest } from '../../types/google';
 import { createTestContainer, stubFetch, timeoutError } from '../../test-utils';
 import { createInstantClock } from './__mocks__/clock.mock';
 import { createTestPrivateKey, jwtClaims } from './__mocks__/keys.mock';
@@ -15,6 +17,7 @@ import { createTestPrivateKey, jwtClaims } from './__mocks__/keys.mock';
 const START = 1_700_000_000_000;
 const OK = 200;
 const TOO_MANY = 429;
+const UNAVAILABLE = 503;
 const TOKEN_TTL_S = 3600;
 const PROJECT = 'speech-project';
 const TOKEN_URI = 'https://oauth2.example/token';
@@ -174,6 +177,70 @@ describe('TtsClient', () => {
       input: { text: 't', prompt: 'calm' },
       voice: { modelName: 'g' },
     });
+  });
+
+  /** The timeout of one synthesize call that times out (the TimeoutError behind the GoogleApiError). */
+  async function timedOut(
+    request: Partial<TtsRequest>
+  ): Promise<{ timeoutMs: number; calls: number }> {
+    const tts = containerWith(serviceAccount()).get<TtsClient>(TtsClient);
+    const spy = stubFetch([tokenAnswer, { throws: timeoutError() }, { throws: timeoutError() }]);
+    const error = await tts
+      .synthesize({ text: 't', languageCode: 'pl-PL', voiceName: 'Kore', ...request })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GoogleApiError);
+    const cause = (error as GoogleApiError).cause;
+    expect(cause).toBeInstanceOf(TimeoutError);
+    return { timeoutMs: (cause as TimeoutError).timeoutMs, calls: spy.mock.calls.length - 1 };
+  }
+
+  const LONG_CHARS = 4000;
+  const SHORT_CHARS = 100;
+  const DEADLINE_ROOM_MS = 50_000;
+
+  it('Gemini-TTS: the timeout grows with the text, capped; one attempt only on a timeout', async () => {
+    const gemini = { modelName: 'g', prompt: 'calm' };
+    await expect(timedOut({ ...gemini, text: 'x'.repeat(SHORT_CHARS) })).resolves.toEqual({
+      timeoutMs: GOOGLE.TTS_GEMINI_TIMEOUT_BASE_MS + SHORT_CHARS * GOOGLE.TTS_GEMINI_MS_PER_CHAR,
+      calls: 1,
+    });
+    await expect(timedOut({ ...gemini, text: 'x'.repeat(LONG_CHARS) })).resolves.toEqual({
+      timeoutMs: GOOGLE.TTS_GEMINI_TIMEOUT_MAX_MS,
+      calls: 1,
+    });
+    // The lane's deadline is closer than the cap
+    await expect(
+      timedOut({ ...gemini, text: 'x'.repeat(LONG_CHARS), maxTimeoutMs: DEADLINE_ROOM_MS })
+    ).resolves.toEqual({ timeoutMs: DEADLINE_ROOM_MS, calls: 1 });
+    // No room left: never shorter than Chirp's timeout
+    await expect(
+      timedOut({ ...gemini, text: 'x'.repeat(LONG_CHARS), maxTimeoutMs: 0 })
+    ).resolves.toEqual({ timeoutMs: GOOGLE.TIMEOUT_MS, calls: 1 });
+  });
+
+  it('Chirp 3 HD: the fixed timeout whatever the length, one attempt only on a timeout', async () => {
+    await expect(timedOut({ text: 'x'.repeat(LONG_CHARS) })).resolves.toEqual({
+      timeoutMs: GOOGLE.TIMEOUT_MS,
+      calls: 1,
+    });
+  });
+
+  it('still retries an unavailable Gemini-TTS (503)', async () => {
+    const tts = containerWith(serviceAccount()).get<TtsClient>(TtsClient);
+    const spy = stubFetch([
+      tokenAnswer,
+      { status: UNAVAILABLE, body: '{}' },
+      { status: OK, body: JSON.stringify({ audioContent: Buffer.from('ogg').toString('base64') }) },
+    ]);
+    const audio = await tts.synthesize({
+      text: 't',
+      languageCode: 'pl-PL',
+      voiceName: 'Kore',
+      modelName: 'g',
+      prompt: 'calm',
+    });
+    expect(audio.toString()).toBe('ogg');
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 
   it('throws when Google returns no audio', async () => {

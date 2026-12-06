@@ -7,6 +7,7 @@ import { StateStore } from '../clients/StateStore';
 import { TranscribeClient } from '../clients/TranscribeClient';
 import { TtsClient } from '../clients/TtsClient';
 import { VOICE_MODELS } from '../constants/chat';
+import { GOOGLE } from '../constants/google';
 import { LANGUAGE_PROFILES, languagesFrom, type Language } from '../constants/i18n';
 import { BestEffort } from '../core/BestEffort';
 import { Config } from '../core/Config';
@@ -148,6 +149,7 @@ export class VoiceService {
   private readonly geminiSpeechOff: boolean;
   private lastBudgetPull = 0;
   private lastBudgetError = '';
+  private speechDeadline: number | null = null;
   /** The Gemini figure changed (the lane refreshes its pinned status). */
   public onUsageChanged: () => void = () => undefined;
 
@@ -473,7 +475,18 @@ export class VoiceService {
 
   // ------------------------------------------------------------------------------------------ speech synthesis
 
-  /** OGG/Opus audio of `text` in the voice `name` with the speech model `model` (VOICE_MODELS), or throws. */
+  /**
+   * The last moment a voice reply's synthesis (Gemini and the Chirp fallback) may take (the fast lane: its invocation's
+   * deadline less its margin); null: no limit (the worker).
+   */
+  public setSpeechDeadline(at: number | null): void {
+    this.speechDeadline = at;
+  }
+
+  /**
+   * OGG/Opus audio of `text` in the voice `name` with the speech model `model` (VOICE_MODELS), or throws. A success is
+   * logged with its model, characters and ms (`voice-synthesize`), the data to tune the timeouts from.
+   */
   public async synthesize(
     text: string,
     name: string = this.voiceName(),
@@ -481,21 +494,34 @@ export class VoiceService {
   ): Promise<Buffer> {
     const modelName = VOICE_MODELS[model]?.model;
     const { ttsLanguage, englishName } = this.i18n.profile;
-    if (modelName) {
-      await this.checkSpeechBudget();
-      return this.tts.synthesize({
-        text,
-        prompt: ttsStylePrompt(englishName),
-        languageCode: ttsLanguage,
-        voiceName: name,
-        modelName,
-      });
-    }
-    return this.tts.synthesize({
-      text,
-      languageCode: ttsLanguage,
-      voiceName: `${ttsLanguage}${TTS_VOICE_INFIX}${name}`,
+    if (modelName) await this.checkSpeechBudget();
+    const started = Date.now();
+    const audio = await this.tts.synthesize(
+      modelName
+        ? {
+            text,
+            prompt: ttsStylePrompt(englishName),
+            languageCode: ttsLanguage,
+            voiceName: name,
+            modelName,
+            // Room left for the Chirp fallback before the lane's deadline
+            ...(this.speechDeadline === null
+              ? {}
+              : { maxTimeoutMs: this.speechDeadline - started - GOOGLE.TIMEOUT_MS }),
+          }
+        : {
+            text,
+            languageCode: ttsLanguage,
+            voiceName: `${ttsLanguage}${TTS_VOICE_INFIX}${name}`,
+          }
+    );
+    this.logger.info('voice-synthesize', {
+      timing: 'voice-synthesize',
+      model,
+      chars: text.length,
+      ms: Date.now() - started,
     });
+    return audio;
   }
 
   /** Text to speak when Claude gave no <voice> block: the answer without links, code and markup, cut short. */

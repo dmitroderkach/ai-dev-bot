@@ -16,9 +16,10 @@ type Attempt =
 
 /**
  * fetch with the retry rules of every external call (plan: "Error policy"): a per-attempt timeout, retries with
- * exponential backoff on network errors, timeouts, 5xx and 429 (honouring Retry-After or Telegram's
- * `parameters.retry_after`), no retry of other 4xx. After the last attempt it throws a typed error (HttpError,
- * TimeoutError, NetworkError); it never returns a failure silently. Clients wrap it (one per service).
+ * exponential backoff on network errors, timeouts (unless `retryOnTimeout: false`), 5xx and 429 (honouring
+ * Retry-After or Telegram's `parameters.retry_after`), no retry of other 4xx. After the last attempt it throws a typed
+ * error (HttpError, TimeoutError, NetworkError); it never returns a failure silently. Clients wrap it (one per
+ * service).
  */
 @injectable()
 export class HttpClient {
@@ -40,6 +41,7 @@ export class HttpClient {
       if (outcome.kind === 'response') return outcome.response;
       last = outcome.error;
       if (outcome.kind === 'fail' || attempt === attempts) break;
+      if (request.retryOnTimeout === false && outcome.error instanceof TimeoutError) break;
       const waitMs = outcome.waitMs ?? this.backoff(attempt);
       if (waitMs > HTTP.RETRY_AFTER_MAX_MS) break;
       this.logger.warn('retrying', {

@@ -39,6 +39,8 @@ export interface TtsRequest {
   voiceName: string;
   modelName?: string;
   prompt?: string;
+  /** Gemini-TTS: the longest timeout the lane allows (its voice deadline); never below GOOGLE.TIMEOUT_MS. */
+  maxTimeoutMs?: number;
 }
 
 /** A message pulled from a Pub/Sub subscription. */
