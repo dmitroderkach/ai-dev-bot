@@ -928,14 +928,16 @@ resource "aws_lambda_function" "dev_ops" {
       CANDIDATES_REPO     = aws_ecr_repository.image_candidates.name
       # The project's own ⚠️ paths of a merge request, next to the template's defaults (dev_ops.py)
       MERGE_SENSITIVE_PATHS = join(",", var.merge_sensitive_paths)
+      # The menu of a telegram request: from the template at the pinned version when the project is on it
+      TEMPLATE_REPOSITORY  = var.template_repository
+      TEMPLATE_SOURCE_FILE = var.template_source_file
       # false: a project without CI may go on without check runs (variables.tf)
       CI_CHECKS_REQUIRED = var.ci_checks_required ? "true" : "false"
       # The owner's chat language: state/settings.json of this bucket (the only object read there)
       STATE_BUCKET = aws_s3_bucket.dev_worker_state.bucket
-      # The template update request (template_merge): the template and the files whose pins its PR moves; empty
-      # without template updates
-      TEMPLATE_REPOSITORY   = local.template_apply_enabled ? var.template_repository : ""
-      TEMPLATE_UPDATE_FILES = join(",", local.template_update_files)
+      # The template update request (template_merge): the files whose pins its PR moves; empty without template
+      # updates (template_merge refuses then)
+      TEMPLATE_UPDATE_FILES = local.template_apply_enabled ? join(",", local.template_update_files) : ""
     }
   }
 }

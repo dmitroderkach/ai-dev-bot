@@ -64,6 +64,10 @@ IMAGE_BUILD_PROJECT = os.environ["IMAGE_BUILD_PROJECT"]
 OPS_BUCKET = os.environ["OPS_BUCKET"]
 ONCALL_SECRET_ARN = os.environ["ONCALL_SECRET_ARN"]
 GITHUB_REPO = os.environ["GITHUB_REPO"]
+# A project on the template (module inputs template_repository, template_source_file): telegram-setup builds the menu
+# from the template at the version the project pins
+TEMPLATE_REPOSITORY = os.environ.get("TEMPLATE_REPOSITORY", "")
+TEMPLATE_SOURCE_FILE = os.environ.get("TEMPLATE_SOURCE_FILE", "terraform/main.tf")
 CANDIDATES_REPO_URL = os.environ["CANDIDATES_REPO_URL"]
 CANDIDATES_REPO = os.environ.get("CANDIDATES_REPO", "")
 # The worker's state bucket: only its settings file is read here (the chat language); empty: English
@@ -131,11 +135,11 @@ def github_token():
     return _token["value"]
 
 
-def github_api(path):
+def github_api(path, anonymous=False):
     """GitHub REST API (`path` from the root, e.g. /repos/<owner>/<name>/…) with the read-only token (anonymous
-    without it), JSON. An HTTP error raises urllib's HTTPError (its status in `code`)."""
+    without it, or when asked), JSON. An HTTP error raises urllib's HTTPError (its status in `code`)."""
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "ai-dev-bot-dev-ops"}
-    token = github_token()
+    token = None if anonymous else github_token()
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(f"https://api.github.com{path}", headers=headers)
@@ -143,9 +147,20 @@ def github_api(path):
         return json.loads(response.read())
 
 
-def github(path):
-    """GitHub REST API of the repository (`path` below /repos/<owner>/<name>), JSON."""
-    return github_api(f"/repos/{GITHUB_REPO}{path}")
+def github(path, repo=None):
+    """GitHub REST API of the repository (or of `repo`; `path` below /repos/<owner>/<name>), JSON."""
+    return github_api(f"/repos/{repo or GITHUB_REPO}{path}")
+
+
+def template_get(path):
+    """A read of the public template (TEMPLATE_REPOSITORY): with the read-only token, anonymous if GitHub refuses it
+    (a token scoped to the project repository)."""
+    try:
+        return github(path, TEMPLATE_REPOSITORY)
+    except urllib.error.HTTPError as error:
+        if error.code not in (401, 403):
+            raise
+    return github_api(f"/repos/{TEMPLATE_REPOSITORY}{path}", anonymous=True)
 
 
 def raw_file(sha, path):
@@ -306,9 +321,8 @@ def merge(event):
     return {"request_id": request_id, "pr": number, "sha": sha, "checks": checks, "sensitive": len(sensitive)}
 
 
-# Template updates (docs/TEMPLATE_UPDATES.md): the template (owner/name) and the files whose pins the update PR moves;
+# Template updates (docs/TEMPLATE_UPDATES.md): the files whose pins the update PR moves (TEMPLATE_REPOSITORY above);
 # empty: no template updates in this project
-TEMPLATE_REPOSITORY = os.environ.get("TEMPLATE_REPOSITORY", "")
 TEMPLATE_UPDATE_FILES = [name.strip() for name in os.environ.get("TEMPLATE_UPDATE_FILES", "").split(",") if name.strip()]
 
 
@@ -507,15 +521,47 @@ def ask_owner(kind, sha, text, button, extra):
     return request_id
 
 
-# The bot's command menu in the repository (read at the main commit for the telegram request)
+# The bot's command menu (read at the main commit for the telegram request; a project on the template: in the template
+# at the version it pins, where telegram-setup builds from)
 MENU_FILE = "scripts/dev-worker/src/constants/botCommands.ts"
 
 
+def template_pin(sha):
+    """The template version the project's module source pins in TEMPLATE_SOURCE_FILE at `sha` (vX.Y.Z or
+    vX.Y.Z-rc.N), the pattern of the gate's template checkout (dev_worker_ops.tf, template_checkout); None without one."""
+    source = raw_file(sha, TEMPLATE_SOURCE_FILE)
+    pin = re.search(
+        rf"github\.com/{re.escape(TEMPLATE_REPOSITORY)}\.git//modules/stack\?ref=(v\d+\.\d+\.\d+(?:-rc\.\d+)?)", source
+    )
+    return pin.group(1) if pin else None
+
+
+def menu_source(sha):
+    """botCommands.ts as telegram-setup would build it from main@sha: the project's own, or with TEMPLATE_REPOSITORY
+    the template's at the pinned tag, only when the template's main contains that tag (the build checks the same and
+    refuses otherwise); None when there is nothing to show."""
+    if not TEMPLATE_REPOSITORY:
+        return raw_file(sha, MENU_FILE)
+    tag = template_pin(sha)
+    if not tag:
+        return None
+    compare = template_get(f"/compare/{urllib.parse.quote(tag)}...main")
+    if compare.get("status") not in ("ahead", "identical"):
+        return None
+    content = template_get(f"/contents/{MENU_FILE}?ref={urllib.parse.quote(f'refs/tags/{tag}')}")
+    return base64.b64decode(content["content"]).decode()
+
+
 def menu_commands(sha):
-    """The command menu the setup-telegram CLI sets at that commit (scripts/dev-worker/src/constants/botCommands.ts):
-    ["/up — …", …]; an entry may span lines and end with a trailing comma (prettier)."""
-    source = raw_file(sha, MENU_FILE)
-    found = re.findall(r"\{\s*command:\s*'([^']+)',\s*description:\s*'([^']*)',?\s*\}", source)
+    """The command menu the setup-telegram CLI sets from main@sha (scripts/dev-worker/src/constants/botCommands.ts):
+    ["/up — …", …]; an entry may span lines and end with a trailing comma (prettier). Best effort: [] when it cannot be
+    read (the request says so and goes out anyway)."""
+    try:
+        source = menu_source(sha)
+    except (urllib.error.URLError, KeyError, ValueError) as error:
+        print(f"menu of main@{sha[:7]} unreadable: {error!r}")
+        return []
+    found = re.findall(r"\{\s*command:\s*'([^']+)',\s*description:\s*'([^']*)',?\s*\}", source or "")
     return [f"/{name} — {description}" for name, description in found]
 
 

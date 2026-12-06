@@ -55,9 +55,15 @@ class FakeGitHub:
         self.trees = {}
         # Open pull requests by number (merge)
         self.prs = {}
+        # A project on the template: its terraform/main.tf, and the template's answers by path
+        self.main_tf = None
+        self.template = {}
+        self.template_paths = []
         self.paths = []
 
-    def __call__(self, path):
+    def __call__(self, path, repo=None):
+        if repo:
+            return self.other_repo(repo, path)
         self.paths.append(path)
         if path.startswith("/commits/") and "/check-runs" in path:
             return {"check_runs": self.checks.get(path.split("/")[2], [])}
@@ -83,9 +89,19 @@ class FakeGitHub:
             return {"content": base64.b64encode(b"{ command: 'up', description: 'Start the worker' },").decode()}
         if path.startswith("/contents/CHANGELOG.md"):
             return {"content": base64.b64encode(b"## [1.2.3] - 2026-12-06\n\n- X\n").decode()}
+        if path.startswith("/contents/terraform/main.tf"):
+            if self.main_tf is None:
+                raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b""))
+            return {"content": base64.b64encode(self.main_tf.encode()).decode()}
         if path.startswith("/git/ref/tags/"):
             raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b""))
         raise AssertionError(f"unexpected GitHub call {path}")
+
+    def other_repo(self, repo, path):
+        self.template_paths.append((repo, path))
+        if path not in self.template:
+            raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b""))
+        return self.template[path]
 
 
 class Case(unittest.TestCase):
@@ -375,6 +391,59 @@ class MainRequests(Case):
         self.call(**self.REQUESTS["publish"])
         self.assertIn(f"/commits/{MAIN}/check-runs?per_page=100", self.github.paths)
         self.assertIn(f"/actions/runs?head_sha={MAIN}&per_page=100", self.github.paths)
+
+
+TEMPLATE = "example-owner/ai-dev-bot"
+PINNED_MAIN_TF = (
+    'module "stack" {\n  source = "git::https://github.com/example-owner/ai-dev-bot.git//modules/stack?ref=v1.3.0-rc.2"\n}\n'
+)
+TEMPLATE_MENU = "{ command: 'up', description: 'Start the worker' },\n{ command: 'language', description: 'Chat language' },"
+
+
+class TelegramMenu(Case):
+    """The telegram request lists the menu telegram-setup would set: the project's own botCommands.ts, or for a project
+    on the template the template's at the version it pins (on the template's main). Unreadable: the request still goes
+    out and says so."""
+
+    def on_the_template(self):
+        self.ops.TEMPLATE_REPOSITORY = TEMPLATE
+        self.github.main_tf = PINNED_MAIN_TF
+        self.github.template = {
+            "/compare/v1.3.0-rc.2...main": {"status": "ahead"},
+            "/contents/scripts/dev-worker/src/constants/botCommands.ts?ref=refs/tags/v1.3.0-rc.2": {
+                "content": base64.b64encode(TEMPLATE_MENU.encode()).decode()
+            },
+        }
+
+    def test_a_project_on_the_template_shows_the_templates_menu_at_its_pin(self):
+        self.on_the_template()
+        result = self.call(action="telegram")
+        self.assertEqual(result["commands"], 2)
+        text = self.ops.ask_owner.call_args.args[2]
+        self.assertIn("/up — Start the worker\n/language — Chat language", text)
+        self.assertFalse([p for p in self.github.paths if "botCommands.ts" in p])
+        self.assertIn((TEMPLATE, "/compare/v1.3.0-rc.2...main"), self.github.template_paths)
+
+    def test_a_pin_off_the_templates_main_shows_no_menu(self):
+        self.on_the_template()
+        self.github.template["/compare/v1.3.0-rc.2...main"] = {"status": "diverged"}
+        result = self.call(action="telegram")
+        self.assertEqual(result["commands"], 0)
+        self.assertIn("(could not read the menu from botCommands.ts)", self.ops.ask_owner.call_args.args[2])
+
+    def test_an_unreadable_menu_does_not_stop_the_request(self):
+        # A project without its own botCommands.ts and no template set: GitHub answers 404
+        self.github.main_tf = None
+        with mock.patch.object(self.ops, "raw_file", side_effect=urllib.error.HTTPError("x", 404, "Not Found", {}, None)):
+            with mock.patch("builtins.print"):
+                result = self.call(action="telegram")
+        self.assertEqual((result["request_id"], result["commands"]), ("request-id", 0))
+        self.assertIn("(could not read the menu from botCommands.ts)", self.ops.ask_owner.call_args.args[2])
+
+    def test_a_template_project_without_a_pin_shows_no_menu(self):
+        self.on_the_template()
+        self.github.main_tf = 'module "stack" {\n  source = "../modules/stack"\n}\n'
+        self.assertEqual(self.call(action="telegram")["commands"], 0)
 
 
 class CandidateBuildRecord(Case):
