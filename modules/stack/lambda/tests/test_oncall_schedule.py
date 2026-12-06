@@ -1251,7 +1251,7 @@ class StatusVersions(FlowCase):
         record = {"worker": {"state": "stopped"}, "shared": {"timeZone": "Europe/Warsaw", "platform": platform}}
         self.s3.put_object(Bucket="state-bucket", Key="state/status.json", Body=json.dumps(record).encode())
 
-    def test_a_status_with_an_older_platform_is_redrawn_once(self):
+    def test_a_status_with_an_older_platform_is_redrawn_until_it_shows_the_version(self):
         self.put_status("v1.1.0")
         self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
         self.lambdas.invoke.assert_called_once_with(
@@ -1259,9 +1259,19 @@ class StatusVersions(FlowCase):
             InvocationType="Event",
             Payload=json.dumps({"action": "refresh_status"}).encode(),
         )
-        # The next runs of this container do not ask again, even before the fast lane wrote the record
+        # The next minute: not again yet
+        self.now += 60
         self.assertIsNone(self.mod.refresh_status_versions())
         self.lambdas.invoke.assert_called_once()
+        # The fast lane was still on its older image and did not write the version (youtube-pip, rc.11): asked again
+        self.now += self.mod.STATUS_REFRESH_EVERY_SECONDS
+        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
+        self.assertEqual(self.lambdas.invoke.call_count, 2)
+        # Shown at last: never again
+        self.put_status("v1.2.0")
+        self.now += self.mod.STATUS_REFRESH_EVERY_SECONDS
+        self.assertIsNone(self.mod.refresh_status_versions())
+        self.assertEqual(self.lambdas.invoke.call_count, 2)
 
     def test_a_status_showing_the_applied_version_is_left_alone(self):
         self.put_status("v1.2.0")

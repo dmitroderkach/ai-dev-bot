@@ -946,35 +946,42 @@ class UpdateFlow:
 # The pinned status's record in the worker's state bucket: `shared.platform` is the platform version the fast lane last
 # wrote (its PLATFORM_VERSION, set by the same apply as this Lambda's MODULE_VERSION)
 STATUS_KEY = "state/status.json"
-# Applied versions this container has dealt with (asked the fast lane to show, or found shown): the environment, and so
-# MODULE_VERSION, is fixed for a container's life (an apply that changes it starts new containers)
-_status_versions_done = set()
+# When this container last asked the fast lane to show an applied version. It asks again, at most this often, until the
+# record shows it: right after an apply the fast lane may still run its older image (template-apply publishes the new
+# one minutes later, a manual publish later still), and an older fast lane redraws without writing the platform version
+# (youtube-pip, rc.11: asked once, too early, never again)
+_status_versions_asked = {}
+STATUS_REFRESH_EVERY_SECONDS = 300
 
 
 def refresh_status_versions():
     """After an apply (template-apply's or the owner's local one) nothing else runs the fast lane, so the pinned status
-    would show the new platform version only with the next message: when MODULE_VERSION differs from the version the
+    would show the new platform version only with the next message: while MODULE_VERSION differs from the version the
     status record shows, the fast lane is asked to redraw the status (its refresh_status invocation, asynchronous: it
-    writes its versions to the record and redraws the whole message), at most once per version per container. Runs
-    with every scheduled invocation (every minute where template updates are on). Best effort: a failure is logged.
-    Returns the version asked for, or None."""
+    writes its versions to the record and redraws the whole message), at most every STATUS_REFRESH_EVERY_SECONDS, until
+    the record shows it (a fast lane still on its older image redraws without writing it). Runs with every scheduled
+    invocation (every minute where template updates are on). Best effort: a failure is logged. Returns the version
+    asked for, or None."""
     applied = os.environ.get("MODULE_VERSION", "").strip()
     function = os.environ.get("FAST_LANE_FUNCTION", "").strip()
-    if not applied or not function or applied in _status_versions_done:
+    if not applied or not function:
+        return None
+    if time.time() - _status_versions_asked.get(applied, 0) < STATUS_REFRESH_EVERY_SECONDS:
         return None
     try:
         record = _state_store().get(STATUS_KEY)
         shared = record.get("shared") if isinstance(record, dict) else None
         shown = shared.get("platform") if isinstance(shared, dict) else None
-        if shown != applied:
-            _lambda_client.invoke(
-                FunctionName=function,
-                InvocationType="Event",
-                Payload=json.dumps({"action": "refresh_status"}).encode(),
-            )
-            print(f"pinned status: platform {shown or 'unknown'} -> {applied}, the fast lane redraws it")
-        _status_versions_done.add(applied)
-        return applied if shown != applied else None
+        if shown == applied:
+            return None
+        _lambda_client.invoke(
+            FunctionName=function,
+            InvocationType="Event",
+            Payload=json.dumps({"action": "refresh_status"}).encode(),
+        )
+        _status_versions_asked[applied] = time.time()
+        print(f"pinned status: platform {shown or 'unknown'} -> {applied}, the fast lane redraws it")
+        return applied
     except Exception as error:
         print(f"pinned status refresh: {error!r}")
         return None
