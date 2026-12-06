@@ -267,6 +267,14 @@ locals {
         Condition = { ArnLikeIfExists = { "lambda:FunctionArn" = "arn:aws:lambda:*:*:function:${local.project_glob}" } }
       },
       {
+        # An event source mapping's ARN has no project name (event-source-mapping:<uuid>): terraform reads its tags on
+        # every refresh (lambda:ListTags; youtube-pip's template-apply plan was refused, 2026-12-06)
+        Effect    = "Allow"
+        Action    = "lambda:*Tag*"
+        Resource  = "arn:aws:lambda:*:*:event-source-mapping:*"
+        Condition = { ArnLikeIfExists = { "lambda:FunctionArn" = "arn:aws:lambda:*:*:function:${local.project_glob}" } }
+      },
+      {
         Effect    = "Allow"
         Action    = "ec2:*"
         Resource  = "*"

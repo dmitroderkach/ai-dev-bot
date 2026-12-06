@@ -263,7 +263,11 @@ run "boundaries_reach" {
           )
           : alltrue([
             for resource in flatten([statement.Resource]) :
-            can(regex("[:/]example-project-\\*$", resource)) || contains([
+            can(regex("[:/]example-project-\\*$", resource))
+            # Event source mappings (their ARNs carry no name): only their tags, of the project's functions
+            || (resource == "arn:aws:lambda:*:*:event-source-mapping:*" && flatten([statement.Action]) == ["lambda:*Tag*"]
+            && jsonencode(try(statement.Condition, null)) == jsonencode({ ArnLikeIfExists = { "lambda:FunctionArn" = "arn:aws:lambda:*:*:function:example-project-*" } }))
+            || contains([
               data.aws_secretsmanager_secret.oncall.arn, data.aws_secretsmanager_secret.dev_worker.arn,
               data.aws_secretsmanager_secret.gate_github_app.arn, data.aws_secretsmanager_secret.project_budget_alert_email.arn,
               data.aws_secretsmanager_secret.github_app_private_key.arn, var.runner_ecr_repository_arn,
@@ -273,6 +277,18 @@ run "boundaries_reach" {
       )
     ])
     error_message = "An Allow of gate-boundary reaches outside the project's resources"
+  }
+
+  # terraform reads an event source mapping's tags on every refresh (lambda:ListTags on event-source-mapping:<uuid>, no
+  # project name in it): youtube-pip's template-apply plan was refused without it (2026-12-06)
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+      statement.Effect == "Allow"
+      && anytrue([for pattern in flatten([statement.Action]) : can(regex("^${replace(pattern, "*", ".*")}$", "lambda:ListTags"))])
+      && anytrue([for pattern in flatten([statement.Resource]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", "arn:aws:lambda:eu-central-1:123456789012:event-source-mapping:0b4f7c1e-1111-2222-3333-444455556666"))])
+    ])
+    error_message = "gate-boundary does not let terraform read an event source mapping's tags"
   }
 
   # The resources named by inputs get only what the gate does with them: reads of the secrets, the worker's secret
