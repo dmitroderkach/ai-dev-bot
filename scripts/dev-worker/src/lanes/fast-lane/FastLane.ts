@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { Translator } from '../../i18n/Translator';
 import { join } from 'node:path';
+import { chatLanguageNote } from '../../constants/i18n';
 import { inject, injectable } from '../../di/decorators';
 import { QueueClient } from '../../clients/QueueClient';
 import { StateStore } from '../../clients/StateStore';
@@ -383,6 +384,9 @@ export class FastLane {
       kind: spoken ? 'voice' : 'text',
       lane: 'fast-lane',
     });
+    // The chat language on every message (not in the chat log): the model follows /language, not the language the owner
+    // writes in or earlier turns of a resumed session used (seen on the candidate, 2026-12-06)
+    prompt = `${prompt}\n\n${chatLanguageNote(this.i18n.current)}`;
     if (note) prompt = `${note}\n\n${prompt}`;
     const state = this.state;
     if (state.voiceTrigger !== 'voice') state.voiceTrigger = spoken ? 'voice' : 'text';

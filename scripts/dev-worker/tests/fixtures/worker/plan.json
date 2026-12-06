@@ -76,7 +76,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "сплануй зміну"
+      "text": "сплануй зміну\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-permission",

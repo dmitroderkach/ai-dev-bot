@@ -123,6 +123,7 @@ FAST_LANE_COMMANDS = {
     "/background",
     "/context",
     "/compact",
+    "/language",
 }
 # A settings change for a running worker (hand_over "control"; scripts/dev-worker/src/utils/Settings.ts validControl,
 # which the worker applies after its own check): these keys only, short string values; effort may be null (the default);

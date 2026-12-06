@@ -49,3 +49,13 @@ export function languageChangedNote(language: Language): string {
   const name = LANGUAGE_PROFILES[language].englishName;
   return `[The owner switched the chat language to ${name}: from now on your chat answers (and <voice> blocks) are in ${name}.]`;
 }
+
+/**
+ * Note for Claude on every owner message (both lanes): the chat language, so an answer follows /language and not the
+ * language the owner writes in or the one earlier turns of a resumed session used (the owner saw the fast lane keep
+ * answering in Ukrainian with the chat language English, 2026-12-06).
+ */
+export function chatLanguageNote(language: Language): string {
+  const name = LANGUAGE_PROFILES[language].englishName;
+  return `[Chat language: ${name}. Answer in ${name}, whatever language this message or earlier turns are in.]`;
+}

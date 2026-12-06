@@ -90,15 +90,15 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "запусти агента"
+      "text": "запусти агента\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-prompt",
-      "text": "продовж агента"
+      "text": "продовж агента\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-prompt",
-      "text": "ще раз"
+      "text": "ще раз\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-control",

@@ -50,7 +50,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "привіт"
+      "text": "привіт\n\n[Chat language: Ukrainian. Answer in Ukrainian, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-control",

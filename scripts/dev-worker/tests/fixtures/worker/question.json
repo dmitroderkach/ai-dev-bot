@@ -70,7 +70,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "вибери базу"
+      "text": "вибери базу\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-permission",

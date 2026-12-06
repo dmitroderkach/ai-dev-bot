@@ -65,7 +65,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "Як справи з релізом?\n\n[Voice reply: end your answer with <voice>…</voice>, a short spoken summary in the chat language (English) for the owner to hear (1–4 natural sentences, 20–<dur>, no links, code, paths, ids or lists; short, simply built sentences, numbers and abbreviations written out as English words, so speech synthesis reads them naturally). The worker removes it from the text and sends it as a voice message.]"
+      "text": "Як справи з релізом?\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]\n\n[Voice reply: end your answer with <voice>…</voice>, a short spoken summary in the chat language (English) for the owner to hear (1–4 natural sentences, 20–<dur>, no links, code, paths, ids or lists; short, simply built sentences, numbers and abbreviations written out as English words, so speech synthesis reads them naturally). The worker removes it from the text and sends it as a voice message.]"
     },
     {
       "kind": "claude-control",

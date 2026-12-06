@@ -62,7 +62,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nвиправ цей тест\n\n[The owner attached an image: <root>/fast-lane-home/inbox/<epoch>-<epoch>. Open it with the view_attachment tool.]"
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nвиправ цей тест\n\n[The owner attached an image: <root>/fast-lane-home/inbox/<epoch>-<epoch>. Open it with the view_attachment tool.]\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-mcp",

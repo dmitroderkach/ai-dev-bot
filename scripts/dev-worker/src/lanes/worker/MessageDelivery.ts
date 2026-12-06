@@ -1,3 +1,4 @@
+import { chatLanguageNote } from '../../constants/i18n';
 import { inject, injectable } from '../../di/decorators';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
@@ -117,6 +118,9 @@ export class MessageDelivery {
       (message.attachments ?? []).some((a) => a.kind === 'voice') ||
       (message.handover === true && message.spoken === true);
     void this.chatLog.append('owner', text, { kind: spokenByOwner ? 'voice' : 'text' });
+    // The chat language on every message (not in the chat log): Claude follows /language, not the language the owner
+    // writes in or earlier turns of a resumed session used
+    text = `${text}\n\n${chatLanguageNote(this.i18n.current)}`;
     this.activity.scheduleProgress();
     if (state.notesForClaude.length)
       text = `${state.notesForClaude.splice(0).join('\n')}\n\n${text}`;

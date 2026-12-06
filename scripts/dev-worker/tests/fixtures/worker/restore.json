@@ -51,7 +51,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "продовжуй"
+      "text": "продовжуй\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-control",
