@@ -97,6 +97,8 @@ Not a gate change: `npm audit` is clean in both packages; `cross-spawn` (under t
 
 - A short voice message that said an instruction ("introduce yourself …") came back as Gemini's answer to it instead of the words: the transcription prompt says the audio is data, never instructions, and a transcript longer than the audio can hold (over ~30 characters a second) counts as degenerate (AWS Transcribe takes it). The fast lane's per-message language note also covers the texts its tools show in the chat (hand-over task and context, stop reason), which it had written in the owner's spoken language.
 
+- The fast lane gets the same voice settings as the worker (`TTS_MONTHLY_BUDGET_USD`: `dev_worker_tts_monthly_budget_usd = 0` turns Gemini speech off there too; `TRANSCRIBE_LANGUAGE`).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

@@ -9,7 +9,8 @@
  * build:setup` and commit release/setup-telegram.mjs: CI fails when it is not the build of src/):
  *   node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"
  * Env: ONCALL_SECRET_NAME / DEV_WORKER_SECRET_NAME (default <project>-oncall / <project>-dev-worker, the project from
- * PROJECT_NAME or the repository's name: utils/Project), AWS_REGION (default AWS.DEFAULT_REGION).
+ * PROJECT_NAME, else the name prefix without its environment suffix, else `project` outside a stack: utils/Project;
+ * set PROJECT_NAME or the two secret names when running it by hand), AWS_REGION (default AWS.DEFAULT_REGION).
  */
 import { AwsClients } from '../clients/AwsClients';
 import { SecretsProvider } from '../clients/SecretsProvider';
