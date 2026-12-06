@@ -37,7 +37,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Internal to the template (owner, 2026-12-06): only the template repository tries new Claude Code versions and
+  # opens the bump PR; a project created from the template gets the new pins with the template update. A copy skips
+  # with a notice, whatever triggers it (its schedule, a dispatch).
+  not-the-template:
+    if: github.repository != 'dmitroderkach/ai-dev-bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Skipped outside the template
+        run: |
+          echo "::notice::Skipped: the Claude Code update runs only in the template repository dmitroderkach/ai-dev-bot (docs/ONCALL.md, \"Claude Code updates\")"
+
   update:
+    if: github.repository == 'dmitroderkach/ai-dev-bot'
     # GitHub-hosted; the stack's ci role (OIDC, main only) reads the Claude token / chat and may get an App token
     runs-on: ubuntu-latest
     # The run waits for the PR's own checks before the merge request (up to 45 min)

@@ -129,6 +129,8 @@ function container(claudeToken: string) {
       FAST_LANE_HOME: SMOKE_HOME,
       IDLE_SECONDS: SMOKE_IDLE_SECONDS,
       QUEUE_URL: 'smoke-queue',
+      // The bucket and the queue are stubs (SmokeAwsClients): any name; the CI job has no stack environment
+      STATE_BUCKET: 'smoke-state-bucket',
     },
     { ...secrets, botToken: 'smoke-bot-token', chatId: '1' } as FastLaneSecrets,
     `${SMOKE_HOME}/inbox`
