@@ -152,6 +152,9 @@ TF_APPLY_PROJECT = os.environ.get("TF_APPLY_PROJECT", "")
 IMAGE_PUBLISH_PROJECT = os.environ.get("IMAGE_PUBLISH_PROJECT", "")
 TELEGRAM_SETUP_PROJECT = os.environ.get("TELEGRAM_SETUP_PROJECT", "")
 GITHUB_GATE_PROJECT = os.environ.get("GITHUB_GATE_PROJECT", "")
+# Template updates (dev_worker_ops.tf, template-apply): started only for a gate record of the kind template_update,
+# which only dev-ops writes (action template_merge); empty: template updates are off
+TEMPLATE_APPLY_PROJECT = os.environ.get("TEMPLATE_APPLY_PROJECT", "")
 # The fast lane (docs/DEV_WORKER.md, "Fast lane"): messages while the working worker is not running go to its queue and
 # wake it; it hands long tasks over with the action hand_over. Empty: everything goes to the worker as before.
 FAST_LANE_FUNCTION = os.environ.get("FAST_LANE_FUNCTION", "")
@@ -1100,6 +1103,17 @@ def start_gated_build(record):
         project, env = GITHUB_GATE_PROJECT, {"ACTION": "merge", "SHA": record["sha"], "PR": str(record["pr"])}
     elif record["kind"] == "release":
         project, env = GITHUB_GATE_PROJECT, {"ACTION": "release", "SHA": record["sha"], "VERSION": record["version"]}
+    elif record["kind"] == "template_update":
+        # The one kind that starts template-apply (it merges and applies the gate: nothing else may start it)
+        if not TEMPLATE_APPLY_PROJECT:
+            raise ValueError("template updates are off (no template-apply project)")
+        project = TEMPLATE_APPLY_PROJECT
+        env = {
+            "PR": str(record["pr"]),
+            "SHA": record["sha"],
+            "VERSION": record["version"],
+            "TAG_SHA": record["tag_sha"],
+        }
     elif record["kind"] == "test":
         # Candidate mode (candidate.tf): image-candidate copies exactly these digests into the protected repository
         project = IMAGE_CANDIDATE_PROJECT
@@ -1170,6 +1184,9 @@ def gate(query, request_id, decision):
     answer(msg("gate.started"))
     if record["kind"] == "test":
         reply(candidate_reply(record))
+        return {"statusCode": 200, "body": "started"}
+    if record["kind"] == "template_update":
+        # template-apply sends the one message of the update (its result): nothing in between
         return {"statusCode": 200, "body": "started"}
     kind = record["kind"] if record["kind"] in ("tf", "image", "telegram", "merge", "release") else "other"
     what = msg(f"gate.what.{kind}", image=record.get("image"), pr=record.get("pr"), version=record.get("version"))

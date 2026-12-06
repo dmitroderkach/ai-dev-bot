@@ -3,18 +3,19 @@
 short-lived App token for the Claude Code update job (action app_token: push a branch and open the PR as the App, so
 the PR's checks run; a PR opened with GITHUB_TOKEN starts no workflows).
 
-Template updates (action template_update, docs/TEMPLATE_UPDATES.md): a stepper that walks a new template release
-through the project, at most one step a run: it opens or updates one PR (branch `template-update`) that moves only the
-template pins, through the GitHub API with the same App (a PR opened by the App starts the project's checks), tells the
-owner's chat, and asks dev-ops for the merge, the plan and the image publish in turn. It never merges, applies or
-publishes: dev-ops sends the same requests the worker can ask for, and the gate acts on the owner's ✅.
+Template updates (action template_update, docs/TEMPLATE_UPDATES.md): a new template release becomes one PR (branch
+`template-update`) that moves only the template pins, opened or updated through the GitHub API with the same App (a PR
+opened by the App starts the project's checks); once its checks are green the scheduler asks dev-ops for the one update
+request (action template_merge), once per head. It never merges, applies or publishes: on the owner's ✅ under that
+request dev-bot starts template-apply, which checks the PR again, merges it, applies and publishes, and sends the one
+result message. The scheduler itself only tells the chat what stops the update (red checks, a moved pre-release tag, a
+request dev-ops refused).
 
 Env: GITHUB_OWNER, GITHUB_REPO, GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY_SECRET_ARN,
 SCHEDULED_WORKFLOW, SCHEDULED_REF, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES (comma-separated),
 TEMPLATE_UPDATE_PRERELEASES ("true": release candidates too); for the template update flow: STATE_BUCKET,
-ONCALL_SECRET_ARN (telegram_bot_token, telegram_chat_id, github_read_token), DEV_OPS_FUNCTION,
-DEV_WORKER_REPO, MODULE_VERSION (the template version this Lambda was applied from; empty when unknown),
-TERRAFORM_DIR and LAYER_SCRIPT (the owner's local apply commands).
+ONCALL_SECRET_ARN (telegram_bot_token, telegram_chat_id, github_read_token), DEV_OPS_FUNCTION, MODULE_VERSION (the
+template version this Lambda was applied from; empty when unknown), CI_CHECKS_REQUIRED.
 
 The flow's chat messages are in the owner's chat language (/language: `shared.language` of state/settings.json in
 STATE_BUCKET; English by default; the phrases in gate_messages.py).
@@ -25,7 +26,6 @@ import datetime
 import hashlib
 import json
 import os
-import re
 import time
 import urllib.error
 import urllib.parse
@@ -35,12 +35,22 @@ import boto3
 import jwt
 
 from gate_common import StateConflict, StateStore, TelegramApi, owner_reason
-from gate_messages import SETTINGS_KEY, local_apply_commands as apply_commands, settings_language, t
+from gate_messages import SETTINGS_KEY, settings_language, t
+from template_pins import (  # noqa: F401 (find_pins, image_files, menu_files: the shared helpers, re-exported)
+    TEMPLATE_UPDATE_BRANCH,
+    compare_files,
+    find_pins,
+    gate_files,
+    image_files,
+    is_prerelease_version,
+    menu_files,
+    rewrite_pins,
+    semver,
+)
 
 _secrets_client = boto3.client("secretsmanager")
 _s3_client = boto3.client("s3")
 _lambda_client = boto3.client("lambda")
-_ecr_client = boto3.client("ecr")
 _secret_cache = {}
 
 
@@ -119,86 +129,10 @@ def _github_dispatch_workflow(workflow, ref, installation_token):
 
 # ---- Template updates ----
 
-TEMPLATE_UPDATE_BRANCH = "template-update"
-# A template version: a release vX.Y.Z or a release candidate vX.Y.Z-rc.N (a pre-release: prerelease.yml of the
-# template)
-_VERSION = r"v\d+\.\d+\.\d+(?:-rc\.\d+)?"
-_SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$")
-# A pin ends where the version does (not inside v1.2.0-beta or v1.2.0.1; a sentence's full stop may follow)
-_PIN_END = r"(?![\w-]|\.\d)"
-# Template paths whose change can touch the gate (the owner applies such a version locally in a project)
-GATE_PATHS = (
-    "modules/stack/dev_worker_ops.tf",
-    "modules/stack/dev_worker.tf",
-    "modules/stack/ci_oidc.tf",
-    "modules/stack/candidate.tf",
-    "modules/stack/gate/",
-    "modules/stack/codebuild/",
-    "modules/stack/lambda/dev_bot.py",
-    "modules/stack/lambda/dev_ops.py",
-    "modules/stack/lambda/gate_common.py",
-    "modules/stack/lambda/gate_messages.py",
-    "modules/stack/alarms.tf",
-    # The schema of dev-bot's Function URL statement (dev_worker.tf, aws_cloudcontrolapi_resource)
-    "modules/stack/schemas/",
-)
-# Template paths that go into the dev worker image (modules/stack/dev-worker/Dockerfile copies them; the build script
-# pushes it): a release that changes one needs `dev-ops publish dev-worker` in the project. Tests and their helpers are
-# not in the image.
-IMAGE_PATHS = (
-    "modules/stack/dev-worker/",
-    "scripts/dev-worker/",
-    "scripts/build-dev-worker-image.sh",
-)
-IMAGE_EXCLUDED_PATHS = (
-    "scripts/dev-worker/tests/",
-    "scripts/dev-worker/src/test-utils/",
-    "scripts/dev-worker/vitest.config.ts",
-)
-IMAGE_EXCLUDED_PARTS = ("/__tests__/",)
-IMAGE_EXCLUDED_SUFFIXES = (".test.ts", ".test.mjs", ".test.js")
-# The compare API lists at most 300 files: a longer list may hide gate or image files
-COMPARE_FILES_MAX = 300
 # A PR body is limited to 65536 characters
 _PR_BODY_LIMIT = 60000
 # At most this many characters of one release's notes in the PR body (the rest: a link to the release)
 RELEASE_NOTES_MAX_CHARS = 3000
-
-
-def semver(tag):
-    """A sortable key of vX.Y.Z or vX.Y.Z-rc.N (every rc of a version before the version itself: rc.1 < rc.2 < final),
-    or None for anything else."""
-    match = _SEMVER.match(str(tag or ""))
-    if not match:
-        return None
-    major, minor, patch, rc = match.groups()
-    return (int(major), int(minor), int(patch)) + ((0, int(rc)) if rc is not None else (1, 0))
-
-
-def is_prerelease_version(tag):
-    return semver(tag) is not None and "-rc." in str(tag)
-
-
-def _pin_patterns(template):
-    repo = re.escape(template)
-    return (
-        # The module source: git::https://github.com/<template>.git//modules/stack?ref=vX.Y.Z
-        re.compile(r"(github\.com/" + repo + r"\.git//[^\"'\s?]*\?ref=)(" + _VERSION + ")" + _PIN_END),
-        # Links to the template's docs at the pinned version: github.com/<template>/tree|blob/vX.Y.Z
-        re.compile(r"(github\.com/" + repo + r"/(?:tree|blob)/)(" + _VERSION + ")" + _PIN_END),
-    )
-
-
-def find_pins(text, template):
-    """Every template version pinned in `text`."""
-    return [match.group(2) for pattern in _pin_patterns(template) for match in pattern.finditer(text)]
-
-
-def rewrite_pins(text, template, version):
-    """`text` with every template pin set to `version`."""
-    for pattern in _pin_patterns(template):
-        text = pattern.sub(lambda match: match.group(1) + version, text)
-    return text
 
 
 def _published_after(releases, current, prereleases=False):
@@ -242,32 +176,6 @@ def releases_between(releases, current, target, prereleases=False, on_main=None)
     return sorted(chosen, key=lambda release: semver(release["tag_name"]))
 
 
-def _file_names(files):
-    return [entry.get("filename", "") if isinstance(entry, dict) else entry for entry in files or []]
-
-
-def _under(name, paths):
-    """`name` is one of `paths` (a trailing / marks a directory)."""
-    return any(name.startswith(path) if path.endswith("/") else name == path for path in paths)
-
-
-def gate_files(files):
-    """The changed template files (compare API entries) that can touch the gate."""
-    return [name for name in _file_names(files) if _under(name, GATE_PATHS)]
-
-
-def image_files(files):
-    """The changed template files (compare API entries) that go into the dev worker image."""
-    return [
-        name
-        for name in _file_names(files)
-        if _under(name, IMAGE_PATHS)
-        and not _under(name, IMAGE_EXCLUDED_PATHS)
-        and not any(part in name for part in IMAGE_EXCLUDED_PARTS)
-        and not name.endswith(IMAGE_EXCLUDED_SUFFIXES)
-    ]
-
-
 def pr_title(template, version):
     return f"Template {template.split('/')[-1]} {version}"
 
@@ -293,25 +201,25 @@ def pr_body(template, current, target, releases, gate, files):
         f"Moves this project to the template release **{target}** of `{template}` (from {current}).",
         "",
         f"This PR changes only the template pins ({pinned}). Opened by the project's scheduler Lambda (template updates, "
-        f"docs/TEMPLATE_UPDATES.md of the template); it goes through this project's normal checks and gate.",
+        f"docs/TEMPLATE_UPDATES.md of the template); it goes through this project's normal checks.",
         "",
     ]
     if gate is None:
         lines += [
-            f"> **Gate change unknown**: the compare of {current}...{target} could not be read or is too long; the "
-            "plan report says whether the owner applies this change locally.",
+            f"> **Gate change unknown**: the compare of {current}...{target} could not be read or is too long.",
             "",
         ]
     elif gate:
         listed = ", ".join(f"`{name}`" for name in gate)
         lines += [
-            f"> **Gate change**: between {current} and {target} the template changed files of the gate ({listed}). "
-            "The owner applies this change locally (no ✅ for gate changes).",
+            f"> **Gate change**: between {current} and {target} the template changed files of the gate ({listed}).",
             "",
         ]
     lines += [
-        "After the merge: the module change needs a plan / apply, and a new worker image from this template version "
-        "when the image files changed (image publish). The scheduler asks for each step in the owner's chat.",
+        "Once the checks are green the owner gets one update request in the chat. On its ✅ the project's template-apply "
+        "build checks this PR again (a pure pin bump to a tag on the template's main, on top of a fully applied main), "
+        "merges it, applies the module (the gate included), publishes the worker image when it changed and sets the "
+        "bot's menu up when it changed; one message reports the result.",
         "",
     ]
     if releases:
@@ -463,16 +371,7 @@ def _template_settings():
 
 def _compare_files(template, old, new, token):
     """The template files changed between two versions, or None when the compare cannot be read or may be cut."""
-    try:
-        compare = _template_get(f"/repos/{template}/compare/{old}...{new}", token)
-    except GitHubError as error:
-        print(f"compare {old}...{new}: {error}")
-        return None
-    files = _file_names((compare or {}).get("files"))
-    if len(files) >= COMPARE_FILES_MAX:
-        print(f"compare {old}...{new}: {len(files)} files, the list may be cut")
-        return None
-    return files
+    return compare_files(lambda path: _template_get(path, token), template, old, new)
 
 
 # Lines already logged by this container: a run every minute repeats the same idle lines
@@ -499,9 +398,9 @@ def template_update():
 def _template_update_step():
     """One step of the template update flow (docs/TEMPLATE_UPDATES.md, "The flow in the chat"). The step is derived
     from GitHub and from the template version this Lambda was applied from: main pins a version above it → merged, not
-    applied yet (plan); main at the version of the recorded update and this Lambda applied from it → the image and the
-    closing message; otherwise the update PR (open / update it, announce it, CI, merge request). The state file only
-    keeps the PR's facts and what was already sent."""
+    applied yet (template-apply reports it: nothing to send); main at the version of the recorded update → done (the
+    record goes); otherwise the update PR (open / update it, CI, the update request). The state file only keeps the PR's
+    facts and what was already sent."""
     template, files = _template_settings()
     project = f"{os.environ['GITHUB_OWNER']}/{os.environ['GITHUB_REPO']}"
     token = _github_installation_token({"contents": "write", "pull_requests": "write"})
@@ -525,12 +424,12 @@ def _template_update_step():
             compared[(old, new)] = _compare_files(template, old, new, token)
         return compared[(old, new)]
 
-    flow = UpdateFlow(project, template, token, compare)
+    flow = UpdateFlow(project, template, token)
     applied = os.environ.get("MODULE_VERSION", "").strip()
     if semver(applied) and semver(current) > semver(applied):
         return flow.merged(current, applied)
     if semver(flow.version()) and semver(current) >= semver(flow.version()):
-        return flow.after_merge(applied)
+        return flow.landed(current)
     sync = _sync_pr(project, template, token, base_branch, contents, current, compare, flow.held_rc())
     return flow.before_merge(sync, current)
 
@@ -685,15 +584,15 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
 
 # ---- Template update flow: the chat, dev-ops, the state file ----
 
-# The flow's record in the worker's state bucket: what was announced and requested (dedup only; the step itself comes
-# from GitHub and MODULE_VERSION). The worker may write it too: at most a superfluous request, never an action.
+# The flow's record in the worker's state bucket: what was requested and said (dedup only; the step itself comes from
+# GitHub and MODULE_VERSION). The worker may write it too: at most a superfluous request, never an action.
 STATE_KEY = "state/template-update.json"
 # A dev-ops request expires after an hour (dev-bot's GATE_TTL_SECONDS); one not acted upon is sent again after this long
 RESEND_SECONDS = 24 * 3600
 # A request or a message is claimed in the record before it goes out (a run that loses the conditional write sends
 # nothing: runs every minute may overlap); a claim whose run died before it finished counts as not sent after this long
 CLAIM_SECONDS = 300
-# Check runs that count as passed: the rule of dev-ops `merge` (dev_ops.py, CHECK_OK), which refuses anything else
+# Check runs that count as passed: the rule of dev-ops (dev_ops.py, CHECK_OK), which refuses anything else
 CHECK_OK = {"success", "neutral", "skipped"}
 # At most this many failed check names in the chat
 CHECK_NAMES_SHOWN = 5
@@ -704,8 +603,8 @@ CI_CHECKS_REQUIRED = os.environ.get("CI_CHECKS_REQUIRED", "true") != "false"
 
 
 def checks_verdict(runs):
-    """("pending" | "failed" | "green", failed names) of a commit's check runs, as dev-ops `merge` judges them: no runs
-    or one still running is pending; failed only once every run completed."""
+    """("pending" | "failed" | "green", failed names) of a commit's check runs, as dev-ops judges them: no runs or one
+    still running is pending; failed only once every run completed."""
     if not runs or any(run.get("status") != "completed" for run in runs):
         return "pending", []
     failed = [run.get("name", "?") for run in runs if run.get("conclusion") not in CHECK_OK]
@@ -750,7 +649,7 @@ def _telegram_api():
 
 
 def _invoke_dev_ops(event):
-    """dev-ops' answer to `event` (its request id / build id, or {"error": …}); raises when the invocation failed."""
+    """dev-ops' answer to `event` (its request id, or {"error": …}); raises when the invocation failed."""
     response = _lambda_client.invoke(FunctionName=os.environ["DEV_OPS_FUNCTION"], Payload=json.dumps(event).encode())
     raw = response["Payload"].read()
     answer = json.loads(raw or b"{}")
@@ -772,108 +671,31 @@ def _check_runs(project, sha, app_token):
         return (_github(path, app_token) or {}).get("check_runs", [])
 
 
-def _latest_image_pushed_at():
-    """When dev-worker:latest was pushed (epoch seconds), or None when there is no such image."""
-    try:
-        details = _ecr_client.describe_images(
-            repositoryName=os.environ["DEV_WORKER_REPO"], imageIds=[{"imageTag": "latest"}]
-        )["imageDetails"]
-    except Exception as error:
-        if "ImageNotFound" not in repr(error):
-            raise
-        return None
-    pushed = details[0].get("imagePushedAt") if details else None
-    if pushed is None:
-        return None
-    return pushed.timestamp() if hasattr(pushed, "timestamp") else float(pushed)
-
-
 class DevOpsRefused(Exception):
     """dev-ops answered {"error": …}: no request was sent."""
-
-
-def local_apply_commands():
-    """The owner's local apply of main (a gate change), from the project repository's root."""
-    terraform_dir = os.environ.get("TERRAFORM_DIR") or "terraform"
-    layer = os.environ.get("LAYER_SCRIPT") or (
-        f"{terraform_dir}/.terraform/modules/stack/modules/stack/lambda/build-layer.sh"
-    )
-    return apply_commands(terraform_dir, layer)
 
 
 def _pr_ref(state):
     return f"PR #{state['pr']}" if state.get("pr") else "PR"
 
 
-def announce_text(template, state):
-    """Step 1: the new release and its PR (once per version)."""
-    gate, image = state.get("gate"), state.get("image")
-    if gate is None:
-        gate_line = msg("update.gate.unknown")
-    elif gate:
-        gate_line = msg("update.gate.yes", count=len(gate))
-    else:
-        gate_line = msg("update.gate.no")
-    if image is None:
-        image_line = msg("update.image.unknown")
-    elif image:
-        image_line = msg("update.image.yes")
-    else:
-        image_line = msg("update.image.no")
-    return msg(
-        "update.announce",
-        template=template.split("/")[-1],
-        version=state["version"],
-        current=state.get("from", "?"),
-        pr=_pr_ref(state),
-        url=state.get("pr_url", ""),
-        gate=gate_line,
-        image=image_line,
-    )
-
-
 def red_text(state, sha, failed):
-    """Step 2, red checks (once per head commit)."""
+    """Red checks of the update PR's head (once per head commit): no update request for it."""
     names = ", ".join(failed[:CHECK_NAMES_SHOWN]) + (" …" if len(failed) > CHECK_NAMES_SHOWN else "")
     return msg(
         "update.red", version=state["version"], pr=_pr_ref(state), sha=sha[:7], names=names, url=state.get("pr_url", "")
     )
 
 
-def merged_text(state, apply_seen=True):
-    """Step 3: merged, the plan requested; a gate change spells out the owner's local apply."""
-    gate, image = state.get("gate"), state.get("image")
-    lines = [msg("update.merged", version=state["version"], pr=_pr_ref(state))]
-    if gate:
-        lines += [msg("update.merged.gate"), local_apply_commands()]
-    elif gate is None:
-        lines += [msg("update.merged.gate_unknown"), local_apply_commands()]
-    else:
-        lines.append(msg("update.merged.no_gate"))
-    if not apply_seen:
-        lines.append(msg("update.merged.untracked_publish" if image or image is None else "update.merged.untracked"))
-    elif image or image is None:
-        lines.append(msg("update.merged.image"))
-    else:
-        lines.append(msg("update.merged.no_image"))
-    return "\n".join(lines)
-
-
-def done_text(state, published):
-    """Step 5: the closing message."""
-    return msg("update.done.published" if published else "update.done", version=state["version"], pr=_pr_ref(state))
-
-
-def rc_stopped_text(version, problem, recorded, sha, merged):
-    """A pre-release whose tag moved or left the template's main: the flow stops (once per version, problem and
-    commit)."""
+def rc_stopped_text(version, problem, recorded, sha):
+    """A pre-release whose tag moved or left the template's main: the flow stops before the update request (once per
+    version, problem and commit)."""
     if problem == "moved":
         what = msg("update.rc.moved", version=version, recorded=(recorded or "?")[:7], sha=(sha or "?")[:7])
     else:
         what = msg("update.rc.off_main", version=version, sha=(sha or "?")[:7])
     restore = msg("update.rc.restore", recorded=recorded[:7]) if recorded else ""
-    todo = msg("update.rc.merged" if merged else "update.rc.open", restore=restore)
-    return msg("update.rc.stopped", version=version, what=what, todo=todo)
+    return msg("update.rc.stopped", version=version, what=what, todo=msg("update.rc.open", restore=restore))
 
 
 def failed_text(state, label, error):
@@ -882,13 +704,12 @@ def failed_text(state, label, error):
 
 
 class UpdateFlow:
-    """The template update's steps with their dedup: the state file, the owner's chat and dev-ops requests."""
+    """The template update's steps with their dedup: the state file, the owner's chat and the dev-ops request."""
 
-    def __init__(self, project, template, token, compare):
+    def __init__(self, project, template, token):
         self.project = project
         self.template = template
         self.token = token
-        self.compare = compare
         self.now = int(time.time())
         self.store = _state_store()
         stored = self.store.read(STATE_KEY)
@@ -920,11 +741,9 @@ class UpdateFlow:
         print(f"template update state cleared: {why}")
         self.state, self.etag = None, None
 
-    def _start(self, version, old, pr=None, url=None, tag_sha=None):
-        """A new record for the update to `version`: the PR's facts, what changed between the versions and, for a
-        pre-release, its tag's commit (kept from the previous record of the same version, so a new PR cannot
-        re-record a moved tag)."""
-        files = self.compare(old, version)
+    def _start(self, version, old, pr, url, tag_sha=None):
+        """A new record for the update to `version`: the PR's facts and, for a pre-release, its tag's commit (kept from
+        the previous record of the same version, so a new PR cannot re-record a moved tag)."""
         if self.state and self.state.get("version") == version and self.state.get("tag_sha"):
             tag_sha = self.state["tag_sha"]
         self.state = {
@@ -933,20 +752,17 @@ class UpdateFlow:
             "pr": pr,
             "pr_url": url,
             "tag_sha": tag_sha,
-            "gate": None if files is None else gate_files(files),
-            "image": None if files is None else image_files(files),
             "created_at": self.now,
             "requests": {},
             "notices": {},
         }
         self._save()
 
-    def _rc_guard(self, version, verdict=None, merged=True):
+    def _rc_guard(self, version, verdict=None):
         """None when `version` may advance: a final release (its tag is protected by the template's rulesets), or a
         pre-release whose tag still resolves to the recorded commit and that commit is on the template's main (a
-        record without the commit, written before this check or rebuilt from GitHub, records it now). Otherwise the
-        step that stopped it: "rc-stopped" (told once) or "rc-unverified" (GitHub could not tell; the next run checks
-        again)."""
+        record without the commit records it now). Otherwise the step that stopped it: "rc-stopped" (told once) or
+        "rc-unverified" (GitHub could not tell; the next run checks again)."""
         if not is_prerelease_version(version):
             return None
         verdict = verdict or _rc_verdict(self.template, version, self.token)
@@ -957,17 +773,15 @@ class UpdateFlow:
                 self.state["tag_sha"] = verdict[1]
                 self._save()
             return None
-        return self._rc_stopped(version, problem, verdict[1], merged)
+        return self._rc_stopped(version, problem, verdict[1])
 
-    def _rc_stopped(self, version, problem, sha, merged):
+    def _rc_stopped(self, version, problem, sha):
         if problem == "unreadable":
             print(f"pre-release {version}: its tag could not be checked; nothing sent, the next run checks again")
             return "rc-unverified"
         recorded = self.state.get("tag_sha")
         print(f"pre-release {version}: {problem} (recorded {recorded}, now {sha}); the update is stopped")
-        self._say_once(
-            "rc-stopped", f"{version}:{problem}:{sha}", rc_stopped_text(version, problem, recorded, sha, merged)
-        )
+        self._say_once("rc-stopped", f"{version}:{problem}:{sha}", rc_stopped_text(version, problem, recorded, sha))
         return "rc-stopped"
 
     # -------------------------------------------------------------- chat and dev-ops
@@ -1033,12 +847,7 @@ class UpdateFlow:
             print(f"dev-ops {event.get('action')} for {key}: {error!r}")
             self._say_once(f"{step}-failed", key, failed_text(self.state, label, error))
             return "failed"
-        requests[step] = {
-            "key": key,
-            "sent_at": self.now,
-            "count": count,
-            "id": str(answer.get("request_id") or answer.get("run_id") or ""),
-        }
+        requests[step] = {"key": key, "sent_at": self.now, "count": count, "id": str(answer.get("request_id") or "")}
         self._save()
         print(f"dev-ops {event.get('action')} requested for {key}: {answer}")
         return "resent" if same else "sent"
@@ -1046,7 +855,8 @@ class UpdateFlow:
     # -------------------------------------------------------------- steps
 
     def before_merge(self, result, current):
-        """Steps 1 and 2: the PR announced once per version; its head's checks; the merge request when green."""
+        """The update PR: its head's checks; once green, the one update request (dev-ops template_merge), once per head
+        and again at most daily while it is not acted upon."""
         status = result["status"]
         if status == "up-to-date":
             # A recorded update main never reached and no newer release (unpublished meanwhile): nothing to follow
@@ -1058,80 +868,46 @@ class UpdateFlow:
             return result
         version, number = result["version"], result["number"]
         if status == "stopped":
-            return {**result, "step": self._rc_stopped(version, result["problem"], result.get("tag_sha"), False)}
+            return {**result, "step": self._rc_stopped(version, result["problem"], result.get("tag_sha"))}
         if not self.state or self.state.get("version") != version or self.state.get("pr") != number:
             self._start(version, current, number, result["url"], result.get("tag_sha"))
         fresh = ("on-main", result["tag_sha"]) if result.get("tag_sha") else None
-        stopped = self._rc_guard(version, fresh, merged=False)
+        stopped = self._rc_guard(version, fresh)
         if stopped:
             return {**result, "step": stopped}
-        if self._say_once("announce", version, announce_text(self.template, self.state)):
-            return {**result, "step": "announced"}
         if status != "open" or not result.get("head"):
             # Just pushed: its checks start now
             return {**result, "step": "ci"}
         head = result["head"]
         runs = _check_runs(self.project, head, self.token)
-        # No check runs at all: with ci_checks_required off (a project without CI) the merge request goes on (dev-ops
-        # applies the same rule); required, it waits for them
+        # No check runs at all: with ci_checks_required off (a project without CI) the request goes on (dev-ops applies
+        # the same rule); required, it waits for them
         verdict, failed = checks_verdict(runs) if runs or CI_CHECKS_REQUIRED else ("green", [])
         if verdict == "pending":
             return {**result, "step": "ci"}
         if verdict == "failed":
             self._say_once("red", head, red_text(self.state, head, failed))
             return {**result, "step": "ci-red"}
-        label = msg("update.label.merge", number=number)
-        outcome = self._request("merge", head, {"action": "merge", "pr": number}, label)
+        # The pre-release's tag commit recorded at the offer: dev-ops refuses the request when the tag moved since
+        event = {"action": "template_merge", "pr": number}
+        if self.state.get("tag_sha"):
+            event["tag_sha"] = self.state["tag_sha"]
+        outcome = self._request("merge", head, event, msg("update.label.request", number=number))
         return {**result, "step": f"merge-{outcome}"}
 
     def merged(self, current, applied):
-        """Step 3: main pins `current`, this Lambda is still from `applied`: the plan request (its report decides ✅
-        Apply or the owner's local apply) and the message that says which."""
-        if self.version() != current:
-            self._start(current, applied)
-        stopped = self._rc_guard(current)
-        if stopped:
-            return {"status": "merged", "version": current, "applied": applied, "step": stopped}
-        if not self.state.get("merged_at"):
-            self.state["merged_at"] = self.now
-            self._save()
-        outcome = self._request("plan", current, {"action": "plan"}, msg("update.label.plan"))
-        if outcome not in ("failed", "checks"):
-            self._say_once("merged", current, merged_text(self.state))
-        return {"status": "merged", "version": current, "applied": applied, "step": f"plan-{outcome}"}
+        """Main pins `current`, this Lambda is still from `applied`: merged and not applied yet. template-apply applies
+        it and reports (or has reported why it could not, with the local apply): nothing to send here, and no newer
+        update PR until it is applied."""
+        _log_once(f"{current} is on main, the applied module is {applied}: waiting for the apply (template-apply reports)")
+        return {"status": "merged", "version": current, "applied": applied, "step": "waiting-for-apply"}
 
-    def after_merge(self, applied):
-        """Steps 4 and 5: the recorded update is on main and this Lambda runs from it (applied): the image publish when
-        the image files changed, then the closing message. Without MODULE_VERSION the apply cannot be seen: the plan
-        request and its message, then the flow lets go."""
-        version = self.state["version"]
-        stopped = self._rc_guard(version)
-        if stopped:
-            return {"status": "applied" if semver(applied) else "merged", "version": version, "step": stopped}
-        if not semver(applied):
-            outcome = self._request("plan", version, {"action": "plan"}, msg("update.label.plan"))
-            if outcome in ("failed", "checks"):
-                return {"status": "merged", "version": version, "step": f"plan-{outcome}"}
-            self._say_once("merged", version, merged_text(self.state, apply_seen=False))
-            self._drop("the applied module version is unknown")
-            return {"status": "merged", "version": version, "step": f"plan-{outcome}-untracked"}
-        if not self.state.get("merged_at"):
-            # Merged and applied between two runs: only an image pushed from now on is surely from the new version
-            self.state["merged_at"] = self.now
-            self._save()
-        image = self.state.get("image")
-        published = False
-        if image or image is None:
-            pushed = _latest_image_pushed_at()
-            if pushed is None or pushed < self.state["merged_at"]:
-                outcome = self._request(
-                    "publish", version, {"action": "publish", "image": "dev-worker"}, msg("update.label.publish")
-                )
-                return {"status": "applied", "version": version, "step": f"publish-{outcome}"}
-            published = True
-        self._say_once("done", version, done_text(self.state, published))
-        self._drop(f"{version} done")
-        return {"status": "done", "version": version, "published": published}
+    def landed(self, current):
+        """The recorded update is on main (and applied, or the applied version is unknown): template-apply reported it;
+        the record goes."""
+        version = self.version()
+        self._drop(f"{version} is on main ({current})")
+        return {"status": "done", "version": version}
 
 
 def schedule_handler(event, _context):

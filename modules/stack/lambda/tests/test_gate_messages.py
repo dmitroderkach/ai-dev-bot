@@ -35,12 +35,14 @@ SOURCES = [
     os.path.join(LAMBDA_DIR, name) for name in ("dev_bot.py", "dev_ops.py", "oncall_schedule.py", "gate_common.py")
 ] + [
     os.path.join(STACK_DIR, "gate", "report.py"),
+    os.path.join(STACK_DIR, "gate", "template_apply.py"),
     os.path.join(STACK_DIR, "codebuild", "github_gate.py"),
     os.path.join(STACK_DIR, "dev_worker_ops.tf"),
     os.path.join(STACK_DIR, "candidate.tf"),
 ]
-# Keys built at run time: a prefix and the rest from a record (gate.what.<kind>, ops.image.<image>)
-DYNAMIC_PREFIXES = ("gate.what.", "ops.image.")
+# Keys built at run time: a prefix and the rest from a record (gate.what.<kind>, ops.image.<image>,
+# ops.template.part.<part>)
+DYNAMIC_PREFIXES = ("gate.what.", "ops.image.", "ops.template.part.")
 SETTINGS = ("bucket", "state/settings.json")
 
 
@@ -85,6 +87,8 @@ class Catalogues(unittest.TestCase):
         used |= set(re.findall(r"""msg\(\s*["']([a-z][\w.-]*)["']\s+if""", text))
         used |= set(re.findall(r"""else\s+["']([a-z][\w.-]*\.[\w.-]+)["']""", text))
         used |= set(re.findall(r"gate_message\} ([a-z][\w.-]*)", text))
+        # template-apply's causes (gate/template_apply.py, Stop(<key>, …))
+        used |= set(re.findall(r"""\bStop\(\s*["']([a-z][\w.-]*)["']""", text))
         # Keys in tables (OWNER_REASONS, ECS_REASONS, the alarm maps): any quoted catalogue key in the sources
         quoted = set(re.findall(r"""["']([a-z][\w-]*\.[\w.-]+)["']""", text))
         undefined = sorted(key for key in used if key not in EN and not key.endswith("."))
@@ -573,8 +577,25 @@ class Packaging(unittest.TestCase):
                         self.assertIn('filename = "gate_messages.py"', block)
 
     def test_a_gate_path(self):
-        with open(os.path.join(LAMBDA_DIR, "oncall_schedule.py"), encoding="utf-8") as handle:
-            self.assertIn('"modules/stack/lambda/gate_messages.py"', handle.read())
+        # The gate paths of template updates (template_pins.py, shared by the scheduler, dev-ops and template-apply)
+        with open(os.path.join(LAMBDA_DIR, "template_pins.py"), encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertIn('"modules/stack/lambda/gate_messages.py"', source)
+        self.assertIn('"modules/stack/lambda/template_pins.py"', source)
+
+    def test_the_shared_pins_go_with_every_user(self):
+        # The scheduler's and dev-ops' zips, and the gate bundle (template-apply)
+        for name, block in (
+            ("oncall_schedule.tf", 'data "archive_file" "oncall_schedule"'),
+            ("dev_worker_ops.tf", 'data "archive_file" "dev_ops"'),
+        ):
+            with open(os.path.join(STACK_DIR, name), encoding="utf-8") as handle:
+                source = handle.read()
+            archive = source[source.index(block) :].split("\n}\n", 1)[0]
+            with self.subTest(archive=block):
+                self.assertIn('filename = "template_pins.py"', archive)
+        with open(os.path.join(STACK_DIR, "dev_worker_ops.tf"), encoding="utf-8") as handle:
+            self.assertIn('"template_pins.py"  = "lambda/template_pins.py"', handle.read())
 
 
 if __name__ == "__main__":

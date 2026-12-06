@@ -1,9 +1,9 @@
 """The gate's chat texts: one catalogue per chat language (a dict, one entry per phrase), English the default.
 
 Used by the gate's Lambdas (dev_bot.py, dev_ops.py, oncall_schedule.py, gate_common.py; packaged into each zip next to
-the handler) and by the gate's CodeBuild scripts (gate/report.py, codebuild/github_gate.py and the buildspecs' result
-lines, which run this file as a command: `python3 gate_messages.py <key> name=value …`; embedded into each build by
-Terraform from modules/stack/lambda/).
+the handler) and by the gate's CodeBuild scripts (gate/report.py, gate/template_apply.py, codebuild/github_gate.py and
+the buildspecs' result lines, which run this file as a command: `python3 gate_messages.py <key> name=value …`; in the
+gate bundle, next to them).
 
 The language is the owner's `/language` setting: `shared.language` of the worker's state/settings.json (written by
 both lanes, scripts/dev-worker/src/utils/Settings.ts, the codes of src/constants/i18n.ts). The Lambdas read that file
@@ -219,44 +219,23 @@ EN = {
         "It turns off on /down or after an hour without /up; then :latest again. The button is valid for an hour."
     ),
     "ops.test.button": "✅ Test",
-    # ------------------------------------------------------------------ the scheduler: template updates
-    "update.gate.unknown": "Gate change: unknown (the versions could not be compared), the plan report will say.",
-    "update.gate.yes": "Gate change: yes ({count} gate files), after the merge your local apply is needed.",
-    "update.gate.no": "Gate change: no, apply with the button after the merge.",
-    "update.image.unknown": "New image: probably (could not compare), after the apply I will ask to publish it.",
-    "update.image.yes": "New image: yes, after the apply I will ask to publish dev-worker.",
-    "update.image.no": "New image: no.",
-    "update.announce": (
-        "🧩 Template {template} {version} (now {current}) → {pr}: {url}\n{gate}\n{image}\n"
-        "Waiting for CI, then the merge request. An expired request is repeated once a day; at once: ask the worker."
+    # ------------------------------------------------------------------ dev-ops: the template update request
+    "ops.template.request": (
+        "🧩 Update the platform: {template} {current} → {version}?\nPR #{number}: {url}\n"
+        "What changes: {changes}.\nChecks: {checks}.\n\n"
+        "On ✅ template-apply checks the PR again, merges it and does the rest by itself (the apply, the image, the "
+        "menu); then one message with the result. The button is valid for an hour."
     ),
+    "ops.template.part.infrastructure": "the infrastructure",
+    "ops.template.part.gate": "the gate",
+    "ops.template.part.image": "the worker image",
+    "ops.template.part.menu": "the bot menu",
+    "ops.template.unknown": "unknown (the versions could not be compared): every step runs",
+    "ops.template.button": "✅ Update",
+    # ------------------------------------------------------------------ the scheduler: template updates
     "update.red": (
         "🔴 Template {version}, {pr}: checks failed on {sha} ({names}). "
-        "I will not ask for the merge until they are green: {url}/checks"
-    ),
-    "update.merged": "✅ Template {version} is on main ({pr}). Requested terraform plan, the report comes separately.",
-    "update.merged.gate": (
-        "🔒 Gate change: there will be no Apply button, your local apply is needed from the root of the project "
-        "repository:"
-    ),
-    "update.merged.gate_unknown": (
-        "If the report names protected resources (🔒), apply locally from the root of the project repository:"
-    ),
-    "update.merged.no_gate": "The gate does not change: apply with the ✅ Apply button under the report.",
-    "update.merged.untracked": (
-        "I cannot see the apply (the module version is unknown), so I do not follow this release further."
-    ),
-    "update.merged.untracked_publish": (
-        "I cannot see the apply (the module version is unknown), so I do not follow this release further; after the "
-        "apply publish the image: ask the worker for dev-ops publish dev-worker."
-    ),
-    "update.merged.image": "After the apply I will see it myself and ask to publish the dev-worker image.",
-    "update.merged.no_image": "The image did not change, nothing to publish. After the apply I will see it myself.",
-    "update.done": "🏁 Template {version} is ready: {pr} merged, the infrastructure applied. The image did not change.",
-    "update.done.published": (
-        "🏁 Template {version} is ready: {pr} merged, the infrastructure applied, the dev-worker image published. "
-        "After the publish one more plan came (the fast lane on the new image): apply it with the button if you have "
-        "not yet."
+        "No update request until they are green: {url}/checks"
     ),
     "update.rc.moved": (
         "the pre-release tag {version} was moved in the template to another commit ({recorded} → {sha}) after the "
@@ -264,16 +243,58 @@ EN = {
     ),
     "update.rc.off_main": "the pre-release tag {version} points to commit {sha}, which is not on the template's main",
     "update.rc.restore": " If the tag is moved back to {recorded}, I will continue on my own.",
-    "update.rc.merged": (
-        "Do not run plan / apply of this version: the template with this tag is no longer the one that passed the "
-        "checks. You can pin another template version in the project.{restore}"
-    ),
     "update.rc.open": "You can close the PR without merging: the update continues with the next release.{restore}",
     "update.rc.stopped": "⛔ Template {version}: {what}. I stopped the update and send no more requests. {todo}",
-    "update.failed": "⚠️ Template {version}: could not send {label}: {reason}. I will try again in an hour.",
-    "update.label.merge": "the merge request for PR #{number}",
-    "update.label.plan": "the terraform plan request",
-    "update.label.publish": "the image publish request",
+    "update.failed": "⚠️ Template {version}: could not send {label}: {reason}. I will try again on my own.",
+    "update.label.request": "the update request for PR #{number}",
+    # ------------------------------------------------------------------ template-apply (gate/template_apply.py)
+    "template.done": "✅ Platform updated to {version} (from {current}, PR #{number}):",
+    "template.done.applied": "• the infrastructure applied: {summary}",
+    "template.done.gate": " (the gate included)",
+    "template.done.image": "• the new worker image published: the fast lane runs it already, the worker from its next start",
+    "template.done.menu": "• the bot set up again (webhook, command menu)",
+    "template.no_changes": "no resource changes",
+    "template.checks_none": "no check runs",
+    "template.stopped": (
+        "🔴 Platform update {current} → {version} (PR #{number}) stopped before the merge: {cause}. Nothing was "
+        "merged or applied. Log: {log}"
+    ),
+    "template.not_applied": (
+        "🔴 Platform update to {version}: PR #{number} is merged, but the infrastructure is not applied: {cause}. "
+        "Log: {log}\nApply it locally from the root of the project repository:\n{commands}"
+    ),
+    "template.partly": (
+        "🟡 Platform updated to {version} (PR #{number} merged, the infrastructure applied), but {cause}. Log: {log}"
+    ),
+    "template.cause.input": "the request's data is not valid",
+    "template.cause.not_update": "the PR is not a pure template pin bump on top of main any more (details in the log)",
+    "template.cause.moved": "the PR changed after the request ({head} instead of {sha})",
+    "template.cause.version": "the PR moves to {found}, not to the approved {version}",
+    "template.cause.tag_moved": "the template's tag {version} now points to {now}, not to the approved {tag}",
+    "template.cause.tag_off_main": "the template's tag {version} ({tag}) is not on the template's main",
+    "template.cause.checks": "the PR's checks are not green ({names})",
+    "template.cause.not_clean": (
+        "main has changes that are not applied ({count}: {addresses}): apply them first (dev-ops plan), then ask the "
+        "worker for the update request again (dev-ops update)"
+    ),
+    "template.cause.step": "{step} failed:\n{tail}",
+    "template.cause.module": (
+        "the module terraform fetched is not the template at the approved tag ({source} at {commit}, the tag: {tag})"
+    ),
+    "template.cause.merge_failed": "github-gate did not merge it ({status}, its log: {log})",
+    "template.cause.main_moved": "main is {main}, not exactly the merge {merged} on top of the main that was planned",
+    "template.cause.outside": "the plan changes resources outside {module}: {addresses}",
+    "template.cause.publish_failed": (
+        "the image was not published ({status}, its log: {log}): ask the worker for dev-ops publish dev-worker"
+    ),
+    "template.cause.image_apply_failed": (
+        "the fast lane was not moved to the new image ({detail}): ask the worker for dev-ops plan"
+    ),
+    "template.cause.telegram_failed": (
+        "the bot was not set up again ({status}, its log: {log}): ask the worker for dev-ops telegram"
+    ),
+    "template.cause.github": "GitHub could not be read ({status})",
+    "template.cause.unexpected": "an unexpected error",
     # ------------------------------------------------------------------ tf-plan / tf-apply (gate/report.py)
     "plan.head": "🏗 Terraform plan: main@{sha}\n«{subject}»",
     "plan.no_changes": "✅ No changes: AWS matches main.",
@@ -532,56 +553,82 @@ UK = {
         "Вимкнеться на /down або через годину без /up; далі знову :latest. Кнопка діє годину."
     ),
     "ops.test.button": "✅ Тестувати",
-    # ------------------------------------------------------------------ the scheduler: template updates
-    "update.gate.unknown": "Зміна гейта: невідомо (не вдалося порівняти версії), скаже звіт плану.",
-    "update.gate.yes": "Зміна гейта: так (файлів гейта: {count}), після мерджу потрібен твій локальний apply.",
-    "update.gate.no": "Зміна гейта: ні, після мерджу apply кнопкою.",
-    "update.image.unknown": "Новий образ: мабуть (не вдалося порівняти), після apply попрошу опублікувати.",
-    "update.image.yes": "Новий образ: так, після apply попрошу опублікувати dev-worker.",
-    "update.image.no": "Новий образ: ні.",
-    "update.announce": (
-        "🧩 Шаблон {template} {version} (зараз {current}) → {pr}: {url}\n{gate}\n{image}\n"
-        "Чекаю CI, далі запит на мердж. Протермінований запит повторю раз на добу; одразу — попроси воркера."
+    # ------------------------------------------------------------------ dev-ops: the template update request
+    "ops.template.request": (
+        "🧩 Оновити платформу: {template} {current} → {version}?\nPR #{number}: {url}\n"
+        "Що змінюється: {changes}.\nПеревірки: {checks}.\n\n"
+        "Після ✅ template-apply ще раз перевірить PR, змерджить його й решту зробить сам (apply, образ, меню); "
+        "далі одне повідомлення з результатом. Кнопка діє годину."
     ),
+    "ops.template.part.infrastructure": "інфраструктура",
+    "ops.template.part.gate": "гейт",
+    "ops.template.part.image": "образ воркера",
+    "ops.template.part.menu": "меню бота",
+    "ops.template.unknown": "невідомо (не вдалося порівняти версії): виконаються всі кроки",
+    "ops.template.button": "✅ Оновити",
+    # ------------------------------------------------------------------ the scheduler: template updates
     "update.red": (
         "🔴 Шаблон {version}, {pr}: перевірки впали на {sha} ({names}). "
-        "Мердж не прошу, доки не позеленіють: {url}/checks"
-    ),
-    "update.merged": "✅ Шаблон {version} у main ({pr}). Запросив terraform plan, звіт прийде окремо.",
-    "update.merged.gate": (
-        "🔒 Зміна гейта: кнопки Apply не буде, потрібен твій локальний apply з кореня репозиторію проєкту:"
-    ),
-    "update.merged.gate_unknown": (
-        "Якщо звіт скаже про захищені ресурси (🔒), застосуй локально з кореня репозиторію проєкту:"
-    ),
-    "update.merged.no_gate": "Гейт не змінюється: застосуй кнопкою ✅ Apply під звітом.",
-    "update.merged.untracked": "Застосування я не бачу (версія модуля невідома), тож далі цей реліз не веду.",
-    "update.merged.untracked_publish": (
-        "Застосування я не бачу (версія модуля невідома), тож далі цей реліз не веду; після apply опублікуй образ: "
-        "попроси воркера dev-ops publish dev-worker."
-    ),
-    "update.merged.image": "Після apply я сам це побачу й попрошу опублікувати образ dev-worker.",
-    "update.merged.no_image": "Образ не змінився, публікувати не треба. Після apply я сам це побачу.",
-    "update.done": "🏁 Шаблон {version} готовий: {pr} змерджено, інфраструктуру застосовано. Образ не змінювався.",
-    "update.done.published": (
-        "🏁 Шаблон {version} готовий: {pr} змерджено, інфраструктуру застосовано, образ dev-worker опубліковано. "
-        "Після публікації прийшов ще один план (fast lane на новому образі): застосуй його кнопкою, якщо ще ні."
+        "Запиту на оновлення не буде, доки не позеленіють: {url}/checks"
     ),
     "update.rc.moved": (
         "тег пре-релізу {version} у шаблоні перенесли на інший коміт ({recorded} → {sha}) уже після перевірок"
     ),
     "update.rc.off_main": "тег пре-релізу {version} вказує на коміт {sha}, якого немає в main шаблону",
     "update.rc.restore": " Якщо тег повернуть на {recorded}, продовжу сам.",
-    "update.rc.merged": (
-        "Не запускай plan / apply цієї версії: шаблон з цим тегом уже не той, що пройшов перевірки. Можна "
-        "закріпити в проєкті іншу версію шаблону.{restore}"
-    ),
     "update.rc.open": "Можна закрити PR без мерджу: оновлення продовжиться з наступним релізом.{restore}",
     "update.rc.stopped": "⛔ Шаблон {version}: {what}. Оновлення зупинив, запитів більше не надсилаю. {todo}",
-    "update.failed": "⚠️ Шаблон {version}: не вдалося надіслати {label}: {reason}. Спробую знову за годину.",
-    "update.label.merge": "запит на мердж PR #{number}",
-    "update.label.plan": "запит на terraform plan",
-    "update.label.publish": "запит на публікацію образу",
+    "update.failed": "⚠️ Шаблон {version}: не вдалося надіслати {label}: {reason}. Спробую ще раз сам.",
+    "update.label.request": "запит на оновлення з PR #{number}",
+    # ------------------------------------------------------------------ template-apply (gate/template_apply.py)
+    "template.done": "✅ Платформу оновлено до {version} (з {current}, PR #{number}):",
+    "template.done.applied": "• інфраструктуру застосовано: {summary}",
+    "template.done.gate": " (разом із гейтом)",
+    "template.done.image": "• новий образ воркера опубліковано: швидка лінія вже на ньому, воркер — з наступного запуску",
+    "template.done.menu": "• бота налаштовано заново (вебхук, меню команд)",
+    "template.no_changes": "змін ресурсів немає",
+    "template.checks_none": "перевірок немає",
+    "template.stopped": (
+        "🔴 Оновлення платформи {current} → {version} (PR #{number}) зупинено до мерджу: {cause}. Нічого не "
+        "змерджено й не застосовано. Лог: {log}"
+    ),
+    "template.not_applied": (
+        "🔴 Оновлення платформи до {version}: PR #{number} змерджено, але інфраструктуру не застосовано: {cause}. "
+        "Лог: {log}\nЗастосуй локально з кореня репозиторію проєкту:\n{commands}"
+    ),
+    "template.partly": (
+        "🟡 Платформу оновлено до {version} (PR #{number} змерджено, інфраструктуру застосовано), але {cause}. "
+        "Лог: {log}"
+    ),
+    "template.cause.input": "дані запиту некоректні",
+    "template.cause.not_update": "PR уже не є чистим перенесенням пінів шаблону поверх main (подробиці в лозі)",
+    "template.cause.moved": "PR змінився після запиту ({head} замість {sha})",
+    "template.cause.version": "PR переносить на {found}, а не на погоджену {version}",
+    "template.cause.tag_moved": "тег шаблону {version} тепер вказує на {now}, а не на погоджений {tag}",
+    "template.cause.tag_off_main": "тегу шаблону {version} ({tag}) немає в main шаблону",
+    "template.cause.checks": "перевірки PR не зелені ({names})",
+    "template.cause.not_clean": (
+        "у main є незастосовані зміни ({count}: {addresses}): спершу застосуй їх (dev-ops plan), потім попроси "
+        "воркера знову надіслати запит на оновлення (dev-ops update)"
+    ),
+    "template.cause.step": "{step} не вдався:\n{tail}",
+    "template.cause.module": (
+        "модуль, який завантажив terraform, — не шаблон на погодженому тегу ({source} на {commit}, тег: {tag})"
+    ),
+    "template.cause.merge_failed": "github-gate його не змерджив ({status}, його лог: {log})",
+    "template.cause.main_moved": "main — це {main}, а не саме мердж {merged} поверх спланованого main",
+    "template.cause.outside": "план змінює ресурси поза {module}: {addresses}",
+    "template.cause.publish_failed": (
+        "образ не опубліковано ({status}, його лог: {log}): попроси воркера dev-ops publish dev-worker"
+    ),
+    "template.cause.image_apply_failed": (
+        "швидку лінію не переведено на новий образ ({detail}): попроси воркера dev-ops plan"
+    ),
+    "template.cause.telegram_failed": (
+        "бота не налаштовано заново ({status}, його лог: {log}): попроси воркера dev-ops telegram"
+    ),
+    "template.cause.github": "не вдалося прочитати GitHub ({status})",
+    "template.cause.unexpected": "неочікувана помилка",
     # ------------------------------------------------------------------ tf-plan / tf-apply (gate/report.py)
     "plan.head": "🏗 Terraform plan: main@{sha}\n«{subject}»",
     "plan.no_changes": "✅ Змін немає: AWS відповідає main.",
@@ -839,56 +886,82 @@ PL = {
         "Wyłączy się po /down albo po godzinie bez /up; potem znowu :latest. Przycisk działa godzinę."
     ),
     "ops.test.button": "✅ Testuj",
-    # ------------------------------------------------------------------ the scheduler: template updates
-    "update.gate.unknown": "Zmiana bramki: nie wiadomo (nie udało się porównać wersji), powie raport planu.",
-    "update.gate.yes": "Zmiana bramki: tak (plików bramki: {count}), po merge'u potrzebny twój lokalny apply.",
-    "update.gate.no": "Zmiana bramki: nie, po merge'u apply przyciskiem.",
-    "update.image.unknown": "Nowy obraz: chyba tak (nie udało się porównać), po apply poproszę o publikację.",
-    "update.image.yes": "Nowy obraz: tak, po apply poproszę o publikację dev-worker.",
-    "update.image.no": "Nowy obraz: nie.",
-    "update.announce": (
-        "🧩 Szablon {template} {version} (teraz {current}) → {pr}: {url}\n{gate}\n{image}\n"
-        "Czekam na CI, potem prośba o merge. Wygasłą prośbę ponowię raz na dobę; od razu: poproś workera."
+    # ------------------------------------------------------------------ dev-ops: the template update request
+    "ops.template.request": (
+        "🧩 Zaktualizować platformę: {template} {current} → {version}?\nPR #{number}: {url}\n"
+        "Co się zmienia: {changes}.\nSprawdzenia: {checks}.\n\n"
+        "Po ✅ template-apply jeszcze raz sprawdzi PR, zmerguje go i resztę zrobi sam (apply, obraz, menu); potem "
+        "jedna wiadomość z wynikiem. Przycisk działa godzinę."
     ),
+    "ops.template.part.infrastructure": "infrastruktura",
+    "ops.template.part.gate": "bramka",
+    "ops.template.part.image": "obraz workera",
+    "ops.template.part.menu": "menu bota",
+    "ops.template.unknown": "nie wiadomo (nie udało się porównać wersji): wykonają się wszystkie kroki",
+    "ops.template.button": "✅ Aktualizuj",
+    # ------------------------------------------------------------------ the scheduler: template updates
     "update.red": (
         "🔴 Szablon {version}, {pr}: sprawdzenia nie przeszły na {sha} ({names}). "
-        "Nie proszę o merge, dopóki nie będą zielone: {url}/checks"
-    ),
-    "update.merged": "✅ Szablon {version} w main ({pr}). Poprosiłem o terraform plan, raport przyjdzie osobno.",
-    "update.merged.gate": (
-        "🔒 Zmiana bramki: przycisku Apply nie będzie, potrzebny twój lokalny apply z katalogu głównego repozytorium projektu:"
-    ),
-    "update.merged.gate_unknown": (
-        "Jeśli raport wskaże chronione zasoby (🔒), zastosuj lokalnie z katalogu głównego repozytorium projektu:"
-    ),
-    "update.merged.no_gate": "Bramka się nie zmienia: zastosuj przyciskiem ✅ Apply pod raportem.",
-    "update.merged.untracked": "Nie widzę zastosowania (wersja modułu nieznana), więc dalej tego wydania nie prowadzę.",
-    "update.merged.untracked_publish": (
-        "Nie widzę zastosowania (wersja modułu nieznana), więc dalej tego wydania nie prowadzę; po apply opublikuj "
-        "obraz: poproś workera o dev-ops publish dev-worker."
-    ),
-    "update.merged.image": "Po apply sam to zobaczę i poproszę o publikację obrazu dev-worker.",
-    "update.merged.no_image": "Obraz się nie zmienił, publikować nie trzeba. Po apply sam to zobaczę.",
-    "update.done": "🏁 Szablon {version} gotowy: {pr} zmergowany, infrastruktura zastosowana. Obraz się nie zmienił.",
-    "update.done.published": (
-        "🏁 Szablon {version} gotowy: {pr} zmergowany, infrastruktura zastosowana, obraz dev-worker opublikowany. "
-        "Po publikacji przyszedł jeszcze jeden plan (fast lane na nowym obrazie): zastosuj go przyciskiem, jeśli jeszcze nie."
+        "Prośby o aktualizację nie będzie, dopóki nie będą zielone: {url}/checks"
     ),
     "update.rc.moved": (
         "tag przedwydania {version} w szablonie przeniesiono na inny commit ({recorded} → {sha}) już po sprawdzeniach"
     ),
     "update.rc.off_main": "tag przedwydania {version} wskazuje na commit {sha}, którego nie ma w main szablonu",
     "update.rc.restore": " Jeśli tag wróci na {recorded}, będę kontynuować sam.",
-    "update.rc.merged": (
-        "Nie uruchamiaj plan / apply tej wersji: szablon z tym tagiem to już nie ten, który przeszedł sprawdzenia. "
-        "Możesz przypiąć w projekcie inną wersję szablonu.{restore}"
-    ),
     "update.rc.open": "Możesz zamknąć PR bez merge'a: aktualizacja ruszy z następnym wydaniem.{restore}",
     "update.rc.stopped": "⛔ Szablon {version}: {what}. Aktualizację zatrzymałem, więcej próśb nie wysyłam. {todo}",
-    "update.failed": "⚠️ Szablon {version}: nie udało się wysłać: {label}: {reason}. Spróbuję znowu za godzinę.",
-    "update.label.merge": "prośba o merge PR #{number}",
-    "update.label.plan": "prośba o terraform plan",
-    "update.label.publish": "prośba o publikację obrazu",
+    "update.failed": "⚠️ Szablon {version}: nie udało się wysłać: {label}: {reason}. Spróbuję znowu sam.",
+    "update.label.request": "prośba o aktualizację z PR #{number}",
+    # ------------------------------------------------------------------ template-apply (gate/template_apply.py)
+    "template.done": "✅ Platforma zaktualizowana do {version} (z {current}, PR #{number}):",
+    "template.done.applied": "• infrastruktura zastosowana: {summary}",
+    "template.done.gate": " (razem z bramką)",
+    "template.done.image": "• nowy obraz workera opublikowany: szybka ścieżka już na nim, worker od następnego startu",
+    "template.done.menu": "• bot skonfigurowany ponownie (webhook, menu poleceń)",
+    "template.no_changes": "bez zmian zasobów",
+    "template.checks_none": "brak sprawdzeń",
+    "template.stopped": (
+        "🔴 Aktualizacja platformy {current} → {version} (PR #{number}) zatrzymana przed merge'em: {cause}. Nic nie "
+        "zostało zmergowane ani zastosowane. Log: {log}"
+    ),
+    "template.not_applied": (
+        "🔴 Aktualizacja platformy do {version}: PR #{number} zmergowany, ale infrastruktura nie jest zastosowana: "
+        "{cause}. Log: {log}\nZastosuj lokalnie z katalogu głównego repozytorium projektu:\n{commands}"
+    ),
+    "template.partly": (
+        "🟡 Platforma zaktualizowana do {version} (PR #{number} zmergowany, infrastruktura zastosowana), ale {cause}. "
+        "Log: {log}"
+    ),
+    "template.cause.input": "dane prośby są niepoprawne",
+    "template.cause.not_update": "PR nie jest już czystym przesunięciem pinów szablonu na main (szczegóły w logu)",
+    "template.cause.moved": "PR zmienił się po prośbie ({head} zamiast {sha})",
+    "template.cause.version": "PR przesuwa na {found}, a nie na zatwierdzoną {version}",
+    "template.cause.tag_moved": "tag szablonu {version} wskazuje teraz na {now}, a nie na zatwierdzony {tag}",
+    "template.cause.tag_off_main": "tagu szablonu {version} ({tag}) nie ma w main szablonu",
+    "template.cause.checks": "sprawdzenia PR nie są zielone ({names})",
+    "template.cause.not_clean": (
+        "main ma niezastosowane zmiany ({count}: {addresses}): najpierw je zastosuj (dev-ops plan), potem poproś "
+        "workera o ponowną prośbę o aktualizację (dev-ops update)"
+    ),
+    "template.cause.step": "{step} się nie powiódł:\n{tail}",
+    "template.cause.module": (
+        "moduł pobrany przez terraform to nie szablon na zatwierdzonym tagu ({source} na {commit}, tag: {tag})"
+    ),
+    "template.cause.merge_failed": "github-gate go nie zmergował ({status}, jego log: {log})",
+    "template.cause.main_moved": "main to {main}, a nie dokładnie merge {merged} na zaplanowanym main",
+    "template.cause.outside": "plan zmienia zasoby poza {module}: {addresses}",
+    "template.cause.publish_failed": (
+        "obraz nie został opublikowany ({status}, jego log: {log}): poproś workera o dev-ops publish dev-worker"
+    ),
+    "template.cause.image_apply_failed": (
+        "szybka ścieżka nie przeszła na nowy obraz ({detail}): poproś workera o dev-ops plan"
+    ),
+    "template.cause.telegram_failed": (
+        "bot nie został skonfigurowany ponownie ({status}, jego log: {log}): poproś workera o dev-ops telegram"
+    ),
+    "template.cause.github": "nie udało się odczytać GitHuba ({status})",
+    "template.cause.unexpected": "nieoczekiwany błąd",
     # ------------------------------------------------------------------ tf-plan / tf-apply (gate/report.py)
     "plan.head": "🏗 Terraform plan: main@{sha}\n„{subject}”",
     "plan.no_changes": "✅ Brak zmian: AWS odpowiada main.",
@@ -990,7 +1063,8 @@ def environment_language(environ=None):
 
 def local_apply_commands(terraform_dir, layer_script):
     """The owner's local apply of main (a gate change), from the project repository's root: the same commands in every
-    language (the scheduler's merged message, tf-plan's report of a plan that touches the gate). layer_script: the
+    language (template-apply's message of a merge it could not apply, tf-plan's report of a plan that touches the
+    gate). layer_script: the
     module's lambda/build-layer.sh relative to that root."""
     return "\n".join(
         [

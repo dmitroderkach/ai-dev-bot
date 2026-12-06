@@ -29,6 +29,7 @@ GATE_BUILDS = {
     "telegram_setup": OPS,
     "github_gate": OPS,
     "image_candidate": "candidate.tf",
+    "template_apply": OPS,
 }
 
 
@@ -59,6 +60,8 @@ class Sources(unittest.TestCase):
                 "report.py": "gate/report.py",
                 "github_gate.py": "codebuild/github_gate.py",
                 "gate_messages.py": "lambda/gate_messages.py",
+                "template_apply.py": "gate/template_apply.py",
+                "template_pins.py": "lambda/template_pins.py",
             },
         )
         for path in files.values():

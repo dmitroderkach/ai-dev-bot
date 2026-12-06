@@ -12,7 +12,7 @@ usage() {
 Usage:
   dev-ops plan                          terraform plan of main in CodeBuild (tf-plan), printed here; the owner gets it
                                         in Telegram with ✅ Apply, and tf-apply applies exactly that plan on ✅
-  (plan, publish, telegram, release, test, merge: refused until every check of the commit has finished green)
+  (plan, publish, telegram, release, test, merge, update: refused until every check of the commit has finished green)
   dev-ops build <runner|dev-worker> [ref]
                                         build the image from a branch or commit (default main) into the candidates
                                         repository (neither CI nor the worker runs it); waits, prints the image and
@@ -25,6 +25,10 @@ Usage:
   dev-ops merge <pr>                    ask the owner to squash-merge the PR into main at its current head (✅ in
                                         Telegram; the request lists files, +/−, sensitive paths, checks); github-gate
                                         merges with the gate App only that commit and reports to the chat
+  dev-ops update <pr>                   the template update PR (branch template-update; docs/TEMPLATE_UPDATES.md): ask
+                                        the owner for the one update request (✅ in Telegram); on ✅ template-apply
+                                        checks it again, merges, applies, publishes and sends one result message (the
+                                        scheduler asks for it by itself; this asks again at once)
   dev-ops release                       ask the owner to release the package.json version of the current main commit
                                         (✅ in Telegram); github-gate creates the tag, release.yml publishes
   dev-ops test dev-worker <tag>         ask the owner to try a candidate image (a tag printed by dev-ops build
@@ -142,6 +146,16 @@ case "${1:-}" in
     echo "Asked the owner in Telegram: merge PR #$2 at $(jq -r '.sha[0:7]' <<<"$response")" \
       "(checks $(jq -r .checks <<<"$response"), $(jq -r .sensitive <<<"$response") sensitive files)." \
       "On ✅ github-gate merges exactly that commit and reports to the chat; a later push to the branch voids it."
+    ;;
+  update)
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || {
+      usage >&2
+      exit 2
+    }
+    response="$(invoke "$(jq -cn --argjson pr "$2" '{action: "template_merge", pr: $pr}')")"
+    echo "Asked the owner in Telegram: update the template to $(jq -r .version <<<"$response") (PR #$2 at" \
+      "$(jq -r '.sha[0:7]' <<<"$response"), checks $(jq -r .checks <<<"$response")). On ✅ template-apply checks it" \
+      "again, merges, applies, publishes and sends one message with the result."
     ;;
   release)
     response="$(invoke '{"action":"release"}')"

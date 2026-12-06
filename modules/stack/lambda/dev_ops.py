@@ -19,8 +19,12 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
 - {"action": "test", "image": "dev-worker", "tag": "<candidate tag>"}: asks the owner to try a candidate image (made by
   "build") on the worker and the fast lane; the request shows the commit it was built from and the image's digests,
   recorded with it. On ✅ dev-bot turns candidate mode on with exactly those digests (candidate.tf).
+- {"action": "template_merge", "pr": <number>, "tag_sha": "<commit>" (optional)}: the one request of a template update
+  (docs/TEMPLATE_UPDATES.md; the scheduler asks for it): only for the template update PR, a pure pin bump to a tag on
+  the template's main; it shows the versions, what changes (gate, image, menu) and the PR. On ✅ dev-bot starts
+  template-apply, which checks everything again, merges, applies, publishes and sends the one result message.
 
-merge, release, publish, plan, telegram and test ask only once every check run of the exact commit (the PR's head,
+merge, template_merge, release, publish, plan, telegram and test ask only once every check run of the exact commit (the PR's head,
 main's head, the candidate's commit) has completed green (checks_of); otherwise they answer {"error", "checks": none |
 pending | failed} and nothing reaches the owner.
 
@@ -48,6 +52,7 @@ import boto3
 
 from gate_common import StateStore, TelegramApi
 from gate_messages import LANGUAGE_ENV, SETTINGS_KEY, settings_language, t
+from template_pins import TEMPLATE_UPDATE_BRANCH, NotPinBump, changed_parts, compare_files, tag_commit, update_pr
 
 codebuild = boto3.client("codebuild")
 ecr = boto3.client("ecr")
@@ -126,15 +131,21 @@ def github_token():
     return _token["value"]
 
 
-def github(path):
-    """GitHub REST API of the repository with the read-only token (anonymous without it), JSON."""
+def github_api(path):
+    """GitHub REST API (`path` from the root, e.g. /repos/<owner>/<name>/…) with the read-only token (anonymous
+    without it), JSON. An HTTP error raises urllib's HTTPError (its status in `code`)."""
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "ai-dev-bot-dev-ops"}
     token = github_token()
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}{path}", headers=headers)
+    request = urllib.request.Request(f"https://api.github.com{path}", headers=headers)
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read())
+
+
+def github(path):
+    """GitHub REST API of the repository (`path` below /repos/<owner>/<name>), JSON."""
+    return github_api(f"/repos/{GITHUB_REPO}{path}")
 
 
 def raw_file(sha, path):
@@ -269,6 +280,9 @@ def merge(event):
         return {"error": f"PR #{number} does not target main"}
     if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != GITHUB_REPO:
         return {"error": f"PR #{number} comes from a fork: refused"}
+    if TEMPLATE_REPOSITORY and (pr.get("head") or {}).get("ref") == TEMPLATE_UPDATE_BRANCH:
+        # Merged alone it would stay unapplied: the template update goes through its one request (template-apply)
+        return {"error": f"PR #{number} is the template update PR: ask with dev-ops update {number} (template_merge)"}
     sha = pr["head"]["sha"]
     checks, refused = green_checks(sha, f"PR #{number}")
     if refused:
@@ -290,6 +304,69 @@ def merge(event):
     )
     request_id = ask_owner("merge", sha, text[:3900], msg("ops.merge.button"), {"pr": number})
     return {"request_id": request_id, "pr": number, "sha": sha, "checks": checks, "sensitive": len(sensitive)}
+
+
+# Template updates (docs/TEMPLATE_UPDATES.md): the template (owner/name) and the files whose pins the update PR moves;
+# empty: no template updates in this project
+TEMPLATE_REPOSITORY = os.environ.get("TEMPLATE_REPOSITORY", "")
+TEMPLATE_UPDATE_FILES = [name.strip() for name in os.environ.get("TEMPLATE_UPDATE_FILES", "").split(",") if name.strip()]
+
+
+def template_changes(parts):
+    """What a template update changes, for its request: the infrastructure always, the gate, the worker image and the
+    bot's menu when the template's compare says so (unknown: every step runs)."""
+    if parts["gate"] is None:
+        return msg("ops.template.unknown")
+    names = ["infrastructure"] + [name for name in ("gate", "image", "menu") if parts[name]]
+    return ", ".join(msg(f"ops.template.part.{name}") for name in names)
+
+
+def template_merge(event):
+    """The one request of a template update (the scheduler asks for it once the update PR's checks are green): only
+    for the template update PR when it is a pure pin bump to a tag on the template's main (template_pins.update_pr,
+    tag_commit; a pre-release's tag commit recorded at the offer must be unchanged). On ✅ dev-bot starts
+    template-apply with the recorded PR, head commit, version and tag commit, which checks all of it again."""
+    if not TEMPLATE_REPOSITORY or not TEMPLATE_UPDATE_FILES:
+        return {"error": "template updates are not set up here (module input template_repository)"}
+    try:
+        number = int(event.get("pr"))
+    except (TypeError, ValueError):
+        return {"error": "pr must be a PR number"}
+    recorded = event.get("tag_sha")
+    if recorded is not None and not (isinstance(recorded, str) and SHA.match(recorded)):
+        return {"error": "tag_sha must be a commit"}
+    try:
+        update = update_pr(github_api, GITHUB_REPO, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES, number)
+    except NotPinBump as error:
+        return {"error": f"not a template update: {error}"}
+    version, current, sha = update["version"], update["current"], update["head"]
+    tag_sha, on_main = tag_commit(github_api, TEMPLATE_REPOSITORY, version)
+    if recorded and tag_sha != recorded:
+        return {"error": f"the tag {version} moved since the PR was offered ({recorded[:7]} → {tag_sha[:7]})"}
+    if not on_main:
+        return {"error": f"the tag {version} ({tag_sha[:7]}) is not on the template's main"}
+    checks, refused = green_checks(sha, f"PR #{number}")
+    if refused:
+        return refused
+    parts = changed_parts(compare_files(github_api, TEMPLATE_REPOSITORY, current, version))
+    text = msg(
+        "ops.template.request",
+        template=TEMPLATE_REPOSITORY.split("/")[-1],
+        current=current,
+        version=version,
+        number=number,
+        url=f"https://github.com/{GITHUB_REPO}/pull/{number}",
+        changes=template_changes(parts),
+        checks=checks,
+    )
+    request_id = ask_owner(
+        "template_update",
+        sha,
+        text[:3900],
+        msg("ops.template.button"),
+        {"pr": number, "version": version, "from": current, "tag_sha": tag_sha},
+    )
+    return {"request_id": request_id, "pr": number, "sha": sha, "version": version, "tag_sha": tag_sha, "checks": checks}
 
 
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
@@ -559,6 +636,7 @@ ACTIONS = {
     "merge": merge,
     "release": release,
     "test": test_candidate,
+    "template_merge": template_merge,
 }
 
 

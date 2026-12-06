@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""CodeBuild template-apply (modules/stack/dev_worker_ops.tf; docs/TEMPLATE_UPDATES.md): a template update in one ✅.
+
+Started only by dev-bot, on the owner's ✅ under the update request dev-ops recorded (gate kind template_update, action
+template_merge), with the request's PR, its head commit (SHA), the version (VERSION) and the commit of the template's
+tag (TAG_SHA). It trusts none of them beyond what it checks again here, all read fresh:
+
+1. The PR: open, into main, from the update branch of this repository (no fork), at exactly SHA, one commit on top of
+   main's head, a pure pin bump to VERSION (template_pins.update_pr: every changed file is exactly main's text with the
+   pins moved, re-computed byte for byte); the template's tag VERSION still resolves to TAG_SHA and the template's main
+   contains it; the PR's checks pass the gate's rule (ci_checks_required).
+2. terraform plan of main before the merge has no resource changes (otherwise the project has unapplied changes of its
+   own or drift: nothing is merged).
+3. The merge, through github-gate (it holds the gate App's key; this build never does), waited for; then main's head
+   must be exactly that merge commit, on top of the main that was planned, with the PR head's tree.
+4. terraform plan of the merge commit (its module: the template's source at VERSION, the commit TAG_SHA, on the
+   template's main), every resource change under the stack module; then the apply of exactly that plan.
+5. When the template changed image files between the versions (template_pins.IMAGE_PATHS): image-publish of the merge
+   commit (the dev worker and the fast lane images, quietly: no message, no plan request of its own), then the same
+   plan / apply again (the fast lane moves to the new image). A running worker keeps its image until it stops (it stops
+   itself when idle); its next start runs the new one.
+6. When the menu or the setup bundle changed (template_pins.MENU_PATHS): telegram-setup of the merge commit, quietly.
+7. One message: the result, or the one failure with its cause and this build's log (when merged but not applied, with
+   the commands of the owner's local apply).
+
+Env: PR, SHA, VERSION, TAG_SHA (dev-bot), GATE_LANGUAGE; GITHUB_REPO, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES,
+CI_CHECKS_REQUIRED, MODULE_ADDRESS, ONCALL_SECRET_ARN (the bot token and chat, github_read_token), GITHUB_GATE_PROJECT,
+IMAGE_PUBLISH_PROJECT, TELEGRAM_SETUP_PROJECT; TERRAFORM_DIR, MODULE_DIR (the buildspec, local.gate_scripts);
+CODEBUILD_BUILD_ID, CODEBUILD_BUILD_ARN. The phrases and the pin helpers are next to this script in the gate bundle.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from gate_messages import environment_language, local_apply_commands, t
+from template_pins import (
+    SHA,
+    NotPinBump,
+    changed_parts,
+    compare_files,
+    module_source,
+    semver,
+    tag_commit,
+    update_pr,
+)
+
+GATE_DIR = os.path.dirname(os.path.abspath(__file__))
+CHECK_OK = {"success", "neutral", "skipped"}
+# The other gate builds: polled every POLL_SECONDS, at most BUILD_WAIT_SECONDS (image-publish's own timeout is an hour);
+# a build refused while its project runs its concurrent_build_limit is started again every START_RETRY_SECONDS
+POLL_SECONDS = 15
+BUILD_WAIT_SECONDS = 90 * 60
+START_ATTEMPTS = 20
+START_RETRY_SECONDS = 30
+# Terraform waits this long for the state lock (a tf-apply the owner started may hold it)
+LOCK_TIMEOUT = "5m"
+TELEGRAM_MAX = 3800
+TELEGRAM_ATTEMPTS = 3
+ADDRESSES_SHOWN = 5
+# The end of a failed command's output in the message (the rest is in the log; the local apply commands follow it)
+OUTPUT_TAIL_LINES = 15
+OUTPUT_TAIL_CHARS = 1500
+
+
+def msg(key, **params):
+    """The catalogue phrase `key` in the build's language (GATE_LANGUAGE)."""
+    return t(environment_language(), key, **params)
+
+
+class Stop(Exception):
+    """The update stops: `cause` is the catalogue key of the reason (template.cause.*) and its parameters."""
+
+    def __init__(self, cause, **params):
+        super().__init__(f"{cause} {params}")
+        self.cause = cause
+        self.params = params
+
+
+class GitHubError(Exception):
+    def __init__(self, status, message):
+        super().__init__(f"HTTP {status}: {message}")
+        self.status = status
+
+
+class GitHub:
+    """GitHub REST reads (`github_read_token` of the on-call secret: the rate limit only; anonymous without it)."""
+
+    def __init__(self, token=None):
+        self.token = token
+
+    def get(self, path):
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "ai-dev-bot-template-apply"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        request = urllib.request.Request(f"https://api.github.com{path}", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                text = response.read()
+        except urllib.error.HTTPError as error:
+            raise GitHubError(error.code, error.read().decode("utf-8", "replace")[:300]) from None
+        return json.loads(text) if text else None
+
+
+class Shell:
+    """The build's commands (git, terraform, the gate's scripts, the aws CLI): (exit code, output), the output also
+    printed to the build's log unless `quiet`."""
+
+    def run(self, args, cwd=None, quiet=False):
+        result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not quiet and result.stdout:
+            print(result.stdout, end="" if result.stdout.endswith("\n") else "\n", flush=True)
+        return result.returncode, result.stdout or ""
+
+
+def tail(text, lines=OUTPUT_TAIL_LINES):
+    return "\n".join((text or "").strip().splitlines()[-lines:])[-OUTPUT_TAIL_CHARS:]
+
+
+class Builds:
+    """The gate's other builds through the aws CLI: start one with environment overrides, wait for its end."""
+
+    def __init__(self, shell, sleep=time.sleep, clock=time.time):
+        self.shell = shell
+        self.sleep = sleep
+        self.clock = clock
+
+    def start(self, project, env):
+        request = {
+            "projectName": project,
+            "environmentVariablesOverride": [{"name": k, "value": v, "type": "PLAINTEXT"} for k, v in env.items()],
+        }
+        for attempt in range(1, START_ATTEMPTS + 1):
+            code, output = self.shell.run(
+                ["aws", "codebuild", "start-build", "--cli-input-json", json.dumps(request), "--output", "json"],
+                quiet=True,
+            )
+            if code == 0:
+                return json.loads(output)["build"]["id"]
+            # One build at a time (concurrent_build_limit): started again once the running one ends
+            if "AccountLimitExceededException" not in output or attempt == START_ATTEMPTS:
+                print(output)
+                raise RuntimeError(f"{project} did not start")
+            print(f"{project} is busy (attempt {attempt} of {START_ATTEMPTS}): again in {START_RETRY_SECONDS} s")
+            self.sleep(START_RETRY_SECONDS)
+        raise RuntimeError(f"{project} did not start")
+
+    def wait(self, build_id):
+        """The build's final status (SUCCEEDED, FAILED, …; TIMED_OUT after BUILD_WAIT_SECONDS of waiting here)."""
+        deadline = self.clock() + BUILD_WAIT_SECONDS
+        while True:
+            code, output = self.shell.run(
+                ["aws", "codebuild", "batch-get-builds", "--ids", build_id, "--query", "builds[0].buildStatus",
+                 "--output", "text"],
+                quiet=True,
+            )
+            status = output.strip() if code == 0 else "UNKNOWN"
+            if status not in ("IN_PROGRESS", "UNKNOWN"):
+                return status
+            if self.clock() >= deadline:
+                return "TIMED_OUT"
+            self.sleep(POLL_SECONDS)
+
+    def run(self, project, env):
+        build_id = self.start(project, env)
+        print(f"{project}: {build_id} started", flush=True)
+        status = self.wait(build_id)
+        print(f"{project}: {build_id} {status}", flush=True)
+        return build_id, status
+
+
+def resource_changes(plan):
+    """The addresses of the managed resources a plan (terraform show -json) changes."""
+    return [
+        change["address"]
+        for change in plan.get("resource_changes") or []
+        if change.get("mode") == "managed" and tuple((change.get("change") or {}).get("actions") or ()) not in (("no-op",), ("read",))
+    ]
+
+
+class Workspace:
+    """A checkout of the project repository at one commit with its root configuration initialised: the module checked
+    to be on its repository's main (gate/module-on-main.sh) and, for the merge commit, to be exactly the template at
+    the approved tag, before anything of it runs (lambda/build-layer.sh, the plan)."""
+
+    def __init__(self, shell, repo, directory, terraform_dir, module_dir, module_name):
+        self.shell = shell
+        self.repo = repo
+        self.directory = directory
+        self.root = os.path.join(directory, terraform_dir)
+        self.module_dir = module_dir
+        self.module_name = module_name
+
+    def _must(self, args, cwd, step):
+        code, output = self.shell.run(args, cwd=cwd)
+        if code != 0:
+            raise Stop("template.cause.step", step=step, tail=tail(output))
+        return output
+
+    def prepare(self, sha, template=None, version=None, tag_sha=None):
+        self._must(["git", "clone", "--quiet", f"https://github.com/{self.repo}.git", self.directory], None, "git clone")
+        self._must(
+            ["git", "-C", self.directory, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", sha],
+            None,
+            "git checkout",
+        )
+        head = self._must(["git", "-C", self.directory, "rev-parse", "HEAD"], None, "git rev-parse").strip()
+        if head != sha:
+            raise Stop("template.cause.step", step=f"git checkout {sha[:7]}", tail=head)
+        self._must(["terraform", "init", "-input=false", "-no-color"], self.root, "terraform init")
+        self._must(["bash", os.path.join(GATE_DIR, "module-on-main.sh"), self.module_dir], self.root, "module-on-main")
+        if template:
+            self.check_module(template, version, tag_sha)
+        self._must(["bash", os.path.join(self.module_dir, "lambda", "build-layer.sh")], self.root, "build-layer.sh")
+
+    def check_module(self, template, version, tag_sha):
+        """The module terraform init fetched: the template's source at `version` (the root configuration's module
+        manifest) and checked out at the tag's commit `tag_sha`."""
+        manifest = os.path.join(self.root, ".terraform", "modules", "modules.json")
+        try:
+            with open(manifest, encoding="utf-8") as handle:
+                modules = json.load(handle).get("Modules") or []
+        except (OSError, ValueError):
+            modules = []
+        entry = next((m for m in modules if m.get("Key") == self.module_name), {})
+        source = entry.get("Source")
+        expected_dir = os.path.normpath(self.module_dir)
+        _code, commit = self.shell.run(
+            ["git", "-C", os.path.join(self.root, self.module_dir), "rev-parse", "HEAD"], quiet=True
+        )
+        commit = commit.strip()
+        print(f"module {self.module_name}: {source} at {commit} ({entry.get('Dir')})")
+        if (
+            source != module_source(template, version)
+            or os.path.normpath(entry.get("Dir") or "") != expected_dir
+            or commit != tag_sha
+        ):
+            raise Stop("template.cause.module", source=source or "?", commit=(commit or "?")[:7], tag=tag_sha[:7])
+
+    def plan(self, name):
+        """The plan (terraform show -json) of a saved plan `name`."""
+        self._must(
+            ["terraform", "plan", "-input=false", "-no-color", f"-lock-timeout={LOCK_TIMEOUT}", f"-out={name}"],
+            self.root,
+            "terraform plan",
+        )
+        code, output = self.shell.run(["terraform", "show", "-no-color", "-json", name], cwd=self.root, quiet=True)
+        if code != 0:
+            raise Stop("template.cause.step", step="terraform show", tail=tail(output))
+        return json.loads(output)
+
+    def apply(self, name):
+        """Apply exactly the saved plan `name`; its summary line."""
+        output = self._must(
+            ["terraform", "apply", "-input=false", "-no-color", f"-lock-timeout={LOCK_TIMEOUT}", name],
+            self.root,
+            "terraform apply",
+        )
+        return next((line for line in reversed(output.splitlines()) if line.startswith("Apply complete!")), "")
+
+
+class Chat:
+    """The owner's chat (the on-call secret's bot): one message per run."""
+
+    def __init__(self, token, chat_id, sleep=time.sleep):
+        self.token = token
+        self.chat_id = chat_id
+        self.sleep = sleep
+
+    def say(self, text):
+        body = json.dumps({"chat_id": self.chat_id, "text": text[:TELEGRAM_MAX], "disable_web_page_preview": True})
+        request = urllib.request.Request(
+            f"https://api.telegram.org/bot{self.token}/sendMessage",
+            data=body.encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        for attempt in range(1, TELEGRAM_ATTEMPTS + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    response.read()
+                return
+            except Exception as error:
+                # Never the URL (it holds the token): the error's type only
+                print(f"telegram sendMessage failed ({type(error).__name__}), attempt {attempt} of {TELEGRAM_ATTEMPTS}")
+                if attempt == TELEGRAM_ATTEMPTS:
+                    raise RuntimeError("the result message did not reach the chat") from None
+                self.sleep(5 * attempt)
+
+
+def build_link(build_id, build_arn):
+    """The console link of a CodeBuild build of this account and region (from this build's ARN)."""
+    parts = (build_arn or "").split(":")
+    region, account = (parts[3], parts[4]) if len(parts) > 5 else ("", "")
+    project = build_id.split(":")[0]
+    return (
+        f"https://{region}.console.aws.amazon.com/codesuite/codebuild/{account}/projects/{project}/build/"
+        f"{urllib.parse.quote(build_id, safe='')}/?region={region}"
+    )
+
+
+class TemplateApply:
+    """One run: the checks, the merge, the applies, the image and the menu, the one message."""
+
+    def __init__(self, env, github, builds, workspace, chat):
+        self.env = env
+        self.github = github
+        self.builds = builds
+        # workspace(name) → a Workspace in a directory of its own
+        self.workspace = workspace
+        self.chat = chat
+        self.stage = "checks"
+        self.current = "?"
+        self.lines = []
+
+    # -------------------------------------------------------------- inputs
+
+    def inputs(self):
+        env = self.env
+        number, sha, version, tag_sha = (env.get(name, "") for name in ("PR", "SHA", "VERSION", "TAG_SHA"))
+        valid = re.fullmatch(r"[1-9]\d{0,9}", number) and SHA.match(sha) and semver(version) and SHA.match(tag_sha)
+        if not valid:
+            raise Stop("template.cause.input")
+        for name in ("GITHUB_REPO", "TEMPLATE_REPOSITORY", "TEMPLATE_UPDATE_FILES", "MODULE_ADDRESS"):
+            if not env.get(name):
+                raise Stop("template.cause.input")
+        self.number, self.sha, self.version, self.tag_sha = int(number), sha, version, tag_sha
+        self.repo = env["GITHUB_REPO"]
+        self.template = env["TEMPLATE_REPOSITORY"]
+        self.files = [name.strip() for name in env["TEMPLATE_UPDATE_FILES"].split(",") if name.strip()]
+        self.module_address = env["MODULE_ADDRESS"]
+
+    def link(self, build_id=None):
+        return build_link(build_id or self.env.get("CODEBUILD_BUILD_ID", ""), self.env.get("CODEBUILD_BUILD_ARN", ""))
+
+    # -------------------------------------------------------------- the steps
+
+    def check_pr(self):
+        """Step 1: the PR, the tag, the checks."""
+        try:
+            update = update_pr(self.github.get, self.repo, self.template, self.files, self.number)
+        except NotPinBump as error:
+            print(f"not a template update: {error}")
+            raise Stop("template.cause.not_update") from None
+        self.current, self.main = update["current"], update["main"]
+        if update["head"] != self.sha:
+            raise Stop("template.cause.moved", head=update["head"][:7], sha=self.sha[:7])
+        if update["version"] != self.version:
+            raise Stop("template.cause.version", found=update["version"], version=self.version)
+        tag, on_main = tag_commit(self.github.get, self.template, self.version)
+        if tag != self.tag_sha:
+            raise Stop("template.cause.tag_moved", version=self.version, now=tag[:7], tag=self.tag_sha[:7])
+        if not on_main:
+            raise Stop("template.cause.tag_off_main", version=self.version, tag=tag[:7])
+        bad = self.failed_checks()
+        if bad is not None:
+            raise Stop("template.cause.checks", names=", ".join(bad) or msg("template.checks_none"))
+        print(f"PR #{self.number} at {self.sha[:7]}: {self.current} → {self.version} (tag {tag[:7]} on main), checks green")
+
+    def failed_checks(self):
+        """None when the PR head's checks pass the gate's rule (github-gate's: every run completed as success / neutral
+        / skipped; none at all passes only with ci_checks_required off), else the names of the runs that do not."""
+        runs = (self.github.get(f"/repos/{self.repo}/commits/{self.sha}/check-runs?per_page=100") or {}).get(
+            "check_runs", []
+        )
+        if not runs:
+            return None if self.env.get("CI_CHECKS_REQUIRED", "true") == "false" else []
+        bad = [r.get("name", "?") for r in runs if r.get("status") != "completed" or r.get("conclusion") not in CHECK_OK]
+        return bad or None
+
+    def check_clean(self):
+        """Step 2: main before the merge is fully applied (no resource changes in its plan)."""
+        before = self.workspace("main")
+        before.prepare(self.main)
+        changes = resource_changes(before.plan("tfplan"))
+        if changes:
+            raise Stop(
+                "template.cause.not_clean",
+                count=len(changes),
+                addresses=", ".join(changes[:ADDRESSES_SHOWN]) + (" …" if len(changes) > ADDRESSES_SHOWN else ""),
+            )
+        print(f"main {self.main[:7]}: no changes")
+
+    def merge(self):
+        """Step 3: github-gate merges exactly the approved head; main's head must then be that merge commit."""
+        build_id, status = self.builds.run(
+            self.env["GITHUB_GATE_PROJECT"],
+            {"ACTION": "merge", "PR": str(self.number), "SHA": self.sha, "QUIET": "true", **self.language()},
+        )
+        pr = self.github.get(f"/repos/{self.repo}/pulls/{self.number}")
+        if not pr.get("merged") or not SHA.match(pr.get("merge_commit_sha") or ""):
+            raise Stop("template.cause.merge_failed", status=status, log=self.link(build_id))
+        self.stage = "merged"
+        self.merged = pr["merge_commit_sha"]
+        main = self.github.get(f"/repos/{self.repo}/git/ref/heads/main")["object"]["sha"]
+        commit = self.github.get(f"/repos/{self.repo}/git/commits/{self.merged}")
+        head = self.github.get(f"/repos/{self.repo}/git/commits/{self.sha}")
+        parents = [parent.get("sha") for parent in commit.get("parents") or []]
+        if main != self.merged or parents != [self.main] or commit["tree"]["sha"] != head["tree"]["sha"]:
+            raise Stop("template.cause.main_moved", main=main[:7], merged=self.merged[:7])
+        print(f"merged: main is {self.merged[:7]}")
+
+    def apply_merged(self):
+        """Step 4: the plan of the merge commit, only the stack module's resources, and its apply."""
+        self.after = self.workspace("merged")
+        self.after.prepare(self.merged, self.template, self.version, self.tag_sha)
+        summary = self.plan_and_apply("tfplan")
+        self.stage = "applied"
+        self.lines.append(msg("template.done.applied", summary=summary or msg("template.no_changes")))
+
+    def plan_and_apply(self, name):
+        plan = self.after.plan(name)
+        changes = resource_changes(plan)
+        outside = [address for address in changes if not address.startswith(self.module_address + ".")]
+        if outside:
+            raise Stop(
+                "template.cause.outside",
+                module=self.module_address,
+                addresses=", ".join(outside[:ADDRESSES_SHOWN]) + (" …" if len(outside) > ADDRESSES_SHOWN else ""),
+            )
+        if not changes:
+            print(f"{name}: no resource changes")
+            return ""
+        return self.after.apply(name)
+
+    def publish(self):
+        """Step 5: the worker and fast lane images from the merge commit (the template at the new tag), then the fast
+        lane moved to its new image."""
+        build_id, status = self.builds.run(
+            self.env["IMAGE_PUBLISH_PROJECT"],
+            {"IMAGE": "dev-worker", "REF": self.merged, "QUIET": "true", **self.language()},
+        )
+        if status != "SUCCEEDED":
+            raise Stop("template.cause.publish_failed", status=status, log=self.link(build_id))
+        try:
+            self.plan_and_apply("tfplan-image")
+        except Stop as stop:
+            raise Stop("template.cause.image_apply_failed", detail=msg(stop.cause, **stop.params)) from None
+        self.lines.append(msg("template.done.image"))
+
+    def telegram(self):
+        """Step 6: the bot's webhook and menu from the merge commit (the template's setup bundle at the new tag)."""
+        build_id, status = self.builds.run(
+            self.env["TELEGRAM_SETUP_PROJECT"], {"REF": self.merged, "QUIET": "true", **self.language()}
+        )
+        if status != "SUCCEEDED":
+            raise Stop("template.cause.telegram_failed", status=status, log=self.link(build_id))
+        self.lines.append(msg("template.done.menu"))
+
+    def language(self):
+        return {"GATE_LANGUAGE": environment_language(self.env)}
+
+    def update(self):
+        self.inputs()
+        self.check_pr()
+        self.check_clean()
+        self.merge()
+        self.apply_merged()
+        parts = changed_parts(compare_files(self.github.get, self.template, self.current, self.version))
+        print(f"{self.current} → {self.version} changes: {parts}")
+        if parts["image"] is not False:
+            self.publish()
+        if parts["menu"] is not False:
+            self.telegram()
+        if parts["gate"]:
+            self.lines[0] += msg("template.done.gate")
+        return parts
+
+    # -------------------------------------------------------------- the one message
+
+    def failure_text(self, stop):
+        cause = msg(stop.cause, **stop.params)
+        common = {"number": getattr(self, "number", "?"), "version": getattr(self, "version", "?"), "log": self.link()}
+        if self.stage == "applied":
+            return msg("template.partly", cause=cause, **common)
+        if self.stage == "merged":
+            terraform_dir = self.env.get("TERRAFORM_DIR") or "terraform"
+            layer = os.path.normpath(os.path.join(terraform_dir, self.env.get("MODULE_DIR") or ".", "lambda", "build-layer.sh"))
+            return msg("template.not_applied", cause=cause, commands=local_apply_commands(terraform_dir, layer), **common)
+        return msg("template.stopped", cause=cause, current=self.current, **common)
+
+    def run(self):
+        """0 when the update is done, 1 when it stopped (the chat has the one message either way)."""
+        try:
+            self.update()
+        except Stop as stop:
+            print(f"stopped ({self.stage}): {stop}")
+            self.chat.say(self.failure_text(stop))
+            return 1
+        except GitHubError as error:
+            print(f"stopped ({self.stage}): GitHub: {error}")
+            self.chat.say(self.failure_text(Stop("template.cause.github", status=error.status)))
+            return 1
+        except Exception:
+            traceback.print_exc()
+            self.chat.say(self.failure_text(Stop("template.cause.unexpected")))
+            return 1
+        text = msg("template.done", version=self.version, current=self.current, number=self.number)
+        self.chat.say(text + "\n" + "\n".join(self.lines))
+        return 0
+
+
+def oncall_secret(shell, arn):
+    code, output = shell.run(
+        ["aws", "secretsmanager", "get-secret-value", "--secret-id", arn, "--query", "SecretString", "--output", "text"],
+        quiet=True,
+    )
+    if code != 0:
+        raise RuntimeError("the on-call secret could not be read")
+    return json.loads(output)
+
+
+def main():
+    env = dict(os.environ)
+    shell = Shell()
+    secret = oncall_secret(shell, env["ONCALL_SECRET_ARN"])
+    chat = Chat(secret["telegram_bot_token"], secret["telegram_chat_id"])
+    github = GitHub((secret.get("github_read_token") or "").strip() or None)
+    module_name = (env.get("MODULE_ADDRESS") or "").removeprefix("module.")
+
+    def workspace(name):
+        return Workspace(
+            shell, env.get("GITHUB_REPO", ""), f"/tmp/{name}", env.get("TERRAFORM_DIR") or "terraform",
+            env.get("MODULE_DIR") or ".", module_name,
+        )
+
+    return TemplateApply(env, github, Builds(shell), workspace, chat).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
