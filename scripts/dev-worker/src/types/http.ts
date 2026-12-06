@@ -10,6 +10,8 @@ export interface HttpRequest {
   timeoutMs?: number;
   /** Attempts in all (default HTTP.ATTEMPTS); 1 = no retry. */
   attempts?: number;
+  /** false: a timeout ends the call at once (a slow answer would be as slow again); other failures keep retrying. */
+  retryOnTimeout?: boolean;
   /** Statuses returned as a response instead of thrown (e.g. 404 of a lookup). */
   acceptStatuses?: readonly number[];
   /** Read the body as bytes (HttpResponse.bytes; body stays empty), e.g. a file download. */

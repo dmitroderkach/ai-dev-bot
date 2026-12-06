@@ -44092,6 +44092,7 @@ var HttpClient = class {
       if (outcome.kind === "response") return outcome.response;
       last = outcome.error;
       if (outcome.kind === "fail" || attempt === attempts) break;
+      if (request.retryOnTimeout === false && outcome.error instanceof TimeoutError) break;
       const waitMs = outcome.waitMs ?? this.backoff(attempt);
       if (waitMs > HTTP.RETRY_AFTER_MAX_MS) break;
       this.logger.warn("retrying", {
