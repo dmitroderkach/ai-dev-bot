@@ -39,7 +39,7 @@ When the project publishes pre-releases (a `prerelease.yml` workflow creating `v
 ## 4. Merge the PR
 
 - Merge only when **all status checks are green**; squash merge.
-- **Dev worker** (`docs/DEV_WORKER.md`, "Infrastructure and images"): never `gh pr merge`; run `dev-ops merge <number>` and wait for the owner's ✅ in Telegram (github-gate merges that head commit and reports to the chat).
+- **Dev worker** (`docs/DEV_WORKER.md`, "Infrastructure and images"): never `gh pr merge`; run `dev-ops merge <number>` and wait for the owner's ✅ in Telegram (github-gate merges that head commit and reports to the chat). Gate requests go strictly one at a time: the next `dev-ops` request only after the previous one was decided and its result reported (several PRs: one by one, each up to date with main and green before its request).
 - Anyone else: `gh pr merge <number> --squash`.
 
 ### If checks failed
