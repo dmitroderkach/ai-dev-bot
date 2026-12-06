@@ -230,7 +230,7 @@ describe('FastLaneCommands', () => {
       expect(callbackOf(last().markup, '✅')).toBe('lang:en');
       expect(callbackOf(last().markup, 'Українська')).toBe('lang:uk');
 
-      await commands.handleCommand('/language pl');
+      await commands.handleCommand('/language de');
       expect(last().text).toBe(`ℹ️ /language ${LANGUAGES.join(' | ')}`);
       expect(settings()).toBeUndefined();
 

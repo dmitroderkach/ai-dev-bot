@@ -11,7 +11,7 @@ export function languageLabel(language: Language): string {
   return `${catalogueOf(language)['language.flag'] as string} ${languageName(language)}`;
 }
 
-/** The codes as `/language` takes them ("en | uk"): every registered language. */
+/** The codes as `/language` takes them ("en | uk | pl"): every registered language. */
 export function languageCodes(): string {
   return LANGUAGES.join(' | ');
 }

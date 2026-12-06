@@ -3044,8 +3044,8 @@ var createAggregatedClient;
 var init_create_aggregated_client = __esm({
   "node_modules/@smithy/core/dist-es/submodules/client/smithy-client/create-aggregated-client.js"() {
     "use strict";
-    createAggregatedClient = (commands7, Client2, options) => {
-      for (const [command7, CommandCtor] of Object.entries(commands7)) {
+    createAggregatedClient = (commands8, Client2, options) => {
+      for (const [command7, CommandCtor] of Object.entries(commands8)) {
         const methodImpl = async function(args, optionsOrCb, cb) {
           const command8 = new CommandCtor(args);
           if (typeof optionsOrCb === "function") {
@@ -7503,15 +7503,15 @@ var init_RpcProtocol = __esm({
 });
 
 // node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js
-function determineTimestampFormat(ns, settings3) {
-  if (settings3.timestampFormat.useTrait) {
+function determineTimestampFormat(ns, settings4) {
+  if (settings4.timestampFormat.useTrait) {
     if (ns.isTimestampSchema() && (ns.getSchema() === 5 || ns.getSchema() === 6 || ns.getSchema() === 7)) {
       return ns.getSchema();
     }
   }
   const { httpLabel, httpPrefixHeaders, httpHeader, httpQuery } = ns.getMergedTraits();
-  const bindingFormat = settings3.httpBindings ? typeof httpPrefixHeaders === "string" || Boolean(httpHeader) ? 6 : Boolean(httpQuery) || Boolean(httpLabel) ? 5 : void 0 : void 0;
-  return bindingFormat ?? settings3.timestampFormat.default;
+  const bindingFormat = settings4.httpBindings ? typeof httpPrefixHeaders === "string" || Boolean(httpHeader) ? 6 : Boolean(httpQuery) || Boolean(httpLabel) ? 5 : void 0 : void 0;
+  return bindingFormat ?? settings4.timestampFormat.default;
 }
 var init_determineTimestampFormat = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js"() {
@@ -7530,9 +7530,9 @@ var init_FromStringShapeDeserializer = __esm({
     init_determineTimestampFormat();
     FromStringShapeDeserializer = class extends SerdeContext {
       settings;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
       }
       read(_schema, data) {
         const ns = NormalizedSchema.of(_schema);
@@ -7652,9 +7652,9 @@ var init_ToStringShapeSerializer = __esm({
     ToStringShapeSerializer = class extends SerdeContext {
       settings;
       stringBuffer = "";
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
       }
       write(schema, value) {
         const ns = NormalizedSchema.of(schema);
@@ -8252,9 +8252,9 @@ var init_JsonShapeDeserializer2 = __esm({
     init_transport();
     JsonShapeDeserializer2 = class extends SerdeContextConfig {
       settings;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
       }
       async read(schema, data) {
         const reviver = needsReviver(schema) ? jsonReviver : void 0;
@@ -8605,9 +8605,9 @@ var init_JsonShapeSerializer2 = __esm({
       rootSchema;
       rawValue;
       passthrough = false;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
         this.json = alloc(INITIAL_BUFFER_SIZE);
       }
       write(schema, value) {
@@ -9093,9 +9093,9 @@ var init_JsonCodec2 = __esm({
     init_JsonShapeSerializer2();
     JsonCodec2 = class extends SerdeContextConfig {
       settings;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
       }
       createSerializer() {
         const serializer = new JsonShapeSerializer2(this.settings);
@@ -14274,7 +14274,7 @@ var init_AwsRestJsonProtocol = __esm({
           defaultNamespace,
           errorTypeRegistries: errorTypeRegistries11
         });
-        const settings3 = {
+        const settings4 = {
           timestampFormat: {
             useTrait: true,
             default: 7
@@ -14282,9 +14282,9 @@ var init_AwsRestJsonProtocol = __esm({
           httpBindings: true,
           jsonName: true
         };
-        this.codec = jsonCodec ?? new JsonCodec2(settings3);
-        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings3);
-        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings3);
+        this.codec = jsonCodec ?? new JsonCodec2(settings4);
+        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings4);
+        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings4);
       }
       getShapeId() {
         return "aws.protocols#restJson1";
@@ -14826,10 +14826,10 @@ var init_XmlShapeDeserializer = __esm({
     XmlShapeDeserializer = class extends SerdeContextConfig2 {
       settings;
       stringDeserializer;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
-        this.stringDeserializer = new FromStringShapeDeserializer(settings3);
+        this.settings = settings4;
+        this.stringDeserializer = new FromStringShapeDeserializer(settings4);
       }
       setSerdeContext(serdeContext) {
         this.serdeContext = serdeContext;
@@ -14981,9 +14981,9 @@ var init_QueryShapeSerializer = __esm({
     QueryShapeSerializer = class extends SerdeContextConfig2 {
       settings;
       buffer;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
       }
       write(schema, value, prefix = "") {
         if (this.buffer === void 0) {
@@ -15170,7 +15170,7 @@ var init_AwsQueryProtocol = __esm({
           errorTypeRegistries: options.errorTypeRegistries
         });
         this.options = options;
-        const settings3 = {
+        const settings4 = {
           timestampFormat: {
             useTrait: true,
             default: 5
@@ -15180,8 +15180,8 @@ var init_AwsQueryProtocol = __esm({
           serviceNamespace: options.defaultNamespace,
           serializeEmptyLists: true
         };
-        this.serializer = new QueryShapeSerializer(settings3);
-        this.deserializer = new XmlShapeDeserializer(settings3);
+        this.serializer = new QueryShapeSerializer(settings4);
+        this.deserializer = new XmlShapeDeserializer(settings4);
       }
       getShapeId() {
         return "aws.protocols#awsQuery";
@@ -15325,9 +15325,9 @@ var init_XmlShapeSerializer = __esm({
       stringBuffer;
       byteBuffer;
       buffer;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
       }
       write(schema, value) {
         const ns = NormalizedSchema.of(schema);
@@ -15598,9 +15598,9 @@ var init_XmlCodec = __esm({
     init_XmlShapeSerializer();
     XmlCodec = class extends SerdeContextConfig2 {
       settings;
-      constructor(settings3) {
+      constructor(settings4) {
         super();
-        this.settings = settings3;
+        this.settings = settings4;
       }
       createSerializer() {
         const serializer = new XmlShapeSerializer(this.settings);
@@ -15633,7 +15633,7 @@ var init_AwsRestXmlProtocol = __esm({
       mixin = new ProtocolLib();
       constructor(options) {
         super(options);
-        const settings3 = {
+        const settings4 = {
           timestampFormat: {
             useTrait: true,
             default: 5
@@ -15642,9 +15642,9 @@ var init_AwsRestXmlProtocol = __esm({
           xmlNamespace: options.xmlNamespace,
           serviceNamespace: options.defaultNamespace
         };
-        this.codec = new XmlCodec(settings3);
-        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings3);
-        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings3);
+        this.codec = new XmlCodec(settings4);
+        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings4);
+        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings4);
       }
       getPayloadCodec() {
         return this.codec;
@@ -43954,9 +43954,9 @@ var HTTP = {
 
 // src/errors/HttpError.ts
 var HttpError = class extends AppError {
-  constructor(message, status3, body, attempts, cause) {
+  constructor(message, status4, body, attempts, cause) {
     super(message, cause);
-    this.status = status3;
+    this.status = status4;
     this.body = body;
     this.attempts = attempts;
     this.name = "HttpError";
@@ -44782,8 +44782,578 @@ var EN_SECTIONS = {
   oncall
 };
 
-// src/i18n/uk/chat.ts
+// src/i18n/pl/chat.ts
 var chat2 = {
+  "chat.emptyAnswer": "(pusta odpowied\u017A)",
+  "chat.giveUpCancelled": "\u231B Anulowano",
+  "chat.giveUpTimeout": "\u231B Brak odpowiedzi przez {minutes} min",
+  "chat.writeAnswer": "\u270F\uFE0F <i>Napisz odpowied\u017A tekstem</i>",
+  "chat.allowedForSession": "\u267E <b>Dozwolone do ko\u0144ca sesji</b>",
+  "chat.allowed": "\u2705 <b>Dozwolone</b>",
+  "chat.declinedWith": "\u274C <b>Odrzucono:</b> {answer}",
+  "chat.declined": "\u274C <b>Odrzucono</b>",
+  "chat.questionStale": "\u2139\uFE0F To pytanie jest ju\u017C nieaktualne",
+  "chat.taintQuestion": "W tej turze przeczytano niezweryfikowany tekst ({sources}). Wykona\u0107 akcj\u0119: {action}?",
+  "chat.taintHeader": "Potwierdzenie",
+  "chat.taintYes": "Tak",
+  "chat.taintYesAbout": "Wykonaj",
+  "chat.taintNo": "Nie",
+  "chat.taintNoAbout": "Nie wykonuj",
+  "chat.voiceReplyFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 nagra\u0107 odpowiedzi g\u0142osowej: {error}",
+  "chat.transcribing": "\u{1F399} Rozpoznaj\u0119 nagranie\u2026",
+  "chat.photoDownloadFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 pobra\u0107 zdj\u0119cia z Telegrama ({reason}): wy\u015Blij je jeszcze raz",
+  "chat.fileDownloadFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 pobra\u0107 pliku z Telegrama ({reason}): wy\u015Blij go jeszcze raz",
+  "chat.transcribed": "\u{1F399} Rozpozna\u0142em: \u201E{text}\u201D",
+  "chat.noSpeech": "\u{1F399} W nagraniu nie znalaz\u0142em mowy",
+  "chat.fileNotPlain": "\u26A0\uFE0F {name}: to nie zwyk\u0142y plik (link lub urz\u0105dzenie), nie wysy\u0142am",
+  "chat.fileTooBig": "\u26A0\uFE0F {name}: {size} MB, wi\u0119cej ni\u017C limit Telegrama (50 MB)",
+  "chat.fileSendFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 wys\u0142a\u0107 {name}: {error}",
+  "chat.telegramError": "b\u0142\u0105d Telegrama",
+  "chat.apiOverloaded": "\u{1F329} Claude jest teraz przeci\u0105\u017Cony (529). Spr\xF3buj za kilka minut.",
+  "chat.apiAuthentication": "\u{1F511} Claude nie przyjmuje tokenu (b\u0142\u0105d uwierzytelniania). By\u0107 mo\u017Ce wygas\u0142 claude_code_oauth_token w sekrecie {project}-oncall: odn\xF3w go przez claude setup-token.",
+  "chat.apiContextFull": "\u{1F4DA} Kontekst jest pe\u0142ny: skompresuj go przez /compact i powt\xF3rz.",
+  "chat.apiRateLimited": "\u23F3 Za du\u017Co zapyta\u0144 do Claude w kr\xF3tkim czasie. Spr\xF3buj za minut\u0119.",
+  "chat.apiServerError": "\u{1F329} Awaria po stronie Anthropic (5xx). Zwykle mija w ci\u0105gu kilku minut.",
+  "chat.apiNetwork": "\u{1F4E1} Zerwane po\u0142\u0105czenie z Claude lub przekroczony czas.",
+  "chat.reasonTimeout": "nie odpowiedzia\u0142o na czas",
+  "chat.reasonNetwork": "zerwane po\u0142\u0105czenie",
+  "chat.reasonRateLimit": "za du\u017Co zapyta\u0144, limit",
+  "chat.reasonOverloaded": "us\u0142uga przeci\u0105\u017Cona",
+  "chat.reasonUnavailable": "us\u0142uga chwilowo niedost\u0119pna",
+  "chat.reasonAccessDenied": "brak dost\u0119pu",
+  "chat.reasonNotFound": "nie znaleziono",
+  "chat.reasonDiskFull": "sko\u0144czy\u0142o si\u0119 miejsce na dysku",
+  "chat.reasonContextFull": "kontekst jest pe\u0142ny: skompresuj go przez /compact",
+  "chat.reasonUnknown": "b\u0142\u0105d wewn\u0119trzny",
+  "chat.reasonWithDetails": "{reason} (szczeg\xF3\u0142y w logach)",
+  "chat.planTitle": "Plan"
+};
+
+// src/i18n/pl/ci.ts
+var ci2 = {
+  "ci.unitTests": "testy jednostkowe workera",
+  "ci.sdkContract": "kontrakt SDK (\u017Cywy Claude)",
+  "ci.workerEndToEnd": "worker end to end",
+  "ci.fastLane": "szybka \u015Bcie\u017Cka (\u017Cywy Claude)",
+  "ci.oncallCli": "CLI on-calla",
+  "ci.checkRunGreen": "\u{1F501} Przebieg kontrolny: wersja si\u0119 nie zmieni\u0142a (Claude Code {cli}, SDK {sdk}), testy zielone, PR niepotrzebny.",
+  "ci.checkRunRed": "\u{1F534} Przebieg kontrolny na obecnej wersji (Claude Code {cli}, SDK {sdk}): nasze integracje si\u0119 psuj\u0105. Mo\u017Cesz przekaza\u0107 to workerowi: \u201Eprzeanalizuj przebieg\u201D.",
+  "ci.updateBreaks": "\u{1F534} Claude Code {cli} (SDK {sdk}) psuje nasze integracje: zostajemy na {fromCli} / {fromSdk}. Mo\u017Cesz przekaza\u0107 to workerowi: \u201Eprzeanalizuj przebieg\u201D.",
+  "ci.prNotOpened": "\u{1F195} Claude Code {cli} (SDK {sdk}): testy zielone, ale nie uda\u0142o si\u0119 otworzy\u0107 PR ({outcome}).",
+  "ci.prReadyProject": "\u{1F195} Claude Code {cli} (SDK {sdk}): testy zielone, PR gotowy. Gdy przejd\u0105 jego sprawdzenia, przyjdzie pro\u015Bba o merge (\u2705 / \u{1F6AB}), a po merge\u2019u przycisk publikacji obrazu workera.\n{url}",
+  "ci.prReadyTemplate": "\u{1F195} Claude Code {cli} (SDK {sdk}) w szablonie: testy zielone, PR gotowy. Po merge\u2019u opublikuj wydanie szablonu, wtedy subskrybuj\u0105ce projekty dostan\u0105 PR z aktualizacj\u0105.\n{url}",
+  "ci.checksFailed": "\u{1F534} Aktualizacja Claude Code: sprawdzenia PR #{number} nie przesz\u0142y ({failed}), pro\u015Bby o merge nie ma. Mo\u017Cesz przekaza\u0107 to workerowi: \u201Eprzeanalizuj PR #{number}\u201D.\n{url}",
+  "ci.checksTimedOut": "\u23F3 Aktualizacja Claude Code: sprawdzenia PR #{number} nie sko\u0144czy\u0142y si\u0119 w {minutes} min ({pending}), pro\u015Bby o merge nie ma. Mo\u017Cesz przekaza\u0107 to workerowi: \u201Epro\u015Bba o merge PR #{number}\u201D.\n{url}",
+  "ci.noChecks": "brak sprawdze\u0144",
+  "ci.mergeRequestFailed": "\u26A0\uFE0F Aktualizacja Claude Code: dev-ops nie wys\u0142a\u0142 pro\u015Bby o merge PR #{number}: {error}\n{url}"
+};
+
+// src/i18n/pl/commands.ts
+var commands6 = {
+  "commands.workerFromNextStart": "worker zastosuje od nast\u0119pnego startu",
+  "commands.passedToWorker": "przekazano workerowi: zastosuje od razu",
+  "commands.workerAtNextStart": "worker zastosuje przy nast\u0119pnym starcie",
+  "commands.reasonSettings": "ustawienia",
+  "commands.reasonAgents": "pokaza\u0107 subagent\xF3w (/agents)",
+  "commands.reasonStopBackground": "zatrzyma\u0107 zadanie w tle",
+  "commands.reasonStop": "zatrzyma\u0107 bie\u017C\u0105ce zadanie",
+  "commands.reasonCompact": "skompresowa\u0107 kontekst",
+  "commands.timeZoneSet": "\u{1F550} Strefa czasowa: {zone}, teraz {time}.",
+  "commands.timeZoneSetPlace": "\u{1F550} Strefa czasowa: {zone} ({place}), teraz {time}.",
+  "commands.seriesMoved": "\u{1F501} Zadania cykliczne ({count}) dzia\u0142aj\u0105 teraz wed\u0142ug tego czasu.",
+  "commands.oncallSchedule": "Codzienny on-call zostaje wed\u0142ug harmonogramu w terraform (18:00 Europe/Warsaw).",
+  "commands.timeZoneNow": "\u{1F550} Robocza strefa czasowa: {zone}, teraz {time}.\n/timezone <miasto> lub /timezone Europe/Kyiv, aby zmieni\u0107",
+  "commands.geocoderDown": "\u26A0\uFE0F Nie uda\u0142o si\u0119 znale\u017A\u0107 miasta (geokoder niedost\u0119pny). Mo\u017Cesz poda\u0107 stref\u0119 czasow\u0105 bezpo\u015Brednio: /timezone Europe/Kyiv",
+  "commands.cityNotFound": "\u{1F50E} Nie znalaz\u0142em \u201E{city}\u201D. Napisz inaczej (np. po angielsku) albo /timezone Europe/Kyiv",
+  "commands.wrongCity": "\u{1F501} Nie to miasto?",
+  "commands.whichCity": "\u{1F50E} Znalaz\u0142em kilka \u201E{city}\u201D. Kt\xF3re miasto?",
+  "commands.outdated": "\u2139\uFE0F To pytanie jest ju\u017C nieaktualne",
+  "commands.noPlans": "\u{1F4CB} Brak zapisanych plan\xF3w (pojawiaj\u0105 si\u0119 w trybie plan: /mode plan)",
+  "commands.plansHeader": "\u{1F4CB} <b>Plany</b> (s3: {prefix})",
+  "commands.planGone": "\u2139\uFE0F Tego planu nie ma ju\u017C na li\u015Bcie: /plans",
+  "commands.since": "od {time} UTC",
+  "commands.noBackground": "\u{1F9F5} Worker nie ma zada\u0144 w tle",
+  "commands.backgroundHeader": "\u{1F9F5} Zadania workera w tle ({count}):",
+  "commands.asleepNoBackground": "\u{1F9F5} Worker \u015Bpi, zada\u0144 w tle nie ma",
+  "commands.asleepBackgroundHeader": "\u{1F9F5} Worker \u015Bpi; niedoko\u0144czone zadania w tle z poprzedniego uruchomienia ({count}), zaproponuje ich wznowienie przy starcie:",
+  "commands.ctxAt": "ctx {percent}% (o {time} UTC)",
+  "commands.ctxWindow": " \xB7 okno {window}",
+  "commands.ctxThreshold": ", kompresja od ~{threshold}",
+  "commands.fiveHours": "5 godz.",
+  "commands.week": "tydzie\u0144",
+  "commands.contextWorker": "\u{1F6E0} Worker: {ctx}",
+  "commands.contextFastLane": "\u26A1 Lambda: {ctx}",
+  "commands.agentsAsleep": "\u{1F916} Worker \u015Bpi: subagent\xF3w nie ma",
+  "commands.noAgents": "\u{1F916} Worker nie ma teraz subagent\xF3w",
+  "commands.agentsHeader": "\u{1F916} Subagenci workera ({count}):",
+  "commands.agentsRetry": "Nie uda\u0142o si\u0119 przekaza\u0107 /agents workerowi: spr\xF3buj jeszcze raz, aby prze\u0142\u0105czy\u0107 si\u0119 na subagenta.",
+  "commands.backgroundGone": "\u2139\uFE0F Tego zadania w tle ju\u017C nie ma: /background",
+  "commands.stopBackgroundSent": "\u23F9 Przekaza\u0142em workerowi: zatrzyma\u0107 \u201E{task}\u201D",
+  "commands.workerIdle": "\u2139\uFE0F Worker niczego teraz nie wykonuje",
+  "commands.compactAsk": "\u{1F5DC} Worker \u015Bpi. Uruchomi\u0107 workera i skompresowa\u0107 kontekst?",
+  "commands.compactYes": "\u2705 Uruchom i skompresuj",
+  "commands.compactNo": "\u2716\uFE0F Nie",
+  "commands.compactOutdated": "\u2139\uFE0F To pytanie jest ju\u017C nieaktualne: wy\u015Blij /compact jeszcze raz",
+  "commands.unknown": "\u2139\uFE0F Nie znam takiej komendy. Dost\u0119pne: {commands}"
+};
+
+// src/i18n/pl/failure.ts
+var failure2 = {
+  "failure.critical": "\u26A0\uFE0F Nie uda\u0142o si\u0119: {what} ({service})",
+  "failure.degraded": "\u26A0\uFE0F Dzia\u0142a z przerwami: {reason} ({service})",
+  "failure.saveVoiceSettings": "zapisa\u0107 ustawie\u0144 g\u0142osu",
+  "failure.saveLanguage": "zapisa\u0107 j\u0119zyka czatu",
+  "failure.announceSeries": "wys\u0142a\u0107 potwierdzenia zadania cyklicznego",
+  "failure.fastLaneAnswer": "odpowiedzie\u0107 w szybkiej \u015Bcie\u017Cce",
+  "failure.saveFastLaneSession": "zapisa\u0107 sesji szybkiej \u015Bcie\u017Cki",
+  "failure.handOver": "przekaza\u0107 zadania workerowi",
+  "failure.saveContext": "zapisa\u0107 kontekstu w S3",
+  "failure.sessionMessage": "obs\u0142u\u017Cy\u0107 wiadomo\u015Bci sesji Claude",
+  "failure.handleMessage": "obs\u0142u\u017Cy\u0107 wiadomo\u015Bci"
+};
+
+// src/i18n/pl/fastLane.ts
+var fastLane2 = {
+  "fastLane.transcribeFailed": "\u{1F399} Nie uda\u0142o si\u0119 rozpozna\u0107 nagrania tutaj: przekazuj\u0119 wiadomo\u015B\u0107 workerowi",
+  "fastLane.voiceMessageReason": "wiadomo\u015B\u0107 g\u0142osowa",
+  "fastLane.workerStartFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 uruchomi\u0107 workera: wy\u015Blij /up",
+  "fastLane.answerFailed": "\u26A0\uFE0F Szybka \u015Bcie\u017Cka nie zdo\u0142a\u0142a odpowiedzie\u0107 (zob. logi)",
+  "fastLane.compactNoSession": "\u{1F5DC} Lambda: nie ma teraz \u017Cywej sesji, nie ma czego kompresowa\u0107; nast\u0119pna zacznie si\u0119 od zapisanej",
+  "fastLane.compactBusy": "\u23F3 Lambda w\u0142a\u015Bnie odpowiada: /compact po odpowiedzi",
+  "fastLane.stopReason": "zatrzyma\u0107 bie\u017C\u0105ce zadanie",
+  "fastLane.unavailable": "\u26A0\uFE0F Szybka \u015Bcie\u017Cka niedost\u0119pna: przekazuj\u0119 wiadomo\u015B\u0107 workerowi",
+  "fastLane.attachmentMessage": "wiadomo\u015B\u0107 z za\u0142\u0105cznikiem",
+  "fastLane.githubTokenExpired": "\u{1F511} Token GitHub szybkiej \u015Bcie\u017Cki (github_read_token w sekrecie on-call) ju\u017C nie dzia\u0142a: odn\xF3w go, inaczej nie przeczyta PR, kodu ani log\xF3w CI.",
+  "fastLane.githubTokenExpires": {
+    one: "\u{1F511} Token GitHub szybkiej \u015Bcie\u017Cki (github_read_token w sekrecie on-call) wygasa {when} (za {count} dzie\u0144): odn\xF3w go z wyprzedzeniem.",
+    few: "\u{1F511} Token GitHub szybkiej \u015Bcie\u017Cki (github_read_token w sekrecie on-call) wygasa {when} (za {count} dni): odn\xF3w go z wyprzedzeniem.",
+    many: "\u{1F511} Token GitHub szybkiej \u015Bcie\u017Cki (github_read_token w sekrecie on-call) wygasa {when} (za {count} dni): odn\xF3w go z wyprzedzeniem.",
+    other: "\u{1F511} Token GitHub szybkiej \u015Bcie\u017Cki (github_read_token w sekrecie on-call) wygasa {when} (za {count} dnia): odn\xF3w go z wyprzedzeniem."
+  },
+  "fastLane.reminderAction": "przypomnienie {when}: {text}",
+  "fastLane.stopAction": "zatrzyma\u0107 bie\u017C\u0105ce zadanie workera ({reason})",
+  "fastLane.handOverAction": "przekaza\u0107 workerowi: {task}"
+};
+
+// src/i18n/pl/keyboards.ts
+var keyboards2 = {
+  "keyboards.done": "\u2705 Gotowe",
+  "keyboards.ownAnswer": "\u270F\uFE0F W\u0142asna odpowied\u017A",
+  "keyboards.questionHeader": "Pytanie",
+  "keyboards.questionHintMulti": "<i>Mo\u017Cesz wybra\u0107 kilka: zaznacz i naci\u015Bnij \u201EGotowe\u201D albo napisz w\u0142asn\u0105 odpowied\u017A.</i>",
+  "keyboards.questionHintSingle": "<i>Naci\u015Bnij opcj\u0119 albo napisz w\u0142asn\u0105 odpowied\u017A.</i>",
+  "keyboards.planYesAuto": "\u2705 Tak, auto",
+  "keyboards.planYesBypass": "\u{1F680} Tak, bypass",
+  "keyboards.planYesManual": "\u270B Tak, manual",
+  "keyboards.planRevise": "\u270F\uFE0F Popraw",
+  "keyboards.allow": "\u2705 Zezw\xF3l",
+  "keyboards.deny": "\u274C Odrzu\u0107",
+  "keyboards.allowAlways": "\u267E Zezwalaj do ko\u0144ca sesji",
+  "keyboards.modeDefault": "(domy\u015Blny)",
+  "keyboards.modeCurrent": "Tryb: {emoji} <b>{mode}</b>",
+  "keyboards.modeHint": "<i>Albo tekstem: /mode bypass | auto | manual | plan</i>",
+  "keyboards.voiceSamples": "\u{1F508} Pr\xF3bki g\u0142os\xF3w",
+  "keyboards.voiceCompare": "\u{1F3A7} Por\xF3wnaj modele",
+  "keyboards.voiceHeader": "\u{1F50A} Odpowiedzi g\u0142osowe: <b>{mode}</b> \xB7 model <b>{model}</b> \xB7 g\u0142os <b>{voice}</b>",
+  "keyboards.voiceHint": "<i>Wyb\xF3r modelu lub g\u0142osu wysy\u0142a pr\xF3bk\u0119. \u201EPor\xF3wnaj modele\u201D to jedno zdanie wszystkimi modelami. Albo tekstem: /voice auto | on | off | samples | compare | &lt;nazwa&gt;</i>",
+  "keyboards.permissionTitle": "Claude chce u\u017Cy\u0107 {tool}",
+  "keyboards.permissionSubagent": "<i>subagent {agent}</i>",
+  "keyboards.permissionHint": "<i>Albo napisz tekstem, co zrobi\u0107 zamiast tego (to odrzuci akcj\u0119).</i>",
+  "keyboards.modelHeader": "Model",
+  "keyboards.modelHint": "<i>Albo tekstem: /model &lt;nazwa&gt;</i>",
+  "keyboards.showFor": "{emoji} Poka\u017C dla: {lane}",
+  "keyboards.compactFastLane": "Lambda",
+  "keyboards.scheduledNone": "\u23F0 Brak zaplanowanych zada\u0144. Napisz na przyk\u0142ad: \u201Eo 18:00 sprawd\u017A CI\u201D albo \u201Ew ka\u017Cdy poniedzia\u0142ek o 9 podsumuj PR-y\u201D.",
+  "keyboards.scheduledHeader": "\u23F0 <b>Zaplanowane zadania</b> ({zone})",
+  "keyboards.cancelSeries": "\u{1F5D1} Anuluj seri\u0119 {n}",
+  "keyboards.cancelTask": "\u{1F5D1} Anuluj {n}",
+  "keyboards.seriesCreate": "\u{1F50E} Utw\xF3rz {n}",
+  "keyboards.seriesDrop": "\u2716\uFE0F Anuluj {n}",
+  "keyboards.seriesChange": "\u{1F50E} Zmie\u0144 {n}",
+  "keyboards.seriesKeep": "\u2716\uFE0F Nie zmieniaj {n}",
+  "keyboards.seriesUnskip": "\u21A9\uFE0F Przywr\xF3\u0107 pomini\u0119te {n}",
+  "keyboards.seriesResume": "\u25B6\uFE0F Wzn\xF3w {n}",
+  "keyboards.seriesPause": "\u23F8 Wstrzymaj {n}",
+  "keyboards.seriesSkip": "\u23ED Pomi\u0144 {n}",
+  "keyboards.confirmChange": "\u2705 Zmie\u0144",
+  "keyboards.confirmCreate": "\u2705 Utw\xF3rz",
+  "keyboards.confirmCancel": "\u2716\uFE0F Anuluj",
+  "keyboards.backgroundStop": "\u23F9 Zatrzymaj {n}",
+  "keyboards.restoreHeadOffer": "\u23F8 <b>Zadania w tle z poprzedniego uruchomienia nie sko\u0144czy\u0142y si\u0119</b> (worker lub sesja zosta\u0142y zatrzymane):",
+  "keyboards.restoreHeadRestore": "\u267B\uFE0F <b>Wznawiam zadania w tle</b> (zaznaczone \u2713):",
+  "keyboards.restoreHeadNone": "\u{1F6AB} <b>Nie wznawiam zada\u0144 w tle:</b>",
+  "keyboards.restoreSubagent": "\u{1F916} subagent",
+  "keyboards.restoreCommand": "komenda",
+  "keyboards.restoreTask": "Zadanie: <i>{prompt}</i>",
+  "keyboards.restorePurpose": "Cel (twoja wiadomo\u015B\u0107): \u201E{purpose}\u201D",
+  "keyboards.restoreStarted": "Uruchomiono: {when}",
+  "keyboards.restoreQuestion": "Wznowi\u0107? Zaznaczaj zadania przyciskami albo wybierz wszystkie / \u017Cadne.",
+  "keyboards.restoreTaskLabel": "zadanie",
+  "keyboards.restorePicked": "\u2705 Wzn\xF3w wybrane ({count})",
+  "keyboards.restoreAll": "\u267B\uFE0F Wzn\xF3w wszystkie",
+  "keyboards.restoreNone": "\u{1F6AB} \u017Badne",
+  "keyboards.unskip": "\u21A9\uFE0F Przywr\xF3\u0107"
+};
+
+// src/i18n/pl/language.ts
+var language2 = {
+  "language.ownName": "Polski",
+  "language.flag": "\u{1F1F5}\u{1F1F1}",
+  "language.menu": "\u{1F310} J\u0119zyk czatu: <b>{language}</b>\n<i>Albo tekstem: /language {codes}</i>",
+  "language.changed": "\u{1F310} J\u0119zyk czatu: {language}",
+  "language.usage": "\u2139\uFE0F /language {codes}",
+  "language.notSaved": "\u26A0\uFE0F Nie zapisano j\u0119zyka: {error}"
+};
+
+// src/i18n/pl/menu.ts
+var menu2 = {
+  "menu.up": "Uruchom workera (Claude Code)",
+  "menu.down": "Zatrzymaj workera, zapisz kontekst",
+  "menu.stop": "Natychmiast zatrzymaj bie\u017C\u0105ce zadanie workera",
+  "menu.mode": "Tryb workera: bypass, auto, manual, plan",
+  "menu.model": "Model Claude: osobno dla Lambdy i workera",
+  "menu.effort": "Effort: low \u2026 max, osobno dla Lambdy i workera",
+  "menu.autocompact": "Autokompakt: okno kompresji kontekstu, osobno dla Lambdy i workera",
+  "menu.agents": "Agenci: g\u0142\xF3wny i subagenci, czyje wiadomo\u015Bci ogl\u0105da\u0107",
+  "menu.plans": "Zapisane plany (tryb plan)",
+  "menu.compact": "Skompresuj kontekst sesji [instrukcja]",
+  "menu.context": "Kontekst sesji i limity Claude (5 godz., tydzie\u0144)",
+  "menu.background": "Zadania Claude w tle",
+  "menu.voice": "Odpowiedzi g\u0142osowe: tryb, g\u0142os, pr\xF3bki",
+  "menu.language": "J\u0119zyk czatu",
+  "menu.status": "Status na g\xF3rze czatu: poka\u017C i przypnij ponownie",
+  "menu.scheduled": "Zaplanowane zadania (anuluj)",
+  "menu.timezone": "Robocza strefa czasowa: nazwa miasta lub Europe/Kyiv"
+};
+
+// src/i18n/pl/oncall.ts
+var oncall2 = {
+  "oncall.header": "On-call: {reasons}",
+  "oncall.checksFailed": "sprawdzenia projektu nie przesz\u0142y",
+  "oncall.failed": "nieudane: {count}",
+  "oncall.flaky": "niestabilne: {count}",
+  "oncall.forced": "uruchomienie r\u0119czne z force_report",
+  "oncall.investigationFailed": "Analiza si\u0119 nie uda\u0142a: zob. przebieg."
+};
+
+// src/i18n/pl/scheduled.ts
+var scheduled2 = {
+  "scheduled.ruleAt": "{rule} o {time}",
+  "scheduled.daily": "codziennie",
+  "scheduled.everyDays": {
+    one: "co {count} dzie\u0144",
+    few: "co {count} dni",
+    many: "co {count} dni",
+    other: "co {count} dnia"
+  },
+  "scheduled.workdays": "w dni robocze",
+  "scheduled.everyMO": "w ka\u017Cdy poniedzia\u0142ek",
+  "scheduled.everyTU": "w ka\u017Cdy wtorek",
+  "scheduled.everyWE": "w ka\u017Cd\u0105 \u015Brod\u0119",
+  "scheduled.everyTH": "w ka\u017Cdy czwartek",
+  "scheduled.everyFR": "w ka\u017Cdy pi\u0105tek",
+  "scheduled.everySA": "w ka\u017Cd\u0105 sobot\u0119",
+  "scheduled.everySU": "w ka\u017Cd\u0105 niedziel\u0119",
+  "scheduled.dayMO": "pn",
+  "scheduled.dayTU": "wt",
+  "scheduled.dayWE": "\u015Br",
+  "scheduled.dayTH": "czw",
+  "scheduled.dayFR": "pt",
+  "scheduled.daySA": "sob",
+  "scheduled.daySU": "nd",
+  "scheduled.weekly": "co tydzie\u0144: {days}",
+  "scheduled.everyWeeks": {
+    one: "co {count} tydzie\u0144: {days}",
+    few: "co {count} tygodnie: {days}",
+    many: "co {count} tygodni: {days}",
+    other: "co {count} tygodnia: {days}"
+  },
+  "scheduled.lastDay": "w ostatnim dniu",
+  "scheduled.monthDay": "w dniu {day}",
+  "scheduled.monthly": "co miesi\u0105c {day}",
+  "scheduled.everyMonths": {
+    one: "co {count} miesi\u0105c {day}",
+    few: "co {count} miesi\u0105ce {day}",
+    many: "co {count} miesi\u0119cy {day}",
+    other: "co {count} miesi\u0105ca {day}"
+  },
+  "scheduled.yearly": "co roku {date}",
+  "scheduled.everyYears": {
+    one: "co {count} rok {date}",
+    few: "co {count} lata {date}",
+    many: "co {count} lat {date}",
+    other: "co {count} roku {date}"
+  },
+  "scheduled.until": "do {date}",
+  "scheduled.times": {
+    one: "{count} raz",
+    few: "{count} razy",
+    many: "{count} razy",
+    other: "{count} raza"
+  },
+  "scheduled.stateDraft": "szkic, czeka na \u2705",
+  "scheduled.statePaused": "wstrzymane",
+  "scheduled.lineNext": ", nast\u0119pne {when}",
+  "scheduled.lineSkipped": ", pomini\u0119te: {dates}",
+  "scheduled.lineChange": " (zmiana czeka na \u2705)",
+  "scheduled.confirmUpdateTitle": "\u{1F501} Zmieni\u0107 zadanie cykliczne?",
+  "scheduled.confirmNewTitle": "\u{1F501} Nowe zadanie cykliczne (szkic)",
+  "scheduled.confirmRule": "Regu\u0142a: {rule} ({zone})",
+  "scheduled.confirmNext": "Najbli\u017Csze: {dates}",
+  "scheduled.confirmNone": "brak",
+  "scheduled.confirmTask": "Zadanie: {text}",
+  "scheduled.confirmBefore": "By\u0142o: {rule} \u2014 {text}",
+  "scheduled.confirmEach": "Ka\u017Cde powt\xF3rzenie przychodzi jako twoja wiadomo\u015B\u0107; je\u015Bli to praca dla workera, ka\u017Cde powt\xF3rzenie uruchamia workera.",
+  "scheduled.confirmTainted": "\u26A0\uFE0F Ta tura czyta\u0142a stron\u0119 / logi: sprawd\u017A, czy to naprawd\u0119 twoja pro\u015Bba.",
+  "scheduled.confirmUpdateNote": "Zmiana zadzia\u0142a dopiero po \u2705.",
+  "scheduled.confirmDraftNote": "Seria ruszy dopiero po \u2705 Utw\xF3rz (szkic zniknie po dobie).",
+  "scheduled.staleShown": "\u2139\uFE0F Seria zmieni\u0142a si\u0119, odk\u0105d j\u0105 pokaza\u0142em: nic nie zastosowano, oto aktualna",
+  "scheduled.staleConflict": "\u2139\uFE0F Seria zmieni\u0142a si\u0119, gdy naciska\u0142e\u015B: oto aktualna",
+  "scheduled.seriesGone": "\u2139\uFE0F Tej serii ju\u017C nie ma: /scheduled",
+  "scheduled.skipLast": "\u23ED Pomijam powt\xF3rzenie {date}; wi\u0119cej powt\xF3rze\u0144 nie ma, seria usuni\u0119ta",
+  "scheduled.skip": "\u23ED Pomijam powt\xF3rzenie {date}",
+  "scheduled.restored": "\u21A9\uFE0F Przywracam powt\xF3rzenie {date}",
+  "scheduled.restoredNext": "; nast\u0119pne: {when}",
+  "scheduled.failed": "\u2139\uFE0F Nie wysz\u0142o: {error}",
+  "scheduled.draftExpired": "\u2139\uFE0F Szkic jest nieaktualny (starszy ni\u017C doba): popro\u015B o utworzenie serii jeszcze raz",
+  "scheduled.created": "\u2705 Seria utworzona: {rule} \u2014 {text}.\nPierwsze uruchomienie: {when}",
+  "scheduled.draftDeleted": "\u2716\uFE0F Szkic usuni\u0119ty, serii nie b\u0119dzie",
+  "scheduled.changed": "\u2705 Seria zmieniona: {rule} \u2014 {text}",
+  "scheduled.changedNext": ".\nNast\u0119pne uruchomienie: {when}",
+  "scheduled.changeCancelled": "\u2716\uFE0F Zmiana anulowana: seria bez zmian"
+};
+
+// src/i18n/pl/settings.ts
+var settings2 = {
+  "settings.modeAboutBypass": "bez sprawdze\u0144, wszystko dozwolone",
+  "settings.modeAboutAuto": "klasyfikator: bezpieczne sam, ryzykowne pyta",
+  "settings.modeAboutManual": "ka\u017Cda akcja ze zmianami do potwierdzenia",
+  "settings.modeAboutPlan": "tylko czytam i analizuj\u0119, na ko\u0144cu plan",
+  "settings.voiceModeAuto": "na twoje g\u0142os\xF3wki",
+  "settings.voiceModeOn": "na ka\u017Cd\u0105 odpowied\u017A",
+  "settings.voiceModeOff": "nigdy",
+  "settings.laneFastLane": "Lambda (szybka \u015Bcie\u017Cka)",
+  "settings.laneWorker": "Worker",
+  "settings.modelAboutHaiku": "najszybszy, do kr\xF3tkich odpowiedzi",
+  "settings.modelAboutSonnet": "szybki i m\u0105dry (domy\u015Blny dla Lambdy)",
+  "settings.modelAboutOpus": "najmocniejszy (domy\u015Blny dla workera)",
+  "settings.modelAboutFable": "najnowszy model",
+  "settings.autoCompactAuto": "auto",
+  "settings.unitThousand": "k",
+  "settings.unitMillion": "m",
+  "settings.autoCompactAutoInForce": "auto ({inForce})",
+  "settings.autoCompactPending": "{inForce} (od nast\u0119pnej sesji: {set})",
+  "settings.autoCompactSmaller": "{set} (obowi\u0105zuje {inForce})",
+  "settings.autoCompactAutoDefault": "auto (domy\u015Blne Claude Code)",
+  "settings.modelDefault": "domy\u015Blny dla modelu",
+  "settings.nameModel": "model",
+  "settings.nameEffort": "effort",
+  "settings.nameMode": "tryb",
+  "settings.nameTimeZone": "strefa czasowa",
+  "settings.nameLanguage": "j\u0119zyk",
+  "settings.nameVoiceMode": "odpowiedzi g\u0142osowe",
+  "settings.nameVoiceName": "g\u0142os",
+  "settings.nameVoiceModel": "model g\u0142osu",
+  "settings.nameAutoCompact": "autokompakt",
+  "settings.nextSessionFastLane": "od nast\u0119pnej sesji Lambdy",
+  "settings.nextSessionWorker": "od nast\u0119pnego startu workera",
+  "settings.modeHeader": "\u26A1 Lambda: zawsze tylko czyta (nie ma tryb\xF3w).\n\u{1F6E0} Tryb workera:\n\n",
+  "settings.modelHeader": "{emoji} Model ({lane})",
+  "settings.effortView": "{emoji} Effort ({lane}): <b>{effort}</b> \xB7 model {model}\n<i>Albo tekstem: /effort low | medium | high | xhigh | max | default</i>",
+  "settings.autoCompactHeader": "{emoji} Autokompakt ({lane}): <b>{state}</b>",
+  "settings.autoCompactInForce": "Obowi\u0105zuje teraz: okno {window}",
+  "settings.autoCompactThreshold": ", kompresja od ~{threshold}",
+  "settings.autoCompactNewValue": "<i>Nowa warto\u015B\u0107 zadzia\u0142a {when}</i>",
+  "settings.autoCompactHint": "<i>Albo tekstem: /autocompact auto | 400k | 600k | 1m (od 100k do 1m)</i>",
+  "settings.autoCompactButtonAuto": "Auto",
+  "settings.appliesWhen": "zadzia\u0142a {when}",
+  "settings.notSaved": "\u26A0\uFE0F Nie zapisano ustawienia: {error}",
+  "settings.modelUsage": "\u2139\uFE0F /model <nazwa>, np. /model haiku",
+  "settings.autoCompactUsage": "\u2139\uFE0F /autocompact auto | 400k | 600k | 1m (okno od 100k do 1m token\xF3w)",
+  "settings.modeRefused": "\u26A0\uFE0F Tryb {mode} jest niedost\u0119pny: {reason}",
+  "settings.modeSwitchedByClaude": "{emoji} Claude przeszed\u0142 w tryb {mode} (wcze\u015Bniej: {previous}) \xB7 /mode",
+  "settings.modeSet": "{emoji} Tryb: {mode}",
+  "settings.modeUnknown": "\u2139\uFE0F Claude Code przeszed\u0142 w tryb {mode}, kt\xF3rego nie ma w /mode",
+  "settings.modelRefused": "\u26A0\uFE0F Nie uda\u0142o si\u0119 wybra\u0107 modelu {model}: {reason}",
+  "settings.effortRefused": "\u26A0\uFE0F Nie uda\u0142o si\u0119 ustawi\u0107 effort {level}: {reason}",
+  "settings.compactGone": "\u2139\uFE0F To pytanie jest ju\u017C nieaktualne: wy\u015Blij /compact jeszcze raz",
+  "settings.compactWhose": "\u{1F5DC} Czyj kontekst skompresowa\u0107?",
+  "settings.compactKeep": "<i>Co zachowa\u0107: {instructions}</i>",
+  "settings.compactFailed": "\u26A0\uFE0F {prefix}/compact si\u0119 nie uda\u0142: {reason}",
+  "settings.compactDone": "\u{1F5DC} {prefix}Kontekst skompresowany: {before} \u2192 {after}",
+  "settings.compactPrefixFastLane": "Lambda: "
+};
+
+// src/i18n/pl/status.ts
+var status2 = {
+  "status.summaryLimits": "5h {five} \xB7 tydz. {week}",
+  "status.busyTask": "\u{1F535} pracuje nad \u201E{task}\u201D",
+  "status.busy": "\u{1F535} pracuje nad zadaniem",
+  "status.running": "\u{1F7E2} uruchomiony, wolny",
+  "status.starting": "\u23F3 uruchamia si\u0119 od {time}",
+  "status.stopping": "\u{1F634} zasypia, zapisuje kontekst",
+  "status.stopped": "\u{1F4A4} \u015Bpi od {time}",
+  "status.unknown": "\u2754 stan nieznany",
+  "status.workerLine": "\u{1F6E0} Worker: {state} \xB7 tryb {mode} \xB7 {model} \xB7 effort {effort}",
+  "status.fastLaneLine": "\u26A1 Lambda: {model} \xB7 effort {effort}",
+  "status.answerAt": " \xB7 odpowied\u017A {time}",
+  "status.candidate": " \xB7 \u{1F9EA} kandydat",
+  "status.autoCompactLine": "\u{1F5DC} Autokompakt: worker {worker} \xB7 lambda {fastLane}",
+  "status.limitsLine": "\u{1F4CA} 5 godz. \u21BB{five} \xB7 tydzie\u0144 \u21BB{week}",
+  "status.updated": "zaktualizowano {time}"
+};
+
+// src/i18n/pl/voice.ts
+var voice2 = {
+  "voice.sampleText": "Cze\u015B\u0107! To g\u0142os dev-workera. PR zmergowany, sprawdzenia zielone, mo\u017Cna wydawa\u0107.",
+  "voice.nowModel": "Teraz m\xF3wi\u0119 modelem {label}.",
+  "voice.nowVoice": "Teraz m\xF3wi\u0119 g\u0142osem {name}.",
+  "voice.unclear": "[niewyra\u017Anie]",
+  "voice.budgetWarning": "\u{1F7E1} G\u0142os Gemini: wed\u0142ug Google w tym miesi\u0105cu wydano {spent} z {budget}.",
+  "voice.budgetStale": "\u{1F7E1} Google nie przysy\u0142a kwoty bud\u017Cetu {budgetName} od ponad 48 godz.{last}: sprawd\u017A, czy bud\u017Cet jest pod\u0142\u0105czony do tematu tts-budget, subskrypcj\u0119 {subscription} i rol\u0119 Pub/Sub Subscriber dla konta us\u0142ugi.{error}",
+  "voice.budgetStaleLast": " (ostatnia: {spent}, {time})",
+  "voice.geminiOff": "G\u0142os Gemini wy\u0142\u0105czony (TTS_MONTHLY_BUDGET_USD = 0)",
+  "voice.usageNone": "Gemini: Google jeszcze nie przys\u0142a\u0142 kwoty bud\u017Cetu {budgetName}",
+  "voice.usage": "Gemini w tym miesi\u0105cu: {spent} z {budget} (Google, {hours} godz. temu)",
+  "voice.budgetExhausted": "\u{1F507} Limit g\u0142osu Gemini wyczerpany: wed\u0142ug Google {spent} z {budget}. Do ko\u0144ca miesi\u0105ca odpowiadam g\u0142osem Chirp 3 HD.",
+  "voice.budgetExhaustedReason": "limit g\u0142osu Gemini na ten miesi\u0105c wyczerpany",
+  "voice.fallback": "\u2139\uFE0F {model} nie nagra\u0142 ({error}), nagrano Chirp 3 HD",
+  "voice.sampleFailed": "\u26A0\uFE0F {name}: {error}",
+  "voice.modelFailed": "\u26A0\uFE0F Model {label} nie dzia\u0142a: {error}",
+  "voice.voiceFailed": "\u26A0\uFE0F G\u0142os {name} nie dzia\u0142a: {error}",
+  "voice.commandUsage": "\u2139\uFE0F /voice auto | on | off | samples | <nazwa g\u0142osu>"
+};
+
+// src/i18n/pl/worker.ts
+var worker2 = {
+  "worker.limitFiveHour": "5-godzinny",
+  "worker.limitWeekly": "tygodniowy",
+  "worker.limitWeeklyOpus": "tygodniowy Opus",
+  "worker.limitWeeklySonnet": "tygodniowy Sonnet",
+  "worker.limitOverage": "dodatkowe u\u017Cycie",
+  "worker.limitPlan": "plan",
+  "worker.resetUnknown": "czas resetu nieznany",
+  "worker.resetsAt": "reset {when} (za {until})",
+  "worker.limitWarning": "\u{1F7E1} Wykorzystano {percent}% limitu Claude ({limit}), {reset}",
+  "worker.limitReached": "\u26D4 Limit Claude wyczerpany{limit}, {reset}. Napisz po tym czasie; komendy bota (/context, /background, /mode \u2026) dzia\u0142aj\u0105 ju\u017C teraz.",
+  "worker.noDescription": "(bez opisu)",
+  "worker.mainAgentButton": "\u{1F9E0} G\u0142\xF3wny agent",
+  "worker.agentsHeader": "Agenci: teraz w czacie <b>{shown}</b>",
+  "worker.agentsMain": "\u{1F9E0} g\u0142\xF3wny",
+  "worker.noSubagents": "\nNie ma teraz subagent\xF3w",
+  "worker.agentsHolding": "<i>Odpowiedzi g\u0142\xF3wnego agenta wstrzymuj\u0119, dop\xF3ki nie prze\u0142\u0105czysz si\u0119 z powrotem; pytania i pro\u015Bby o zgod\u0119 przychodz\u0105 zawsze.</i>",
+  "worker.subagentEnded": "\u2139\uFE0F Ten subagent ju\u017C sko\u0144czy\u0142: /agents",
+  "worker.subagent": "subagent",
+  "worker.agentSteps": "\n(krok\xF3w: {count})",
+  "worker.mainAgentHeld": "\u{1F9E0} G\u0142\xF3wny agent. Odpowiedzi, gdy ogl\u0105da\u0142e\u015B subagenta: {count}",
+  "worker.mainAgent": "\u{1F9E0} G\u0142\xF3wny agent",
+  "worker.viewingAgent": "\u{1F441} Teraz w czacie \u{1F916} {name} ({type}). Twoje wiadomo\u015Bci przekazuj\u0119 jemu. /agents, aby prze\u0142\u0105czy\u0107",
+  "worker.agentBrief": "\u{1F4DD} Brief od g\u0142\xF3wnego agenta:\n",
+  "worker.agentCompleted": "sko\u0144czy\u0142",
+  "worker.agentFailed": "pad\u0142",
+  "worker.agentStopped": "zatrzymany",
+  "worker.agentTook": "w {elapsed}",
+  "worker.agentToolUses": "krok\xF3w {count}",
+  "worker.questionStale": "\u2139\uFE0F To pytanie jest ju\u017C nieaktualne",
+  "worker.claudeBusy": "\u23F3 Claude pracuje teraz nad zadaniem",
+  "worker.claudeFree": "\u{1F4A4} Claude jest teraz wolny",
+  "worker.noBackgroundTasks": "Brak zada\u0144 w tle",
+  "worker.backgroundTasks": "Zadania w tle: {count}",
+  "worker.backgroundTaskGone": "\u2139\uFE0F Tego zadania w tle ju\u017C nie ma: /background",
+  "worker.backgroundTaskStopped": "\u23F9 Zadanie w tle zatrzymane: {name}",
+  "worker.backgroundTaskStopFailed": "\u{1F534} Nie uda\u0142o si\u0119 zatrzyma\u0107 zadania w tle: {reason}",
+  "worker.classifierBlocked": "\u{1F6D1} Klasyfikator trybu auto zablokowa\u0142 akcj\u0119{call}{reason}",
+  "worker.classifierReason": "\nPow\xF3d: {reason}",
+  "worker.sessionNotFound": "\u2139\uFE0F Nie znaleziono zapisanej sesji (starsza ni\u017C tydzie\u0144?): zaczynam now\u0105.",
+  "worker.sessionCrashLoop": "\u{1F534} Sesja Claude pada raz po raz: {reason}",
+  "worker.sessionRestarting": "\u26A0\uFE0F Sesja Claude uruchamia si\u0119 ponownie: {reason}",
+  "worker.notDeliveredLimit": "{limit}\nTej wiadomo\u015Bci nie przekaza\u0142em: wy\u015Blij j\u0105 jeszcze raz po resecie.",
+  "worker.emptyMessage": "\u2139\uFE0F Nie ma czego przekaza\u0107: pusta wiadomo\u015B\u0107",
+  "worker.forSubagent": "\u{1F4E8} Dla \u{1F916} {name} (przekazuje g\u0142\xF3wny agent)",
+  "worker.subagentGenitive": "subagenta",
+  "worker.deliveredMovedToBackground": "\u{1F4E8} Przekaza\u0142em od razu; bie\u017C\u0105ce komendy posz\u0142y w t\u0142o",
+  "worker.delivered": "\u{1F4E8} Przekaza\u0142em od razu",
+  "worker.retryStale": "\u2139\uFE0F To powt\xF3rzenie jest ju\u017C nieaktualne",
+  "worker.nothingRunning": "\u2139\uFE0F Worker niczego teraz nie wykonuje{why}",
+  "worker.turnStopped": "\u23F9 Bie\u017C\u0105ce zadanie zatrzymane{why}",
+  "worker.compactAfterTurn": "\u23F3 Trwa tura Claude: /compact po odpowiedzi",
+  "worker.fastLaneCompactsItself": "\u26A1 Kontekst Lambdy kompresuje sama Lambda: st\u0105d worker nie si\u0119ga do jej sesji",
+  "worker.fastLaneNextSession": "Lambda zastosuje od swojej nast\u0119pnej sesji",
+  "worker.fastLaneNextAnswer": "Lambda zastosuje od nast\u0119pnej odpowiedzi",
+  "worker.controlApplied": "\u2699\uFE0F Worker: {settings} (zmienione w Lambdzie)",
+  "worker.contextTokens": "kontekst: {used}k z {max}k token\xF3w ({model})",
+  "worker.contextAutoCompact": "autokompakt: {state}{threshold}",
+  "worker.contextCompactsFrom": " \xB7 kompresja od ~{window}",
+  "worker.limitsAfterFirstAnswer": "limity pojawi\u0105 si\u0119 po pierwszej odpowiedzi Claude w tym uruchomieniu",
+  "worker.working": "\u23F3 Pracuj\u0119\u2026",
+  "worker.workingStep": "\u23F3 Pracuj\u0119\u2026 krok {step}\n{what}{background}",
+  "worker.workingBackground": "\nW tle: {count}",
+  "worker.turnSuperseded": "\u21AA\uFE0F Przerwane now\u0105 wiadomo\u015Bci\u0105",
+  "worker.turnStoppedStatus": "\u23F9 Zatrzymano",
+  "worker.turnLimited": "\u26D4 Limit Claude wyczerpany",
+  "worker.turnFailed": "\u26A0\uFE0F Zako\u0144czono z b\u0142\u0119dem",
+  "worker.turnDone": "\u2705 Gotowe",
+  "worker.turnSummary": "{status} w {seconds} s, krok\xF3w: {steps}{background}",
+  "worker.turnSummaryBackground": "; w tle: {count}",
+  "worker.mainAgentAnswered": "\u{1F4AC} G\u0142\xF3wny agent odpowiedzia\u0142: /agents \u2192 \u{1F9E0} G\u0142\xF3wny agent",
+  "worker.turnIncomplete": "\u26A0\uFE0F Claude nie zdo\u0142a\u0142 doko\u0144czy\u0107 tury: {reason}",
+  "worker.retryButton": "\u{1F501} Powt\xF3rz",
+  "worker.contextNotSaved": "\u26A0\uFE0F Nie uda\u0142o si\u0119 zapisa\u0107 kontekstu w S3 (zob. logi workera).",
+  "worker.waitingForAnswer": "\u23F3 Czekam na twoj\u0105 odpowied\u017A (wy\u017Cej)\u2026",
+  "worker.startFailed": "\u{1F534} Nie uda\u0142o si\u0119 przygotowa\u0107 workera: {reason}",
+  "worker.readyMode": " Tryb: {emoji} {mode} (/mode).",
+  "worker.readyEffort": " Effort: {effort}.",
+  "worker.readyRestored": "\u{1F6E0} Worker gotowy ({model}). Kontekst przywr\xF3cony z sesji z {savedAt}; ga\u0142\u0105\u017A {branch}{fresh}.",
+  "worker.readyFreshCopy": ", kopia robocza \u015Bwie\u017Ca",
+  "worker.readyNew": "\u{1F6E0} Worker gotowy ({model}). Nowa sesja; ga\u0142\u0105\u017A {branch}.",
+  "worker.skippedBeforeUp": "\u2139\uFE0F Pomin\u0105\u0142em wiadomo\u015Bci wys\u0142ane przed /up: {count}",
+  "worker.workerError": "\u26A0\uFE0F B\u0142\u0105d workera: {reason}",
+  "worker.contextSaved": "kontekst zapisany",
+  "worker.contextSaveFailed": "NIE uda\u0142o si\u0119 zapisa\u0107 kontekstu (zob. logi)",
+  "worker.fallingAsleep": "\u{1F634} Worker zasypia: {context}",
+  "worker.fallingAsleepIdle": "{text} ({minutes} min bez aktywno\u015Bci)",
+  "worker.fallingAsleepInterrupted": "{text}. Bie\u017C\u0105ce zadanie przerwane",
+  "worker.noPlans": "\u{1F4CB} Brak zapisanych plan\xF3w (pojawiaj\u0105 si\u0119 w trybie plan: /mode plan)",
+  "worker.plansHeader": "\u{1F4CB} <b>Plany</b> (s3: {prefix})\n\n{lines}",
+  "worker.planGone": "\u2139\uFE0F Tego planu nie ma ju\u017C na li\u015Bcie: /plans",
+  "worker.planMissing": "(Claude nie przekaza\u0142 tre\u015Bci planu)",
+  "worker.planHeader": "\u{1F4CB} <b>Plan{version}</b>\n<i>\u{1F4BE} {file} \xB7 /plans</i>",
+  "worker.planQuestion": "\u25B6\uFE0F <b>Wykona\u0107 ten plan?</b>",
+  "worker.planApproved": "\u2705 <b>Tak, {mode}</b>",
+  "worker.planRevise": "\u270F\uFE0F <b>Popraw:</b> {answer}",
+  "worker.planWhatToChange": "\u270F\uFE0F <i>Napisz, co zmieni\u0107</i>",
+  "worker.timeZoneSet": "\u{1F550} Strefa czasowa: {timeZone}{place}, teraz {time}.\n{moved}Codzienny on-call zostaje wed\u0142ug harmonogramu w terraform (18:00 Europe/Warsaw).",
+  "worker.timeZoneSeriesMoved": "\u{1F501} Zadania cykliczne ({count}) dzia\u0142aj\u0105 teraz wed\u0142ug tego czasu.\n",
+  "worker.timeZoneCurrent": "\u{1F550} Robocza strefa czasowa: {timeZone}, teraz {time}.\n/timezone <miasto> lub /timezone Europe/Kyiv, aby zmieni\u0107",
+  "worker.geocoderDown": "\u26A0\uFE0F Nie uda\u0142o si\u0119 znale\u017A\u0107 miasta (geokoder niedost\u0119pny). Mo\u017Cesz poda\u0107 stref\u0119 czasow\u0105 bezpo\u015Brednio: /timezone Europe/Kyiv",
+  "worker.cityNotFound": "\u{1F50E} Nie znalaz\u0142em \u201E{query}\u201D. Napisz inaczej (np. po angielsku) albo /timezone Europe/Kyiv",
+  "worker.wrongCity": "\u{1F501} Nie to miasto?",
+  "worker.severalCities": "\u{1F50E} Znalaz\u0142em kilka \u201E{query}\u201D. Kt\xF3re miasto?",
+  "worker.whichCity": "\u{1F50E} Kt\xF3re miasto?",
+  "worker.oncallLoaded": "\u{1F4CE} Wczyta\u0142em raport on-calla: {when}",
+  "worker.crashed": "\u{1F534} Worker pad\u0142: {reason}"
+};
+
+// src/i18n/pl/index.ts
+var PL_SECTIONS = {
+  language: language2,
+  failure: failure2,
+  voice: voice2,
+  settings: settings2,
+  keyboards: keyboards2,
+  scheduled: scheduled2,
+  status: status2,
+  commands: commands6,
+  worker: worker2,
+  fastLane: fastLane2,
+  chat: chat2,
+  ci: ci2,
+  menu: menu2,
+  oncall: oncall2
+};
+
+// src/i18n/uk/chat.ts
+var chat3 = {
   "chat.emptyAnswer": "(\u043F\u043E\u0440\u043E\u0436\u043D\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C)",
   "chat.giveUpCancelled": "\u231B \u0421\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E",
   "chat.giveUpTimeout": "\u231B \u0411\u0435\u0437 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 {minutes} \u0445\u0432",
@@ -44830,7 +45400,7 @@ var chat2 = {
 };
 
 // src/i18n/uk/ci.ts
-var ci2 = {
+var ci3 = {
   "ci.unitTests": "\u044E\u043D\u0456\u0442-\u0442\u0435\u0441\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430",
   "ci.sdkContract": "\u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 SDK (\u0436\u0438\u0432\u0438\u0439 Claude)",
   "ci.workerEndToEnd": "\u0432\u043E\u0440\u043A\u0435\u0440 end to end",
@@ -44849,7 +45419,7 @@ var ci2 = {
 };
 
 // src/i18n/uk/commands.ts
-var commands6 = {
+var commands7 = {
   "commands.workerFromNextStart": "\u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0441\u0442\u0430\u0440\u0442\u0443",
   "commands.passedToWorker": "\u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u043E\u0434\u0440\u0430\u0437\u0443",
   "commands.workerAtNextStart": "\u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u043F\u0440\u0438 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u043C\u0443 \u0441\u0442\u0430\u0440\u0442\u0456",
@@ -44898,7 +45468,7 @@ var commands6 = {
 };
 
 // src/i18n/uk/failure.ts
-var failure2 = {
+var failure3 = {
   "failure.critical": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F: {what} ({service})",
   "failure.degraded": "\u26A0\uFE0F \u041F\u0440\u0430\u0446\u044E\u0454 \u0437 \u043F\u0435\u0440\u0435\u0431\u043E\u044F\u043C\u0438: {reason} ({service})",
   "failure.saveVoiceSettings": "\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0433\u043E\u043B\u043E\u0441\u0443",
@@ -44913,7 +45483,7 @@ var failure2 = {
 };
 
 // src/i18n/uk/fastLane.ts
-var fastLane2 = {
+var fastLane3 = {
   "fastLane.transcribeFailed": "\u{1F399} \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0442\u0438 \u0442\u0443\u0442: \u043F\u0435\u0440\u0435\u0434\u0430\u044E \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443",
   "fastLane.voiceMessageReason": "\u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
   "fastLane.workerStartFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u043D\u044F\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440: \u043D\u0430\u0434\u0456\u0448\u043B\u0438 /up",
@@ -44936,7 +45506,7 @@ var fastLane2 = {
 };
 
 // src/i18n/uk/keyboards.ts
-var keyboards2 = {
+var keyboards3 = {
   "keyboards.done": "\u2705 \u0413\u043E\u0442\u043E\u0432\u043E",
   "keyboards.ownAnswer": "\u270F\uFE0F \u0421\u0432\u0456\u0439 \u0432\u0430\u0440\u0456\u0430\u043D\u0442",
   "keyboards.questionHeader": "\u041F\u0438\u0442\u0430\u043D\u043D\u044F",
@@ -44996,7 +45566,7 @@ var keyboards2 = {
 };
 
 // src/i18n/uk/language.ts
-var language2 = {
+var language3 = {
   "language.ownName": "\u0423\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0430",
   "language.flag": "\u{1F1FA}\u{1F1E6}",
   "language.menu": "\u{1F310} \u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: <b>{language}</b>\n<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /language {codes}</i>",
@@ -45006,7 +45576,7 @@ var language2 = {
 };
 
 // src/i18n/uk/menu.ts
-var menu2 = {
+var menu3 = {
   "menu.up": "\u041F\u0456\u0434\u043D\u044F\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 (Claude Code)",
   "menu.down": "\u0417\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430, \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
   "menu.stop": "\u0417\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u043E\u0434\u0440\u0430\u0437\u0443",
@@ -45027,7 +45597,7 @@ var menu2 = {
 };
 
 // src/i18n/uk/oncall.ts
-var oncall2 = {
+var oncall3 = {
   "oncall.header": "On-call: {reasons}",
   "oncall.checksFailed": "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0432\u043F\u0430\u043B\u0438",
   "oncall.failed": "{count} \u0432\u043F\u0430\u043B\u0438",
@@ -45037,7 +45607,7 @@ var oncall2 = {
 };
 
 // src/i18n/uk/scheduled.ts
-var scheduled2 = {
+var scheduled3 = {
   "scheduled.ruleAt": "{rule} \u043E {time}",
   "scheduled.daily": "\u0449\u043E\u0434\u043D\u044F",
   "scheduled.everyDays": {
@@ -45124,7 +45694,7 @@ var scheduled2 = {
 };
 
 // src/i18n/uk/settings.ts
-var settings2 = {
+var settings3 = {
   "settings.modeAboutBypass": "\u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043E\u043A, \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u0432\u0441\u0435",
   "settings.modeAboutAuto": "\u043A\u043B\u0430\u0441\u0438\u0444\u0456\u043A\u0430\u0442\u043E\u0440: \u0431\u0435\u0437\u043F\u0435\u0447\u043D\u0435 \u0441\u0430\u043C, \u0440\u0438\u0437\u0438\u043A\u043E\u0432\u0430\u043D\u0435 \u043F\u0438\u0442\u0430\u0454",
   "settings.modeAboutManual": "\u043A\u043E\u0436\u043D\u0430 \u0434\u0456\u044F \u0437\u0456 \u0437\u043C\u0456\u043D\u0430\u043C\u0438 \u043D\u0430 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
@@ -45185,7 +45755,7 @@ var settings2 = {
 };
 
 // src/i18n/uk/status.ts
-var status2 = {
+var status3 = {
   "status.summaryLimits": "5\u0433 {five} \xB7 \u0442\u0436 {week}",
   "status.busyTask": "\u{1F535} \u043F\u0440\u0430\u0446\u044E\u0454 \u043D\u0430\u0434 \xAB{task}\xBB",
   "status.busy": "\u{1F535} \u043F\u0440\u0430\u0446\u044E\u0454 \u043D\u0430\u0434 \u0437\u0430\u0434\u0430\u0447\u0435\u044E",
@@ -45204,7 +45774,7 @@ var status2 = {
 };
 
 // src/i18n/uk/voice.ts
-var voice2 = {
+var voice3 = {
   "voice.sampleText": "\u041F\u0440\u0438\u0432\u0456\u0442! \u0426\u0435 \u0433\u043E\u043B\u043E\u0441 \u0434\u0435\u0432-\u0432\u043E\u0440\u043A\u0435\u0440\u0430. PR \u0437\u043C\u0435\u0440\u0434\u0436\u0435\u043D\u043E, \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u0437\u0435\u043B\u0435\u043D\u0456, \u043C\u043E\u0436\u043D\u0430 \u0440\u0435\u043B\u0456\u0437\u0438\u0442\u0438.",
   "voice.nowModel": "\u0422\u0435\u043F\u0435\u0440 \u044F \u0433\u043E\u0432\u043E\u0440\u044E \u043C\u043E\u0434\u0435\u043B\u043B\u044E {label}.",
   "voice.nowVoice": "\u0422\u0435\u043F\u0435\u0440 \u044F \u0433\u043E\u0432\u043E\u0440\u044E \u0433\u043E\u043B\u043E\u0441\u043E\u043C {name}.",
@@ -45225,7 +45795,7 @@ var voice2 = {
 };
 
 // src/i18n/uk/worker.ts
-var worker2 = {
+var worker3 = {
   "worker.limitFiveHour": "5-\u0433\u043E\u0434\u0438\u043D\u043D\u0438\u0439",
   "worker.limitWeekly": "\u0442\u0438\u0436\u043D\u0435\u0432\u0438\u0439",
   "worker.limitWeeklyOpus": "\u0442\u0438\u0436\u043D\u0435\u0432\u0438\u0439 Opus",
@@ -45336,20 +45906,20 @@ var worker2 = {
 
 // src/i18n/uk/index.ts
 var UK_SECTIONS = {
-  language: language2,
-  failure: failure2,
-  voice: voice2,
-  settings: settings2,
-  keyboards: keyboards2,
-  scheduled: scheduled2,
-  status: status2,
-  commands: commands6,
-  worker: worker2,
-  fastLane: fastLane2,
-  chat: chat2,
-  ci: ci2,
-  menu: menu2,
-  oncall: oncall2
+  language: language3,
+  failure: failure3,
+  voice: voice3,
+  settings: settings3,
+  keyboards: keyboards3,
+  scheduled: scheduled3,
+  status: status3,
+  commands: commands7,
+  worker: worker3,
+  fastLane: fastLane3,
+  chat: chat3,
+  ci: ci3,
+  menu: menu3,
+  oncall: oncall3
 };
 
 // src/constants/i18n.ts
@@ -45369,6 +45939,14 @@ var REGISTRY = {
     ttsLanguage: "uk-UA",
     transcribeLanguage: "uk-UA",
     mixedSpeech: "surzhyk"
+  },
+  pl: {
+    catalogue: PL_SECTIONS,
+    englishName: "Polish",
+    locale: "pl-PL",
+    ttsLanguage: "pl-PL",
+    transcribeLanguage: "pl-PL",
+    mixedSpeech: "words of other languages, Ukrainian or English terms"
   }
 };
 var LANGUAGE_PROFILES = REGISTRY;
@@ -45380,8 +45958,8 @@ function mergeSections(sections) {
   return Object.assign({}, ...Object.values(sections));
 }
 var MERGED = /* @__PURE__ */ new Map();
-function catalogueOf(language3) {
-  const sections = LANGUAGE_PROFILES[language3].catalogue;
+function catalogueOf(language4) {
+  const sections = LANGUAGE_PROFILES[language4].catalogue;
   let catalogue = MERGED.get(sections);
   if (!catalogue) {
     catalogue = mergeSections(sections);
@@ -45391,16 +45969,16 @@ function catalogueOf(language3) {
 }
 
 // src/i18n/languages.ts
-function languageName(language3) {
-  return catalogueOf(language3)["language.ownName"];
+function languageName(language4) {
+  return catalogueOf(language4)["language.ownName"];
 }
 function validLanguage(value) {
   const text = String(value ?? "").trim().toLowerCase();
   return LANGUAGES.find(
-    (language3) => [
-      language3,
-      languageName(language3).toLowerCase(),
-      LANGUAGE_PROFILES[language3].englishName.toLowerCase()
+    (language4) => [
+      language4,
+      languageName(language4).toLowerCase(),
+      LANGUAGE_PROFILES[language4].englishName.toLowerCase()
     ].includes(text)
   ) ?? null;
 }
@@ -45773,9 +46351,9 @@ Metrics = __decorateClass([
 
 // src/core/FailureReporter.ts
 var FailureReporter = class {
-  constructor(loggerFactory, metrics, chat3, clock, i18n) {
+  constructor(loggerFactory, metrics, chat4, clock, i18n) {
     this.metrics = metrics;
-    this.chat = chat3;
+    this.chat = chat4;
     this.clock = clock;
     this.i18n = i18n;
     this.logger = loggerFactory.create("FailureReporter");
@@ -45788,18 +46366,18 @@ var FailureReporter = class {
   /** Times of the chat lines sent (the global cap). */
   chatLines = [];
   /** A critical call failed for good: log, count and tell the owner once. */
-  async critical(failure3) {
-    this.logAndCount("error", `failed: ${failure3.what}`, failure3);
+  async critical(failure4) {
+    this.logAndCount("error", `failed: ${failure4.what}`, failure4);
     const now = this.clock.now();
-    const key = `${failure3.service}\0${failure3.what}`;
+    const key = `${failure4.service}\0${failure4.what}`;
     const sentAt = this.folded.get(key);
     if (sentAt !== void 0 && now - sentAt < FAILURES.FOLD_WINDOW_MS) return;
     this.folded.set(key, now);
     await this.toChat(
-      failure3.service,
+      failure4.service,
       this.i18n.t("failure.critical", {
-        what: this.i18n.t(failure3.what),
-        service: failure3.service
+        what: this.i18n.t(failure4.what),
+        service: failure4.service
       })
     );
   }
@@ -45807,24 +46385,24 @@ var FailureReporter = class {
    * A critical failure the caller has already told the owner about in its own words (e.g. the fast lane's fail-closed
    * line): logged and counted like a critical one, no second chat line.
    */
-  reported(failure3) {
-    this.logAndCount("error", `failed (the owner was told): ${failure3.what}`, failure3);
+  reported(failure4) {
+    this.logAndCount("error", `failed (the owner was told): ${failure4.what}`, failure4);
   }
   /** The log line (with the service, operation, error and context) and the `Errors` metric of a failure. */
-  logAndCount(level, message, failure3) {
+  logAndCount(level, message, failure4) {
     this.logger[level](message, {
-      service: failure3.service,
-      operation: failure3.operation,
-      error: failure3.error,
-      ...failure3.context
+      service: failure4.service,
+      operation: failure4.operation,
+      error: failure4.error,
+      ...failure4.context
     });
-    this.metrics.countError(failure3.service, failure3.operation);
+    this.metrics.countError(failure4.service, failure4.operation);
   }
   /** A best-effort call failed: log and count; one "degraded" line when it keeps failing. */
-  async bestEffortFailed(failure3) {
-    this.logAndCount("warn", `best effort failed: ${failure3.reason}`, failure3);
+  async bestEffortFailed(failure4) {
+    this.logAndCount("warn", `best effort failed: ${failure4.reason}`, failure4);
     const now = this.clock.now();
-    const key = `${failure3.service}\0${failure3.operation}`;
+    const key = `${failure4.service}\0${failure4.operation}`;
     const entry = this.bestEffort.get(key) ?? { times: [] };
     entry.times = [...entry.times.filter((t2) => now - t2 < FAILURES.DEGRADED_WINDOW_MS), now];
     this.bestEffort.set(key, entry);
@@ -45832,8 +46410,8 @@ var FailureReporter = class {
     if (entry.times.length < FAILURES.DEGRADED_THRESHOLD || recentlyReported) return;
     entry.reportedAt = now;
     await this.toChat(
-      failure3.service,
-      this.i18n.t("failure.degraded", { reason: failure3.reason, service: failure3.service })
+      failure4.service,
+      this.i18n.t("failure.degraded", { reason: failure4.reason, service: failure4.service })
     );
   }
   async toChat(service, text) {

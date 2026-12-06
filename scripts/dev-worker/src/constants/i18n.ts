@@ -1,4 +1,5 @@
 import { EN_SECTIONS } from '../i18n/en';
+import { PL_SECTIONS } from '../i18n/pl';
 import type { CatalogueSections } from '../i18n/types';
 import { UK_SECTIONS } from '../i18n/uk';
 
@@ -40,6 +41,14 @@ const REGISTRY = {
     ttsLanguage: 'uk-UA',
     transcribeLanguage: 'uk-UA',
     mixedSpeech: 'surzhyk',
+  },
+  pl: {
+    catalogue: PL_SECTIONS,
+    englishName: 'Polish',
+    locale: 'pl-PL',
+    ttsLanguage: 'pl-PL',
+    transcribeLanguage: 'pl-PL',
+    mixedSpeech: 'words of other languages, Ukrainian or English terms',
   },
 } satisfies Record<string, LanguageProfile>;
 

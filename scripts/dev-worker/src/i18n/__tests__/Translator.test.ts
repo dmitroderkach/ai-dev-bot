@@ -35,7 +35,7 @@ describe('Translator', () => {
 
   it('falls back to English for a missing or unknown language', () => {
     translator.setLanguage('uk');
-    translator.setLanguage('pl');
+    translator.setLanguage('de');
     expect(translator.current).toBe('en');
     translator.setLanguage('uk');
     translator.setLanguage(undefined);

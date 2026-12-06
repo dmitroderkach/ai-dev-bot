@@ -1,6 +1,6 @@
 {
   "path": ["src"],
-  "ignore": ["**/__tests__/**"],
+  "ignore": ["**/__tests__/**", "**/i18n/*/index.ts"],
   "format": ["typescript"],
   "minLines": 8,
   "minTokens": 60,
