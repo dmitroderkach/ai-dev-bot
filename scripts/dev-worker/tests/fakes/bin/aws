@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S -u NODE_OPTIONS node
 /**
  * Fake `aws` CLI of the integration tests: S3 against the directory bucket shared with the fake SDK (../s3-dir.cjs),
  * the worker's SQS queue as files ($INTEGRATION_ROOT/sqs/<queue name>), writes recorded. Only what the worker calls.

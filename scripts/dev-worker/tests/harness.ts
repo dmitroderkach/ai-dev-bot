@@ -50,11 +50,29 @@ export const CHAT_ID = 4242;
 export const OWNER_ID = 4242;
 const QUEUE_URL = (name: string) => `https://sqs.eu-central-1.amazonaws.com/000000000000/${name}`;
 
-const POLL_MS = 100;
+const POLL_MS = 20;
 const DEFAULT_WAIT_MS = 20_000;
 const STOP_WAIT_MS = 30_000;
-/** Quiet time that counts as "the process is done reacting". */
-const SETTLE_MS = 1500;
+/**
+ * Quiet time, with no child process running, that counts as "the process is done reacting": longer than the lanes'
+ * shortened debounces (LANE_TIMINGS) and the in-process steps between two recorded calls.
+ */
+const SETTLE_MS = 400;
+/**
+ * The lanes' timers, shortened through their env knobs (the defaults hold in production): the debounced redraw of the
+ * pinned status and write of the progress record, and the worker's idle check. What they do is the same, only sooner,
+ * so a scenario waits for them in a fraction of the time.
+ */
+const LANE_TIMINGS = {
+  STATUS_DEBOUNCE_MS: '100',
+  PROGRESS_DEBOUNCE_MS: '100',
+  LIMITS_CHECK_MS: '100',
+} as const;
+/**
+ * The fast lane's idle end (FAST_LANE.IDLE_SECONDS, 10 s in production): long enough for a button press of a scenario
+ * to reach its queue (the harness polls every POLL_MS, the queue fake answers an empty receive within 50 ms).
+ */
+const FAST_LANE_IDLE_SECONDS = '1';
 
 /** A throwaway service account (the fast lane and voice sign Google JWTs with it; the fake accepts any). */
 function fakeServiceAccount(): string {
@@ -218,15 +236,18 @@ export class IntegrationWorld {
     throw new Error(`integration: timed out waiting for ${description}`);
   }
 
-  /** Wait until nothing new was recorded for `quietMs` (the process finished reacting). */
+  /**
+   * Wait until nothing new was recorded for `quietMs` and no child process of the lane runs (the process finished
+   * reacting; tests/fakes/processes.mjs records them).
+   */
   public async settle(quietMs = SETTLE_MS, timeoutMs = DEFAULT_WAIT_MS): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     let count = -1;
     let since = Date.now();
     while (Date.now() < deadline) {
-      const now = this.events().length;
-      if (now !== count) {
-        count = now;
+      const events = this.events();
+      if (events.length !== count || runningChildren(events) > 0) {
+        count = events.length;
         since = Date.now();
       } else if (Date.now() - since >= quietMs) return;
       await new Promise((r) => setTimeout(r, POLL_MS));
@@ -277,6 +298,7 @@ export class IntegrationWorld {
       DEV_OPS_FUNCTION: 'example-project-prod-dev-ops',
       TZ: 'UTC',
       LANG: 'C.UTF-8',
+      ...LANE_TIMINGS,
       ...extra,
     };
   }
@@ -353,7 +375,7 @@ export class IntegrationWorld {
       QUEUE_URL: QUEUE_URL(FAST_LANE_QUEUE),
       ONCALL_SECRET_ARN: 'arn:aws:secretsmanager:eu-central-1:000000000000:secret:golden',
       FAST_LANE_HOME: join(this.root, 'fast-lane-home'),
-      IDLE_SECONDS: '2',
+      IDLE_SECONDS: FAST_LANE_IDLE_SECONDS,
       TRUSTED_GITHUB_LOGINS: 'example-owner',
       ...extra,
     });
@@ -429,6 +451,16 @@ export class IntegrationWorld {
 /** Bytes that are not text (a control byte other than tab / newline / carriage return in the first 2 KB). */
 function looksBinary(buffer: Buffer): boolean {
   return buffer.subarray(0, 2048).some((byte) => byte < 9 || (byte > 13 && byte < 32));
+}
+
+/** Child processes of the lane started and not yet ended. */
+function runningChildren(events: IntegrationEvent[]): number {
+  const running = new Set<unknown>();
+  for (const event of events) {
+    if (event.kind === 'process-start') running.add(event.id);
+    else if (event.kind === 'process-end') running.delete(event.id);
+  }
+  return running.size;
 }
 
 /** Seconds since the epoch (the `date` of a queue message). */

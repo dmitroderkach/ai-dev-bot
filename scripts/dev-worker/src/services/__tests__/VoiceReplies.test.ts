@@ -1,6 +1,6 @@
 /** Ported from voice-queue.test.mjs (expectations unchanged): the voice replies of both lanes. */
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'vitest';
+import { afterEach, beforeEach, describe, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { BestEffort } from '../../core/BestEffort';
 import { Chat } from '../Chat';
@@ -8,7 +8,7 @@ import { IncomingAssembler } from '../IncomingAssembler';
 import { PendingWork } from '../PendingWork';
 import { VoiceReplies, voiceFailureText } from '../VoiceReplies';
 import { VoiceService } from '../VoiceService';
-import { createTestContainer, createTranslator } from '../../test-utils';
+import { createTestContainer, createTranslator, useRealTimers } from '../../test-utils';
 
 const SLOW_MS = 60;
 const FAST_MS = 5;
@@ -52,7 +52,10 @@ describe('VoiceReplies', () => {
     replies = container.get<VoiceReplies>(VoiceReplies);
   });
 
+  afterEach(useRealTimers);
+
   it('voice queue: returns at once, synthesizes in parallel, sends in the order of the answers, as replies', async () => {
+    vi.useFakeTimers();
     // The first answer's voice is slow to make, the second one's fast
     voice.synthesizeWithFallback.mockImplementation((speech) =>
       later(speech === 'first' ? SLOW_MS : FAST_MS, Buffer.from(`audio:${speech}`))
@@ -62,7 +65,9 @@ describe('VoiceReplies', () => {
     const two = replies.enqueue('second', 102);
     assert.ok(Date.now() - started < ENQUEUE_MAX_MS, 'enqueue does not wait for the voice');
     assert.equal(pending.busy(), true, 'the invocation stays up while voices are on their way');
-    await Promise.all([one, two]);
+    const both = Promise.all([one, two]);
+    await vi.runAllTimersAsync();
+    await both;
     assert.deepEqual(sent, [
       ['audio:first', 101],
       ['audio:second', 102],

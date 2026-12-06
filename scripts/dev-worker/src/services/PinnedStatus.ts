@@ -1,12 +1,13 @@
 import { inject, injectable } from '../di/decorators';
 import { TelegramClient } from '../clients/TelegramClient';
 import { BestEffort } from '../core/BestEffort';
+import { Config } from '../core/Config';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { Translator } from '../i18n/Translator';
 import { OwnerTimeZone } from './OwnerTimeZone';
 
-/** Debounce of scheduled status updates. */
+/** Debounce of scheduled status updates (STATUS_DEBOUNCE_MS overrides it: the integration tests shorten it). */
 const SCHEDULE_DELAY_MS = 3000;
 
 /** What the lane gives the pinned status: its text, and where the pinned message's id is kept. */
@@ -28,6 +29,7 @@ export interface PinnedStatusSource {
 @injectable()
 export class PinnedStatus {
   private readonly logger: Logger;
+  private readonly scheduleDelayMs: number;
   private source: PinnedStatusSource | null = null;
   private timer: NodeJS.Timeout | null = null;
   private lastBody: string | null = null;
@@ -38,9 +40,11 @@ export class PinnedStatus {
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Translator) private readonly i18n: Translator,
+    @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('PinnedStatus');
+    this.scheduleDelayMs = config.number('STATUS_DEBOUNCE_MS', SCHEDULE_DELAY_MS);
   }
 
   /** The lane's source of the status (set once by the lane's root). */
@@ -53,7 +57,7 @@ export class PinnedStatus {
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.update();
-    }, SCHEDULE_DELAY_MS);
+    }, this.scheduleDelayMs);
     this.timer.unref?.();
   }
 
