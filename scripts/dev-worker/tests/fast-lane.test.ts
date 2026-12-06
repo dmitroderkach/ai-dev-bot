@@ -291,6 +291,9 @@ describe('integration: fast lane', () => {
         messages: [message('/language')],
         during: async (world) => {
           await world.waitAndPress(/Українська/, 'fast-lane');
+          // The press is handled before the next messages (/status pins a fresh status): wait for its edit, so the
+          // order of the recorded calls does not depend on timing (it once failed on main)
+          await world.waitForTelegram('editMessageText', /<b>Українська<\/b>/);
         },
         then: { messages: [message('/status'), message('/language en'), message('/status')] },
       }),
