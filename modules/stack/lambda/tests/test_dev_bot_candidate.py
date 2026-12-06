@@ -21,9 +21,12 @@ DIGEST = "sha256:" + "a" * 64
 LAMBDA_DIGEST = "sha256:" + "b" * 64
 REPO_URL = "123.dkr.ecr.eu-central-1.amazonaws.com/p-prod-image-candidates"
 RECORD = ("ops", "gate/candidate.json")
+# The task definitions as dev-bot gets them (family, no revision: dev_worker.tf, candidate.tf)
+WORKER_TD = "arn:aws:ecs:eu-central-1:123456789012:task-definition/p-prod-dev-worker"
+CANDIDATE_TD = "arn:aws:ecs:eu-central-1:123456789012:task-definition/p-prod-dev-worker-candidate"
 BOT_ENV = {
     "CLUSTER_ARN": "cluster",
-    "TASK_DEFINITION_ARN": "worker-td",
+    "TASK_DEFINITION_ARN": WORKER_TD,
     "SUBNET_IDS": "subnet",
     "SECURITY_GROUP_IDS": "sg",
     "QUEUE_URL": "worker-queue",
@@ -33,7 +36,7 @@ BOT_ENV = {
     "FAST_LANE_FUNCTION": "fast-lane",
     "FAST_LANE_QUEUE_URL": "fast-lane-queue",
     "OPS_BUCKET": "ops",
-    "CANDIDATE_TASK_DEFINITION_ARN": "candidate-td",
+    "CANDIDATE_TASK_DEFINITION_ARN": CANDIDATE_TD,
     "CANDIDATE_FAST_LANE_FUNCTION": "fast-lane-candidate",
     "CANDIDATE_FAST_LANE_QUEUE_URL": "fast-lane-candidate-queue",
     "CANDIDATE_REPO": "p-prod-dev-worker-candidate",
@@ -149,7 +152,7 @@ class DevBotCandidate(unittest.TestCase):
         self.bot.mark_starting = mock.MagicMock()
         self.assertTrue(self.bot.start_worker(100))
         call = self.clients["ecs"].run_task.call_args.kwargs
-        self.assertEqual(call["taskDefinition"], "candidate-td")
+        self.assertEqual(call["taskDefinition"], CANDIDATE_TD)
         checked = self.clients["ecr"].describe_images.call_args.kwargs
         self.assertEqual(
             checked, {"repositoryName": "p-prod-dev-worker-candidate", "imageIds": [{"imageTag": "candidate"}]}
@@ -164,14 +167,14 @@ class DevBotCandidate(unittest.TestCase):
         self.assertFalse(self.bot.start_worker(100))
         self.clients["ecs"].run_task.assert_not_called()
         self.assertIsNone(self.state.candidate())
-        self.assertIn("змінився", self.bot.say.call_args_list[0].args[0])
+        self.assertIn("The candidate image changed after ✅", self.bot.say.call_args_list[0].args[0])
 
     def test_a_regular_start_runs_the_worker_task_definition(self):
         self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t"}], "failures": []}
         self.bot.mark_starting = mock.MagicMock()
         self.assertTrue(self.bot.start_worker(100))
         call = self.clients["ecs"].run_task.call_args.kwargs
-        self.assertEqual(call["taskDefinition"], "worker-td")
+        self.assertEqual(call["taskDefinition"], WORKER_TD)
         names = [e["name"] for e in call["overrides"]["containerOverrides"][0]["environment"]]
         self.assertEqual(names, ["UP_AT"])
         self.clients["ecr"].describe_images.assert_not_called()
@@ -203,7 +206,15 @@ class DevBotCandidate(unittest.TestCase):
         self.assertEqual(build["projectName"], "p-prod-image-candidate")
         env = {item["name"]: item["value"] for item in build["environmentVariablesOverride"]}
         self.assertEqual(
-            env, {"TAG": TAG, "DIGEST": DIGEST, "LAMBDA_DIGEST": LAMBDA_DIGEST, "REQUEST_ID": request["id"]}
+            env,
+            {
+                "TAG": TAG,
+                "DIGEST": DIGEST,
+                "LAMBDA_DIGEST": LAMBDA_DIGEST,
+                "REQUEST_ID": request["id"],
+                # The build's result line in the owner's language
+                "GATE_LANGUAGE": "en",
+            },
         )
         # dev-bot itself neither retags nor moves the function: the gate executor does, by digest
         self.clients["ecr"].put_image.assert_not_called()
@@ -215,6 +226,21 @@ class DevBotCandidate(unittest.TestCase):
         self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
         self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
         self.bot.gate(query, request["id"], "ok")
+        replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
+        self.assertIn("the next start is the candidate", replies[-1])
+        self.assertIn("/down, then /up", replies[-1])
+
+    def test_the_owner_ok_in_ukrainian_starts_the_build_in_ukrainian(self):
+        request, query = self.gate_request()
+        self.state.objects[("bucket", "state/settings.json")] = json.dumps({"shared": {"language": "uk"}}).encode()
+        self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        # The language is read once per invocation: a fresh one here
+        self.bot._language_cache.clear()
+        self.bot.gate(query, request["id"], "ok")
+        build = self.clients["codebuild"].start_build.call_args.kwargs
+        env = {item["name"]: item["value"] for item in build["environmentVariablesOverride"]}
+        self.assertEqual(env["GATE_LANGUAGE"], "uk")
         replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
         self.assertIn("з кандидата підніметься наступний старт", replies[-1])
         self.assertIn("/down, потім /up", replies[-1])
@@ -253,7 +279,7 @@ class DevBotCandidate(unittest.TestCase):
         self.bot.down()
         self.clients["ecs"].stop_task.assert_called_once()
         self.assertIsNotNone(self.state.candidate())
-        self.assertIn("лишається", self.bot.say.call_args.args[0])
+        self.assertEqual(self.bot.say.call_args.args[0], f"🧪 Test mode stays: the next /up starts candidate {TAG}")
         # Then /up: the candidate task definition, and from now on /down ends the mode
         self.bot._candidate_cache.clear()
         self.bot.worker_tasks = mock.MagicMock(return_value=[])
@@ -262,11 +288,82 @@ class DevBotCandidate(unittest.TestCase):
         self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": DIGEST}]}
         self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t2"}], "failures": []}
         self.bot.up({"date": 100})
-        self.assertEqual(self.clients["ecs"].run_task.call_args.kwargs["taskDefinition"], "candidate-td")
+        self.assertEqual(self.clients["ecs"].run_task.call_args.kwargs["taskDefinition"], CANDIDATE_TD)
         self.assertTrue(self.state.candidate()["started"])
         self.bot._candidate_cache.clear()
         self.bot.down()
         self.assertIsNone(self.state.candidate())
+
+    def test_down_ends_candidate_mode_when_a_candidate_worker_runs_without_the_started_mark(self):
+        # A record written before `started` existed (the owner's /down of 2026-12-06 01:11): the running task's task
+        # definition family says a candidate worker ran
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(
+            return_value=[{"lastStatus": "RUNNING", "arn": "t", "taskDefinitionArn": CANDIDATE_TD + ":7"}]
+        )
+        self.bot.stopping_tasks = mock.MagicMock(return_value=[])
+        self.bot.down()
+        self.clients["ecs"].stop_task.assert_called_once()
+        self.assertIsNone(self.state.candidate())
+        self.assertEqual(
+            self.bot.say.call_args.args[0], f"🧪 Test mode off: the next /up is :latest again (candidate {TAG})"
+        )
+
+    def test_down_ends_candidate_mode_when_a_candidate_worker_is_still_stopping(self):
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.clients["ecs"].list_tasks.return_value = {"taskArns": [TASK_ARN]}
+        self.clients["ecs"].describe_tasks.return_value = {
+            "tasks": [{"taskArn": TASK_ARN, "lastStatus": "DEPROVISIONING", "taskDefinitionArn": CANDIDATE_TD + ":7"}]
+        }
+        self.bot.down()
+        self.clients["ecs"].list_tasks.assert_called_once_with(cluster="cluster", desiredStatus="STOPPED")
+        self.assertIsNone(self.state.candidate())
+
+    def test_down_keeps_candidate_mode_while_only_latest_workers_ran(self):
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(
+            return_value=[{"lastStatus": "RUNNING", "arn": "t", "taskDefinitionArn": WORKER_TD + ":12"}]
+        )
+        self.clients["ecs"].list_tasks.return_value = {"taskArns": [TASK_ARN]}
+        # A candidate task of an earlier candidate mode that has fully stopped does not count
+        self.clients["ecs"].describe_tasks.return_value = {
+            "tasks": [{"taskArn": TASK_ARN, "lastStatus": "STOPPED", "taskDefinitionArn": CANDIDATE_TD + ":6"}]
+        }
+        self.bot.down()
+        self.assertIsNotNone(self.state.candidate())
+        self.assertIn("Test mode stays", self.bot.say.call_args.args[0])
+
+    def test_an_unreadable_stopping_list_falls_back_to_the_running_tasks(self):
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(
+            return_value=[{"lastStatus": "RUNNING", "arn": "t", "taskDefinitionArn": CANDIDATE_TD + ":7"}]
+        )
+        self.clients["ecs"].list_tasks.side_effect = Exception("An error occurred (ThrottlingException)")
+        with mock.patch("builtins.print"):
+            self.bot.down()
+        self.assertIsNone(self.state.candidate())
+
+    def test_task_family(self):
+        self.assertEqual(self.bot.task_family(CANDIDATE_TD), "p-prod-dev-worker-candidate")
+        self.assertEqual(self.bot.task_family(CANDIDATE_TD + ":7"), "p-prod-dev-worker-candidate")
+        self.assertEqual(self.bot.task_family("p-prod-dev-worker:3"), "p-prod-dev-worker")
+        self.assertEqual(self.bot.task_family(None), "")
+
+    def test_down_in_ukrainian(self):
+        self.turn_on()
+        self.bot.language = mock.MagicMock(return_value="uk")
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        self.bot.stopping_tasks = mock.MagicMock(return_value=[])
+        self.bot.down()
+        said = [call.args[0] for call in self.bot.say.call_args_list]
+        self.assertEqual(
+            said,
+            [
+                "😴 Зупиняю робочий воркер, зберігаю контекст…",
+                f"🧪 Тестовий режим лишається: наступний /up — з кандидата {TAG}",
+            ],
+        )
 
     def test_down_without_any_worker_before_a_candidate_start_keeps_candidate_mode(self):
         self.turn_on()
@@ -294,7 +391,7 @@ class DevBotCandidate(unittest.TestCase):
         self.bot.worker_tasks = mock.MagicMock(return_value=[])
         self.bot.candidate_tick()
         self.assertIsNone(self.state.candidate())
-        self.assertIn("година без воркера", self.bot.say.call_args.args[0])
+        self.assertIn("an hour without a worker", self.bot.say.call_args.args[0])
 
     def test_the_tick_keeps_candidate_mode_while_a_worker_runs_or_before_the_hour(self):
         self.turn_on(until_offset=-1)
@@ -389,7 +486,8 @@ class DevOpsTest(unittest.TestCase):
         result = self.ops.handler({"action": "test", "image": "dev-worker", "tag": TAG}, None)
         self.assertEqual(result, {"request_id": "request-id", "tag": TAG, "digest": DIGEST})
         kind, sha, text, button, extra = self.ops.ask_owner.call_args.args
-        self.assertEqual((kind, sha, button), ("test", DIGEST, "✅ Тестувати"))
+        self.assertEqual((kind, sha, button), ("test", DIGEST, "✅ Test"))
+        self.assertTrue(text.startswith(f"🧪 Try the worker and the fast lane on candidate {TAG}?"), text)
         self.assertEqual(extra, {"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST})
         self.assertIn(TAG, text)
         self.assertIn("2026-12-05 20:27 UTC", text)

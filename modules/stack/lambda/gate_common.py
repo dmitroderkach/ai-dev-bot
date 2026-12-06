@@ -1,5 +1,6 @@
 """What the gate's Lambdas share (dev_bot.py, dev_ops.py, oncall_schedule.py; packaged into each zip next to the
-handler): the Telegram Bot API, the JSON records in S3 and the plain-words reason of a failure for the chat.
+handler): the Telegram Bot API, the JSON records in S3 and the plain-words reason of a failure for the chat (its
+words in gate_messages.py, packaged next to this file).
 
 Standard library only; the boto3 clients are created by each Lambda and passed in (one place that talks to each
 service, as in scripts/dev-worker/src/clients/, and the tests stub them).
@@ -11,6 +12,8 @@ import socket
 import time
 import urllib.error
 import urllib.request
+
+from gate_messages import DEFAULT_LANGUAGE, t
 
 # One Bot API call: its own timeout, at most this many attempts for a retryable failure (a refused connection, 429
 # with retry_after, 5xx), the pauses between them growing from the base. A timeout is not retried: the request may have
@@ -299,9 +302,9 @@ class StateStore:
 # What the owner reads in the chat when something failed: a short reason in plain words, never the raw error (stack
 # traces, SDK diagnostics, JSON bodies); the raw error goes to the log at the same place. The same categories, order and
 # words as scripts/dev-worker/src/utils/OwnerErrorText.ts (first match wins), plus the Python spellings of the same
-# failures (urllib / socket / botocore).
+# failures (urllib / socket / botocore); the words are catalogue entries (gate_messages.py, reason.*).
 OWNER_REASONS = [
-    (re.compile(r"timed? ?out|ETIMEDOUT|AbortError|aborted", re.I), "не відповіло вчасно"),
+    (re.compile(r"timed? ?out|ETIMEDOUT|AbortError|aborted", re.I), "reason.timeout"),
     (
         re.compile(
             r"ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|network"
@@ -309,33 +312,30 @@ OWNER_REASONS = [
             r"|could not connect to the endpoint|URLError|ConnectionError",
             re.I,
         ),
-        "обрив зв'язку",
+        "reason.network",
     ),
-    (re.compile(r"\b429\b|throttl|rate.?limit|too many requests", re.I), "забагато запитів, ліміт"),
-    (re.compile(r"\b529\b|overloaded", re.I), "сервіс перевантажений"),
-    (re.compile(r"\b5\d\d\b|unavailable|bad gateway|internal server error", re.I), "сервіс тимчасово недоступний"),
+    (re.compile(r"\b429\b|throttl|rate.?limit|too many requests", re.I), "reason.rate_limit"),
+    (re.compile(r"\b529\b|overloaded", re.I), "reason.overloaded"),
+    (re.compile(r"\b5\d\d\b|unavailable|bad gateway|internal server error", re.I), "reason.unavailable"),
     (
         re.compile(r"\b40[13]\b|AccessDenied|Unauthorized|Forbidden|permission|not authorized|authentication", re.I),
-        "немає доступу",
+        "reason.access_denied",
     ),
-    (re.compile(r"\b404\b|NoSuchKey|not found|ENOENT|no such file", re.I), "не знайдено"),
-    (re.compile(r"ENOSPC|no space left", re.I), "закінчилось місце на диску"),
-    (
-        re.compile(r"prompt is too long|context (?:length|window)", re.I),
-        "контекст переповнений: стисни його через /compact",
-    ),
+    (re.compile(r"\b404\b|NoSuchKey|not found|ENOENT|no such file", re.I), "reason.not_found"),
+    (re.compile(r"ENOSPC|no space left", re.I), "reason.disk_full"),
+    (re.compile(r"prompt is too long|context (?:length|window)", re.I), "reason.context_full"),
 ]
-UNKNOWN_REASON = "внутрішня помилка"
-OWNER_REASON_SUFFIX = " (деталі в логах)"
+UNKNOWN_REASON = "reason.unknown"
 
 
-def owner_reason(error):
-    """A short reason for the chat from an exception, an error's text or a list of them; never the raw error."""
+def owner_reason(error, lang=DEFAULT_LANGUAGE):
+    """A short reason for the chat in `lang` from an exception, an error's text or a list of them; never the raw
+    error."""
     if isinstance(error, (list, tuple)):
         text = " ".join(str(item) for item in error)
     elif isinstance(error, BaseException):
         text = f"{type(error).__name__} {error}"
     else:
         text = "" if error is None else str(error)
-    found = next((reason for pattern, reason in OWNER_REASONS if pattern.search(text)), UNKNOWN_REASON)
-    return f"{found}{OWNER_REASON_SUFFIX}"
+    found = next((key for pattern, key in OWNER_REASONS if pattern.search(text)), UNKNOWN_REASON)
+    return t(lang, "reason.with_details", reason=t(lang, found))

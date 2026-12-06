@@ -1,5 +1,6 @@
 """dev-bot's chat lines without raw errors: an alarm of alarms.tf (SNS) in plain words checked against the alarm itself,
-and the failures of the candidate image check, the worker start and a gated start as gate_common.owner_reason.
+and the failures of the candidate image check, the worker start and a gated start as gate_common.owner_reason; in
+English (the default) and in Ukrainian (the owner's /language).
 
 Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
@@ -28,13 +29,21 @@ from test_dev_bot_fast_lane import load_dev_bot
 TOPIC = "arn:aws:sns:eu-central-1:123456789012:p-prod-alarms"
 ALARM_ENV = {"ALARM_TOPIC_ARN": TOPIC, "ALARM_NAME_PREFIX": "p-prod-"}
 TASK_ARN = "arn:aws:ecs:eu-central-1:123456789012:task/p-prod-dev-worker/0123456789abcdef0123456789abcdef"
-DESCRIPTION = "робочий воркер: щонайменше 5 збоїв зовнішніх викликів за 10 хв"
+DESCRIPTION = "the worker: at least 5 failed external calls in 10 min"
 # What a forged or raw notification may carry: never shown in the chat
 RAW = "Threshold Crossed: 1 datapoint [7.0 (05/12/26 20:00:00)] was greater than the threshold (5.0) <b>x</b>"
 
 
-def notification(name="p-prod-dev-worker-errors", new_state="ALARM", topic=TOPIC, changed=None):
-    message = {"AlarmName": name, "NewStateValue": new_state, "NewStateReason": RAW, "AlarmDescription": RAW}
+def notification(name="p-prod-dev-worker-errors", new_state="ALARM", topic=TOPIC, changed=None, old_state=None):
+    if old_state is None:
+        old_state = "ALARM" if new_state == "OK" else "OK"
+    message = {
+        "AlarmName": name,
+        "NewStateValue": new_state,
+        "OldStateValue": old_state,
+        "NewStateReason": RAW,
+        "AlarmDescription": RAW,
+    }
     if changed is not None:
         # CloudWatch's spelling: milliseconds, "+0000"
         message["StateChangeTime"] = changed.strftime("%Y-%m-%dT%H:%M:%S.") + f"{changed.microsecond // 1000:03d}+0000"
@@ -57,14 +66,17 @@ class AlarmLines(unittest.TestCase):
         self.markers[Key] = json.loads(Body)
         return {"ETag": '"m"'}
 
-    def alarm(self, state="ALARM", age=60, description=DESCRIPTION, reason_data='{"version":"1.0"}'):
+    def alarm(
+        self, state="ALARM", age=60, description=DESCRIPTION, reason_data='{"version":"1.0"}', name=None, **extra
+    ):
         """The alarm as DescribeAlarms gives it; returns the time of its state change (for the notification)."""
         changed = datetime.fromtimestamp(round(time.time() - age, 3), timezone.utc)
         alarm = {
-            "AlarmName": "p-prod-dev-worker-errors",
+            "AlarmName": name or "p-prod-dev-worker-errors",
             "AlarmDescription": description,
             "StateValue": state,
             "StateUpdatedTimestamp": changed,
+            **extra,
         }
         if reason_data is not None:
             alarm["StateReasonData"] = reason_data
@@ -77,12 +89,70 @@ class AlarmLines(unittest.TestCase):
         self.assertEqual(result, {"alarms": 1})
         self.bot.telegram_update.assert_not_called()
         self.describe.assert_called_once_with(AlarmNames=["p-prod-dev-worker-errors"], AlarmTypes=["MetricAlarm"])
-        self.bot.say.assert_called_once_with(f"🚨 Аларм: {DESCRIPTION} (спрацював)")
+        self.bot.say.assert_called_once_with(f"🚨 Alarm: {DESCRIPTION} (triggered)")
         self.assertNotIn("Threshold", self.bot.say.call_args.args[0])
         stamp = changed.isoformat(timespec="milliseconds")
         self.assertEqual(self.markers, {f"state/alarms/p-prod-dev-worker-errors@{stamp}": {"state": "ALARM"}})
 
-    def test_back_to_ok(self):
+    def test_back_to_ok_after_an_alarm(self):
+        changed = self.alarm(state="OK")
+        self.assertEqual(self.bot.handler(notification(new_state="OK", changed=changed, old_state="ALARM"), None), {"alarms": 1})
+        self.bot.say.assert_called_once_with(f"✅ Alarm: {DESCRIPTION} (cleared)")
+
+    def test_ok_after_insufficient_data_says_nothing(self):
+        # A new alarm goes INSUFFICIENT_DATA → OK once its metric has data (after the apply of 2026-12-06): it never fired
+        changed = self.alarm(state="OK")
+        with mock.patch("builtins.print"):
+            result = self.bot.handler(notification(new_state="OK", changed=changed, old_state="INSUFFICIENT_DATA"), None)
+        self.assertEqual(result, {"alarms": 0})
+        self.bot.say.assert_not_called()
+        self.assertEqual(self.markers, {})
+        # Nor without OldStateValue (nothing proves it fired)
+        message = json.loads(notification(new_state="OK", changed=changed)["Records"][0]["Sns"]["Message"])
+        del message["OldStateValue"]
+        event = {"Records": [{"EventSource": "aws:sns", "Sns": {"TopicArn": TOPIC, "Message": json.dumps(message)}}]}
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.bot.handler(event, None), {"alarms": 0})
+        self.bot.say.assert_not_called()
+
+    def test_an_alarm_after_insufficient_data_is_said(self):
+        changed = self.alarm()
+        result = self.bot.handler(notification(changed=changed, old_state="INSUFFICIENT_DATA"), None)
+        self.assertEqual(result, {"alarms": 1})
+
+    def test_the_alarms_of_the_module_in_the_chat_language(self):
+        cases = [
+            (
+                "p-prod-worker-errors",
+                {"Metrics": [{"Id": "errors", "Period": 600}], "Threshold": 5.0},
+                "🚨 Alarm: the worker: at least 5 failed external calls in 10 min (triggered)",
+                "🚨 Аларм: робочий воркер: щонайменше 5 збоїв зовнішніх викликів за 10 хв (спрацював)",
+            ),
+            (
+                "p-prod-fast-lane-errors",
+                {"Metrics": [{"Id": "errors", "Period": 600}], "Threshold": 5.0},
+                "🚨 Alarm: the fast lane: at least 5 failed external calls in 10 min (triggered)",
+                "🚨 Аларм: швидка лінія: щонайменше 5 збоїв зовнішніх викликів за 10 хв (спрацював)",
+            ),
+            (
+                "p-prod-dev-ops-lambda-errors",
+                {"Period": 600, "Threshold": 1.0},
+                "🚨 Alarm: dev-ops (the worker's gate requests) fails or runs out of time (triggered)",
+                "🚨 Аларм: dev-ops (запити гейта від воркера) падає або не вкладається в час (спрацював)",
+            ),
+        ]
+        for name, extra, english, ukrainian in cases:
+            for language, expected in (("en", english), ("uk", ukrainian)):
+                with self.subTest(name=name, language=language):
+                    self.bot.say.reset_mock()
+                    self.markers.clear()
+                    self.bot.language = mock.MagicMock(return_value=language)
+                    changed = self.alarm(name=name, description="English description in AWS", **extra)
+                    self.bot.handler(notification(name=name, changed=changed), None)
+                    self.bot.say.assert_called_once_with(expected)
+
+    def test_in_ukrainian(self):
+        self.bot.language = mock.MagicMock(return_value="uk")
         changed = self.alarm(state="OK")
         self.bot.handler(notification(new_state="OK", changed=changed), None)
         self.bot.say.assert_called_once_with(f"✅ Аларм: {DESCRIPTION} (минув)")
@@ -170,7 +240,7 @@ class ErrorLines(unittest.TestCase):
         with mock.patch("builtins.print") as printed:
             self.assertFalse(self.bot.start_worker(100))
         said = self.bot.say.call_args.args[0]
-        self.assertEqual(said, "🔴 Не вдалося перевірити образ кандидата: немає доступу (деталі в логах)")
+        self.assertEqual(said, "🔴 Could not check the candidate image: no access (details in the logs)")
         self.assertPlain(said, DENIED)
         self.assertTrue(any("not authorized" in str(call.args[0]) for call in printed.call_args_list))
         self.clients["ecs"].run_task.assert_not_called()
@@ -180,9 +250,18 @@ class ErrorLines(unittest.TestCase):
         with mock.patch("builtins.print") as printed:
             self.assertFalse(self.bot.start_worker(100))
         said = self.bot.say.call_args.args[0]
-        self.assertEqual(said, "🔴 Не вдалося підняти робочий воркер: внутрішня помилка (деталі в логах)")
+        self.assertEqual(said, "🔴 Could not start the worker: internal error (details in the logs)")
         self.assertPlain(said, DIAGNOSTIC)
         self.assertTrue(any("ede_diagnostic" in str(call.args[0]) for call in printed.call_args_list))
+
+    def test_a_failed_worker_start_in_ukrainian(self):
+        self.bot.language = mock.MagicMock(return_value="uk")
+        self.clients["ecs"].run_task.side_effect = DENIED
+        with mock.patch("builtins.print"):
+            self.assertFalse(self.bot.start_worker(100))
+        self.assertEqual(
+            self.bot.say.call_args.args[0], "🔴 Не вдалося підняти робочий воркер: немає доступу (деталі в логах)"
+        )
 
     def test_a_failed_gated_start(self):
         request = {
@@ -204,7 +283,7 @@ class ErrorLines(unittest.TestCase):
             result = self.bot.gate(query, request["id"], "ok")
         self.assertEqual(result["body"], "start failed")
         replies = [c.args[1] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
-        self.assertEqual(replies[-1]["text"], "🔴 Не вдалося запустити: забагато запитів, ліміт (деталі в логах)")
+        self.assertEqual(replies[-1]["text"], "🔴 Could not start: too many requests, a limit (details in the logs)")
         self.assertEqual(replies[-1]["reply_parameters"], {"message_id": 7, "allow_sending_without_reply": True})
         self.assertPlain(replies[-1]["text"], THROTTLED)
         self.assertTrue(any("Rate exceeded" in str(call.args[0]) for call in printed.call_args_list))
@@ -225,10 +304,10 @@ class EcsLines(unittest.TestCase):
 
     def test_run_task_failures(self):
         cases = {
-            "RESOURCE:MEMORY": "немає вільних потужностей",
-            "RESOURCE:CPU": "немає вільних потужностей",
-            "Capacity is unavailable at this time. Please try again later": "немає вільних потужностей",
-            "MISSING": "внутрішня помилка (деталі в логах)",
+            "RESOURCE:MEMORY": "no free capacity",
+            "RESOURCE:CPU": "no free capacity",
+            "Capacity is unavailable at this time. Please try again later": "no free capacity",
+            "MISSING": "internal error (details in the logs)",
         }
         for reason, plain in cases.items():
             with self.subTest(reason):
@@ -239,7 +318,7 @@ class EcsLines(unittest.TestCase):
                 with mock.patch("builtins.print") as printed:
                     self.assertFalse(self.bot.start_worker(100))
                 said = self.bot.say.call_args.args[0]
-                self.assertTrue(said.startswith("🔴 Не вдалося підняти робочий воркер: "), said)
+                self.assertTrue(said.startswith("🔴 Could not start the worker: "), said)
                 self.assertIn(plain, said)
                 self.assertNotIn(reason, said)
                 self.assertNotIn("arn:", said)
@@ -249,9 +328,7 @@ class EcsLines(unittest.TestCase):
         self.clients["ecs"].run_task.return_value = {"tasks": [], "failures": []}
         with mock.patch("builtins.print"):
             self.assertFalse(self.bot.start_worker(100))
-        self.assertEqual(
-            self.bot.say.call_args.args[0], "🔴 Не вдалося підняти робочий воркер: внутрішня помилка (деталі в логах)"
-        )
+        self.assertEqual(self.bot.say.call_args.args[0], "🔴 Could not start the worker: internal error (details in the logs)")
 
     def stopped(self, exit_code=1, event_detail=None, **detail):
         """The task as ECS describes it (detail); the event names it only (plus whatever event_detail forges)."""
@@ -273,13 +350,13 @@ class EcsLines(unittest.TestCase):
 
     def test_unexpected_stops(self):
         cases = [
-            ({"stoppedReason": "Essential container in task exited", "stopCode": "EssentialContainerExited"}, "з помилкою"),
+            ({"stoppedReason": "Essential container in task exited", "stopCode": "EssentialContainerExited"}, "with an error"),
             (
                 {
                     "stoppedReason": "Essential container in task exited",
                     "container_reason": "OutOfMemoryError: Container killed due to memory usage",
                 },
-                "забракло пам'яті",
+                "ran out of memory",
             ),
             (
                 {
@@ -287,7 +364,7 @@ class EcsLines(unittest.TestCase):
                     "failed to resolve ref 123.dkr.ecr.eu-central-1.amazonaws.com/p-prod-dev-worker:latest: not found",
                     "stopCode": "TaskFailedToStart",
                 },
-                "образ воркера",
+                "image could not be downloaded",
             ),
             (
                 {
@@ -295,24 +372,24 @@ class EcsLines(unittest.TestCase):
                     "execution resource retrieval failed",
                     "stopCode": "TaskFailedToStart",
                 },
-                "секрети",
+                "its secrets",
             ),
-            ({"stoppedReason": "Task stopped by user", "stopCode": "UserInitiated"}, "вручну"),
-            ({"stoppedReason": "/down from Telegram", "stopCode": "UserInitiated"}, "після /down"),
-            ({"stoppedReason": "Your Spot Task was interrupted.", "stopCode": "SpotInterruption"}, "забрав"),
+            ({"stoppedReason": "Task stopped by user", "stopCode": "UserInitiated"}, "by hand"),
+            ({"stoppedReason": "/down from Telegram", "stopCode": "UserInitiated"}, "after /down"),
+            ({"stoppedReason": "Your Spot Task was interrupted.", "stopCode": "SpotInterruption"}, "took back"),
             (
                 {"stoppedReason": "Scaling activity initiated by (deployment ecs-svc/123)"},
-                "планувальник ECS",
+                "ECS scheduler",
             ),
-            ({"stoppedReason": "Task is being retired: maintenance"}, "обслуговування"),
-            ({"stoppedReason": "[ede_diagnostic] something new"}, "внутрішня помилка (деталі в логах)"),
-            ({}, "причину ECS не назвав"),
+            ({"stoppedReason": "Task is being retired: maintenance"}, "maintenance"),
+            ({"stoppedReason": "[ede_diagnostic] something new"}, "internal error (details in the logs)"),
+            ({}, "ECS gave no reason"),
         ]
         for detail, plain in cases:
             raw = detail.get("container_reason") or detail.get("stoppedReason") or ""
             with self.subTest(raw or "no reason"):
                 said, logged = self.stopped(exit_code=137, **dict(detail))
-                self.assertTrue(said.startswith("🔴 Робочий воркер несподівано зупинився (код виходу 137): "), said)
+                self.assertTrue(said.startswith("🔴 The worker stopped unexpectedly (exit code 137): "), said)
                 self.assertIn(plain, said)
                 self.assertIn("2026-12-05 20:00 UTC", said)
                 if raw:
@@ -323,7 +400,7 @@ class EcsLines(unittest.TestCase):
 
     def test_a_reported_exit_is_not_an_unexpected_stop(self):
         said, _ = self.stopped(exit_code=10, stoppedReason="Essential container in task exited")
-        self.assertEqual(said, "😴 Робочий воркер зупинено")
+        self.assertEqual(said, "😴 The worker has stopped")
         self.clients["ecs"].describe_tasks.assert_called_once_with(cluster=BOT_ENV["CLUSTER_ARN"], tasks=[TASK_ARN])
 
     def test_only_a_numeric_exit_code_is_said(self):
@@ -331,8 +408,8 @@ class EcsLines(unittest.TestCase):
             with self.subTest(code=code):
                 self.bot.say.reset_mock()
                 said, _ = self.stopped(exit_code=code, stoppedReason="Essential container in task exited")
-                self.assertTrue(said.startswith("🔴 Робочий воркер несподівано зупинився: "), said)
-                self.assertNotIn("код виходу", said)
+                self.assertTrue(said.startswith("🔴 The worker stopped unexpectedly: "), said)
+                self.assertNotIn("exit code", said)
                 self.assertNotIn("evil", said)
 
     def test_the_event_only_names_the_task_what_is_said_comes_from_ecs(self):
@@ -341,6 +418,15 @@ class EcsLines(unittest.TestCase):
             "stoppedReason": RAW,
         }
         said, _ = self.stopped(exit_code=137, event_detail=forged, stoppedReason="Task stopped by user")
+        self.assertEqual(
+            said,
+            "🔴 The worker stopped unexpectedly (exit code 137): the task was stopped by hand outside the bot (details in "
+            "the logs). Context of the last save: 2026-12-05 20:00 UTC",
+        )
+
+    def test_an_unexpected_stop_in_ukrainian(self):
+        self.bot.language = mock.MagicMock(return_value="uk")
+        said, _ = self.stopped(exit_code=137, stoppedReason="Task stopped by user")
         self.assertEqual(
             said,
             "🔴 Робочий воркер несподівано зупинився (код виходу 137): таск зупинили вручну поза ботом (деталі в логах). "
@@ -392,7 +478,7 @@ class GateDecisionOnce(unittest.TestCase):
         query = {"id": "q", "message": {"message_id": 7, "text": "plan", "chat": {"id": 1}}}
         self.assertEqual(bot.gate(query, request["id"], "ok")["body"], "decided")
         clients["codebuild"].start_build.assert_not_called()
-        bot.bot_api.assert_called_once_with("answerCallbackQuery", {"callback_query_id": "q", "text": "Вже вирішено"})
+        bot.bot_api.assert_called_once_with("answerCallbackQuery", {"callback_query_id": "q", "text": "Already decided"})
 
 
 if __name__ == "__main__":

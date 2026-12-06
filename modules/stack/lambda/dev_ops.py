@@ -21,6 +21,9 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
 
 Nothing started here changes the infrastructure or a published image: what changes them waits for the owner's button,
 and the message with the button is sent from here or from tf-plan, never by the worker.
+
+The requests are in the owner's chat language (/language: `shared.language` of the worker's state/settings.json, read
+here; English by default; the phrases in gate_messages.py); tf-plan gets it as GATE_LANGUAGE.
 """
 
 import base64
@@ -35,6 +38,7 @@ import uuid
 import boto3
 
 from gate_common import StateStore, TelegramApi
+from gate_messages import LANGUAGE_ENV, SETTINGS_KEY, settings_language, t
 
 codebuild = boto3.client("codebuild")
 ecr = boto3.client("ecr")
@@ -48,21 +52,38 @@ ONCALL_SECRET_ARN = os.environ["ONCALL_SECRET_ARN"]
 GITHUB_REPO = os.environ["GITHUB_REPO"]
 CANDIDATES_REPO_URL = os.environ["CANDIDATES_REPO_URL"]
 CANDIDATES_REPO = os.environ.get("CANDIDATES_REPO", "")
+# The worker's state bucket: only its settings file is read here (the chat language); empty: English
+STATE_BUCKET = os.environ.get("STATE_BUCKET", "")
 # GitHub API reads: `github_read_token` of the on-call secret, a fine-grained token of the owner with "Public
 # repositories (read-only)" access and no permissions, for the API's rate limit only (anonymous calls share 60 an hour
 # with every Lambda on the same public IP). It can read nothing that is not public and write nothing; the gate App's
 # key stays github-gate's alone. Without the key the calls stay anonymous.
 
-IMAGES = {
-    "runner": "Ранер виконує весь CI: нові джоби підуть уже на ньому.",
-    "dev-worker": "Воркер візьме його на наступному /up.",
-}
+# Each with its catalogue entry ops.image.<image>: what publishing it changes
+IMAGES = ("runner", "dev-worker")
 # A branch name or a commit (no option-like or path-escaping refs)
 REF = re.compile(r"^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$")
 
 # Gate records (what dev-bot compares a pressed message with); only this Lambda and tf-plan write them
 ops_store = StateStore(s3, OPS_BUCKET)
+# No s3:ListBucket on the state bucket: a missing settings file reads as AccessDenied
+settings_store = StateStore(s3, STATE_BUCKET, access_denied_is_missing=True) if STATE_BUCKET else None
 _telegram = None
+_language_cache = {}
+
+
+def language():
+    """The owner's chat language (state/settings.json `shared.language`), read once per invocation; English when the file is
+    missing, unreadable or names no known language."""
+    if "value" not in _language_cache:
+        settings = settings_store.get(SETTINGS_KEY) if settings_store else None
+        _language_cache["value"] = settings_language(settings)
+    return _language_cache["value"]
+
+
+def msg(key, **params):
+    """The catalogue phrase `key` (gate_messages.py) in the chat language."""
+    return t(language(), key, **params)
 
 
 def telegram():
@@ -143,12 +164,12 @@ def checks_of(sha):
     pending = [r["name"] for r in runs if r.get("status") != "completed"]
     failed = [r["name"] for r in runs if r.get("status") == "completed" and r.get("conclusion") not in CHECK_OK]
     if not runs:
-        return False, "перевірок нема"
+        return False, msg("ops.checks.none")
     if pending:
-        return False, "ще йдуть: " + ", ".join(pending)
+        return False, msg("ops.checks.pending", names=", ".join(pending))
     if failed:
-        return False, "впали: " + ", ".join(failed)
-    return True, f"зелені ({len(runs)})"
+        return False, msg("ops.checks.failed", names=", ".join(failed))
+    return True, msg("ops.checks.green", count=len(runs))
 
 
 def merge(event):
@@ -169,19 +190,20 @@ def merge(event):
         return {"error": f"PR #{number} checks are not green: {checks}"}
     files = github(f"/pulls/{number}/files?per_page=100")
     sensitive = sorted({f["filename"] for f in files if f["filename"].startswith(SENSITIVE_PATHS)})
-    text = (
-        f"🔀 Змерджити PR #{number} у main (squash)?\n«{pr.get('title', '')[:150]}»\n\n"
-        f"Коміт {sha[:7]}, файлів: {pr.get('changed_files', len(files))}, "
-        f"+{pr.get('additions', 0)}/−{pr.get('deletions', 0)}; перевірки {checks}.\n"
-        + (
-            "⚠️ Чутливі шляхи:\n" + "\n".join(f"• {name}" for name in sensitive[:20]) + "\n"
-            if sensitive
-            else ""
-        )
-        + f"\nДиф: https://github.com/{GITHUB_REPO}/pull/{number}/files\n"
-        "Змерджить github-gate лише цей коміт: якщо в гілку щось допушать, мердж не відбудеться. Кнопка діє годину."
+    paths = "\n".join(f"• {name}" for name in sensitive[:20])
+    text = msg(
+        "ops.merge.request",
+        number=number,
+        title=pr.get("title", "")[:150],
+        sha=sha[:7],
+        files=pr.get("changed_files", len(files)),
+        additions=pr.get("additions", 0),
+        deletions=pr.get("deletions", 0),
+        checks=checks,
+        sensitive=msg("ops.merge.sensitive", paths=paths) if sensitive else "",
+        url=f"https://github.com/{GITHUB_REPO}/pull/{number}/files",
     )
-    request_id = ask_owner("merge", sha, text[:3900], "✅ Змерджити", {"pr": number})
+    request_id = ask_owner("merge", sha, text[:3900], msg("ops.merge.button"), {"pr": number})
     return {"request_id": request_id, "pr": number, "sha": sha, "checks": checks, "sensitive": len(sensitive)}
 
 
@@ -203,17 +225,18 @@ def release(_event):
     # No checks on main itself (CI runs on PRs): main only gets merges whose PR checks passed (ruleset)
     changelog = raw_file(sha, "CHANGELOG.md")
     section = re.search(rf"^## \[?{re.escape(version)}\]?.*?(?=^## |\Z)", changelog, re.M | re.S)
-    notes = section.group(0).strip()[:1500] if section else "(у CHANGELOG.md нема розділу цієї версії)"
-    text = (
-        f"🚀 Випустити реліз {tag} з main@{sha[:7]}?\n«{subject[:120]}»\n\n{notes}\n\n"
-        "github-gate створить тег на цьому коміті; далі — релізні workflow проєкту (якщо є). Кнопка діє годину."
-    )
-    request_id = ask_owner("release", sha, text[:3900], "✅ Випустити", {"version": version})
+    notes = section.group(0).strip()[:1500] if section else msg("ops.release.no_notes")
+    text = msg("ops.release.request", tag=tag, sha=sha[:7], subject=subject[:120], notes=notes)
+    request_id = ask_owner("release", sha, text[:3900], msg("ops.release.button"), {"version": version})
     return {"request_id": request_id, "version": version, "sha": sha}
 
 
 def plan(_event):
-    build = codebuild.start_build(projectName=TF_PLAN_PROJECT)["build"]
+    # The plan report in the owner's language (gate/report.py)
+    build = codebuild.start_build(
+        projectName=TF_PLAN_PROJECT,
+        environmentVariablesOverride=[{"name": LANGUAGE_ENV, "value": language(), "type": "PLAINTEXT"}],
+    )["build"]
     return {"build_id": build["id"], "run_id": build["id"].split(":")[-1]}
 
 
@@ -242,7 +265,7 @@ def ask_owner(kind, sha, text, button, extra):
         "inline_keyboard": [
             [
                 {"text": button, "callback_data": f"gate:{request_id}:ok"},
-                {"text": "🚫 Відхилити", "callback_data": f"gate:{request_id}:no"},
+                {"text": msg("gate.reject_button"), "callback_data": f"gate:{request_id}:no"},
             ]
         ]
     }
@@ -280,13 +303,13 @@ def menu_commands(sha):
 def telegram_setup(_event):
     sha, subject = main_commit()
     commands = menu_commands(sha)
-    text = (
-        f"🤖 Налаштувати Telegram-бота з main@{sha[:7]}?\n«{subject[:120]}»\n\n"
-        "Вебхук на dev-bot (секрет вебхука лишається), меню команд:\n"
-        + ("\n".join(commands) if commands else "(не вдалося прочитати меню з botCommands.ts)")
-        + "\n\nЗапустить CodeBuild telegram-setup з цього коміту. Кнопка діє годину."
+    text = msg(
+        "ops.telegram.request",
+        sha=sha[:7],
+        subject=subject[:120],
+        commands="\n".join(commands) if commands else msg("ops.telegram.menu_unreadable"),
     )
-    request_id = ask_owner("telegram", sha, text[:3900], "✅ Налаштувати", {})
+    request_id = ask_owner("telegram", sha, text[:3900], msg("ops.telegram.button"), {})
     return {"request_id": request_id, "sha": sha, "commands": len(commands)}
 
 
@@ -295,11 +318,10 @@ def publish(event):
     if image not in IMAGES:
         return {"error": f"image must be one of {sorted(IMAGES)}"}
     sha, subject = main_commit()
-    text = (
-        f"🐳 Опублікувати образ {image}:latest з main@{sha[:7]}?\n«{subject[:120]}»\n\n"
-        f"{IMAGES[image]} Збере CodeBuild з цього коміту. Кнопка діє годину."
+    text = msg(
+        "ops.publish.request", image=image, sha=sha[:7], subject=subject[:120], effect=msg(f"ops.image.{image}")
     )
-    request_id = ask_owner("image", sha, text, "✅ Опублікувати", {"image": image})
+    request_id = ask_owner("image", sha, text, msg("ops.publish.button"), {"image": image})
     return {"request_id": request_id, "image": image, "sha": sha}
 
 
@@ -327,17 +349,12 @@ def test_candidate(event):
     worker, fast = found[tag], found[f"{tag}-lambda"]
     pushed = worker.get("imagePushedAt")
     pushed_text = pushed.strftime("%Y-%m-%d %H:%M UTC") if hasattr(pushed, "strftime") else "?"
-    text = (
-        f"🧪 Тестовий запуск воркера і fast lane з кандидата {tag}?\n"
-        f"Образ {worker['imageDigest'][:19]}…, зібраний {pushed_text}.\n\n"
-        "Після ✅: /up підніме робочий воркер із цього образу, швидка лінія відповідатиме з нього ж, у статусі буде 🧪. "
-        "Вимкнеться на /down або через годину без /up; далі знову :latest. Кнопка діє годину."
-    )
+    text = msg("ops.test.request", tag=tag, digest=worker["imageDigest"][:19], pushed=pushed_text)
     request_id = ask_owner(
         "test",
         worker["imageDigest"],
         text,
-        "✅ Тестувати",
+        msg("ops.test.button"),
         {"tag": tag, "digest": worker["imageDigest"], "lambda_digest": fast["imageDigest"]},
     )
     return {"request_id": request_id, "tag": tag, "digest": worker["imageDigest"]}
@@ -355,6 +372,8 @@ ACTIONS = {
 
 
 def handler(event, _context):
+    # The chat language is read at most once per invocation
+    _language_cache.clear()
     action = ACTIONS.get((event or {}).get("action"))
     if not action:
         return {"error": f"action must be one of {sorted(ACTIONS)}"}

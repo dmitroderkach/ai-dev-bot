@@ -13,7 +13,9 @@ Env:
   RELEASE_ASSET                     optional: the release asset to publish to RELEASE_BRANCH (release)
   RELEASE_BRANCH                    optional: the protected branch that serves RELEASE_ASSET (default release)
   GATE_APP_ID, GATE_APP_INSTALLATION_ID, GATE_APP_PRIVATE_KEY   from the gate App secret (<project>-gate-github-app)
-Prints one line for the chat; exits 1 when nothing was done.
+  GATE_LANGUAGE                     the owner's chat language, set by dev-bot (English by default)
+Prints one line for the chat (the phrases in gate_messages.py, embedded next to this script from modules/stack/lambda/);
+exits 1 when nothing was done.
 """
 
 import base64
@@ -27,9 +29,16 @@ import time
 import urllib.error
 import urllib.request
 
+from gate_messages import environment_language, t
+
 API = "https://api.github.com"
 REPO = os.environ["GITHUB_REPO"]
 CHECK_OK = {"success", "neutral", "skipped"}
+
+
+def msg(key, **params):
+    """The catalogue phrase `key` in the build's language (GATE_LANGUAGE)."""
+    return t(environment_language(), key, **params)
 
 
 def b64url(data):
@@ -88,7 +97,7 @@ def installation_token():
         {"repositories": [REPO.split("/")[1]], "permissions": {"contents": "write", "pull_requests": "write"}},
     )
     if status != 201:
-        sys.exit(f"🔴 github-gate: токен App не отримано ({status}: {body.get('message')})")
+        sys.exit(msg("github.token_failed", status=status, message=body.get("message")))
     return body["token"]
 
 
@@ -103,14 +112,14 @@ def merge(token):
     number, sha = int(os.environ["PR"]), os.environ["SHA"]
     status, pr = call("GET", f"/repos/{REPO}/pulls/{number}", token)
     if status != 200 or pr.get("state") != "open":
-        sys.exit(f"🔴 PR #{number}: не відкритий, не мерджу")
+        sys.exit(msg("github.pr_not_open", number=number))
     if pr["base"]["ref"] != "main" or pr["head"]["repo"]["full_name"] != REPO:
-        sys.exit(f"🔴 PR #{number}: не в main або з форка, не мерджу")
+        sys.exit(msg("github.pr_not_main", number=number))
     if pr["head"]["sha"] != sha:
-        sys.exit(f"🔴 PR #{number}: після запиту в гілку допушили ({pr['head']['sha'][:7]} ≠ {sha[:7]}), не мерджу")
+        sys.exit(msg("github.pr_moved", number=number, head=pr["head"]["sha"][:7], sha=sha[:7]))
     ok, bad = checks_green(token, sha)
     if not ok:
-        sys.exit(f"🔴 PR #{number}: перевірки не зелені ({', '.join(bad) or 'нема'}), не мерджу")
+        sys.exit(msg("github.pr_checks", number=number, names=", ".join(bad) or msg("github.checks_none")))
     # sha: GitHub refuses if the head moved in the meantime
     status, body = call(
         "PUT",
@@ -119,19 +128,18 @@ def merge(token):
         {"merge_method": "squash", "sha": sha, "commit_title": f"{pr['title']} (#{number})"},
     )
     if status == 200 and body.get("merged"):
-        print(f"✅ PR #{number} змерджено в main (squash {body['sha'][:7]}): «{pr['title'][:120]}»")
+        print(msg("github.merged", number=number, sha=body["sha"][:7], title=pr["title"][:120]))
         return
     if status >= 500:
         # GitHub may have merged anyway (2026-11-13: a 502 with the squash commit on main and the PR left open)
         merged = merged_anyway(token, number, sha)
         if merged:
             print(
-                f"✅ PR #{number} змерджено в main ({merged[:7]}): GitHub відповів {status}, але на main саме "
-                f"схвалений вміст «{pr['title'][:100]}»"
-                + ("" if merged_pr(token, number) else "; PR лишився відкритим: закрий його вручну")
+                msg("github.merged_anyway", number=number, sha=merged[:7], status=status, title=pr["title"][:100])
+                + ("" if merged_pr(token, number) else msg("github.merged_anyway_open"))
             )
             return
-    sys.exit(f"🔴 PR #{number}: GitHub не змерджив ({status}: {body.get('message')})")
+    sys.exit(msg("github.merge_failed", number=number, status=status, message=body.get("message")))
 
 
 def merged_pr(token, number):
@@ -161,26 +169,26 @@ def merged_anyway(token, number, sha):
 def release(token):
     version, sha = os.environ["VERSION"], os.environ["SHA"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-        sys.exit("🔴 Реліз: неправильна версія або коміт")
+        sys.exit(msg("github.release_bad_input"))
     status, _ = call("GET", f"/repos/{REPO}/git/ref/tags/v{version}", token)
     if status == 200:
-        sys.exit(f"🔴 Реліз: тег v{version} уже існує")
+        sys.exit(msg("github.release_tag_exists", version=version))
     # The approved commit must be on main (it was main's head when the owner was asked)
     status, compare = call("GET", f"/repos/{REPO}/compare/{sha}...main", token)
     if status != 200 or compare.get("status") not in ("identical", "ahead"):
-        sys.exit(f"🔴 Реліз: коміт {sha[:7]} не з main")
+        sys.exit(msg("github.release_not_main", sha=sha[:7]))
     status, content = call("GET", f"/repos/{REPO}/contents/package.json?ref={sha}", token)
     found = json.loads(base64.b64decode(content.get("content", ""))).get("version") if status == 200 else None
     if found != version:
-        sys.exit(f"🔴 Реліз: у package.json коміту {sha[:7]} версія {found}, а не {version}")
+        sys.exit(msg("github.release_version_mismatch", sha=sha[:7], found=found, version=version))
     # No check runs on main itself: it only gets merges whose PR checks passed (ruleset)
     status, body = call("POST", f"/repos/{REPO}/git/refs", token, {"ref": f"refs/tags/v{version}", "sha": sha})
     if status != 201:
-        sys.exit(f"🔴 Реліз: тег v{version} не створено ({status}: {body.get('message')})")
+        sys.exit(msg("github.release_tag_failed", version=version, status=status, message=body.get("message")))
     if not SCRIPT:
-        print(f"✅ Реліз v{version}: тег створено на main@{sha[:7]}")
+        print(msg("github.release_tagged", version=version, sha=sha[:7]))
         return
-    print(f"Тег v{version} створено на main@{sha[:7]}, чекаю на release.yml", flush=True)
+    print(msg("github.release_waiting", version=version, sha=sha[:7]), flush=True)
     publish_to_release_branch(token, version, sha)
 
 
@@ -200,13 +208,13 @@ def published_release(token, version):
         status, rel = call("GET", f"/repos/{REPO}/releases/tags/v{version}", token)
         if status == 200 and not rel.get("draft"):
             if (rel.get("author") or {}).get("login") != ACTIONS_BOT:
-                sys.exit(f"🔴 Реліз v{version}: його створив не release.yml ({(rel.get('author') or {}).get('login')})")
+                sys.exit(msg("github.release_wrong_author", version=version, login=(rel.get("author") or {}).get("login")))
             asset = next((a for a in rel.get("assets", []) if a.get("name") == SCRIPT), None)
             if not asset or (asset.get("uploader") or {}).get("login") != ACTIONS_BOT or asset.get("state") != "uploaded":
-                sys.exit(f"🔴 Реліз v{version}: нема {SCRIPT} від release.yml")
+                sys.exit(msg("github.release_no_asset", version=version, asset=SCRIPT))
             return asset
         time.sleep(20)
-    sys.exit(f"🔴 Реліз v{version}: release.yml не опублікував реліз за {RELEASE_WAIT_SECONDS // 60} хв")
+    sys.exit(msg("github.release_timeout", version=version, minutes=RELEASE_WAIT_SECONDS // 60))
 
 
 def verify_attestation(token, script, version):
@@ -233,7 +241,7 @@ def verify_attestation(token, script, version):
         os.unlink(file.name)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["?"]
-        sys.exit(f"🔴 Реліз v{version}: {SCRIPT} без атестації release.yml з тегу ({detail[0][:200]}), не публікую")
+        sys.exit(msg("github.release_no_attestation", version=version, asset=SCRIPT, detail=detail[0][:200]))
 
 
 def publish_to_release_branch(token, version, sha):
@@ -246,13 +254,13 @@ def publish_to_release_branch(token, version, sha):
     if SCRIPT.endswith(".user.js") and not re.search(
         rb"^// @version\s+" + re.escape(version.encode()) + rb"\s*$", script, re.M
     ):
-        sys.exit(f"🔴 Реліз v{version}: у {SCRIPT} з релізу інша @version")
+        sys.exit(msg("github.release_wrong_version", version=version, asset=SCRIPT))
     verify_attestation(token, script, version)
     status, _ = call("GET", f"/repos/{REPO}/git/ref/heads/{RELEASE_BRANCH}", token)
     if status == 404:
         status, body = call("POST", f"/repos/{REPO}/git/refs", token, {"ref": f"refs/heads/{RELEASE_BRANCH}", "sha": sha})
         if status != 201:
-            sys.exit(f"🔴 Гілку {RELEASE_BRANCH} не створено ({status}: {body.get('message')})")
+            sys.exit(msg("github.branch_failed", branch=RELEASE_BRANCH, status=status, message=body.get("message")))
     status, current = call("GET", f"/repos/{REPO}/contents/{SCRIPT}?ref={RELEASE_BRANCH}", token)
     body = {
         "message": f"Release v{version}: {SCRIPT}",
@@ -262,16 +270,30 @@ def publish_to_release_branch(token, version, sha):
     }
     status, result = call("PUT", f"/repos/{REPO}/contents/{SCRIPT}", token, body)
     if status not in (200, 201):
-        sys.exit(f"🔴 {SCRIPT} v{version} не записано в гілку {RELEASE_BRANCH} ({status}: {result.get('message')})")
+        sys.exit(
+            msg(
+                "github.asset_failed",
+                asset=SCRIPT,
+                version=version,
+                branch=RELEASE_BRANCH,
+                status=status,
+                message=result.get("message"),
+            )
+        )
     print(
-        f"✅ Реліз v{version} опубліковано: тег на main@{sha[:7]}, release.yml зібрав реліз, {SCRIPT} у гілці "
-        f"{RELEASE_BRANCH} (https://raw.githubusercontent.com/{REPO}/{RELEASE_BRANCH}/{SCRIPT}); "
-        "клієнти, що читають файл з цієї гілки, оновляться звідти"
+        msg(
+            "github.released",
+            version=version,
+            sha=sha[:7],
+            asset=SCRIPT,
+            branch=RELEASE_BRANCH,
+            url=f"https://raw.githubusercontent.com/{REPO}/{RELEASE_BRANCH}/{SCRIPT}",
+        )
     )
 
 
 if __name__ == "__main__":
     action = os.environ.get("ACTION")
     if action not in ("merge", "release"):
-        sys.exit(f"🔴 github-gate: невідома дія {action!r}")
+        sys.exit(msg("github.unknown_action", action=repr(action)))
     {"merge": merge, "release": release}[action](installation_token())

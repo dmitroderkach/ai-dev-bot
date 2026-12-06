@@ -452,7 +452,8 @@ resource "aws_iam_role_policy" "dev_bot" {
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/scheduled/*"
       },
       {
-        # The owner's current working time zone (both lanes' /timezone): a series runs at its wall-clock time there
+        # The owner's current working time zone (both lanes' /timezone): a series runs at its wall-clock time there;
+        # the chat language (/language): the language of dev-bot's lines and of the gate builds it starts
         Effect = "Allow"
         Action = "s3:GetObject"
         Resource = [
@@ -499,7 +500,8 @@ resource "aws_iam_role_policy" "dev_bot" {
   })
 }
 
-# The handler and the gate Lambdas' shared module (lambda/gate_common.py: the Bot API, the S3 records, owner_reason)
+# The handler and the gate Lambdas' shared modules (lambda/gate_common.py: the Bot API, the S3 records, owner_reason;
+# lambda/gate_messages.py: the chat phrases)
 data "archive_file" "dev_bot" {
   type        = "zip"
   output_path = "${path.module}/lambda/dev_bot.zip"
@@ -514,6 +516,11 @@ data "archive_file" "dev_bot" {
   source {
     content  = file("${path.module}/lambda/gate_common.py")
     filename = "gate_common.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_messages.py")
+    filename = "gate_messages.py"
   }
 }
 
