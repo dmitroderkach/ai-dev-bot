@@ -86,6 +86,13 @@ locals {
     [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-", "template-apply-"] : "arn:aws:iam::*:role/${local.name_prefix}-${prefix}*"],
     [for name in ["dev-ops-lambda-role", "dev-bot-role"] : "arn:aws:iam::*:role/${local.name_prefix}-${name}"],
   )
+  # The gate's roles as this account's ARNs (the roles without the permissions boundary: dev-* is dev-bot, dev-ops and
+  # the worker's task and execution roles; tf-apply has the boundary and keeps it): the only roles template-apply may
+  # create or give rights without the boundary
+  gate_role_arns = [
+    for prefix in ["dev-", "tf-", "image-", "telegram-setup-", "github-gate-", "template-apply-"] :
+    "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${prefix}*"
+  ]
   gate_policy_arns = [
     for name in ["permissions-boundary", "project-read", "project-apply"] :
     "arn:aws:iam::*:policy/${local.name_prefix}-${name}"
@@ -1689,26 +1696,78 @@ resource "aws_iam_role_policy" "template_apply" {
         Resource = data.aws_secretsmanager_secret.oncall.arn
       },
       {
-        # The gate's roles carry no boundary (project_apply allows these only with it): this stack's roles by name
+        # The gate's roles carry no boundary (project_apply allows role rights only with it): only the gate's role names
+        # (local.gate_role_arns); every other role of the project only with the boundary (project_apply, and the deny
+        # below)
         Sid      = "GateRoleRights"
         Effect   = "Allow"
-        Action   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:PutRolePermissionsBoundary"]
-        Resource = "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-*"
+        Action   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy"]
+        Resource = local.gate_role_arns
       },
       {
-        # Managed policies on this stack's roles: its own and the two AWS managed ones it attaches
+        # Managed policies on the gate's roles: this stack's own and the two AWS managed ones it attaches
         Sid       = "GateRolePolicies"
         Effect    = "Allow"
         Action    = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
-        Resource  = "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-*"
+        Resource  = local.gate_role_arns
         Condition = { ArnLike = { "iam:PolicyARN" = ["arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-*", "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole", "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"] } }
       },
       {
-        # The gate's CodeBuild projects (this one included)
-        Sid      = "GateBuilds"
-        Effect   = "Allow"
-        Action   = ["codebuild:CreateProject", "codebuild:UpdateProject", "codebuild:DeleteProject", "codebuild:BatchGetProjects"]
-        Resource = "arn:aws:codebuild:${var.aws_region}:${local.account_id}:project/${local.name_prefix}-*"
+        # Any other role: created or given rights only with the project's boundary, whatever another policy allows (so
+        # no role outside the gate's names exists without it, and none template-apply can pass to a service)
+        Sid         = "OtherRolesBounded"
+        Effect      = "Deny"
+        Action      = ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary"]
+        NotResource = local.gate_role_arns
+        Condition   = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_policy_arn } }
+      },
+      {
+        # A gate role only to the service it is for (project_apply allows passing the project's roles): the builds' to
+        # CodeBuild, dev-bot's and dev-ops' to Lambda, the worker's to ECS tasks; never to a new kind of resource
+        Sid       = "GateBuildRolesToCodeBuild"
+        Effect    = "Deny"
+        Action    = "iam:PassRole"
+        Resource  = [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-", "template-apply-"] : "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${prefix}*"]
+        Condition = { StringNotEquals = { "iam:PassedToService" = "codebuild.amazonaws.com" } }
+      },
+      {
+        Sid       = "GateLambdaRolesToLambda"
+        Effect    = "Deny"
+        Action    = "iam:PassRole"
+        Resource  = [for name in ["dev-bot-role", "dev-ops-lambda-role"] : "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${name}"]
+        Condition = { StringNotEquals = { "iam:PassedToService" = "lambda.amazonaws.com" } }
+      },
+      {
+        Sid       = "WorkerRolesToEcs"
+        Effect    = "Deny"
+        Action    = "iam:PassRole"
+        Resource  = "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-dev-worker-*"
+        Condition = { StringNotEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
+      },
+      {
+        # A boundary is never removed, nor replaced by another policy
+        Sid      = "BoundaryNotRemoved"
+        Effect   = "Deny"
+        Action   = "iam:DeleteRolePermissionsBoundary"
+        Resource = "*"
+      },
+      {
+        Sid       = "BoundaryNotReplaced"
+        Effect    = "Deny"
+        Action    = "iam:PutRolePermissionsBoundary"
+        Resource  = "*"
+        Condition = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_policy_arn } }
+      },
+      {
+        # The gate's CodeBuild projects by name (this one included): no other project can be made to run with a gate
+        # role (a new gate build comes with a local apply)
+        Sid    = "GateBuilds"
+        Effect = "Allow"
+        Action = ["codebuild:CreateProject", "codebuild:UpdateProject", "codebuild:DeleteProject", "codebuild:BatchGetProjects"]
+        Resource = [
+          for name in [local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project, local.template_apply_project, local.image_candidate_project] :
+          "arn:aws:codebuild:${var.aws_region}:${local.account_id}:project/${name}"
+        ]
       },
       {
         # The update's other steps: the merge (github-gate holds the App's key), the images, the bot's setup
