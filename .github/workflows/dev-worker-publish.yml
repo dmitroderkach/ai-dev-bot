@@ -80,6 +80,9 @@ jobs:
           const checkEvents = new Set(['push', 'pull_request', 'pull_request_target', 'merge_group']);
           const self = '.github/workflows/dev-worker-publish.yml';
           const deadline = Date.now() + 50 * 60 * 1000;
+          // A project whose CI runs only on pull requests, or that has none: main's commit never gets checks of its own.
+          // After this long dev-ops decides (the checks of the PR merged as the commit, or require_green_checks = false)
+          const noChecksAfter = Date.now() + 5 * 60 * 1000;
           for (;;) {
             const sha = (await api('/commits/main')).sha;
             const short = `main@${sha.slice(0, 7)}`;
@@ -104,6 +107,10 @@ jobs:
                 process.exit(1);
               }
               console.log(`Checks of ${short} are green (${checks.length})`);
+              process.exit(0);
+            }
+            if (checks.length === 0 && Date.now() > noChecksAfter) {
+              console.log(`${short} has no checks of its own after 5 minutes: dev-ops judges it when asked`);
               process.exit(0);
             }
             if (Date.now() > deadline) {

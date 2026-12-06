@@ -1001,7 +1001,9 @@ class UpdateFlow:
             # Just pushed: its checks start now
             return {**result, "step": "ci"}
         head = result["head"]
-        verdict, failed = checks_verdict(_check_runs(self.project, head, self.token))
+        runs = _check_runs(self.project, head, self.token)
+        # No check runs at all (a project without CI): dev-ops decides (it passes once they had time to start)
+        verdict, failed = checks_verdict(runs) if runs else ("green", [])
         if verdict == "pending":
             return {**result, "step": "ci"}
         if verdict == "failed":

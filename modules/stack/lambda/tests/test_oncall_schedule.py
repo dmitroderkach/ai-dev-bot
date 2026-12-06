@@ -753,6 +753,13 @@ class BeforeMerge(FlowCase):
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-waiting")
         self.assertEqual(len(self.dev_ops.events), 1)
 
+    def test_a_pr_without_any_checks_goes_to_dev_ops(self):
+        # A project without CI: dev-ops decides (it passes once the checks had time to start, else asked again)
+        self.put_record()
+        result = self.run_with(self.open_pr(check_runs=[]))
+        self.assertEqual(result["step"], "merge-sent")
+        self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
+
     def test_an_expired_merge_request_is_sent_again_once_a_day(self):
         self.put_record()
         green = [run("lint")]

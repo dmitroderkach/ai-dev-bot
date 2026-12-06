@@ -179,6 +179,7 @@ EN = {
     "ops.checks.pending": "still running: {names}",
     "ops.checks.failed": "failed: {names}",
     "ops.checks.green": "green ({count})",
+    "ops.checks.absent": "no CI checks (none ran on this commit or its PR)",
     "ops.checks.via_pr": "{checks} on PR #{number}",
     "ops.checks.untested": "none of its own, and PR #{number} was merged behind main, so its checks did not test this commit",
     "ops.merge.request": (
@@ -493,6 +494,7 @@ UK = {
     "ops.checks.pending": "ще йдуть: {names}",
     "ops.checks.failed": "впали: {names}",
     "ops.checks.green": "зелені ({count})",
+    "ops.checks.absent": "перевірок CI немає (не запускались ні на цьому коміті, ні в його PR)",
     "ops.checks.via_pr": "{checks} на PR #{number}",
     "ops.checks.untested": "своїх нема, а PR #{number} змерджено, коли він відставав від main, тож його перевірки не тестували цей коміт",
     "ops.merge.request": (
@@ -799,6 +801,7 @@ PL = {
     "ops.checks.pending": "jeszcze trwają: {names}",
     "ops.checks.failed": "nie przeszły: {names}",
     "ops.checks.green": "zielone ({count})",
+    "ops.checks.absent": "brak sprawdzeń CI (nie uruchomiono ich ani na tym commicie, ani w jego PR)",
     "ops.checks.via_pr": "{checks} w PR #{number}",
     "ops.checks.untested": "brak własnych, a PR #{number} scalono, gdy był za main, więc jego sprawdzenia nie testowały tego commita",
     "ops.merge.request": (

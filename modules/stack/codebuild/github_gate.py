@@ -20,6 +20,7 @@ exits 1 when nothing was done.
 """
 
 import base64
+import datetime
 import json
 import os
 import re
@@ -35,6 +36,9 @@ from gate_messages import environment_language, t
 API = "https://api.github.com"
 REPO = os.environ["GITHUB_REPO"]
 CHECK_OK = {"success", "neutral", "skipped"}
+# A PR head with no check runs at all (a project without CI) is merged only once its checks had this long to start
+# (dev_ops.py, the same rule)
+CHECKS_START_SECONDS = 180
 
 
 def msg(key, **params):
@@ -102,11 +106,28 @@ def installation_token():
     return body["token"]
 
 
-def checks_green(token, sha):
+def epoch(timestamp):
+    """Seconds of a GitHub ISO 8601 time, 0 for none."""
+    if not timestamp:
+        return 0
+    return datetime.datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp()
+
+
+def checks_green(token, sha, since=None):
+    """(ok, the names of the runs not green). No check runs at all passes (a project without CI) once the commit and
+    `since` (the PR's last update) are older than CHECKS_START_SECONDS; an unreadable answer never passes."""
     status, body = call("GET", f"/repos/{REPO}/commits/{sha}/check-runs?per_page=100", token)
-    runs = body.get("check_runs", []) if status == 200 else []
+    if status != 200:
+        return False, []
+    runs = body.get("check_runs", [])
+    if not runs:
+        status, commit = call("GET", f"/repos/{REPO}/git/commits/{sha}", token)
+        if status != 200:
+            return False, []
+        latest = max(epoch((commit.get("committer") or {}).get("date")), epoch(since))
+        return time.time() - latest >= CHECKS_START_SECONDS, []
     bad = [r["name"] for r in runs if r.get("status") != "completed" or r.get("conclusion") not in CHECK_OK]
-    return bool(runs) and not bad, bad
+    return not bad, bad
 
 
 def merge(token):
@@ -118,7 +139,7 @@ def merge(token):
         sys.exit(msg("github.pr_not_main", number=number))
     if pr["head"]["sha"] != sha:
         sys.exit(msg("github.pr_moved", number=number, head=pr["head"]["sha"][:7], sha=sha[:7]))
-    ok, bad = checks_green(token, sha)
+    ok, bad = checks_green(token, sha, pr.get("updated_at"))
     if not ok:
         sys.exit(msg("github.pr_checks", number=number, names=", ".join(bad) or msg("github.checks_none")))
     # sha: GitHub refuses if the head moved in the meantime
