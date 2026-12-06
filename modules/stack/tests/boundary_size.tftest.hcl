@@ -67,4 +67,32 @@ run "boundary_fits_iam" {
     ])
     error_message = "An Allow of the permissions boundary reaches IAM users, groups or identity providers"
   }
+
+  # template-apply (dev_worker_ops.tf) merges and applies the gate: no role under the boundary may start or retry it,
+  # in any form (an unconditional Deny whose actions and resources cover each start action and its project; only
+  # dev-bot's role, outside the boundary, has an Allow for it), nor change or pass its role
+  assert {
+    condition = alltrue([
+      for action in ["codebuild:StartBuild", "codebuild:StartBuildBatch", "codebuild:RetryBuild", "codebuild:RetryBuildBatch"] : anytrue([
+        for statement in jsondecode(aws_iam_policy.project_boundary.policy).Statement : (
+          statement.Effect == "Deny" && try(statement.Condition, null) == null &&
+          (
+            try(statement.NotAction, null) != null
+            ? !anytrue([for pattern in flatten([statement.NotAction]) : can(regex("^${replace(pattern, "*", ".*")}$", action))])
+            : anytrue([for pattern in flatten([try(statement.Action, [])]) : can(regex("^${replace(pattern, "*", ".*")}$", action))])
+          ) &&
+          anytrue([for resource in flatten([try(statement.Resource, [])]) : can(regex("^${replace(replace(resource, ".", "\\."), "*", ".*")}$", "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-with-long-name-prod-template-apply"))])
+        )
+      ])
+    ])
+    error_message = "The permissions boundary does not deny starting template-apply to every role under it"
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.project_boundary.policy).Statement :
+      statement.Effect == "Deny" && contains(flatten([try(statement.Action, [])]), "iam:PassRole") && contains(flatten([try(statement.Resource, [])]), "arn:aws:iam::*:role/example-project-with-long-name-prod-template-apply-*")
+    ])
+    error_message = "The permissions boundary does not protect template-apply's role"
+  }
 }

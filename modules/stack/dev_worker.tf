@@ -277,7 +277,7 @@ locals {
         { name = "DEV_OPS_FUNCTION", value = aws_lambda_function.dev_ops.function_name },
         { name = "OPS_BUCKET", value = aws_s3_bucket.dev_ops.bucket },
         # By name (locals): the task definitions never wait on the gate's projects in an apply
-        { name = "DEV_OPS_PROJECTS", value = join(",", [local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project]) }
+        { name = "DEV_OPS_PROJECTS", value = join(",", concat([local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project], local.template_apply_enabled ? [local.template_apply_project] : [])) }
     ])
     secrets = [
       { name = "CLAUDE_CODE_OAUTH_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:claude_code_oauth_token::" },
@@ -498,10 +498,10 @@ resource "aws_iam_role_policy" "dev_bot" {
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/alarms/*"
       },
       {
-        # Only on the owner's ✅
+        # Only on the owner's ✅; template-apply only for a template update request (the only role allowed to start it)
         Effect   = "Allow"
         Action   = "codebuild:StartBuild"
-        Resource = [aws_codebuild_project.tf_apply.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn, aws_codebuild_project.github_gate.arn, aws_codebuild_project.image_candidate.arn]
+        Resource = concat([aws_codebuild_project.tf_apply.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn, aws_codebuild_project.github_gate.arn, aws_codebuild_project.image_candidate.arn], aws_codebuild_project.template_apply[*].arn)
       }
     ]
   })
@@ -563,6 +563,8 @@ resource "aws_lambda_function" "dev_bot" {
       IMAGE_PUBLISH_PROJECT  = aws_codebuild_project.image_publish.name
       TELEGRAM_SETUP_PROJECT = local.telegram_setup_project
       GITHUB_GATE_PROJECT    = local.github_gate_project
+      # Template updates (template-apply): empty when off
+      TEMPLATE_APPLY_PROJECT = local.template_apply_enabled ? local.template_apply_project : ""
       # Candidate mode (candidate.tf); names, not resources, where the candidate function's environment names dev-bot
       # and for the task definitions (replaced on every worker change: dev_worker_task_definition_arn)
       CANDIDATE_TASK_DEFINITION_ARN = local.dev_worker_candidate_task_definition_arn

@@ -284,13 +284,13 @@ variable "merge_sensitive_paths" {
 }
 
 variable "template_update_enabled" {
-  description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler Lambda checks the template's published releases and opens a PR moving the module to the newest one, with the automation App (Contents, Pull requests: write). Needs template_repository. The project subscribes here; the template keeps no list of projects."
+  description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler Lambda checks the template's published releases, opens a PR moving the module to the newest one, with the automation App (Contents, Pull requests: write), and asks the owner for the one update request once its checks are green; on ✅ the gate build template-apply (created with this input, outside the permissions boundary) merges, applies, publishes and reports. Needs template_repository. The project subscribes here; the template keeps no list of projects. A gate change: applied locally."
   type        = bool
   default     = false
 }
 
 variable "template_update_schedule" {
-  description = "EventBridge Scheduler expression of the template update flow: each run advances the update by at most one step, so every minute (the default) walks it to the end as fast as the owner presses ✅. An idle run is a few GitHub API calls with the App token (reused within the Lambda container); overlapping runs claim each request and message in the record first, so nothing is sent twice."
+  description = "EventBridge Scheduler expression of the template update flow: every minute (the default) the update request follows the PR's green checks within a minute. An idle run is a few GitHub API calls with the App token (reused within the Lambda container); overlapping runs claim each request and message in the record first, so nothing is sent twice."
   type        = string
   default     = "rate(1 minute)"
 }

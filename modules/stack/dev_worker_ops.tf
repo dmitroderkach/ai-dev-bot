@@ -19,12 +19,19 @@
 #   commit, with the gate GitHub App (the only identity besides the owner's that may update main and create version
 #   tags: repository rulesets). Its script (codebuild/github_gate.py) comes from the gate bundle; the only role that
 #   reads the App's key. Started only by dev-bot on the owner's ✅ under the request the dev-ops Lambda posted.
+# - template-apply (CodeBuild, only with template_update_enabled; docs/TEMPLATE_UPDATES.md): a template update in one
+#   ✅. Checks the update PR again (a pure pin bump to a tag on the template's main, on top of a fully applied main),
+#   merges it through github-gate, applies the merge commit (the gate included: its role is outside the permissions
+#   boundary, limited to this project's resources), publishes the images and sets the bot up through image-publish and
+#   telegram-setup when the template changed them, and sends one message. Started only by dev-bot on the owner's ✅
+#   under the dev-ops template update request; the boundary denies starting it to every bounded role.
 #
-# The gate's own files (gate/, codebuild/github_gate.py, lambda/gate_messages.py) reach these builds as the gate bundle:
-# a zip in the ops bucket under its sha256, which each buildspec checks (local.gate_bundle_fetch).
+# The gate's own files (gate/, codebuild/github_gate.py, lambda/gate_messages.py, lambda/template_pins.py) reach these
+# builds as the gate bundle: a zip in the ops bucket under its sha256, which each buildspec checks
+# (local.gate_bundle_fetch).
 #
-# The worker never holds write credentials: it cannot start tf-apply / image-publish / telegram-setup / github-gate nor
-# write the ops bucket, and
+# The worker never holds write credentials: it cannot start tf-apply / image-publish / telegram-setup / github-gate /
+# template-apply nor write the ops bucket, and
 # only main is ever applied. The gate itself (this file, the worker's and dev-bot's roles, the dev-bot Lambda) is out
 # of reach of the apply role and of every role it may create (the permissions boundary below): changes to it are
 # applied by the owner locally, and tf-plan offers no ✅ for a plan that touches it (output dev_worker_gate_addresses).
@@ -32,8 +39,9 @@
 # Extending what the gated apply may manage: add a statement to aws_iam_policy.project_apply (and the reads a plan of
 # it needs to aws_iam_policy.project_read), then apply locally.
 #
-# Names: roles of the gate are <project>-<env>-{dev-,tf-,image-,telegram-setup-,github-gate-}…, and every CodeBuild project of the
-# project belongs to the gate (the boundary protects them by these patterns); other roles never take those prefixes.
+# Names: roles of the gate are <project>-<env>-{dev-,tf-,image-,telegram-setup-,github-gate-,template-apply-}…, and every
+# CodeBuild project of the project belongs to the gate (the boundary protects them by these patterns, template-apply's
+# StartBuild among them); other roles never take those prefixes.
 
 locals {
   # Keep in sync with terraform/dev-worker/Dockerfile (TERRAFORM_VERSION)
@@ -60,6 +68,9 @@ locals {
   image_publish_project  = "${local.name_prefix}-image-publish"
   telegram_setup_project = "${local.name_prefix}-telegram-setup"
   github_gate_project    = "${local.name_prefix}-github-gate"
+  # A template update in one ✅ (template-apply, below): only in a project subscribed to template updates
+  template_apply_enabled = var.template_update_enabled
+  template_apply_project = "${local.name_prefix}-template-apply"
   # gh CLI of github-gate (attestation check of a release): version and the sha256 of its linux_amd64 tarball
   github_gate_gh_version = "2.104.0"
   github_gate_gh_sha256  = "98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e"
@@ -72,7 +83,7 @@ locals {
   # CodeBuild ones. Nothing the apply role creates may be given them (iam:PassRole) but the worker's task and execution
   # roles, which the gated apply passes to their task definitions: dev-ops and dev-bot by name
   gate_pass_role_arns = concat(
-    [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-"] : "arn:aws:iam::*:role/${local.name_prefix}-${prefix}*"],
+    [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-", "template-apply-"] : "arn:aws:iam::*:role/${local.name_prefix}-${prefix}*"],
     [for name in ["dev-ops-lambda-role", "dev-bot-role"] : "arn:aws:iam::*:role/${local.name_prefix}-${name}"],
   )
   gate_policy_arns = [
@@ -196,6 +207,12 @@ locals {
     "aws_iam_role.github_gate",
     "aws_iam_role_policy.github_gate",
     "aws_codebuild_project.github_gate",
+    # template-apply: outside the boundary, it merges and applies a template update on the owner's ✅
+    "aws_iam_role.template_apply",
+    "aws_iam_role_policy_attachment.template_apply_read",
+    "aws_iam_role_policy_attachment.template_apply_apply",
+    "aws_iam_role_policy.template_apply",
+    "aws_codebuild_project.template_apply",
     "aws_iam_role.dev_worker_task",
     "aws_iam_role_policy.dev_worker_task",
     "aws_iam_role_policy_attachment.dev_worker_task_read",
@@ -738,6 +755,8 @@ data "archive_file" "gate_bundle" {
       "report.py"         = "gate/report.py"
       "github_gate.py"    = "codebuild/github_gate.py"
       "gate_messages.py"  = "lambda/gate_messages.py"
+      "template_apply.py" = "gate/template_apply.py"
+      "template_pins.py"  = "lambda/template_pins.py"
     }
     content {
       content  = file("${path.module}/${source.value}")
@@ -785,7 +804,7 @@ resource "aws_ecr_lifecycle_policy" "image_candidates" {
 }
 
 resource "aws_cloudwatch_log_group" "dev_ops" {
-  for_each          = toset([local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project, local.image_candidate_project])
+  for_each          = toset(concat([local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project, local.image_candidate_project], local.template_apply_enabled ? [local.template_apply_project] : []))
   name              = "/aws/codebuild/${each.value}"
   retention_in_days = 30
 }
@@ -880,6 +899,12 @@ data "archive_file" "dev_ops" {
     content  = file("${path.module}/lambda/gate_messages.py")
     filename = "gate_messages.py"
   }
+
+  # The template update request (action template_merge): the pins and the pure pin bump check
+  source {
+    content  = file("${path.module}/lambda/template_pins.py")
+    filename = "template_pins.py"
+  }
 }
 
 resource "aws_lambda_function" "dev_ops" {
@@ -910,6 +935,9 @@ resource "aws_lambda_function" "dev_ops" {
       CI_CHECKS_REQUIRED = var.ci_checks_required ? "true" : "false"
       # The owner's chat language: state/settings.json of this bucket (the only object read there)
       STATE_BUCKET = aws_s3_bucket.dev_worker_state.bucket
+      # The template update request (template_merge): the files whose pins its PR moves; empty without template
+      # updates (template_merge refuses then)
+      TEMPLATE_UPDATE_FILES = local.template_apply_enabled ? join(",", local.template_update_files) : ""
     }
   }
 }
@@ -1301,7 +1329,8 @@ resource "aws_codebuild_project" "image_publish" {
       name  = "DEV_OPS_FUNCTION"
       value = local.dev_ops_lambda_name
     }
-    # Set by dev-bot: what the owner approved, the owner's chat language (the result line)
+    # Set by dev-bot: what the owner approved, the owner's chat language (the result line); by template-apply also
+    # QUIET=true: no result line and no plan request (it applies and reports itself)
     environment_variable {
       name  = "IMAGE"
       value = ""
@@ -1313,6 +1342,10 @@ resource "aws_codebuild_project" "image_publish" {
     environment_variable {
       name  = "GATE_LANGUAGE"
       value = "en"
+    }
+    environment_variable {
+      name  = "QUIET"
+      value = "false"
     }
   }
 
@@ -1340,12 +1373,12 @@ resource "aws_codebuild_project" "image_publish" {
         post_build = {
           commands = [
             local.gate_bundle_fetch,
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} publish.done image=\"$IMAGE\" ref=\"$${REF:0:7}\")\"; else TEXT=\"$(${local.gate_message} publish.failed image=\"$IMAGE\" ref=\"$${REF:0:7}\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
+            "[ \"$QUIET\" = true ] || { if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} publish.done image=\"$IMAGE\" ref=\"$${REF:0:7}\")\"; else TEXT=\"$(${local.gate_message} publish.failed image=\"$IMAGE\" ref=\"$${REF:0:7}\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; }",
             # A published dev-worker image: the fast lane runs it only after a plan (its image is the published
             # digest), so the owner gets that plan with ✅ Apply now (dev-ops "plan"; the apply still waits for the button).
             # dev-ops plans main only once its head's checks are green: while they run (a newer merge), asked again
             # every 30 s for 15 minutes; refused in the end, the chat hears why
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ] && [ \"$IMAGE\" = dev-worker ]; then for _ in $(seq 1 30); do aws lambda invoke --function-name \"$DEV_OPS_FUNCTION\" --cli-binary-format raw-in-base64-out --payload '{\"action\":\"plan\"}' /tmp/plan-request.json >/dev/null || echo '{\"error\":\"dev-ops could not be invoked\"}' > /tmp/plan-request.json; cat /tmp/plan-request.json; echo; case \"$(jq -r '.checks // empty' /tmp/plan-request.json)\" in pending | none) sleep 30 ;; *) break ;; esac; done; if ! jq -e '.build_id' /tmp/plan-request.json >/dev/null; then TEXT=\"$(${local.gate_message} publish.plan_refused reason=\"$(jq -r '.error // \"?\"' /tmp/plan-request.json)\")\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; fi; fi",
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ] && [ \"$IMAGE\" = dev-worker ] && [ \"$QUIET\" != true ]; then for _ in $(seq 1 30); do aws lambda invoke --function-name \"$DEV_OPS_FUNCTION\" --cli-binary-format raw-in-base64-out --payload '{\"action\":\"plan\"}' /tmp/plan-request.json >/dev/null || echo '{\"error\":\"dev-ops could not be invoked\"}' > /tmp/plan-request.json; cat /tmp/plan-request.json; echo; case \"$(jq -r '.checks // empty' /tmp/plan-request.json)\" in pending | none) sleep 30 ;; *) break ;; esac; done; if ! jq -e '.build_id' /tmp/plan-request.json >/dev/null; then TEXT=\"$(${local.gate_message} publish.plan_refused reason=\"$(jq -r '.error // \"?\"' /tmp/plan-request.json)\")\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; fi; fi",
           ]
         }
       }
@@ -1412,7 +1445,8 @@ resource "aws_codebuild_project" "telegram_setup" {
       name  = "WEBHOOK_URL"
       value = aws_lambda_function_url.dev_bot.function_url
     }
-    # Set by dev-bot: the main commit the owner approved, the owner's chat language (the result line)
+    # Set by dev-bot: the main commit the owner approved, the owner's chat language (the result line); by
+    # template-apply also QUIET=true: no result line (it reports itself)
     environment_variable {
       name  = "REF"
       value = ""
@@ -1420,6 +1454,10 @@ resource "aws_codebuild_project" "telegram_setup" {
     environment_variable {
       name  = "GATE_LANGUAGE"
       value = "en"
+    }
+    environment_variable {
+      name  = "QUIET"
+      value = "false"
     }
   }
 
@@ -1452,7 +1490,7 @@ resource "aws_codebuild_project" "telegram_setup" {
         post_build = {
           commands = [
             local.gate_bundle_fetch,
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} telegram.done ref=\"$${REF:0:7}\")\"$'\\n'\"$(cat /tmp/setup.log)\"; else TEXT=\"$(${local.gate_message} telegram.failed ref=\"$${REF:0:7}\")\"$'\\n'\"$(tail -5 /tmp/setup.log 2>/dev/null)\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
+            "[ \"$QUIET\" = true ] || { if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} telegram.done ref=\"$${REF:0:7}\")\"$'\\n'\"$(cat /tmp/setup.log)\"; else TEXT=\"$(${local.gate_message} telegram.failed ref=\"$${REF:0:7}\")\"$'\\n'\"$(tail -5 /tmp/setup.log 2>/dev/null)\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; }",
           ]
         }
       }
@@ -1539,10 +1577,15 @@ resource "aws_codebuild_project" "github_gate" {
       name  = "CI_CHECKS_REQUIRED"
       value = var.ci_checks_required ? "true" : "false"
     }
-    # Set by dev-bot: the owner's chat language (github_gate.py's lines)
+    # Set by dev-bot: the owner's chat language (github_gate.py's lines); by template-apply also QUIET=true: its
+    # lines stay in the log (template-apply reports itself)
     environment_variable {
       name  = "GATE_LANGUAGE"
       value = "en"
+    }
+    environment_variable {
+      name  = "QUIET"
+      value = "false"
     }
   }
 
@@ -1583,10 +1626,187 @@ resource "aws_codebuild_project" "github_gate" {
         }
         post_build = {
           commands = [
-            "TEXT=\"$(tail -5 /tmp/gate.log 2>/dev/null)\"; [ -n \"$TEXT\" ] || TEXT=\"$(${local.gate_message} github.no_output action=\"$ACTION\" log_group=${aws_cloudwatch_log_group.dev_ops[local.github_gate_project].name})\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
+            "[ \"$QUIET\" = true ] || { TEXT=\"$(tail -5 /tmp/gate.log 2>/dev/null)\"; [ -n \"$TEXT\" ] || TEXT=\"$(${local.gate_message} github.no_output action=\"$ACTION\" log_group=${aws_cloudwatch_log_group.dev_ops[local.github_gate_project].name})\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; }",
           ]
         }
       }
     })
+  }
+}
+
+# ------------------------------------------------------------------------------------------------ template-apply
+
+# A template update in one ✅ (docs/TEMPLATE_UPDATES.md; gate/template_apply.py from the gate bundle): checks the update
+# PR again, merges it through github-gate, applies the merge commit, publishes the images and sets the bot up through
+# image-publish and telegram-setup, and sends one message. It applies the gate too, so its role has no permissions
+# boundary: what it may do is its policies, this project's resources only (project_read and project_apply, as tf-apply,
+# and below what only the gate's resources need). Nothing but dev-bot starts it: dev-bot's policy is the only Allow of
+# codebuild:StartBuild on it, and the boundary denies every bounded role anything but reads on the project's CodeBuild
+# projects (modules/stack/tests/boundary_size.tftest.hcl asserts it for template-apply).
+
+resource "aws_iam_role" "template_apply" {
+  count              = local.template_apply_enabled ? 1 : 0
+  name               = "${local.name_prefix}-template-apply-role"
+  assume_role_policy = local.codebuild_trust
+}
+
+resource "aws_iam_role_policy_attachment" "template_apply_read" {
+  count      = local.template_apply_enabled ? 1 : 0
+  role       = aws_iam_role.template_apply[0].name
+  policy_arn = aws_iam_policy.project_read.arn
+}
+
+resource "aws_iam_role_policy_attachment" "template_apply_apply" {
+  count      = local.template_apply_enabled ? 1 : 0
+  role       = aws_iam_role.template_apply[0].name
+  policy_arn = aws_iam_policy.project_apply.arn
+}
+
+resource "aws_iam_role_policy" "template_apply" {
+  count = local.template_apply_enabled ? 1 : 0
+  name  = "${local.name_prefix}-template-apply-policy"
+  role  = aws_iam_role.template_apply[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # The gate bundle (local.gate_bundle_fetch); project_apply allows the rest of the ops bucket (its gate bundle
+        # object is one of the resources it applies)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.dev_ops[local.template_apply_project].arn}:*"
+      },
+      {
+        # The bot token and the chat (the one message), github_read_token (GitHub reads: the rate limit only). Never
+        # the gate App's key: github-gate merges
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = data.aws_secretsmanager_secret.oncall.arn
+      },
+      {
+        # The gate's roles carry no boundary (project_apply allows these only with it): this stack's roles by name
+        Sid      = "GateRoleRights"
+        Effect   = "Allow"
+        Action   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:PutRolePermissionsBoundary"]
+        Resource = "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-*"
+      },
+      {
+        # Managed policies on this stack's roles: its own and the two AWS managed ones it attaches
+        Sid       = "GateRolePolicies"
+        Effect    = "Allow"
+        Action    = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+        Resource  = "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-*"
+        Condition = { ArnLike = { "iam:PolicyARN" = ["arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-*", "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole", "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"] } }
+      },
+      {
+        # The gate's CodeBuild projects (this one included)
+        Sid      = "GateBuilds"
+        Effect   = "Allow"
+        Action   = ["codebuild:CreateProject", "codebuild:UpdateProject", "codebuild:DeleteProject", "codebuild:BatchGetProjects"]
+        Resource = "arn:aws:codebuild:${var.aws_region}:${local.account_id}:project/${local.name_prefix}-*"
+      },
+      {
+        # The update's other steps: the merge (github-gate holds the App's key), the images, the bot's setup
+        Sid      = "GateSteps"
+        Effect   = "Allow"
+        Action   = ["codebuild:StartBuild", "codebuild:BatchGetBuilds"]
+        Resource = [aws_codebuild_project.github_gate.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn]
+      },
+      {
+        # dev-bot's Function URL statement (dev_worker.tf, aws_cloudcontrolapi_resource): Cloud Control changes it with
+        # the caller's own Lambda rights (project_apply: this project's functions); it has no resource-level permissions
+        Sid      = "CloudControl"
+        Effect   = "Allow"
+        Action   = ["cloudformation:CreateResource", "cloudformation:UpdateResource", "cloudformation:DeleteResource", "cloudformation:GetResourceRequestStatus"]
+        Resource = "*"
+      },
+    ]
+  })
+}
+
+resource "aws_codebuild_project" "template_apply" {
+  count                  = local.template_apply_enabled ? 1 : 0
+  name                   = local.template_apply_project
+  description            = "Dev worker: a template update in one ✅: checks, merge, apply, images, bot (started by dev-bot only, dev_worker_ops.tf)."
+  service_role           = aws_iam_role.template_apply[0].arn
+  build_timeout          = 120
+  concurrent_build_limit = 1
+
+  artifacts {
+    type = "NO_ARTIFACTS"
+  }
+
+  environment {
+    type         = "LINUX_CONTAINER"
+    compute_type = "BUILD_GENERAL1_SMALL"
+    image        = "aws/codebuild/amazonlinux-x86_64-standard:5.0"
+
+    dynamic "environment_variable" {
+      for_each = {
+        GITHUB_REPO            = "${var.github_owner}/${var.github_repo}"
+        TEMPLATE_REPOSITORY    = var.template_repository
+        TEMPLATE_UPDATE_FILES  = join(",", local.template_update_files)
+        CI_CHECKS_REQUIRED     = var.ci_checks_required ? "true" : "false"
+        MODULE_ADDRESS         = var.module_address
+        ONCALL_SECRET_ARN      = data.aws_secretsmanager_secret.oncall.arn
+        GITHUB_GATE_PROJECT    = local.github_gate_project
+        IMAGE_PUBLISH_PROJECT  = local.image_publish_project
+        TELEGRAM_SETUP_PROJECT = local.telegram_setup_project
+      }
+      content {
+        name  = environment_variable.key
+        value = environment_variable.value
+      }
+    }
+    # Set by dev-bot from the gate record the owner approved (template-apply checks them again), and the owner's chat
+    # language
+    dynamic "environment_variable" {
+      for_each = ["PR", "SHA", "VERSION", "TAG_SHA"]
+      content {
+        name  = environment_variable.value
+        value = ""
+      }
+    }
+    environment_variable {
+      name  = "GATE_LANGUAGE"
+      value = "en"
+    }
+  }
+
+  logs_config {
+    cloudwatch_logs {
+      group_name = aws_cloudwatch_log_group.dev_ops[local.template_apply_project].name
+    }
+  }
+
+  source {
+    type = "NO_SOURCE"
+    # The script and its phrases come from the gate bundle (the owner's apply, or the previous template-apply), never
+    # from the repository
+    buildspec = yamlencode({
+      version = "0.2"
+      env     = { shell = "bash" }
+      phases = {
+        install = {
+          "runtime-versions" = { python = "3.12" }
+          commands           = local.install_terraform
+        }
+        build = {
+          commands = concat(local.gate_scripts, ["python3 /tmp/gate/template_apply.py"])
+        }
+      }
+    })
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.template_repository != "" && var.module_address != ""
+      error_message = "template-apply (template_update_enabled) needs template_repository and module_address."
+    }
   }
 }

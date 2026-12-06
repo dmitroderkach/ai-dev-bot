@@ -36,10 +36,7 @@ ENV = {
     "STATE_BUCKET": "state-bucket",
     "ONCALL_SECRET_ARN": "oncall",
     "DEV_OPS_FUNCTION": "example-prod-dev-ops",
-    "DEV_WORKER_REPO": "example-prod-dev-worker",
     "MODULE_VERSION": "v1.2.0",
-    "TERRAFORM_DIR": "terraform",
-    "LAYER_SCRIPT": "terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh",
 }
 HOUR = 3600
 STATE_KEY = "state/template-update.json"
@@ -411,20 +408,6 @@ class Helpers(unittest.TestCase):
             ("green", []),
         )
 
-    def test_local_apply_commands_name_every_step(self):
-        with mock.patch.dict(os.environ, ENV):
-            commands = self.mod.local_apply_commands().splitlines()
-        self.assertEqual(
-            commands,
-            [
-                "git checkout main && git pull",
-                "terraform -chdir=terraform init",
-                "bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh",
-                "terraform -chdir=terraform plan -out=tfplan",
-                "terraform -chdir=terraform apply tfplan",
-            ],
-        )
-
     def test_pr_body_with_an_unknown_compare(self):
         body = self.mod.pr_body(TEMPLATE, "v1.2.0", "v1.3.0", [], None, ["terraform/main.tf"])
         self.assertIn("**Gate change unknown**", body)
@@ -504,7 +487,7 @@ class Helpers(unittest.TestCase):
 
 
 class FlowCase(unittest.TestCase):
-    """The scheduler with every outside service faked: GitHub, the state bucket, the chat, dev-ops, ECR, the clock."""
+    """The scheduler with every outside service faked: GitHub, the state bucket, the chat, dev-ops, the clock."""
 
     def setUp(self):
         self.mod = load_scheduler()
@@ -514,13 +497,11 @@ class FlowCase(unittest.TestCase):
         self.chat = FakeTelegram()
         self.dev_ops = FakeDevOps()
         self.now = 1_800_000_000
-        self.pushed_at = None
         store = self.mod.StateStore(self.s3, "state-bucket", access_denied_is_missing=True)
         mock.patch.object(self.mod, "_state_store", return_value=store).start()
         mock.patch.object(self.mod, "_telegram_api", return_value=self.chat).start()
         mock.patch.object(self.mod, "_invoke_dev_ops", self.dev_ops).start()
         mock.patch.object(self.mod, "_oncall", return_value={"github_read_token": "read-token"}).start()
-        mock.patch.object(self.mod, "_latest_image_pushed_at", lambda: self.pushed_at).start()
         mock.patch.object(self.mod, "time", types.SimpleNamespace(time=lambda: self.now)).start()
         self.addCleanup(mock.patch.stopall)
 
@@ -534,11 +515,10 @@ class FlowCase(unittest.TestCase):
             "from": "v1.2.0",
             "pr": 5,
             "pr_url": "https://github.com/example-owner/example-project/pull/5",
-            "gate": [],
-            "image": [],
+            "tag_sha": None,
             "created_at": self.now - HOUR,
             "requests": {},
-            "notices": {"announce": "v1.3.0"},
+            "notices": {},
         }
         record.update(fields)
         self.s3.put_object(Bucket="state-bucket", Key=STATE_KEY, Body=json.dumps(record).encode())
@@ -571,6 +551,7 @@ class TemplateUpdate(FlowCase):
         self.assertEqual(pr["base"], "main")
         self.assertEqual(pr["title"], "Template ai-dev-bot v1.3.0")
         self.assertIn("**Gate change**", pr["body"])
+        self.assertIn("one update request", pr["body"])
 
     def test_prereleases_on_moves_the_pins_to_a_release_candidate(self):
         github = FakeGitHub(
@@ -678,10 +659,12 @@ class TemplateUpdate(FlowCase):
 PR_URL = "https://github.com/example-owner/example-project/pull/5"
 OPEN_PR = {"number": 5, "html_url": PR_URL, "head": {"sha": "a" * 40}}
 AT_RELEASE = MAIN_TF.replace("v1.2.0", "v1.3.0")
+UPDATE = {"action": "template_merge", "pr": 5}
 
 
 class BeforeMerge(FlowCase):
-    """Steps 1 and 2: the announcement once per version, the checks, the merge request with its dedup."""
+    """The update PR: nothing in the chat while its checks run; once green, the one update request (dev-ops
+    template_merge) with its dedup; red checks told once per head."""
 
     def open_pr(self, check_runs=(), head="a" * 40, number=5, **kwargs):
         pr = {**OPEN_PR, "number": number, "html_url": PR_URL.replace("/5", f"/{number}"), "head": {"sha": head}}
@@ -689,7 +672,7 @@ class BeforeMerge(FlowCase):
             self.mod, [release("v1.3.0")], open_prs=[pr], branch_file=AT_RELEASE, check_runs=check_runs, **kwargs
         )
 
-    def test_a_new_pr_is_announced_once_with_the_gate_and_the_image(self):
+    def test_a_new_pr_sends_nothing_until_its_checks_are_green(self):
         github = FakeGitHub(
             self.mod,
             [release("v1.3.0")],
@@ -697,57 +680,35 @@ class BeforeMerge(FlowCase):
         )
         result = self.run_with(github)
 
-        self.assertEqual((result["status"], result["step"]), ("opened", "announced"))
-        self.assertEqual(len(self.chat.texts), 1)
-        text = self.chat.texts[0]
-        self.assertIn("🧩 Template ai-dev-bot v1.3.0 (now v1.2.0) → PR #7", text)
-        self.assertIn("https://github.com/example-owner/example-project/pull/7", text)
-        self.assertIn("Gate change: yes (1 gate files), after the merge your local apply is needed.", text)
-        self.assertIn("New image: yes", text)
+        # No announcement: the one request comes once the checks are green
+        self.assertEqual((result["status"], result["step"]), ("opened", "ci"))
+        self.assertEqual(self.chat.texts, [])
+        self.assertEqual(self.dev_ops.events, [])
         record = self.s3.record()
         self.assertEqual((record["version"], record["pr"], record["from"]), ("v1.3.0", 7, "v1.2.0"))
-        self.assertEqual(record["gate"], ["modules/stack/dev_worker_ops.tf"])
-        self.assertEqual(record["image"], ["scripts/dev-worker/src/lanes/worker/Worker.ts"])
-        self.assertEqual(self.dev_ops.events, [])
+        self.assertEqual((record["requests"], record["notices"]), ({}, {}))
 
-        # The next run: the PR is open at the release, its checks still run: nothing new in the chat
+        # The next run: the PR is open at the release, its checks still run: still nothing
         result = self.run_with(self.open_pr(check_runs=[run("lint", "in_progress", None)], number=7))
         self.assertEqual((result["status"], result["step"]), ("open", "ci"))
-        self.assertEqual(len(self.chat.texts), 1)
-        self.assertEqual(self.dev_ops.events, [])
+        self.assertEqual((self.chat.texts, self.dev_ops.events), ([], []))
 
-    def test_announcement_without_gate_and_image_changes(self):
-        self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], compare_files=["docs/SETUP.md"]))
-        self.assertIn("Gate change: no, apply with the button after the merge.", self.chat.texts[0])
-        self.assertIn("New image: no.", self.chat.texts[0])
+        # Green: the one update request, nothing else in the chat (the request itself is dev-ops' message)
+        result = self.run_with(self.open_pr(check_runs=[run("lint")], number=7))
+        self.assertEqual(result["step"], "merge-sent")
+        self.assertEqual(self.dev_ops.events, [{"action": "template_merge", "pr": 7}])
+        self.assertEqual(self.chat.texts, [])
 
-    def test_an_unreadable_compare_is_announced_as_unknown(self):
-        self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], compare_error=True))
-        self.assertIn("Gate change: unknown", self.chat.texts[0])
-        self.assertIn("New image: probably", self.chat.texts[0])
-        record = self.s3.record()
-        self.assertIsNone(record["gate"])
-        self.assertIsNone(record["image"])
-
-    def test_an_announcement_that_did_not_arrive_is_sent_by_the_next_run(self):
-        self.chat.fail = True
-        with self.assertRaises(RuntimeError):
-            self.run_with(self.open_pr())
-        self.assertEqual(self.s3.record()["notices"], {})
-        self.chat.fail = False
-        self.assertEqual(self.run_with(self.open_pr())["step"], "announced")
-        self.assertEqual(self.s3.record()["notices"], {"announce": "v1.3.0"})
-
-    def test_green_checks_ask_dev_ops_for_the_merge_once(self):
+    def test_green_checks_ask_dev_ops_for_the_update_request_once(self):
         self.put_record()
         green = [run("lint"), run("tests")]
         result = self.run_with(self.open_pr(check_runs=green))
 
         self.assertEqual(result["step"], "merge-sent")
-        self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
+        self.assertEqual(self.dev_ops.events, [UPDATE])
         request = self.s3.record()["requests"]["merge"]
         self.assertEqual((request["key"], request["count"], request["id"]), ("a" * 40, 1, "req-1"))
-        self.assertEqual(self.chat.texts, [])  # the request itself is dev-ops' message
+        self.assertEqual(self.chat.texts, [])
 
         self.now += 2 * HOUR
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-waiting")
@@ -761,9 +722,9 @@ class BeforeMerge(FlowCase):
         with mock.patch.object(self.mod, "CI_CHECKS_REQUIRED", False):
             result = self.run_with(self.open_pr(check_runs=[]))
         self.assertEqual(result["step"], "merge-sent")
-        self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
+        self.assertEqual(self.dev_ops.events, [UPDATE])
 
-    def test_overlapping_runs_send_the_merge_request_once(self):
+    def test_overlapping_runs_send_the_request_once(self):
         # Runs every minute may overlap: the second one read the record before the first one claimed the request
         self.put_record()
         green = [run("lint")]
@@ -772,7 +733,7 @@ class BeforeMerge(FlowCase):
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-sent")
         with mock.patch.object(store, "read", return_value=stale), mock.patch("builtins.print"):
             self.assertEqual(self.run_with(self.open_pr(check_runs=green)), {"status": "busy"})
-        self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
+        self.assertEqual(self.dev_ops.events, [UPDATE])
 
     def test_a_claim_is_put_back_when_the_request_fails(self):
         self.put_record()
@@ -782,7 +743,7 @@ class BeforeMerge(FlowCase):
         self.assertNotIn("merge", self.s3.record()["requests"])
 
     def test_a_claim_whose_run_died_is_sent_after_a_while(self):
-        # The run claimed the merge request and was killed before dev-ops answered
+        # The run claimed the request and was killed before dev-ops answered
         claim = {"key": "a" * 40, "sent_at": self.now, "count": 1, "claimed": True, "before": None}
         self.put_record(requests={"merge": claim})
         green = [run("lint")]
@@ -802,7 +763,7 @@ class BeforeMerge(FlowCase):
         self.assertEqual(self.chat.texts, [])
         self.assertNotIn("merge", self.s3.record()["requests"])
 
-    def test_an_expired_merge_request_is_sent_again_once_a_day(self):
+    def test_an_expired_request_is_sent_again_once_a_day(self):
         self.put_record()
         green = [run("lint")]
         self.run_with(self.open_pr(check_runs=green))
@@ -813,9 +774,9 @@ class BeforeMerge(FlowCase):
         self.assertEqual(self.s3.record()["requests"]["merge"]["count"], 2)
         self.now += HOUR
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-waiting")
-        self.assertEqual(len(self.dev_ops.events), 2)
+        self.assertEqual(self.dev_ops.events, [UPDATE, UPDATE])
 
-    def test_a_new_head_restarts_the_merge_request(self):
+    def test_a_new_head_restarts_the_request(self):
         self.put_record()
         self.run_with(self.open_pr(check_runs=[run("lint")]))
         self.now += HOUR
@@ -830,12 +791,24 @@ class BeforeMerge(FlowCase):
         self.assertEqual(self.run_with(self.open_pr(check_runs=red))["step"], "ci-red")
         self.assertEqual(len(self.chat.texts), 1)
         self.assertIn("🔴 Template v1.3.0, PR #5: checks failed on aaaaaaa (tests)", self.chat.texts[0])
+        self.assertIn("No update request until they are green", self.chat.texts[0])
         self.assertIn(f"{PR_URL}/checks", self.chat.texts[0])
         self.run_with(self.open_pr(check_runs=red))
         self.assertEqual(len(self.chat.texts), 1)
         self.run_with(self.open_pr(check_runs=red, head="c" * 40))
         self.assertEqual(len(self.chat.texts), 2)
         self.assertEqual(self.dev_ops.events, [])
+
+    def test_a_red_message_that_did_not_arrive_is_sent_by_the_next_run(self):
+        self.put_record()
+        red = [run("tests", conclusion="failure")]
+        self.chat.fail = True
+        with self.assertRaises(RuntimeError):
+            self.run_with(self.open_pr(check_runs=red))
+        self.assertEqual(self.s3.record()["notices"], {})
+        self.chat.fail = False
+        self.assertEqual(self.run_with(self.open_pr(check_runs=red))["step"], "ci-red")
+        self.assertEqual(self.s3.record()["notices"], {"red": "a" * 40})
 
     def test_check_runs_are_read_with_the_read_token(self):
         self.put_record()
@@ -857,28 +830,38 @@ class BeforeMerge(FlowCase):
         green = [run("lint")]
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-failed")
         self.assertEqual(len(self.chat.texts), 1)
-        self.assertIn("⚠️ Template v1.3.0: could not send the merge request for PR #5", self.chat.texts[0])
+        self.assertIn("⚠️ Template v1.3.0: could not send the update request for PR #5", self.chat.texts[0])
         self.assertIn("the service is temporarily unavailable (details in the logs)", self.chat.texts[0])
         self.assertNotIn("Bad Gateway", self.chat.texts[0])
         self.assertNotIn("merge", self.s3.record()["requests"])
 
-        self.now += HOUR
+        self.now += 60
         self.run_with(self.open_pr(check_runs=green))
         self.assertEqual(len(self.chat.texts), 1)
         self.assertEqual(len(self.dev_ops.events), 2)
         self.dev_ops.error = None
-        self.now += HOUR
+        self.now += 60
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-sent")
 
-    def test_a_newer_release_is_announced_again_and_restarts_the_requests(self):
+    def test_dev_ops_refusing_a_pr_that_is_not_a_pure_pin_bump_is_told_once(self):
+        # dev-ops checks the PR itself (template_pins.update_pr); a refusal that waiting does not end is told
+        self.put_record()
+        self.dev_ops.error = "not a template update: terraform/main.tf is not exactly main's text with the pins moved"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.open_pr(check_runs=[run("lint")]))["step"], "merge-failed")
+            self.run_with(self.open_pr(check_runs=[run("lint")]))
+        self.assertEqual(len(self.chat.texts), 1)
+        self.assertIn("could not send the update request for PR #5", self.chat.texts[0])
+
+    def test_a_newer_release_restarts_the_requests_without_a_message(self):
         self.put_record(requests={"merge": {"key": "a" * 40, "sent_at": self.now, "count": 1}})
         github = FakeGitHub(
             self.mod, [release("v1.3.0"), release("v1.4.0")], open_prs=[OPEN_PR], branch_file=AT_RELEASE
         )
         result = self.run_with(github)
 
-        self.assertEqual((result["status"], result["step"]), ("updated", "announced"))
-        self.assertIn("v1.4.0", self.chat.texts[0])
+        self.assertEqual((result["status"], result["step"]), ("updated", "ci"))
+        self.assertEqual(self.chat.texts, [])
         record = self.s3.record()
         self.assertEqual((record["version"], record["requests"]), ("v1.4.0", {}))
 
@@ -932,7 +915,7 @@ class ReuseCheck(FlowCase):
         github = self.open_pr(branch_extra_files=[".github/workflows/steal.yml"], check_runs=[run("lint")])
         result = self.run_with(github)
         self.assert_rebuilt(github, result)
-        self.assertEqual(result["step"], "ci")  # the new head's checks start now: no merge request for the old one
+        self.assertEqual(result["step"], "ci")  # the new head's checks start now: no request for the old one
         self.assertEqual(self.dev_ops.events, [])
 
     def test_an_extra_change_inside_a_pin_file_is_rebuilt(self):
@@ -966,7 +949,7 @@ class ReuseCheck(FlowCase):
         result = self.run_with(github)
         self.assertEqual((result["status"], result["number"], result["head"]), ("open", 5, "new-commit"))
         self.assertEqual(result["step"], "merge-sent")
-        self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
+        self.assertEqual(self.dev_ops.events, [UPDATE])
         self.assertEqual(len(github.writes()), writes)
         self.assertEqual(github.find("POST", f"/repos/{PROJECT}/pulls"), [])
 
@@ -976,7 +959,8 @@ AT_RC = MAIN_TF.replace("v1.2.0", RC)
 
 
 class PrereleaseTag(FlowCase):
-    """H2: an rc tag's commit is recorded at the offer; every later step checks the tag still points to it, on main."""
+    """H2: an rc tag's commit is recorded at the offer; before the update request the scheduler checks the tag still
+    points to it, on main, and passes it to dev-ops (which refuses a moved tag; template-apply checks it again)."""
 
     def setUp(self):
         super().setUp()
@@ -989,7 +973,7 @@ class PrereleaseTag(FlowCase):
         return self.github(tag, open_prs=[dict(OPEN_PR)], branch_file=AT_RC, check_runs=[run("lint")], **kwargs)
 
     def put_rc_record(self, **fields):
-        self.put_record(version=RC, tag_sha="sha-old", notices={"announce": RC}, **fields)
+        self.put_record(version=RC, tag_sha="sha-old", **fields)
 
     def test_the_offer_records_the_tag_commit(self):
         result = self.run_with(self.github(("tag", "tag-object-1", "ahead")))
@@ -1002,7 +986,13 @@ class PrereleaseTag(FlowCase):
         self.assertIsNone(self.s3.record()["tag_sha"])
         self.assertFalse([call for call in github.calls if "/git/ref/tags/" in call[1]])
 
-    def test_a_moved_tag_stops_before_the_merge_request(self):
+    def test_the_request_carries_the_recorded_tag_commit(self):
+        self.put_rc_record()
+        result = self.run_with(self.open_pr(("commit", "sha-old", "ahead")))
+        self.assertEqual(result["step"], "merge-sent")
+        self.assertEqual(self.dev_ops.events, [{"action": "template_merge", "pr": 5, "tag_sha": "sha-old"}])
+
+    def test_a_moved_tag_stops_before_the_update_request(self):
         self.put_rc_record()
         github = self.open_pr(("commit", "sha-new", "ahead"))
         result = self.run_with(github)
@@ -1026,7 +1016,7 @@ class PrereleaseTag(FlowCase):
         github.tags[RC] = ("commit", "sha-old", "ahead")
         self.assertEqual(self.run_with(github)["step"], "merge-sent")
 
-    def test_a_tag_off_main_stops_before_the_merge_request(self):
+    def test_a_tag_off_main_stops_before_the_update_request(self):
         self.put_rc_record()
         github = self.open_pr(("commit", "sha-old", "diverged"))
         result = self.run_with(github)
@@ -1052,214 +1042,90 @@ class PrereleaseTag(FlowCase):
         self.assertEqual(result["step"], "rc-unverified")
         self.assertEqual((self.dev_ops.events, self.chat.texts, github.writes()), ([], [], []))
 
-    def test_merged_rc_with_a_moved_tag_gets_no_plan_request(self):
-        self.put_rc_record()
-        result = self.run_with(self.github(("commit", "sha-new", "ahead"), main_version=RC))
-        self.assertEqual((result["status"], result["step"]), ("merged", "rc-stopped"))
-        self.assertEqual(self.dev_ops.events, [])
-        self.assertIn("to another commit (sha-old → sha-new)", self.chat.texts[0])
-        self.assertIn("Do not run plan / apply of this version", self.chat.texts[0])
-        self.assertNotIn("merged_at", self.s3.record())
-
-    def test_merged_rc_unreadable_tag_fails_closed(self):
-        self.put_rc_record()
-        result = self.run_with(self.github(None, main_version=RC, tag_error=True))
-        self.assertEqual(result["step"], "rc-unverified")
-        self.assertEqual((self.dev_ops.events, self.chat.texts), ([], []))
-        self.assertEqual(self.s3.record()["tag_sha"], "sha-old")
-
-    def test_merged_rc_on_its_recorded_commit_asks_for_the_plan(self):
-        self.put_rc_record()
-        result = self.run_with(self.github(("commit", "sha-old", "identical"), main_version=RC))
-        self.assertEqual(result["step"], "plan-sent")
-        self.assertEqual(self.dev_ops.events, [{"action": "plan"}])
-
-    def test_a_record_without_the_commit_records_it_at_the_next_step(self):
-        self.put_record(version=RC, notices={"announce": RC})
-        result = self.run_with(self.github(("commit", "sha-rc", "ahead"), main_version=RC))
-        self.assertEqual(result["step"], "plan-sent")
+    def test_a_record_without_the_commit_records_it_before_the_request(self):
+        self.put_record(version=RC)
+        result = self.run_with(self.open_pr(("commit", "sha-rc", "ahead")))
+        self.assertEqual(result["step"], "merge-sent")
         self.assertEqual(self.s3.record()["tag_sha"], "sha-rc")
+        self.assertEqual(self.dev_ops.events, [{"action": "template_merge", "pr": 5, "tag_sha": "sha-rc"}])
 
-    def test_applied_rc_off_main_gets_no_publish_request(self):
-        os.environ["MODULE_VERSION"] = RC
-        self.put_rc_record(image=["scripts/dev-worker/src/x.ts"], merged_at=self.now - HOUR)
-        self.pushed_at = self.now - 2 * HOUR
-        result = self.run_with(self.github(("commit", "sha-old", "diverged"), main_version=RC))
-        self.assertEqual((result["status"], result["step"]), ("applied", "rc-stopped"))
-        self.assertEqual(self.dev_ops.events, [])
-        self.assertIn("which is not on the template's main", self.chat.texts[0])
-        self.assertIsNotNone(self.s3.record())
+    def test_a_merged_rc_sends_nothing(self):
+        # Merged, not applied yet: template-apply (which checked the tag itself) reports; no tag reads, no message
+        self.put_rc_record()
+        github = self.github(("commit", "sha-new", "ahead"), main_version=RC)
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["step"]), ("merged", "waiting-for-apply"))
+        self.assertEqual((self.dev_ops.events, self.chat.texts, github.writes()), ([], [], []))
+        self.assertFalse([call for call in github.calls if "/git/ref/tags/" in call[1]])
 
 
 class AfterMerge(FlowCase):
-    """Steps 3 to 5: the plan request when main pins the new version, the image publish after the apply, the end."""
+    """Once main pins the new version, template-apply has the update: the scheduler sends nothing, holds newer updates
+    until the version is applied, and then lets the record go."""
 
-    def main_at(self, version="v1.3.0", **kwargs):
-        return FakeGitHub(self.mod, [release("v1.3.0")], main_version=version, **kwargs)
+    def main_at(self, version="v1.3.0", releases=("v1.3.0",), **kwargs):
+        return FakeGitHub(self.mod, [release(tag) for tag in releases], main_version=version, **kwargs)
 
-    def test_merged_asks_for_the_plan_and_spells_out_the_local_apply_of_a_gate_change(self):
-        self.put_record(gate=["modules/stack/dev_worker_ops.tf"], image=["modules/stack/dev-worker/Dockerfile"])
-        result = self.run_with(self.main_at())
+    def test_merged_and_not_applied_sends_nothing(self):
+        self.put_record(requests={"merge": {"key": "a" * 40, "sent_at": self.now - HOUR, "count": 1, "id": "req-1"}})
+        github = self.main_at()
+        for _ in range(3):
+            self.now += 60
+            result = self.run_with(github)
+            self.assertEqual((result["status"], result["step"]), ("merged", "waiting-for-apply"))
+        self.assertEqual((self.dev_ops.events, self.chat.texts, github.writes()), ([], [], []))
+        self.assertEqual(self.s3.record()["version"], "v1.3.0")
 
-        self.assertEqual((result["status"], result["step"]), ("merged", "plan-sent"))
-        self.assertEqual(self.dev_ops.events, [{"action": "plan"}])
-        self.assertEqual(len(self.chat.texts), 1)
-        text = self.chat.texts[0]
-        self.assertIn("✅ Template v1.3.0 is on main (PR #5). Requested terraform plan", text)
-        self.assertIn("🔒 Gate change: there will be no Apply button, your local apply is needed", text)
-        for command in (
-            "git checkout main && git pull",
-            "terraform -chdir=terraform init",
-            "bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh",
-            "terraform -chdir=terraform plan -out=tfplan",
-            "terraform -chdir=terraform apply tfplan",
-        ):
-            self.assertIn(command, text)
-        self.assertIn("ask to publish the dev-worker image", text)
-        record = self.s3.record()
-        self.assertEqual(record["merged_at"], self.now)
-        self.assertEqual(record["requests"]["plan"]["id"], "run-1")
-
-        self.now += HOUR
-        self.assertEqual(self.run_with(self.main_at())["step"], "plan-waiting")
-        self.now += 24 * HOUR
-        self.assertEqual(self.run_with(self.main_at())["step"], "plan-resent")
-        self.assertEqual(len(self.dev_ops.events), 2)
-        self.assertEqual(len(self.chat.texts), 1)
+    def test_a_merged_version_holds_newer_updates_until_it_is_applied(self):
+        self.put_record()
+        github = self.main_at(releases=("v1.3.0", "v1.4.0"))
+        self.assertEqual(self.run_with(github)["status"], "merged")
+        self.assertEqual((github.writes(), self.dev_ops.events), ([], []))
+        self.assertFalse([call for call in github.calls if "/releases" in call[1]])
 
     def test_a_release_candidate_applied_counts_as_below_its_release(self):
         os.environ["MODULE_VERSION"] = "v1.3.0-rc.2"
         self.put_record()
-        self.assertEqual(self.run_with(self.main_at())["step"], "plan-sent")
+        self.assertEqual(self.run_with(self.main_at())["step"], "waiting-for-apply")
 
-    def test_merged_without_a_gate_change_is_applied_with_the_button(self):
-        self.put_record()
-        self.run_with(self.main_at())
-        text = self.chat.texts[0]
-        self.assertIn("The gate does not change: apply with the ✅ Apply button under the report.", text)
-        self.assertIn("The image did not change, nothing to publish.", text)
-        self.assertNotIn("terraform -chdir", text)
-
-    def test_merged_without_a_record_is_derived_from_main_and_the_applied_version(self):
-        github = self.main_at(compare_files=["modules/stack/lambda/dev_ops.py"])
-        result = self.run_with(github)
-
-        self.assertEqual(result["step"], "plan-sent")
-        self.assertEqual(github.find("GET", f"/repos/{TEMPLATE}/compare/v1.2.0...v1.3.0")[0][0], "GET")
-        record = self.s3.record()
-        self.assertEqual((record["version"], record["from"], record["pr"]), ("v1.3.0", "v1.2.0", None))
-        self.assertEqual(record["gate"], ["modules/stack/lambda/dev_ops.py"])
-        self.assertIn("✅ Template v1.3.0 is on main (PR).", self.chat.texts[0])
-        self.assertIn("terraform -chdir=terraform apply tfplan", self.chat.texts[0])
-        # No releases read, no PR touched while the merged version waits for its apply
-        self.assertEqual(github.writes(), [])
-
-    def test_a_plan_refused_until_mains_checks_finish_is_asked_again_without_a_message(self):
-        self.put_record()
-        self.dev_ops.error, self.dev_ops.checks = "main@ccccccc checks are not green: still running: lint", "pending"
-        with mock.patch("builtins.print"):
-            self.assertEqual(self.run_with(self.main_at())["step"], "plan-checks")
-        self.assertEqual(self.chat.texts, [])
-        self.assertNotIn("plan", self.s3.record().get("requests", {}))
-        self.dev_ops.checks = "none"
-        with mock.patch("builtins.print"):
-            self.assertEqual(self.run_with(self.main_at())["step"], "plan-checks")
-        self.assertEqual(self.chat.texts, [])
-        # Green: the plan request and the merged message
-        self.dev_ops.error = self.dev_ops.checks = None
-        self.now += HOUR
-        self.assertEqual(self.run_with(self.main_at())["step"], "plan-sent")
-        self.assertEqual(len(self.dev_ops.events), 3)
-        self.assertIn("✅ Template v1.3.0 is on main", self.chat.texts[0])
-
-    def test_a_plan_refused_for_failed_checks_is_told_once(self):
-        refusals = {
-            "failed": "failed: lint",
-            # main has no checks of its own and its PR was merged behind main: waiting would never end
-            "untested": "none of its own, and PR #5 was merged behind main, so its checks did not test this commit",
-        }
-        for checks, summary in refusals.items():
-            with self.subTest(checks=checks):
-                self.s3.objects.clear()
-                self.chat.texts.clear()
-                self.put_record()
-                self.dev_ops.error, self.dev_ops.checks = f"main@ccccccc checks are not green: {summary}", checks
-                with mock.patch("builtins.print"):
-                    self.assertEqual(self.run_with(self.main_at())["step"], "plan-failed")
-                self.assertEqual(len(self.chat.texts), 1)
-                self.assertIn("could not send the terraform plan request", self.chat.texts[0])
-
-    def test_a_failed_plan_request_sends_no_merged_message(self):
-        self.put_record()
-        self.dev_ops.error = "timed out"
-        self.assertEqual(self.run_with(self.main_at())["step"], "plan-failed")
-        self.assertEqual(len(self.chat.texts), 1)
-        self.assertIn("could not send the terraform plan request: did not answer in time", self.chat.texts[0])
-
-    def test_applied_with_a_changed_image_asks_for_the_publish_then_closes(self):
+    def test_applied_lets_the_record_go_without_a_message(self):
         os.environ["MODULE_VERSION"] = "v1.3.0"
-        self.put_record(image=["scripts/dev-worker/src/x.ts"], merged_at=self.now - HOUR)
-        self.pushed_at = self.now - 2 * HOUR  # :latest is older than the merge
+        self.put_record()
         result = self.run_with(self.main_at())
-
-        self.assertEqual((result["status"], result["step"]), ("applied", "publish-sent"))
-        self.assertEqual(self.dev_ops.events, [{"action": "publish", "image": "dev-worker"}])
-        self.assertEqual(self.chat.texts, [])
-        self.now += HOUR
-        self.assertEqual(self.run_with(self.main_at())["step"], "publish-waiting")
-
-        self.pushed_at = self.now - 60
-        result = self.run_with(self.main_at())
-        self.assertEqual((result["status"], result["published"]), ("done", True))
-        self.assertEqual(len(self.chat.texts), 1)
-        self.assertIn(
-            "🏁 Template v1.3.0 is ready: PR #5 merged, the infrastructure applied, the dev-worker image published",
-            self.chat.texts[0],
-        )
+        self.assertEqual(result, {"status": "done", "version": "v1.3.0"})
         self.assertIsNone(self.s3.record())
-        self.assertEqual(len(self.dev_ops.events), 1)
-
-    def test_applied_without_an_image_change_closes_at_once(self):
-        os.environ["MODULE_VERSION"] = "v1.3.0"
-        self.put_record(merged_at=self.now - HOUR)
-        result = self.run_with(self.main_at())
-
-        self.assertEqual((result["status"], result["published"]), ("done", False))
-        self.assertEqual(self.dev_ops.events, [])
-        self.assertIn("The image did not change.", self.chat.texts[0])
-        self.assertIsNone(self.s3.record())
+        self.assertEqual((self.dev_ops.events, self.chat.texts), ([], []))
         # Then the flow is idle: up to date, nothing sent
         self.assertEqual(self.run_with(self.main_at())["status"], "up-to-date")
-        self.assertEqual(len(self.chat.texts), 1)
+        self.assertEqual(self.chat.texts, [])
 
-    def test_merged_and_applied_between_two_runs_wants_an_image_pushed_from_now_on(self):
-        os.environ["MODULE_VERSION"] = "v1.3.0"
-        self.put_record(image=None)  # unknown counts as changed
-        self.pushed_at = self.now - 60
-        self.assertEqual(self.run_with(self.main_at())["step"], "publish-sent")
-        self.assertEqual(self.s3.record()["merged_at"], self.now)
-
-    def test_without_the_applied_version_the_flow_lets_go_after_the_plan(self):
+    def test_without_the_applied_version_the_record_goes_once_main_has_the_version(self):
         os.environ["MODULE_VERSION"] = ""
-        self.put_record(image=["modules/stack/dev-worker/Dockerfile"])
-        result = self.run_with(self.main_at())
-
-        self.assertEqual(result["step"], "plan-sent-untracked")
-        self.assertEqual(self.dev_ops.events, [{"action": "plan"}])
-        self.assertIn("dev-ops publish dev-worker", self.chat.texts[0])
+        self.put_record()
+        self.assertEqual(self.run_with(self.main_at())["status"], "done")
         self.assertIsNone(self.s3.record())
+        self.assertEqual((self.dev_ops.events, self.chat.texts), ([], []))
+
+    def test_merged_without_a_record_sends_nothing_either(self):
+        github = self.main_at()
+        result = self.run_with(github)
+        self.assertEqual(result["step"], "waiting-for-apply")
+        self.assertIsNone(self.s3.record())
+        self.assertEqual((github.writes(), self.dev_ops.events, self.chat.texts), ([], [], []))
 
     def test_a_record_changed_meanwhile_stops_the_run(self):
         self.put_record()
         store = self.mod._state_store()
         stale = store.read(STATE_KEY)
-        self.put_record(notices={"announce": "v1.3.0", "merged": "x"})
+        self.put_record(notices={"red": "x"})
+        red = [run("tests", conclusion="failure")]
+        github = FakeGitHub(self.mod, [release("v1.3.0")], open_prs=[OPEN_PR], branch_file=AT_RELEASE, check_runs=red)
         with mock.patch.object(store, "read", return_value=stale), mock.patch.object(
             self.mod, "_state_store", return_value=store
         ):
             # A run that overlaps another one: it loses the conditional write of its claim and sends nothing
             with mock.patch("builtins.print"):
-                self.assertEqual(self.run_with(self.main_at()), {"status": "busy"})
+                self.assertEqual(self.run_with(github), {"status": "busy"})
         self.assertEqual(self.dev_ops.events, [])
         self.assertEqual(self.chat.texts, [])
 
@@ -1315,42 +1181,33 @@ class InUkrainian(FlowCase):
             Bucket="state-bucket", Key="state/settings.json", Body=json.dumps({"shared": {"language": "uk"}}).encode()
         )
 
-    def test_the_announcement(self):
-        github = FakeGitHub(self.mod, [release("v1.3.0")], compare_files=["modules/stack/dev_worker_ops.tf"])
-        self.run_with(github)
-        text = self.chat.texts[0]
-        self.assertIn("🧩 Шаблон ai-dev-bot v1.3.0 (зараз v1.2.0) → PR #7", text)
-        self.assertIn("Зміна гейта: так (файлів гейта: 1), після мерджу потрібен твій локальний apply.", text)
-        self.assertIn("Новий образ: ні.", text)
-        self.assertIn("Чекаю CI, далі запит на мердж.", text)
+    def open_pr(self, check_runs):
+        pr = {**OPEN_PR, "head": {"sha": "a" * 40}}
+        return FakeGitHub(self.mod, [release("v1.3.0")], open_prs=[pr], branch_file=AT_RELEASE, check_runs=check_runs)
+
+    def test_red_checks(self):
+        self.put_record()
+        self.run_with(self.open_pr([run("tests", conclusion="failure")]))
+        self.assertIn("🔴 Шаблон v1.3.0, PR #5: перевірки впали на aaaaaaa (tests).", self.chat.texts[0])
+        self.assertIn("Запиту на оновлення не буде, доки не позеленіють", self.chat.texts[0])
 
     def test_a_refused_request(self):
         self.put_record()
         self.dev_ops.error = "HTTP Error 502: Bad Gateway"
-        pr = {**OPEN_PR, "head": {"sha": "a" * 40}}
-        github = FakeGitHub(self.mod, [release("v1.3.0")], open_prs=[pr], branch_file=AT_RELEASE, check_runs=[run("lint")])
-        self.run_with(github)
+        self.run_with(self.open_pr([run("lint")]))
         self.assertEqual(
             self.chat.texts[0],
-            "⚠️ Шаблон v1.3.0: не вдалося надіслати запит на мердж PR #5: сервіс тимчасово недоступний (деталі в логах). "
-            "Спробую знову за годину.",
+            "⚠️ Шаблон v1.3.0: не вдалося надіслати запит на оновлення з PR #5: сервіс тимчасово недоступний (деталі "
+            "в логах). Спробую ще раз сам.",
         )
-
-    def test_the_merged_message(self):
-        os.environ["MODULE_VERSION"] = "v1.2.0"
-        self.put_record(gate=["modules/stack/dev_worker_ops.tf"], image=[])
-        self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], main_version="v1.3.0"))
-        text = self.chat.texts[0]
-        self.assertIn("✅ Шаблон v1.3.0 у main (PR #5). Запросив terraform plan, звіт прийде окремо.", text)
-        self.assertIn("🔒 Зміна гейта: кнопки Apply не буде, потрібен твій локальний apply", text)
-        self.assertIn("Образ не змінився, публікувати не треба.", text)
 
     def test_an_unknown_language_is_english(self):
         self.s3.put_object(
             Bucket="state-bucket", Key="state/settings.json", Body=json.dumps({"shared": {"language": "de"}}).encode()
         )
-        self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], compare_files=["docs/SETUP.md"]))
-        self.assertIn("🧩 Template ai-dev-bot v1.3.0 (now v1.2.0)", self.chat.texts[0])
+        self.put_record()
+        self.run_with(self.open_pr([run("tests", conclusion="failure")]))
+        self.assertIn("🔴 Template v1.3.0, PR #5: checks failed on aaaaaaa (tests)", self.chat.texts[0])
 
 
 class Dispatch(unittest.TestCase):

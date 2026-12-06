@@ -1,0 +1,589 @@
+"""template-apply (modules/stack/gate/template_apply.py): a template update in one ✅. Every check and branch against a
+stubbed GitHub, stubbed CodeBuild builds (github-gate, image-publish, telegram-setup), stubbed terraform workspaces and
+a fake chat; the workspace's and the builds' commands against a fake shell. No AWS, GitHub or terraform.
+
+Run: python3 -m unittest discover -s modules/stack/lambda/tests
+"""
+
+import base64
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import urllib.parse
+from unittest import mock
+
+LAMBDA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+GATE_DIR = os.path.abspath(os.path.join(LAMBDA_DIR, "..", "gate"))
+sys.path[:0] = [GATE_DIR, LAMBDA_DIR]
+import template_apply  # noqa: E402
+from template_apply import Builds, Stop, TemplateApply, Workspace, build_link, resource_changes  # noqa: E402
+
+del sys.path[:2]
+
+TEMPLATE = "example-owner/ai-dev-bot"
+PROJECT = "example-owner/example-project"
+MAIN_TF = (
+    "# docs: https://github.com/example-owner/ai-dev-bot/tree/v1.2.0/docs\n"
+    'module "stack" {\n'
+    '  source = "git::https://github.com/example-owner/ai-dev-bot.git//modules/stack?ref=v1.2.0"\n'
+    "}\n"
+)
+MAIN = "1" * 40
+HEAD = "2" * 40
+MERGE = "3" * 40
+TAG = "4" * 40
+BUILD_ARN = "arn:aws:codebuild:eu-central-1:123456789012:build/p-template-apply:5555"
+ENV = {
+    "PR": "5",
+    "SHA": HEAD,
+    "VERSION": "v1.3.0",
+    "TAG_SHA": TAG,
+    "GATE_LANGUAGE": "en",
+    "GITHUB_REPO": PROJECT,
+    "TEMPLATE_REPOSITORY": TEMPLATE,
+    "TEMPLATE_UPDATE_FILES": "terraform/main.tf",
+    "CI_CHECKS_REQUIRED": "true",
+    "MODULE_ADDRESS": "module.stack",
+    "GITHUB_GATE_PROJECT": "p-github-gate",
+    "IMAGE_PUBLISH_PROJECT": "p-image-publish",
+    "TELEGRAM_SETUP_PROJECT": "p-telegram-setup",
+    "TERRAFORM_DIR": "terraform",
+    "MODULE_DIR": ".terraform/modules/stack/modules/stack",
+    "CODEBUILD_BUILD_ID": "p-template-apply:5555",
+    "CODEBUILD_BUILD_ARN": BUILD_ARN,
+}
+LOG = (
+    "https://eu-central-1.console.aws.amazon.com/codesuite/codebuild/123456789012/projects/p-template-apply/build/"
+    "p-template-apply%3A5555/?region=eu-central-1"
+)
+APPLIED = "Apply complete! Resources: 1 added, 2 changed, 0 destroyed."
+
+
+def plan(*addresses, actions=("update",)):
+    return {
+        "resource_changes": [
+            {"address": address, "mode": "managed", "change": {"actions": list(actions)}} for address in addresses
+        ]
+    }
+
+
+NO_CHANGES = plan()
+
+
+class Repo:
+    """The project and the template as GitHub shows them; github-gate's merge changes them."""
+
+    def __init__(self):
+        self.pr = {
+            "number": 5,
+            "state": "open",
+            "merged": False,
+            "base": {"ref": "main"},
+            "head": {"sha": HEAD, "ref": "template-update", "repo": {"full_name": PROJECT}},
+        }
+        self.main = MAIN
+        self.compare = {
+            "status": "ahead",
+            "ahead_by": 1,
+            "behind_by": 0,
+            "commits": [{"sha": HEAD, "parents": [{"sha": MAIN}]}],
+            "files": [{"filename": "terraform/main.tf", "status": "modified"}],
+        }
+        self.texts = {MAIN: MAIN_TF, HEAD: MAIN_TF.replace("v1.2.0", "v1.3.0")}
+        self.tag = ("commit", TAG, "ahead")
+        self.check_runs = [{"name": "lint", "status": "completed", "conclusion": "success"}]
+        self.template_files = ["docs/SETUP.md"]
+        self.merge_parent = MAIN
+        self.merge_tree = "tree-head"
+        self.paths = []
+
+    def merge(self):
+        self.pr.update(state="closed", merged=True, merge_commit_sha=MERGE)
+        self.main = MERGE
+
+    def get(self, path):
+        self.paths.append(path)
+        if path == f"/repos/{PROJECT}/pulls/5":
+            return self.pr
+        if path == f"/repos/{PROJECT}/git/ref/heads/main":
+            return {"object": {"sha": self.main}}
+        if path == f"/repos/{PROJECT}/compare/{self.main}...{HEAD}":
+            return self.compare
+        if path.startswith(f"/repos/{PROJECT}/contents/terraform/main.tf?ref="):
+            ref = path.split("?ref=")[1]
+            return {"content": base64.b64encode(self.texts[ref].encode()).decode()}
+        if path == f"/repos/{PROJECT}/commits/{HEAD}/check-runs?per_page=100":
+            return {"check_runs": self.check_runs}
+        if path == f"/repos/{PROJECT}/git/commits/{MERGE}":
+            return {"sha": MERGE, "parents": [{"sha": self.merge_parent}], "tree": {"sha": self.merge_tree}}
+        if path == f"/repos/{PROJECT}/git/commits/{HEAD}":
+            return {"sha": HEAD, "tree": {"sha": "tree-head"}}
+        if path == f"/repos/{TEMPLATE}/git/ref/tags/v1.3.0":
+            return {"object": {"type": self.tag[0], "sha": self.tag[1]}}
+        if path == f"/repos/{TEMPLATE}/compare/{self.tag[1]}...main":
+            return {"status": self.tag[2]}
+        if path == f"/repos/{TEMPLATE}/compare/v1.2.0...v1.3.0":
+            if self.template_files is None:
+                raise template_apply.GitHubError(500, "compare failed")
+            return {"files": [{"filename": name} for name in self.template_files]}
+        raise AssertionError(f"unexpected GitHub call {path}")
+
+
+class FakeBuilds:
+    """The gate's other builds: each run recorded; github-gate merges when it succeeds."""
+
+    def __init__(self, repo):
+        self.repo = repo
+        self.runs = []
+        self.status = {}
+
+    def run(self, project, env):
+        self.runs.append((project, env))
+        status = self.status.get(project, "SUCCEEDED")
+        if project == "p-github-gate" and status == "SUCCEEDED":
+            self.repo.merge()
+        return f"{project}:{len(self.runs)}", status
+
+    def projects(self):
+        return [project for project, _env in self.runs]
+
+
+class FakeWorkspace:
+    def __init__(self, case, name):
+        self.case = case
+        self.name = name
+        self.prepared = None
+        self.applied = []
+
+    def prepare(self, sha, template=None, version=None, tag_sha=None):
+        self.prepared = (sha, template, version, tag_sha)
+        if self.name in self.case.prepare_errors:
+            raise self.case.prepare_errors[self.name]
+
+    def plan(self, name):
+        return self.case.plans[self.name].pop(0)
+
+    def apply(self, name):
+        self.applied.append(name)
+        if self.case.apply_error:
+            raise Stop("template.cause.step", step="terraform apply", tail="Error: AccessDenied")
+        return APPLIED
+
+
+class FakeChat:
+    def __init__(self):
+        self.texts = []
+
+    def say(self, text):
+        self.texts.append(text)
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo()
+        self.builds = FakeBuilds(self.repo)
+        self.chat = FakeChat()
+        self.env = dict(ENV)
+        self.plans = {"main": [NO_CHANGES], "merged": [plan("module.stack.aws_lambda_function.dev_bot")]}
+        self.prepare_errors = {}
+        self.apply_error = False
+        self.workspaces = {}
+        mock.patch.dict(os.environ, {"GATE_LANGUAGE": "en"}).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def workspace(self, name):
+        self.workspaces[name] = FakeWorkspace(self, name)
+        return self.workspaces[name]
+
+    def run_update(self):
+        with mock.patch("builtins.print"), mock.patch("traceback.print_exc"):
+            code = TemplateApply(self.env, self.repo, self.builds, self.workspace, self.chat).run()
+        self.assertEqual(len(self.chat.texts), 1, self.chat.texts)  # exactly one message, whatever happened
+        return code, self.chat.texts[0]
+
+    def assert_stopped_before_the_merge(self, text, cause):
+        self.assertTrue(text.startswith("🔴 Platform update v1.2.0 → v1.3.0 (PR #5) stopped before the merge: "), text)
+        self.assertIn(cause, text)
+        self.assertIn("Nothing was merged or applied.", text)
+        self.assertIn(LOG, text)
+        self.assertNotIn("p-github-gate", self.builds.projects())
+
+    def assert_not_applied(self, text, cause):
+        self.assertTrue(text.startswith("🔴 Platform update to v1.3.0: PR #5 is merged, but the infrastructure is not applied: "), text)
+        self.assertIn(cause, text)
+        for command in (
+            "git checkout main && git pull",
+            "terraform -chdir=terraform init",
+            "bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh",
+            "terraform -chdir=terraform plan -out=tfplan",
+            "terraform -chdir=terraform apply tfplan",
+        ):
+            self.assertIn(command, text)
+
+
+class Done(Case):
+    def test_a_module_only_update(self):
+        code, text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            text,
+            "✅ Platform updated to v1.3.0 (from v1.2.0, PR #5):\n• the infrastructure applied: " + APPLIED,
+        )
+        # The merge through github-gate, quietly (template-apply's message is the only one), of exactly the approved head
+        self.assertEqual(
+            self.builds.runs,
+            [("p-github-gate", {"ACTION": "merge", "PR": "5", "SHA": HEAD, "QUIET": "true", "GATE_LANGUAGE": "en"})],
+        )
+        self.assertEqual(self.workspaces["main"].prepared, (MAIN, None, None, None))
+        self.assertEqual(self.workspaces["merged"].prepared, (MERGE, TEMPLATE, "v1.3.0", TAG))
+        self.assertEqual(self.workspaces["main"].applied, [])
+        self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
+
+    def test_image_menu_and_gate_changed(self):
+        self.repo.template_files = [
+            "modules/stack/dev_worker_ops.tf",
+            "scripts/dev-worker/src/lanes/worker/Worker.ts",
+            "scripts/dev-worker/release/setup-telegram.mjs",
+        ]
+        self.plans["merged"].append(plan("module.stack.aws_lambda_function.fast_lane"))
+        code, text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.builds.projects(), ["p-github-gate", "p-image-publish", "p-telegram-setup"])
+        self.assertEqual(self.builds.runs[1][1], {"IMAGE": "dev-worker", "REF": MERGE, "QUIET": "true", "GATE_LANGUAGE": "en"})
+        self.assertEqual(self.builds.runs[2][1], {"REF": MERGE, "QUIET": "true", "GATE_LANGUAGE": "en"})
+        # Applied twice: the update, then the fast lane on the new image
+        self.assertEqual(self.workspaces["merged"].applied, ["tfplan", "tfplan-image"])
+        self.assertEqual(
+            text,
+            "✅ Platform updated to v1.3.0 (from v1.2.0, PR #5):\n"
+            f"• the infrastructure applied: {APPLIED} (the gate included)\n"
+            "• the new worker image published: the fast lane runs it already, the worker from its next start\n"
+            "• the bot set up again (webhook, command menu)",
+        )
+
+    def test_an_unreadable_compare_runs_every_step(self):
+        self.repo.template_files = None
+        self.plans["merged"].append(NO_CHANGES)
+        code, _text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.builds.projects(), ["p-github-gate", "p-image-publish", "p-telegram-setup"])
+        self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])  # nothing to apply after the image
+
+    def test_in_ukrainian(self):
+        self.env["GATE_LANGUAGE"] = "uk"
+        with mock.patch.dict(os.environ, {"GATE_LANGUAGE": "uk"}):
+            _code, text = self.run_update()
+        self.assertTrue(text.startswith("✅ Платформу оновлено до v1.3.0 (з v1.2.0, PR #5):"), text)
+        self.assertEqual(self.builds.runs[0][1]["GATE_LANGUAGE"], "uk")
+
+    def test_without_ci_checks_required_a_head_without_checks_goes_on(self):
+        self.repo.check_runs = []
+        self.env["CI_CHECKS_REQUIRED"] = "false"
+        self.assertEqual(self.run_update()[0], 0)
+
+
+class BeforeTheMerge(Case):
+    """Step 1 and 2: anything wrong stops the update before anything changes."""
+
+    def test_bad_inputs(self):
+        for name, value in (("PR", "5; rm"), ("SHA", "main"), ("VERSION", "main"), ("TAG_SHA", ""), ("MODULE_ADDRESS", "")):
+            with self.subTest(name=name):
+                self.chat.texts.clear()
+                self.env = {**ENV, name: value}
+                code, text = self.run_update()
+                self.assertEqual(code, 1)
+                self.assertIn("the request's data is not valid", text)
+                self.assertEqual((self.builds.runs, self.workspaces), ([], {}))
+                self.assertEqual(self.repo.paths, [])
+
+    def test_the_pr_moved_after_the_request(self):
+        self.env["SHA"] = "9" * 40
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(text, f"the PR changed after the request ({HEAD[:7]} instead of 9999999)")
+        self.assertEqual(self.workspaces, {})
+
+    def test_another_version(self):
+        self.env["VERSION"] = "v1.4.0"
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(text.replace("v1.4.0", "v1.3.0", 1), "the PR moves to v1.3.0, not to the approved v1.4.0")
+
+    def test_not_a_pure_pin_bump(self):
+        cases = {
+            "another file": lambda r: r.compare["files"].append({"filename": ".github/workflows/x.yml", "status": "added"}),
+            "another change": lambda r: r.texts.update({HEAD: r.texts[HEAD] + "# x\n"}),
+            "not on main's head": lambda r: r.compare.update(status="diverged", behind_by=1),
+            "another branch": lambda r: r.pr["head"].update(ref="feature"),
+            "a fork": lambda r: r.pr["head"].update(repo={"full_name": "someone/example-project"}),
+            "closed": lambda r: r.pr.update(state="closed"),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                change(self.repo)
+                code, text = self.run_update()
+                self.assertEqual(code, 1)
+                self.assertIn("is not a pure template pin bump on top of main any more", text)
+                self.assertEqual((self.builds.runs, self.workspaces), ([], {}))
+
+    def test_the_tag_moved_or_left_main(self):
+        self.repo.tag = ("commit", "8" * 40, "ahead")
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(text, "the template's tag v1.3.0 now points to 8888888, not to the approved 4444444")
+        self.setUp()
+        self.repo.tag = ("commit", TAG, "diverged")
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(text, "the template's tag v1.3.0 (4444444) is not on the template's main")
+
+    def test_checks_not_green(self):
+        self.repo.check_runs = [
+            {"name": "lint", "status": "completed", "conclusion": "failure"},
+            {"name": "tests", "status": "in_progress", "conclusion": None},
+        ]
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(text, "the PR's checks are not green (lint, tests)")
+        self.setUp()
+        self.repo.check_runs = []
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(text, "the PR's checks are not green (no check runs)")
+
+    def test_main_with_unapplied_changes_is_not_merged(self):
+        self.plans["main"] = [plan("aws_s3_bucket.extra", "module.stack.aws_lambda_function.dev_bot")]
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(
+            text, "main has changes that are not applied (2: aws_s3_bucket.extra, module.stack.aws_lambda_function.dev_bot)"
+        )
+        self.assertNotIn("merged", self.workspaces)
+
+    def test_a_failed_plan_of_main(self):
+        self.prepare_errors["main"] = Stop("template.cause.step", step="module-on-main", tail="not on main")
+        _code, text = self.run_update()
+        self.assert_stopped_before_the_merge(text, "module-on-main failed:\nnot on main")
+
+    def test_github_gate_did_not_merge(self):
+        self.builds.status["p-github-gate"] = "FAILED"
+        _code, text = self.run_update()
+        self.assertIn("stopped before the merge: github-gate did not merge it (FAILED, its log: ", text)
+        self.assertIn("p-github-gate%3A1", text)
+        self.assertNotIn("merged", self.workspaces)
+
+    def test_github_unreadable(self):
+        def broken(path):
+            raise template_apply.GitHubError(502, "Bad Gateway")
+
+        self.repo.get = broken
+        _code, text = self.run_update()
+        self.assertIn("GitHub could not be read (502)", text)
+        self.assertNotIn("Bad Gateway", text)
+
+
+class AfterTheMerge(Case):
+    """Merged but not applied: one message with the cause and the owner's local apply."""
+
+    def test_main_moved_on_meanwhile(self):
+        self.repo.merge_parent = "7" * 40
+        _code, text = self.run_update()
+        self.assert_not_applied(text, f"main is {MERGE[:7]}, not exactly the merge {MERGE[:7]} on top of the main that was planned")
+        self.assertNotIn("merged", self.workspaces)
+
+    def test_another_tree_than_the_approved_head(self):
+        self.repo.merge_tree = "tree-other"
+        _code, text = self.run_update()
+        self.assert_not_applied(text, "not exactly the merge")
+
+    def test_the_module_is_not_the_template_at_the_tag(self):
+        self.prepare_errors["merged"] = Stop("template.cause.module", source="git::x", commit="8888888", tag="4444444")
+        _code, text = self.run_update()
+        self.assert_not_applied(text, "the module terraform fetched is not the template at the approved tag")
+
+    def test_changes_outside_the_stack_module_are_not_applied(self):
+        self.plans["merged"] = [plan("module.stack.aws_lambda_function.dev_bot", "aws_s3_bucket.other")]
+        _code, text = self.run_update()
+        self.assert_not_applied(text, "the plan changes resources outside module.stack: aws_s3_bucket.other")
+        self.assertEqual(self.workspaces["merged"].applied, [])
+
+    def test_a_failed_apply(self):
+        self.apply_error = True
+        code, text = self.run_update()
+        self.assertEqual(code, 1)
+        self.assert_not_applied(text, "terraform apply failed:\nError: AccessDenied")
+
+    def test_an_unexpected_error(self):
+        self.plans["merged"] = []  # the plan raises IndexError
+        _code, text = self.run_update()
+        self.assert_not_applied(text, "an unexpected error")
+
+
+class AfterTheApply(Case):
+    """Applied, a later step failed: one message that says what is done and what to ask for."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.template_files = ["scripts/dev-worker/src/x.ts", "scripts/dev-worker/src/constants/botCommands.ts"]
+        self.plans["merged"].append(plan("module.stack.aws_lambda_function.fast_lane"))
+
+    def test_the_publish_failed(self):
+        self.builds.status["p-image-publish"] = "FAILED"
+        code, text = self.run_update()
+        self.assertEqual(code, 1)
+        self.assertTrue(text.startswith("🟡 Platform updated to v1.3.0 (PR #5 merged, the infrastructure applied), but "), text)
+        self.assertIn("the image was not published (FAILED, its log: ", text)
+        self.assertIn("dev-ops publish dev-worker", text)
+        self.assertNotIn("p-telegram-setup", self.builds.projects())
+
+    def test_the_fast_lane_apply_failed(self):
+        self.plans["merged"][1] = plan("aws_s3_bucket.other")
+        _code, text = self.run_update()
+        self.assertIn("the fast lane was not moved to the new image (the plan changes resources outside module.stack", text)
+        self.assertIn("dev-ops plan", text)
+
+    def test_the_bot_setup_failed(self):
+        self.builds.status["p-telegram-setup"] = "TIMED_OUT"
+        _code, text = self.run_update()
+        self.assertIn("the bot was not set up again (TIMED_OUT, its log: ", text)
+        self.assertIn("dev-ops telegram", text)
+
+
+class FakeShell:
+    """Commands answered by the first matching rule: (prefix of the arguments, exit code, output)."""
+
+    def __init__(self, rules=()):
+        self.rules = list(rules)
+        self.calls = []
+
+    def run(self, args, cwd=None, quiet=False):
+        self.calls.append((list(args), cwd))
+        for prefix, code, output in self.rules:
+            if list(args[: len(prefix)]) == list(prefix):
+                return code, output
+        return 0, ""
+
+
+class WorkspaceCommands(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.directory = os.path.join(self.tmp, "merged")
+        self.root = os.path.join(self.directory, "terraform")
+        os.makedirs(os.path.join(self.root, ".terraform", "modules"))
+        self.module_dir = ".terraform/modules/stack/modules/stack"
+
+    def manifest(self, source, directory=None):
+        with open(os.path.join(self.root, ".terraform", "modules", "modules.json"), "w") as handle:
+            json.dump({"Modules": [{"Key": "", "Source": "", "Dir": "."}, {"Key": "stack", "Source": source, "Dir": directory or self.module_dir}]}, handle)
+
+    def workspace(self, shell):
+        return Workspace(shell, PROJECT, self.directory, "terraform", self.module_dir, "stack")
+
+    def test_the_merge_commit_is_checked_before_anything_of_the_module_runs(self):
+        self.manifest(f"git::https://github.com/{TEMPLATE}.git//modules/stack?ref=v1.3.0")
+        shell = FakeShell([(["git", "-C", self.directory, "rev-parse"], 0, MERGE + "\n"), (["git", "-C", os.path.join(self.root, self.module_dir)], 0, TAG + "\n")])
+        with mock.patch("builtins.print"):
+            self.workspace(shell).prepare(MERGE, TEMPLATE, "v1.3.0", TAG)
+        commands = [" ".join(args[:3]) for args, _cwd in shell.calls]
+        self.assertEqual(
+            commands,
+            [
+                f"git clone --quiet",
+                f"git -C {self.directory}",
+                f"git -C {self.directory}",
+                "terraform init -input=false",
+                f"bash {os.path.join(template_apply.GATE_DIR, 'module-on-main.sh')} {self.module_dir}",
+                f"git -C {os.path.join(self.root, self.module_dir)}",
+                f"bash {self.module_dir}/lambda/build-layer.sh",
+            ],
+        )
+        self.assertEqual(shell.calls[0][0][3], f"https://github.com/{PROJECT}.git")
+        self.assertIn(MERGE, shell.calls[1][0])
+
+    def test_another_source_or_commit_stops_before_build_layer(self):
+        cases = {
+            "another repository": (f"git::https://github.com/attacker/ai-dev-bot.git//modules/stack?ref=v1.3.0", TAG, None),
+            "another version": (f"git::https://github.com/{TEMPLATE}.git//modules/stack?ref=v1.3.1", TAG, None),
+            "another commit": (f"git::https://github.com/{TEMPLATE}.git//modules/stack?ref=v1.3.0", "8" * 40, None),
+            "another directory": (f"git::https://github.com/{TEMPLATE}.git//modules/stack?ref=v1.3.0", TAG, ".terraform/modules/other"),
+        }
+        for name, (source, commit, directory) in cases.items():
+            with self.subTest(case=name):
+                self.manifest(source, directory)
+                shell = FakeShell([(["git", "-C", self.directory, "rev-parse"], 0, MERGE), (["git", "-C", os.path.join(self.root, self.module_dir)], 0, commit)])
+                with mock.patch("builtins.print"), self.assertRaises(Stop) as stopped:
+                    self.workspace(shell).prepare(MERGE, TEMPLATE, "v1.3.0", TAG)
+                self.assertEqual(stopped.exception.cause, "template.cause.module")
+                self.assertFalse([args for args, _cwd in shell.calls if "build-layer.sh" in " ".join(args)])
+
+    def test_a_failed_step_stops_with_its_name(self):
+        shell = FakeShell([(["git", "-C", self.directory, "rev-parse"], 0, MAIN), (["bash"], 1, "commit x is not on main of y\n")])
+        with mock.patch("builtins.print"), self.assertRaises(Stop) as stopped:
+            self.workspace(shell).prepare(MAIN)
+        self.assertEqual((stopped.exception.cause, stopped.exception.params["step"]), ("template.cause.step", "module-on-main"))
+        # A checkout that is not the commit asked for
+        shell = FakeShell([(["git", "-C", self.directory, "rev-parse"], 0, "5" * 40)])
+        with mock.patch("builtins.print"), self.assertRaises(Stop):
+            self.workspace(shell).prepare(MAIN)
+
+    def test_plan_and_apply(self):
+        shell = FakeShell([
+            (["terraform", "show"], 0, json.dumps(plan("module.stack.x"))),
+            (["terraform", "apply"], 0, "aws_x: Modifying...\n" + APPLIED + "\n"),
+        ])
+        workspace = self.workspace(shell)
+        self.assertEqual(resource_changes(workspace.plan("tfplan")), ["module.stack.x"])
+        self.assertEqual(workspace.apply("tfplan"), APPLIED)
+        self.assertEqual(shell.calls[0][0][:2], ["terraform", "plan"])
+        self.assertIn("-out=tfplan", shell.calls[0][0])
+        self.assertEqual(shell.calls[2][0][-1], "tfplan")  # exactly the saved plan
+        failing = FakeShell([(["terraform", "plan"], 1, "Error: x")])
+        with mock.patch("builtins.print"), self.assertRaises(Stop):
+            self.workspace(failing).plan("tfplan")
+
+    def test_resource_changes_skip_no_ops_and_reads(self):
+        changes = plan("a", actions=("no-op",))["resource_changes"] + plan("b", actions=("read",))["resource_changes"]
+        changes += plan("c", actions=("delete", "create"))["resource_changes"]
+        changes.append({"address": "data.x", "mode": "data", "change": {"actions": ["read"]}})
+        self.assertEqual(resource_changes({"resource_changes": changes}), ["c"])
+
+
+class BuildCommands(unittest.TestCase):
+    def test_a_busy_project_is_started_again(self):
+        busy = "An error occurred (AccountLimitExceededException) when calling the StartBuild operation"
+        shell = FakeShell()
+        answers = [(255, busy), (255, busy), (0, json.dumps({"build": {"id": "p-github-gate:1"}}))]
+        shell.run = lambda args, cwd=None, quiet=False: (shell.calls.append(args), answers.pop(0))[1]
+        sleeps = []
+        with mock.patch("builtins.print"):
+            build_id = Builds(shell, sleep=sleeps.append).start("p-github-gate", {"ACTION": "merge"})
+        self.assertEqual(build_id, "p-github-gate:1")
+        self.assertEqual(len(sleeps), 2)
+        request = json.loads(shell.calls[0][shell.calls[0].index("--cli-input-json") + 1])
+        self.assertEqual(request["environmentVariablesOverride"], [{"name": "ACTION", "value": "merge", "type": "PLAINTEXT"}])
+
+    def test_another_error_is_not_retried(self):
+        shell = FakeShell([(["aws"], 255, "AccessDeniedException")])
+        with mock.patch("builtins.print"), self.assertRaises(RuntimeError):
+            Builds(shell, sleep=lambda _s: None).start("p", {})
+        self.assertEqual(len(shell.calls), 1)
+
+    def test_wait_until_the_build_ends(self):
+        statuses = ["IN_PROGRESS", "IN_PROGRESS", "SUCCEEDED"]
+        shell = FakeShell()
+        shell.run = lambda args, cwd=None, quiet=False: (0, statuses.pop(0) + "\n")
+        sleeps = []
+        self.assertEqual(Builds(shell, sleep=sleeps.append, clock=lambda: 0).wait("p:1"), "SUCCEEDED")
+        self.assertEqual(sleeps, [template_apply.POLL_SECONDS] * 2)
+        clock = iter([0, template_apply.BUILD_WAIT_SECONDS + 1])
+        shell.run = lambda args, cwd=None, quiet=False: (0, "IN_PROGRESS")
+        self.assertEqual(Builds(shell, sleep=lambda _s: None, clock=lambda: next(clock)).wait("p:1"), "TIMED_OUT")
+
+
+class Links(unittest.TestCase):
+    def test_a_build_link(self):
+        self.assertEqual(build_link("p-template-apply:5555", BUILD_ARN), LOG)
+        self.assertIn("/projects/p-github-gate/build/p-github-gate%3A1/", build_link("p-github-gate:1", BUILD_ARN))
+        self.assertEqual(urllib.parse.urlparse(LOG).netloc, "eu-central-1.console.aws.amazon.com")
+
+
+if __name__ == "__main__":
+    unittest.main()

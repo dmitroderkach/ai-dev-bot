@@ -17,6 +17,8 @@ locals {
   module_manifest = "${path.root}/.terraform/modules/modules.json"
   module_source   = fileexists(local.module_manifest) ? try([for m in jsondecode(file(local.module_manifest)).Modules : m.Source if m.Dir == path.module][0], "") : ""
   module_version  = try(regex("[?&]ref=(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-rc\\.[0-9]+)?)$", local.module_source)[0], "")
+  # The files whose template pins the update PR moves (the scheduler), dev-ops and template-apply check
+  template_update_files = length(var.template_update_files) > 0 ? var.template_update_files : [var.template_source_file]
 }
 
 # The handler and the gate Lambdas' shared modules (lambda/gate_common.py, lambda/gate_messages.py: the chat phrases)
@@ -38,6 +40,11 @@ data "archive_file" "oncall_schedule" {
   source {
     content  = file("${path.module}/lambda/gate_messages.py")
     filename = "gate_messages.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/template_pins.py")
+    filename = "template_pins.py"
   }
 }
 
@@ -63,19 +70,15 @@ resource "aws_lambda_function" "oncall_schedule" {
       SCHEDULED_WORKFLOW                = var.oncall_workflow
       SCHEDULED_REF                     = var.oncall_branch
       TEMPLATE_REPOSITORY               = var.template_repository
-      TEMPLATE_UPDATE_FILES             = join(",", length(var.template_update_files) > 0 ? var.template_update_files : [var.template_source_file])
+      TEMPLATE_UPDATE_FILES             = join(",", local.template_update_files)
       TEMPLATE_UPDATE_PRERELEASES       = var.template_update_prereleases ? "true" : "false"
       CI_CHECKS_REQUIRED                = var.ci_checks_required ? "true" : "false"
       # The template update flow (docs/TEMPLATE_UPDATES.md, "The flow in the chat"): its record, the owner's chat (bot
-      # token and chat id of the on-call secret), the requests it asks dev-ops for, the image it waits for
+      # token and chat id of the on-call secret), the one request it asks dev-ops for, the applied version
       STATE_BUCKET      = aws_s3_bucket.dev_worker_state.bucket
       ONCALL_SECRET_ARN = data.aws_secretsmanager_secret.oncall.arn
       DEV_OPS_FUNCTION  = aws_lambda_function.dev_ops.function_name
-      DEV_WORKER_REPO   = aws_ecr_repository.dev_worker.name
       MODULE_VERSION    = local.module_version
-      # The owner's local apply of a gate change, spelled out in the chat
-      TERRAFORM_DIR = var.terraform_dir
-      LAYER_SCRIPT  = "${var.terraform_dir}/${path.module}/lambda/build-layer.sh"
     }
   }
 }
@@ -123,7 +126,7 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Resource = data.aws_secretsmanager_secret.oncall.arn
       },
       {
-        # Template update flow: the merge, plan and publish requests (dev-ops only sends requests; the owner's ✅ acts)
+        # Template update flow: the update request (dev-ops only sends requests; the owner's ✅ acts)
         Effect   = "Allow"
         Action   = "lambda:InvokeFunction"
         Resource = aws_lambda_function.dev_ops.arn
@@ -140,12 +143,6 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json"
-      },
-      {
-        # Template update flow: whether dev-worker:latest was pushed after the merge (published)
-        Effect   = "Allow"
-        Action   = "ecr:DescribeImages"
-        Resource = aws_ecr_repository.dev_worker.arn
       }
     ]
   })
@@ -204,8 +201,8 @@ resource "aws_scheduler_schedule" "oncall" {
 }
 
 # Template updates (docs/TEMPLATE_UPDATES.md): the same Lambda checks the template's published releases, opens or
-# updates one PR moving the project's template pins and walks it through the owner's chat (merge, plan, image publish
-# requests through dev-ops). Opt-in per project (template_update_enabled).
+# updates one PR moving the project's template pins and, once its checks are green, asks dev-ops for the one update
+# request (template-apply does the rest on the owner's ✅). Opt-in per project (template_update_enabled).
 resource "aws_scheduler_schedule" "template_update" {
   count = var.template_update_enabled ? 1 : 0
   name  = "${local.name_prefix}-template-update"
