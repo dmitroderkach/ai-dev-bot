@@ -190,10 +190,45 @@ def check_runs(sha):
     return [r for r in runs if (r.get("check_suite") or {}).get("id") not in ignored]
 
 
+def merged_pr(sha):
+    """The pull request GitHub merged into main as exactly this commit (its `merge_commit_sha`), from this repository
+    (not a fork), or None. A commit pushed to main directly has none."""
+    for pr in github(f"/commits/{sha}/pulls?per_page=100"):
+        if (
+            pr.get("merged_at")
+            and pr.get("merge_commit_sha") == sha
+            and (pr.get("base") or {}).get("ref") == "main"
+            and ((pr.get("head") or {}).get("repo") or {}).get("full_name") == GITHUB_REPO
+        ):
+            return pr
+    return None
+
+
+def tree_of(sha):
+    return github(f"/git/commits/{sha}")["tree"]["sha"]
+
+
 def checks_of(sha):
     """(state, summary) of the check runs of a commit: "green" when every run completed and passed (at least one run),
-    else "none", "pending" or "failed"."""
+    else "none", "pending" or "failed". A commit with no check runs of its own (a project whose CI runs only on pull
+    requests) is judged by the checks of the PR merged as it, read now, when that PR's head has exactly the commit's
+    tree (it was up to date with main, so its checks tested this very code); merged behind main it is "untested"
+    (waiting does not help), pushed without a PR "none"."""
     runs = check_runs(sha)
+    via = None
+    if not runs:
+        pr = merged_pr(sha)
+        if pr:
+            head = pr["head"]["sha"]
+            if tree_of(head) != tree_of(sha):
+                return "untested", msg("ops.checks.untested", number=pr["number"])
+            runs, via = check_runs(head), pr["number"]
+    state, summary = verdict_of(runs)
+    return state, msg("ops.checks.via_pr", checks=summary, number=via) if via and runs else summary
+
+
+def verdict_of(runs):
+    """(state, summary) of a list of check runs (checks_of)."""
     pending = [r["name"] for r in runs if r.get("status") != "completed"]
     failed = [r["name"] for r in runs if r.get("status") == "completed" and r.get("conclusion") not in CHECK_OK]
     if not runs:
@@ -207,7 +242,7 @@ def checks_of(sha):
 
 def green_checks(sha, what):
     """(summary, None) when every check of the commit finished green, else (None, the refusal): nothing goes to the
-    owner then. `checks` tells the caller whether waiting helps (none, pending) or not (failed)."""
+    owner then. `checks` tells the caller whether waiting helps (none, pending) or not (failed, untested)."""
     state, summary = checks_of(sha)
     if state == "green":
         return summary, None
@@ -264,7 +299,6 @@ def release(_event):
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
-    # CI runs on the push to main too (ci.yml): the merge commit has check runs of its own
     checks, refused = green_checks(sha, f"main@{sha[:7]}")
     if refused:
         return refused

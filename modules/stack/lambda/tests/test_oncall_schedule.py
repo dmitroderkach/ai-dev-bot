@@ -1124,12 +1124,21 @@ class AfterMerge(FlowCase):
         self.assertIn("✅ Template v1.3.0 is on main", self.chat.texts[0])
 
     def test_a_plan_refused_for_failed_checks_is_told_once(self):
-        self.put_record()
-        self.dev_ops.error, self.dev_ops.checks = "main@ccccccc checks are not green: failed: lint", "failed"
-        with mock.patch("builtins.print"):
-            self.assertEqual(self.run_with(self.main_at())["step"], "plan-failed")
-        self.assertEqual(len(self.chat.texts), 1)
-        self.assertIn("could not send the terraform plan request", self.chat.texts[0])
+        refusals = {
+            "failed": "failed: lint",
+            # main has no checks of its own and its PR was merged behind main: waiting would never end
+            "untested": "none of its own, and PR #5 was merged behind main, so its checks did not test this commit",
+        }
+        for checks, summary in refusals.items():
+            with self.subTest(checks=checks):
+                self.s3.objects.clear()
+                self.chat.texts.clear()
+                self.put_record()
+                self.dev_ops.error, self.dev_ops.checks = f"main@ccccccc checks are not green: {summary}", checks
+                with mock.patch("builtins.print"):
+                    self.assertEqual(self.run_with(self.main_at())["step"], "plan-failed")
+                self.assertEqual(len(self.chat.texts), 1)
+                self.assertIn("could not send the terraform plan request", self.chat.texts[0])
 
     def test_a_failed_plan_request_sends_no_merged_message(self):
         self.put_record()
