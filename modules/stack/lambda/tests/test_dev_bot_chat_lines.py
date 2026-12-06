@@ -218,6 +218,10 @@ DENIED = Exception(
 )
 DIAGNOSTIC = Exception("[ede_diagnostic] result_type=user request_id=7f1c")
 THROTTLED = Exception("An error occurred (ThrottlingException) when calling the StartBuild operation: Rate exceeded")
+BUSY = Exception(
+    "An error occurred (AccountLimitExceededException) when calling the StartBuild operation: Concurrent build limit "
+    "exceeded. This build project has a limit of 1 concurrent build(s)."
+)
 
 
 class ErrorLines(unittest.TestCase):
@@ -289,6 +293,55 @@ class ErrorLines(unittest.TestCase):
         self.assertTrue(any("Rate exceeded" in str(call.args[0]) for call in printed.call_args_list))
         # The decision is written once before the start
         self.assertIn(("ops", f"gate/{request['id']}.decision.json"), self.state.objects)
+
+
+    def gate_request(self):
+        request_id = "22222222-2222-2222-2222-222222222222"
+        keyboard = {"inline_keyboard": [[{"text": "✅", "callback_data": f"g:{request_id}:ok"}]]}
+        request = {
+            "kind": "merge",
+            "id": request_id,
+            "sha": "a" * 40,
+            "pr": 44,
+            "message_id": 7,
+            "text": "🔀 …",
+            "reply_markup": keyboard,
+            "created_at": int(time.time()),
+        }
+        self.state.objects[("ops", f"gate/{request['id']}.json")] = json.dumps(request).encode()
+        query = {
+            "id": "q",
+            "message": {"message_id": 7, "text": "🔀 …", "chat": {"id": 1}, "reply_markup": keyboard},
+            "from": {"id": 2},
+        }
+        return request, query, keyboard
+
+    def test_a_busy_gate_build_waits_a_little_then_starts(self):
+        # Two merges approved in a row: github-gate runs one build at a time
+        request, query, _keyboard = self.gate_request()
+        self.clients["codebuild"].start_build.side_effect = [BUSY, {"build": {"id": "github-gate:abcdef12"}}]
+        with mock.patch.object(self.bot.time, "sleep") as sleep, mock.patch("builtins.print"):
+            result = self.bot.gate(query, request["id"], "ok")
+        self.assertEqual(result["body"], "started")
+        sleep.assert_called_once_with(self.bot.GATE_BUSY_WAIT_SECONDS)
+
+    def test_a_gate_build_still_busy_gives_the_button_back(self):
+        request, query, keyboard = self.gate_request()
+        self.clients["codebuild"].start_build.side_effect = BUSY
+        with mock.patch.object(self.bot.time, "sleep"), mock.patch("builtins.print"):
+            result = self.bot.gate(query, request["id"], "ok")
+        self.assertEqual(result["body"], "busy")
+        self.assertEqual(self.clients["codebuild"].start_build.call_count, self.bot.GATE_BUSY_RETRIES + 1)
+        calls = [(c.args[0], c.args[1]) for c in self.bot.bot_api.call_args_list]
+        # The buttons removed at the press, then given back as they were
+        markups = [body["reply_markup"] for method, body in calls if method == "editMessageReplyMarkup"]
+        self.assertEqual(markups[-1], keyboard)
+        replies = [body["text"] for method, body in calls if method == "sendMessage"]
+        self.assertEqual(
+            replies[-1], "⏳ Another gate action is still running (they run one at a time): press ✅ again in a minute."
+        )
+        # The decision is undone: a second press decides again
+        self.assertNotIn(("ops", f"gate/{request['id']}.decision.json"), self.state.objects)
 
 
 class EcsLines(unittest.TestCase):
