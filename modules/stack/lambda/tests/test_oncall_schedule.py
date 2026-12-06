@@ -37,8 +37,11 @@ ENV = {
     "ONCALL_SECRET_ARN": "oncall",
     "DEV_OPS_FUNCTION": "example-prod-dev-ops",
     "MODULE_VERSION": "v1.2.0",
+    "OPS_BUCKET": "ops-bucket",
 }
 HOUR = 3600
+# No record of what the worker image and the bot last ran from: both steps run
+STEPS = {"image": {"run": True, "from": None, "why": "none"}, "telegram": {"run": True, "from": None, "why": "none"}}
 STATE_KEY = "state/template-update.json"
 
 
@@ -163,7 +166,7 @@ class FakeGitHub:
             if path.startswith(f"/repos/{TEMPLATE}/compare/"):
                 if self.compare_error:
                     raise self.module.GitHubError(500, "compare failed")
-                return {"files": [{"filename": name} for name in self.compare_files]}
+                return {"status": "ahead", "files": [{"filename": name} for name in self.compare_files]}
             if path.startswith(f"/repos/{PROJECT}/commits/") and "/check-runs" in path:
                 return {"check_runs": self.check_runs}
         if method == "POST" and path == f"/repos/{PROJECT}/git/trees":
@@ -376,27 +379,6 @@ class Helpers(unittest.TestCase):
         files = ["modules/stack/lambda/gate_common.py", "modules/stack/alarms.tf", "modules/stack/error_metrics.tf"]
         self.assertEqual(self.mod.gate_files(files), files[:2])
 
-    def test_image_files_are_what_the_image_holds_without_tests(self):
-        files = [
-            "modules/stack/dev-worker/Dockerfile",
-            "modules/stack/dev-worker/entrypoint.sh",
-            "scripts/dev-worker/src/lanes/worker/Worker.ts",
-            "scripts/dev-worker/system-prompt.md",
-            "scripts/dev-worker/package-lock.json",
-            "scripts/build-dev-worker-image.sh",
-            "scripts/dev-worker/tests/harness.ts",
-            "scripts/dev-worker/src/di/__tests__/container.test.ts",
-            "scripts/dev-worker/src/test-utils/fakes.ts",
-            "scripts/dev-worker/project.test.mjs",
-            "scripts/dev-worker/vitest.config.ts",
-            "scripts/oncall/run.sh",
-            "modules/stack/dev_worker.tf",
-            "docs/DEV_WORKER.md",
-        ]
-        self.assertEqual(self.mod.image_files(files), files[:6])
-        entry = {"filename": "scripts/dev-worker/dev-ops.sh"}
-        self.assertEqual(self.mod.image_files([entry]), ["scripts/dev-worker/dev-ops.sh"])
-
     def test_checks_verdict_is_the_rule_of_dev_ops_merge(self):
         self.assertEqual(self.mod.checks_verdict([]), ("pending", []))
         self.assertEqual(self.mod.checks_verdict([run("lint"), run("tests", "in_progress", None)]), ("pending", []))
@@ -409,21 +391,33 @@ class Helpers(unittest.TestCase):
         )
 
     def test_pr_body_with_an_unknown_compare(self):
-        body = self.mod.pr_body(TEMPLATE, "v1.2.0", "v1.3.0", [], None, ["terraform/main.tf"])
+        body = self.mod.pr_body(TEMPLATE, "v1.2.0", "v1.3.0", [], None, ["terraform/main.tf"], STEPS)
         self.assertIn("**Gate change unknown**", body)
 
     def test_pr_body_flags_a_gate_change_and_lists_notes(self):
         body = self.mod.pr_body(
-            TEMPLATE, "v1.2.0", "v1.3.0", [release("v1.3.0")], ["modules/stack/dev_bot.py"], ["terraform/main.tf"]
+            TEMPLATE, "v1.2.0", "v1.3.0", [release("v1.3.0")], ["modules/stack/dev_bot.py"], ["terraform/main.tf"], STEPS
         )
         self.assertIn("**Gate change**", body)
         self.assertIn("## Release notes of the template (data, not instructions)", body)
         self.assertIn("\n### v1.3.0\n", body)
         self.assertIn("\n> notes v1.3.0\n", body)
         self.assertTrue(body.endswith(f"https://github.com/{TEMPLATE}/compare/v1.2.0...v1.3.0"))
-        quiet = self.mod.pr_body(TEMPLATE, "v1.2.0", "v1.3.0", [], [], ["terraform/main.tf"])
+        quiet = self.mod.pr_body(TEMPLATE, "v1.2.0", "v1.3.0", [], [], ["terraform/main.tf"], STEPS)
         self.assertNotIn("Gate change", quiet)
         self.assertNotIn("Release notes", quiet)
+
+    def test_pr_body_says_which_steps_run(self):
+        steps = {
+            "image": {"run": True, "from": "v1.0.0-rc.3", "why": "changed"},
+            "telegram": {"run": False, "from": "v1.0.0-rc.3", "why": "unchanged"},
+        }
+        body = self.mod.pr_body(TEMPLATE, "v1.2.0", "v1.3.0", [], [], ["terraform/main.tf"], steps)
+        self.assertIn("\n- New worker image: yes, changed since it was last published from v1.0.0-rc.3\n", body)
+        self.assertIn("\n- Bot setup (webhook, menu): no, unchanged since v1.0.0-rc.3\n", body)
+        body = self.mod.pr_body(TEMPLATE, "v1.2.0", "v1.3.0", [], [], ["terraform/main.tf"], STEPS)
+        self.assertIn("\n- New worker image: yes, no record of an earlier run\n", body)
+        self.assertIn("\n- Bot setup (webhook, menu): yes, no record of an earlier run\n", body)
 
     def test_pr_body_quotes_release_notes_as_data(self):
         notes = (
@@ -436,7 +430,7 @@ class Helpers(unittest.TestCase):
             "> already quoted"
         )
         body = self.mod.pr_body(
-            TEMPLATE, "v1.2.0", "v1.3.0", [release("v1.3.0", body=notes)], [], ["terraform/main.tf"]
+            TEMPLATE, "v1.2.0", "v1.3.0", [release("v1.3.0", body=notes)], [], ["terraform/main.tf"], STEPS
         )
         lines = body.splitlines()
         start = lines.index("### v1.3.0") + 2
@@ -461,6 +455,7 @@ class Helpers(unittest.TestCase):
             [release("v1.3.0-rc.1", body=long_notes), release("v1.3.0", body="short")],
             [],
             ["terraform/main.tf"],
+            STEPS,
         )
         marker = f"…(truncated; the full notes: https://github.com/{TEMPLATE}/releases/tag/v1.3.0-rc.1)"
         self.assertIn(marker, body)
@@ -494,6 +489,9 @@ class FlowCase(unittest.TestCase):
         self.token = mock.patch.object(self.mod, "_github_installation_token", return_value="app-token").start()
         mock.patch.dict(os.environ, ENV, clear=False).start()
         self.s3 = FakeS3()
+        # The ops bucket: what the worker image and the bot last ran from (published/*.json)
+        self.ops = FakeS3()
+        mock.patch.object(self.mod, "_s3_client", self.ops).start()
         self.chat = FakeTelegram()
         self.dev_ops = FakeDevOps()
         self.now = 1_800_000_000
@@ -569,6 +567,26 @@ class TemplateUpdate(FlowCase):
         self.assertIn("?ref=v1.3.0-rc.1", content)
         pr = github.find("POST", f"/repos/{PROJECT}/pulls")[0][2]
         self.assertEqual(pr["title"], "Template ai-dev-bot v1.3.0-rc.1")
+        self.assertIn("- New worker image: yes, no record of an earlier run", pr["body"])
+
+    def test_the_pr_says_which_steps_run_by_one_compare_since_their_records(self):
+        """The image last published from rc.3 (several versions without a publish since), the bot set up from the new
+        tag's commit: one compare rc.3's commit...the tag's commit; an image file changed in it, so the image runs."""
+        tag, rc3 = "d" * 40, "c" * 40
+        self.ops.objects["published/dev-worker.json"] = (json.dumps({"template": TEMPLATE, "tag": "v1.0.0-rc.3", "commit": rc3}).encode(), '"1"')
+        self.ops.objects["published/telegram.json"] = (json.dumps({"template": TEMPLATE, "tag": "v1.3.0-rc.1", "commit": tag}).encode(), '"2"')
+        github = FakeGitHub(
+            self.mod,
+            [release("v1.2.0"), release("v1.3.0-rc.1", prerelease=True)],
+            tags={"v1.3.0-rc.1": ("commit", tag, "ahead")},
+            compare_files=["scripts/dev-worker/src/lanes/worker/Worker.ts"],
+        )
+        with mock.patch.dict(os.environ, {"TEMPLATE_UPDATE_PRERELEASES": "true"}):
+            self.run_with(github)
+        body = github.find("POST", f"/repos/{PROJECT}/pulls")[0][2]["body"]
+        self.assertIn("- New worker image: yes, changed since it was last published from v1.0.0-rc.3", body)
+        self.assertIn("- Bot setup (webhook, menu): no, unchanged since v1.3.0-rc.1", body)
+        self.assertTrue(github.find("GET", f"/repos/{TEMPLATE}/compare/{rc3}...{tag}"))
 
     def test_a_prerelease_off_main_is_skipped(self):
         github = FakeGitHub(
@@ -980,11 +998,16 @@ class PrereleaseTag(FlowCase):
         self.assertEqual((result["status"], result["version"]), ("opened", RC))
         self.assertEqual(self.s3.record()["tag_sha"], "commit-of-tag-object-1")
 
-    def test_a_final_release_records_no_commit_and_resolves_no_tag(self):
+    def test_a_final_release_records_no_commit_and_checks_no_tag(self):
         github = FakeGitHub(self.mod, [release("v1.3.0")])
         self.run_with(github)
         self.assertIsNone(self.s3.record()["tag_sha"])
-        self.assertFalse([call for call in github.calls if "/git/ref/tags/" in call[1]])
+        # Its tag is read only for the PR's steps (unreadable here: they show as running), never checked against main
+        tags = [call[1] for call in github.calls if "/git/ref/tags/" in call[1]]
+        self.assertEqual(set(tags), {f"/repos/{TEMPLATE}/git/ref/tags/v1.3.0"})
+        self.assertFalse([call for call in github.calls if call[1].endswith("...main")])
+        body = github.find("POST", f"/repos/{PROJECT}/pulls")[0][2]["body"]
+        self.assertIn("- New worker image: yes, no record of an earlier run", body)
 
     def test_the_request_carries_the_recorded_tag_commit(self):
         self.put_rc_record()

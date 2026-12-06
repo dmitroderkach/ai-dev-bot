@@ -21,8 +21,10 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
   recorded with it. On ✅ dev-bot turns candidate mode on with exactly those digests (candidate.tf).
 - {"action": "template_merge", "pr": <number>, "tag_sha": "<commit>" (optional)}: the one request of a template update
   (docs/TEMPLATE_UPDATES.md; the scheduler asks for it): only for the template update PR, a pure pin bump to a tag on
-  the template's main; it shows the versions, what changes (gate, image, menu) and the PR. On ✅ dev-bot starts
-  template-apply, which checks everything again, merges, applies, publishes and sends the one result message.
+  the template's main; it shows the versions, what changes (the infrastructure, the gate), whether the worker image is
+  published and the bot set up again (whether their inputs changed since what they last ran from: published/*.json)
+  and the PR. On ✅ dev-bot starts template-apply, which checks everything again, merges, applies, publishes and sends
+  the one result message.
 
 merge, template_merge, release, publish, plan, telegram and test ask only once every check run of the exact commit (the PR's head,
 main's head, the candidate's commit) has completed green (checks_of); otherwise they answer {"error", "checks": none |
@@ -51,8 +53,17 @@ import uuid
 import boto3
 
 from gate_common import StateStore, TelegramApi
-from gate_messages import LANGUAGE_ENV, SETTINGS_KEY, settings_language, t
-from template_pins import TEMPLATE_UPDATE_BRANCH, NotPinBump, changed_parts, compare_files, tag_commit, update_pr
+from gate_messages import LANGUAGE_ENV, SETTINGS_KEY, settings_language, t, template_steps
+from template_pins import (
+    PUBLISHED_KEYS,
+    TEMPLATE_UPDATE_BRANCH,
+    NotPinBump,
+    compare_files,
+    gate_change,
+    published_steps,
+    tag_commit,
+    update_pr,
+)
 
 codebuild = boto3.client("codebuild")
 ecr = boto3.client("ecr")
@@ -88,6 +99,9 @@ ops_store = StateStore(s3, OPS_BUCKET)
 # and image-build, which runs branch code, cannot write the ops bucket); no s3:ListBucket: a missing record reads as
 # AccessDenied
 candidates_store = StateStore(s3, OPS_BUCKET, access_denied_is_missing=True)
+# What the worker image and the bot last ran from (published/*.json: image-publish and telegram-setup write them); read
+# only, no s3:ListBucket: a missing record reads as AccessDenied, an unreadable one as missing (the step runs)
+published_store = StateStore(s3, OPS_BUCKET, access_denied_is_missing=True)
 # No s3:ListBucket on the state bucket: a missing settings file reads as AccessDenied
 settings_store = StateStore(s3, STATE_BUCKET, access_denied_is_missing=True) if STATE_BUCKET else None
 _telegram = None
@@ -326,13 +340,23 @@ def merge(event):
 TEMPLATE_UPDATE_FILES = [name.strip() for name in os.environ.get("TEMPLATE_UPDATE_FILES", "").split(",") if name.strip()]
 
 
-def template_changes(parts):
-    """What a template update changes, for its request: the infrastructure always, the gate, the worker image and the
-    bot's menu when the template's compare says so (unknown: every step runs)."""
-    if parts["gate"] is None:
-        return msg("ops.template.unknown")
-    names = ["infrastructure"] + [name for name in ("gate", "image", "menu") if parts[name]]
-    return ", ".join(msg(f"ops.template.part.{name}") for name in names)
+def template_changes(gate):
+    """What a template update applies, for its request: the infrastructure always, the gate when the template's compare
+    of the pins says so (gate_change; None: unknown)."""
+    parts = [msg("ops.template.part.infrastructure")]
+    if gate:
+        parts.append(msg("ops.template.part.gate"))
+    elif gate is None:
+        parts.append(msg("ops.template.part.gate_unknown"))
+    return ", ".join(parts)
+
+
+def template_steps_of(tag_sha):
+    """Which steps outside terraform the update runs (template_pins.published_steps): the template's compare from what
+    the worker image and the bot last ran from (their records) to the new tag's commit; template-apply decides the same
+    way."""
+    records = {step: published_store.get(key) for step, key in PUBLISHED_KEYS.items()}
+    return published_steps(github_api, TEMPLATE_REPOSITORY, records, tag_sha)
 
 
 def template_merge(event):
@@ -362,7 +386,7 @@ def template_merge(event):
     checks, refused = green_checks(sha, f"PR #{number}")
     if refused:
         return refused
-    parts = changed_parts(compare_files(github_api, TEMPLATE_REPOSITORY, current, version))
+    gate = gate_change(compare_files(github_api, TEMPLATE_REPOSITORY, current, version))
     text = msg(
         "ops.template.request",
         template=TEMPLATE_REPOSITORY.split("/")[-1],
@@ -370,7 +394,8 @@ def template_merge(event):
         version=version,
         number=number,
         url=f"https://github.com/{GITHUB_REPO}/pull/{number}",
-        changes=template_changes(parts),
+        changes=template_changes(gate),
+        steps=template_steps(language(), template_steps_of(tag_sha)),
         checks=checks,
     )
     request_id = ask_owner(

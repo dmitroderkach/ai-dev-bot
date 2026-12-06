@@ -17,18 +17,24 @@ tag (TAG_SHA). It trusts none of them beyond what it checks again here, all read
    template's main), every resource change under the stack module and none to the permissions boundaries (either
    boundary policy, which boundary a role is under, a new role under anything but the project's boundary: only the
    owner's local apply changes those, and IAM denies them to template-apply); then the apply of exactly that plan.
-5. When the template changed image files between the versions (template_pins.IMAGE_PATHS): image-publish of the merge
-   commit (the dev worker and the fast lane images, quietly: no message, no plan request of its own), then the same
-   plan / apply again (the fast lane moves to the new image). A running worker keeps its image until it stops (it stops
-   itself when idle); its next start runs the new one.
-6. When the menu or the setup bundle changed (template_pins.MENU_PATHS): telegram-setup of the merge commit, quietly.
-7. One message: the result, or the one failure with its cause and this build's log (when merged but not applied, with
-   the commands of the owner's local apply).
+5. The steps that run template code outside terraform, each when the template's compare from the commit its record
+   names (published/*.json in the ops bucket, written by the step's build when it succeeded: gate/published.py) to the
+   new tag's commit TAG_SHA, one compare over the whole span however the pins reached main, touches one of the step's
+   inputs (template_pins.published_steps, IMAGE_PATHS, TELEGRAM_PATHS); no record, an unreadable one or an unreadable
+   compare: it runs:
+   a. image-publish of the merge commit (the dev worker and the fast lane images, quietly: no message, no plan request
+      of its own), then the same plan / apply again (the fast lane moves to the new image). A running worker keeps its
+      image until it stops (it stops itself when idle); its next start runs the new one.
+   b. telegram-setup of the merge commit (webhook, command menu), quietly.
+6. One message: the result (for each step: done and why, or unchanged since what it last ran from), or the
+   one failure with its cause and this build's log (when merged but not applied, with the commands of the owner's
+   local apply).
 
 Env: PR, SHA, VERSION, TAG_SHA (dev-bot), GATE_LANGUAGE; GITHUB_REPO, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES,
 CI_CHECKS_REQUIRED, MODULE_ADDRESS, ONCALL_SECRET_ARN (the bot token and chat, github_read_token), GITHUB_GATE_PROJECT,
-IMAGE_PUBLISH_PROJECT, TELEGRAM_SETUP_PROJECT; TERRAFORM_DIR, MODULE_DIR (the buildspec, local.gate_scripts);
-CODEBUILD_BUILD_ID, CODEBUILD_BUILD_ARN. The phrases and the pin helpers are next to this script in the gate bundle.
+IMAGE_PUBLISH_PROJECT, TELEGRAM_SETUP_PROJECT, OPS_BUCKET (the steps' records); TERRAFORM_DIR, MODULE_DIR (the
+buildspec, local.gate_scripts); CODEBUILD_BUILD_ID, CODEBUILD_BUILD_ARN. The phrases and the pin helpers are next to
+this script in the gate bundle.
 """
 
 import json
@@ -42,13 +48,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from gate_messages import environment_language, local_apply_commands, t
+from gate_messages import environment_language, local_apply_commands, t, template_step_why
 from template_pins import (
+    PUBLISHED_KEYS,
     SHA,
     NotPinBump,
-    changed_parts,
     compare_files,
+    gate_change,
     module_source,
+    published_steps,
     semver,
     tag_commit,
     update_pr,
@@ -185,6 +193,32 @@ class Builds:
         status = self.wait(build_id)
         print(f"{project}: {build_id} {status}", flush=True)
         return build_id, status
+
+
+class Records:
+    """What the steps outside terraform last ran from: published/*.json in the ops bucket (gate/published.py writes them
+    when image-publish / telegram-setup succeeded), through the aws CLI. A missing or unreadable record is None (the step
+    runs)."""
+
+    def __init__(self, shell, bucket):
+        self.shell = shell
+        self.bucket = bucket
+
+    def read(self, key):
+        if not self.bucket:
+            return None
+        code, output = self.shell.run(["aws", "s3", "cp", "--quiet", f"s3://{self.bucket}/{key}", "-"], quiet=True)
+        if code != 0:
+            print(f"{key}: no record ({tail(output, 2)})")
+            return None
+        try:
+            return json.loads(output)
+        except ValueError:
+            print(f"{key}: not JSON")
+            return None
+
+    def __call__(self):
+        return {step: self.read(key) for step, key in PUBLISHED_KEYS.items()}
 
 
 def changed(plan):
@@ -353,13 +387,15 @@ def build_link(build_id, build_arn):
 class TemplateApply:
     """One run: the checks, the merge, the applies, the image and the menu, the one message."""
 
-    def __init__(self, env, github, builds, workspace, chat):
+    def __init__(self, env, github, builds, workspace, chat, records=dict):
         self.env = env
         self.github = github
         self.builds = builds
         # workspace(name) → a Workspace in a directory of its own
         self.workspace = workspace
         self.chat = chat
+        # records() → {step: its record or None} (Records; none at all: every step runs)
+        self.records = records
         self.stage = "checks"
         self.current = "?"
         self.lines = []
@@ -470,9 +506,9 @@ class TemplateApply:
             return ""
         return self.after.apply(name)
 
-    def publish(self):
-        """Step 5: the worker and fast lane images from the merge commit (the template at the new tag), then the fast
-        lane moved to its new image."""
+    def publish(self, state):
+        """Step 5a: the worker and fast lane images from the merge commit (the template at the new tag), then the fast
+        lane moved to its new image. `state`: why it runs (template_pins.published_steps)."""
         build_id, status = self.builds.run(
             self.env["IMAGE_PUBLISH_PROJECT"],
             {"IMAGE": "dev-worker", "REF": self.merged, "QUIET": "true", **self.language()},
@@ -483,19 +519,23 @@ class TemplateApply:
             self.plan_and_apply("tfplan-image")
         except Stop as stop:
             raise Stop("template.cause.image_apply_failed", detail=msg(stop.cause, **stop.params)) from None
-        self.lines.append(msg("template.done.image"))
+        self.lines.append(msg("template.done.image", why=self.why("image", state)))
 
-    def telegram(self):
-        """Step 6: the bot's webhook and menu from the merge commit (the template's setup bundle at the new tag)."""
+    def telegram(self, state):
+        """Step 5b: the bot's webhook and menu from the merge commit (the template's setup bundle at the new tag).
+        `state`: why it runs (template_pins.published_steps)."""
         build_id, status = self.builds.run(
             self.env["TELEGRAM_SETUP_PROJECT"], {"REF": self.merged, "QUIET": "true", **self.language()}
         )
         if status != "SUCCEEDED":
             raise Stop("template.cause.telegram_failed", status=status, log=self.link(build_id))
-        self.lines.append(msg("template.done.menu"))
+        self.lines.append(msg("template.done.telegram", why=self.why("telegram", state)))
 
     def language(self):
         return {"GATE_LANGUAGE": environment_language(self.env)}
+
+    def why(self, step, state):
+        return template_step_why(environment_language(), step, state)
 
     def update(self):
         self.inputs()
@@ -503,15 +543,22 @@ class TemplateApply:
         self.check_clean()
         self.merge()
         self.apply_merged()
-        parts = changed_parts(compare_files(self.github.get, self.template, self.current, self.version))
-        print(f"{self.current} → {self.version} changes: {parts}")
-        if parts["image"] is not False:
-            self.publish()
-        if parts["menu"] is not False:
-            self.telegram()
-        if parts["gate"]:
+        # The gate: what the apply changed (the pins' compare); the steps: whether their inputs changed since what they
+        # last ran from (their records)
+        gate = gate_change(compare_files(self.github.get, self.template, self.current, self.version))
+        steps = published_steps(self.github.get, self.template, self.records(), self.tag_sha)
+        print(f"{self.current} → {self.version}: gate {gate}, steps {steps}")
+        if steps["image"]["run"]:
+            self.publish(steps["image"])
+        else:
+            self.lines.append(msg("template.done.image_current", tag=steps["image"]["from"]))
+        if steps["telegram"]["run"]:
+            self.telegram(steps["telegram"])
+        else:
+            self.lines.append(msg("template.done.telegram_current", tag=steps["telegram"]["from"]))
+        if gate:
             self.lines[0] += msg("template.done.gate")
-        return parts
+        return steps
 
     # -------------------------------------------------------------- the one message
 
@@ -571,7 +618,8 @@ def main():
             env.get("MODULE_DIR") or ".", module_name,
         )
 
-    return TemplateApply(env, github, Builds(shell), workspace, chat).run()
+    records = Records(shell, env.get("OPS_BUCKET", ""))
+    return TemplateApply(env, github, Builds(shell), workspace, chat, records).run()
 
 
 if __name__ == "__main__":

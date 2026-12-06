@@ -6,7 +6,9 @@ template pins and its update PR.
 - The pure pin bump: a PR that changes only the template update files, each to exactly its text on main with every pin
   set to one newer version (pin_bump, re-computed byte for byte), one commit on top of main's head (update_pr).
 - The template's tag of that version: its commit, and whether the template's main contains it (tag_commit).
-- What changed between two versions of the template: gate, image and menu files (changed_parts).
+- Whether the template changed files of the gate between two versions (gate_change).
+- The steps that run template code outside terraform (the worker image, the bot's setup): whether an update runs them,
+  by the records of what they last ran from (published_steps).
 
 Used by the scheduler (oncall_schedule.py), dev-ops (dev_ops.py, action template_merge) and template-apply
 (gate/template_apply.py, in the gate bundle). Standard library only; GitHub is read through the caller's `get(path)`
@@ -44,9 +46,15 @@ GATE_PATHS = (
     # The schema of dev-bot's Function URL statement (dev_worker.tf, aws_cloudcontrolapi_resource)
     "modules/stack/schemas/",
 )
-# Template paths that go into the dev worker image (modules/stack/dev-worker/Dockerfile copies them; the build script
-# pushes it): a release that changes one needs a new image (template-apply publishes it). Tests and their helpers are
-# not in the image.
+# The steps of a template update that run template code outside terraform (dev_worker_ops.tf): the dev worker image
+# (image-publish of dev-worker: the worker's :latest and the fast lane's :latest-lambda, one build) and the bot's setup
+# (telegram-setup: webhook, command menu, bot settings). Each build that succeeded records in the ops bucket what it ran
+# from (gate/published.py: the template's tag and commit). An update runs a step when the template's compare from the
+# recorded commit to the new tag's commit (one compare over the whole span, however the pins reached main) touches one
+# of the step's inputs below; no record, an unreadable one or an unreadable compare runs it (published_steps)
+PUBLISHED_KEYS = {"image": "published/dev-worker.json", "telegram": "published/telegram.json"}
+# The image's inputs: what modules/stack/dev-worker/Dockerfile copies and the script that builds and pushes it (the
+# build context is the template's root). Tests and their helpers are not in the image.
 IMAGE_PATHS = (
     "modules/stack/dev-worker/",
     "scripts/dev-worker/",
@@ -59,12 +67,18 @@ IMAGE_EXCLUDED_PATHS = (
 )
 IMAGE_EXCLUDED_PARTS = ("/__tests__/",)
 IMAGE_EXCLUDED_SUFFIXES = (".test.ts", ".test.mjs", ".test.js")
-# The bot's command menu and the setup bundle that sets it (telegram-setup runs the bundle)
-MENU_PATHS = (
-    "scripts/dev-worker/src/constants/botCommands.ts",
+# telegram-setup's inputs: the committed bundle it runs (every dependency inlined; CI checks it is the build of
+# src/cli/setup-telegram.ts), the menu it sets (in the bundle too), its buildspec (dev_worker_ops.tf: the template
+# checkout, the command), the webhook it sets (dev-bot's function URL, dev_worker.tf) and the secrets' names it reads and
+# writes (main.tf, dev_worker.tf)
+TELEGRAM_PATHS = (
     "scripts/dev-worker/release/setup-telegram.mjs",
+    "scripts/dev-worker/src/constants/botCommands.ts",
+    "modules/stack/dev_worker_ops.tf",
+    "modules/stack/dev_worker.tf",
+    "modules/stack/main.tf",
 )
-# The compare API lists at most 300 files: a longer list may hide gate, image or menu files
+# The compare API lists at most 300 files: a longer list may hide a gate file or a step's input
 COMPARE_FILES_MAX = 300
 
 
@@ -236,17 +250,26 @@ def image_files(files):
     ]
 
 
-def menu_files(files):
-    """The changed template files (compare API entries or names) of the bot's menu and its setup bundle."""
-    return [name for name in _file_names(files) if _under(name, MENU_PATHS)]
+def telegram_files(files):
+    """The changed template files (compare API entries or names) that telegram-setup runs or sets from."""
+    return [name for name in _file_names(files) if _under(name, TELEGRAM_PATHS)]
 
 
-def compare_files(get, template, old, new):
-    """The template files changed between two versions, or None when the compare cannot be read or may be cut."""
+# Each step's inputs among changed files
+STEP_FILES = {"image": image_files, "telegram": telegram_files}
+
+
+def compare_files(get, template, old, new, span=False):
+    """The template files changed between two versions or commits, or None when the compare cannot be read or may be
+    cut. span: `old` must come before `new` on one history (compare status identical or ahead), else None too (a
+    three-dot compare of diverged commits would hide what `old` has and `new` lacks)."""
     try:
         compare = get(f"/repos/{template}/compare/{urllib.parse.quote(old)}...{urllib.parse.quote(new)}")
     except Exception as error:
         print(f"compare {old}...{new}: {error!r}")
+        return None
+    if span and (compare or {}).get("status") not in ("identical", "ahead"):
+        print(f"compare {old}...{new}: {(compare or {}).get('status')}, not one history")
         return None
     files = _file_names((compare or {}).get("files"))
     if len(files) >= COMPARE_FILES_MAX:
@@ -255,9 +278,50 @@ def compare_files(get, template, old, new):
     return files
 
 
-def changed_parts(files):
-    """{"gate", "image", "menu"}: whether the template files `files` change each part; all None (unknown: every step
-    runs) when `files` is None."""
-    if files is None:
-        return {"gate": None, "image": None, "menu": None}
-    return {"gate": bool(gate_files(files)), "image": bool(image_files(files)), "menu": bool(menu_files(files))}
+def gate_change(files):
+    """Whether the template files `files` (compare_files) can touch the gate; None (unknown) when `files` is None."""
+    return None if files is None else bool(gate_files(files))
+
+
+def published_from(record, template):
+    """(commit, tag) of `template` that a step last ran from, by its record (gate/published.py); None when the record
+    is missing, unreadable or not one of this template (built from the project's own repository, another template)."""
+    if not isinstance(record, dict) or record.get("template") != template:
+        return None
+    commit, tag = record.get("commit"), record.get("tag")
+    if not isinstance(commit, str) or not SHA.match(commit):
+        return None
+    return commit, (tag if semver(tag) else None)
+
+
+def published_steps(get, template, records, tag_sha):
+    """Whether a template update to the tag's commit `tag_sha` runs each step of PUBLISHED_KEYS, by its record
+    (records[step], read by the caller: None when missing or unreadable): {step: {"run", "from", "why"}}.
+
+    The template's compare from the recorded commit to `tag_sha`, one over the whole span (compare_files, span=True),
+    decides: a step runs when it touches one of the step's inputs (STEP_FILES; why "changed"), not when it touches none
+    or the commits are the same ("unchanged"). Fail safe, the step runs: no record of the template ("none"), no commit
+    to compare with, a compare that cannot be read, may be cut or cannot place the record before the tag ("unreadable").
+    "from": the tag (or the short commit) the step last ran from, None without a record."""
+    steps, compared = {}, {}
+    for step in PUBLISHED_KEYS:
+        found = published_from((records or {}).get(step), template)
+        if not found:
+            steps[step] = {"run": True, "from": None, "why": "none"}
+            continue
+        commit, tag = found
+        label = tag or commit[:7]
+        if commit == tag_sha:
+            files = []
+        elif not (isinstance(tag_sha, str) and SHA.match(tag_sha)):
+            files = None
+        else:
+            if commit not in compared:
+                compared[commit] = compare_files(get, template, commit, tag_sha, span=True)
+            files = compared[commit]
+        if files is None:
+            steps[step] = {"run": True, "from": label, "why": "unreadable"}
+        else:
+            changed = bool(STEP_FILES[step](files))
+            steps[step] = {"run": changed, "from": label, "why": "changed" if changed else "unchanged"}
+    return steps

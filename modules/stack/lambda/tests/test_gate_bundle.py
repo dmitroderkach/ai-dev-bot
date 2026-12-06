@@ -62,6 +62,7 @@ class Sources(unittest.TestCase):
                 "gate_messages.py": "lambda/gate_messages.py",
                 "template_apply.py": "gate/template_apply.py",
                 "template_pins.py": "lambda/template_pins.py",
+                "published.py": "gate/published.py",
             },
         )
         for path in files.values():

@@ -35,6 +35,8 @@ MAIN = "1" * 40
 HEAD = "2" * 40
 MERGE = "3" * 40
 TAG = "4" * 40
+# The template commit the worker image and the bot were last published / set up from (their records)
+OLD = "9" * 40
 BUILD_ARN = "arn:aws:codebuild:eu-central-1:123456789012:build/p-template-apply:5555"
 ENV = {
     "PR": "5",
@@ -50,6 +52,7 @@ ENV = {
     "GITHUB_GATE_PROJECT": "p-github-gate",
     "IMAGE_PUBLISH_PROJECT": "p-image-publish",
     "TELEGRAM_SETUP_PROJECT": "p-telegram-setup",
+    "OPS_BUCKET": "p-dev-ops",
     "TERRAFORM_DIR": "terraform",
     "MODULE_DIR": ".terraform/modules/stack/modules/stack",
     "CODEBUILD_BUILD_ID": "p-template-apply:5555",
@@ -118,6 +121,8 @@ class Repo:
         self.tag = ("commit", TAG, "ahead")
         self.check_runs = [{"name": "lint", "status": "completed", "conclusion": "success"}]
         self.template_files = ["docs/SETUP.md"]
+        # The template's compare from the records' commit to the tag's commit (the steps' span)
+        self.span_files = ["docs/SETUP.md"]
         self.merge_parent = MAIN
         self.merge_tree = "tree-head"
         self.paths = []
@@ -151,6 +156,10 @@ class Repo:
             if self.template_files is None:
                 raise template_apply.GitHubError(500, "compare failed")
             return {"files": [{"filename": name} for name in self.template_files]}
+        if path == f"/repos/{TEMPLATE}/compare/{OLD}...{TAG}":
+            if self.span_files is None:
+                raise template_apply.GitHubError(404, "No common ancestor")
+            return {"status": "ahead", "files": [{"filename": name} for name in self.span_files]}
         raise AssertionError(f"unexpected GitHub call {path}")
 
 
@@ -213,6 +222,11 @@ class Case(unittest.TestCase):
         self.prepare_errors = {}
         self.apply_error = False
         self.workspaces = {}
+        # The steps' records (published/*.json): the image and the bot from v1.2.0
+        self.records = {
+            "image": {"step": "dev-worker", "template": TEMPLATE, "tag": "v1.2.0", "commit": OLD},
+            "telegram": {"step": "telegram", "template": TEMPLATE, "tag": "v1.2.0", "commit": OLD},
+        }
         mock.patch.dict(os.environ, {"GATE_LANGUAGE": "en"}).start()
         self.addCleanup(mock.patch.stopall)
 
@@ -222,7 +236,7 @@ class Case(unittest.TestCase):
 
     def run_update(self):
         with mock.patch("builtins.print"), mock.patch("traceback.print_exc"):
-            code = TemplateApply(self.env, self.repo, self.builds, self.workspace, self.chat).run()
+            code = TemplateApply(self.env, self.repo, self.builds, self.workspace, self.chat, lambda: self.records).run()
         self.assertEqual(len(self.chat.texts), 1, self.chat.texts)  # exactly one message, whatever happened
         return code, self.chat.texts[0]
 
@@ -252,7 +266,8 @@ class Done(Case):
         self.assertEqual(code, 0)
         self.assertEqual(
             text,
-            "✅ Platform updated to v1.3.0 (from v1.2.0, PR #5):\n• the infrastructure applied: " + APPLIED,
+            "✅ Platform updated to v1.3.0 (from v1.2.0, PR #5):\n• the infrastructure applied: " + APPLIED + "\n"
+            "• the worker image: unchanged since v1.2.0\n• the bot setup: unchanged since v1.2.0",
         )
         # The merge through github-gate, quietly (template-apply's message is the only one), of exactly the approved head
         self.assertEqual(
@@ -265,7 +280,8 @@ class Done(Case):
         self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
 
     def test_image_menu_and_gate_changed(self):
-        self.repo.template_files = [
+        self.repo.template_files = ["modules/stack/dev_worker_ops.tf"]
+        self.repo.span_files = [
             "modules/stack/dev_worker_ops.tf",
             "scripts/dev-worker/src/lanes/worker/Worker.ts",
             "scripts/dev-worker/release/setup-telegram.mjs",
@@ -282,17 +298,53 @@ class Done(Case):
             text,
             "✅ Platform updated to v1.3.0 (from v1.2.0, PR #5):\n"
             f"• the infrastructure applied: {APPLIED} (the gate included)\n"
-            "• the new worker image published: the fast lane runs it already, the worker from its next start\n"
-            "• the bot set up again (webhook, command menu)",
+            "• the new worker image published (changed since it was last published from v1.2.0): the fast lane runs it "
+            "already, the worker from its next start\n"
+            "• the bot set up again, webhook and command menu (changed since the bot was last set up from v1.2.0)",
         )
 
     def test_an_unreadable_compare_runs_every_step(self):
         self.repo.template_files = None
+        self.repo.span_files = None
         self.plans["merged"].append(NO_CHANGES)
-        code, _text = self.run_update()
+        code, text = self.run_update()
         self.assertEqual(code, 0)
         self.assertEqual(self.builds.projects(), ["p-github-gate", "p-image-publish", "p-telegram-setup"])
         self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])  # nothing to apply after the image
+        self.assertIn("(the changes since v1.2.0 could not be compared)", text)
+
+    def test_several_versions_without_a_publish_then_an_update_on_the_same_commit(self):
+        """youtube-pip: the pins moved on by manual PRs and local applies (no publish, no setup); the image and the bot
+        are still from an older tag. The update's own versions change nothing of them, the span since their records
+        does: both run."""
+        self.repo.template_files = []
+        self.repo.span_files = ["scripts/dev-worker/src/lanes/worker/Worker.ts", "scripts/dev-worker/release/setup-telegram.mjs"]
+        for record in self.records.values():
+            record["tag"] = "v1.0.0-rc.3"
+        self.plans["merged"].append(NO_CHANGES)
+        code, text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.builds.projects(), ["p-github-gate", "p-image-publish", "p-telegram-setup"])
+        self.assertIn("• the new worker image published (changed since it was last published from v1.0.0-rc.3)", text)
+        self.assertIn("(changed since the bot was last set up from v1.0.0-rc.3)", text)
+        self.assertIn(f"/repos/{TEMPLATE}/compare/{OLD}...{TAG}", self.repo.paths)
+
+    def test_records_of_the_new_commit_run_neither(self):
+        for record in self.records.values():
+            record.update(commit=TAG, tag="v1.3.0")
+        code, text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.builds.projects(), ["p-github-gate"])
+        self.assertIn("• the worker image: unchanged since v1.3.0\n• the bot setup: unchanged since v1.3.0", text)
+        self.assertNotIn(f"/repos/{TEMPLATE}/compare/{OLD}...{TAG}", self.repo.paths)
+
+    def test_no_record_runs_both(self):
+        self.records = {"image": None, "telegram": {"template": "", "commit": OLD}}
+        self.plans["merged"].append(NO_CHANGES)
+        code, text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.builds.projects(), ["p-github-gate", "p-image-publish", "p-telegram-setup"])
+        self.assertEqual(text.count("(no record of an earlier run)"), 2)
 
     def test_in_ukrainian(self):
         self.env["GATE_LANGUAGE"] = "uk"
@@ -492,7 +544,7 @@ class AfterTheApply(Case):
 
     def setUp(self):
         super().setUp()
-        self.repo.template_files = ["scripts/dev-worker/src/x.ts", "scripts/dev-worker/src/constants/botCommands.ts"]
+        self.repo.span_files = ["scripts/dev-worker/src/x.ts", "scripts/dev-worker/src/constants/botCommands.ts"]
         self.plans["merged"].append(plan("module.stack.aws_lambda_function.fast_lane"))
 
     def test_the_publish_failed(self):
@@ -632,6 +684,21 @@ class WorkspaceCommands(unittest.TestCase):
         # A replaced role keeps its boundary or is the owner's
         replaced = role_change("module.stack.aws_iam_role.dev_bot", GATE_BOUNDARY, PROJECT_BOUNDARY, actions=("create", "delete"))
         self.assertEqual(boundary_changes(with_outputs({"resource_changes": [replaced]}), "module.stack"), ["module.stack.aws_iam_role.dev_bot"])
+
+
+class RecordsRead(unittest.TestCase):
+    def test_the_records_from_the_ops_bucket(self):
+        image = {"template": TEMPLATE, "tag": "v1.2.0", "commit": OLD}
+        shell = FakeShell([
+            (["aws", "s3", "cp", "--quiet", "s3://p-dev-ops/published/dev-worker.json", "-"], 0, json.dumps(image)),
+            (["aws", "s3", "cp", "--quiet", "s3://p-dev-ops/published/telegram.json", "-"], 1, "fatal error: (404) Not Found"),
+        ])
+        with mock.patch("builtins.print"):
+            self.assertEqual(template_apply.Records(shell, "p-dev-ops")(), {"image": image, "telegram": None})
+            # Not JSON, no bucket: no record (the step runs)
+            broken = FakeShell([(["aws"], 0, "<html>")])
+            self.assertEqual(template_apply.Records(broken, "p-dev-ops")(), {"image": None, "telegram": None})
+            self.assertEqual(template_apply.Records(FakeShell(), "")(), {"image": None, "telegram": None})
 
 
 class BuildCommands(unittest.TestCase):

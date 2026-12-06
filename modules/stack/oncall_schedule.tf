@@ -79,6 +79,8 @@ resource "aws_lambda_function" "oncall_schedule" {
       ONCALL_SECRET_ARN = data.aws_secretsmanager_secret.oncall.arn
       DEV_OPS_FUNCTION  = aws_lambda_function.dev_ops.function_name
       MODULE_VERSION    = local.module_version
+      # What the worker image and the bot last ran from (published/*.json): the update PR says which steps run
+      OPS_BUCKET = aws_s3_bucket.dev_ops.bucket
     }
   }
 }
@@ -137,6 +139,13 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/template-update.json"
+      },
+      {
+        # Template update flow: what the worker image and the bot last ran from (published/*.json in the ops bucket,
+        # written by image-publish and telegram-setup; the project's boundary keeps that bucket read-only)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/published/*"
       },
       {
         # Template update flow: the owner's chat language (/language: the worker's settings file), read only

@@ -12,7 +12,15 @@ import urllib.parse
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import template_pins  # noqa: E402
-from template_pins import NotPinBump, changed_parts, compare_files, pin_bump, tag_commit, update_pr  # noqa: E402
+from template_pins import (  # noqa: E402
+    NotPinBump,
+    compare_files,
+    gate_change,
+    pin_bump,
+    published_steps,
+    tag_commit,
+    update_pr,
+)
 
 sys.path.pop(0)
 
@@ -209,18 +217,43 @@ class Tags(unittest.TestCase):
 
 
 class Changes(unittest.TestCase):
-    def test_the_parts(self):
-        self.assertEqual(changed_parts(None), {"gate": None, "image": None, "menu": None})
-        self.assertEqual(changed_parts(["docs/SETUP.md"]), {"gate": False, "image": False, "menu": False})
+    def test_the_gate(self):
+        self.assertIsNone(gate_change(None))
+        self.assertFalse(gate_change(["docs/SETUP.md", "scripts/dev-worker/src/lanes/worker/Worker.ts"]))
+        self.assertTrue(gate_change(["modules/stack/lambda/template_pins.py"]))
+
+    def test_image_files_are_what_the_image_holds_without_tests(self):
         files = [
-            "modules/stack/lambda/template_pins.py",
+            "modules/stack/dev-worker/Dockerfile",
+            "modules/stack/dev-worker/entrypoint.sh",
             "scripts/dev-worker/src/lanes/worker/Worker.ts",
-            "scripts/dev-worker/release/setup-telegram.mjs",
+            "scripts/dev-worker/system-prompt.md",
+            "scripts/dev-worker/package-lock.json",
+            "scripts/build-dev-worker-image.sh",
+            "scripts/dev-worker/tests/harness.ts",
+            "scripts/dev-worker/src/di/__tests__/container.test.ts",
+            "scripts/dev-worker/src/test-utils/fakes.ts",
+            "scripts/dev-worker/project.test.mjs",
+            "scripts/dev-worker/vitest.config.ts",
+            "scripts/oncall/run.sh",
+            "modules/stack/dev_worker.tf",
+            "docs/DEV_WORKER.md",
         ]
-        self.assertEqual(changed_parts(files), {"gate": True, "image": True, "menu": True})
-        self.assertEqual(template_pins.menu_files(["scripts/dev-worker/src/constants/botCommands.ts"]), ["scripts/dev-worker/src/constants/botCommands.ts"])
-        # Tests are not in the image
-        self.assertEqual(changed_parts(["scripts/dev-worker/tests/x.ts"])["image"], False)
+        self.assertEqual(template_pins.image_files(files), files[:6])
+        self.assertEqual(template_pins.image_files([{"filename": "scripts/dev-worker/dev-ops.sh"}]), ["scripts/dev-worker/dev-ops.sh"])
+
+    def test_telegram_files_are_what_the_setup_runs_and_sets_from(self):
+        files = [
+            "scripts/dev-worker/release/setup-telegram.mjs",
+            "scripts/dev-worker/src/constants/botCommands.ts",
+            "modules/stack/dev_worker_ops.tf",
+            "modules/stack/dev_worker.tf",
+            "modules/stack/main.tf",
+            "scripts/dev-worker/src/lanes/worker/Worker.ts",
+            "modules/stack/fast_lane.tf",
+            "docs/SETUP.md",
+        ]
+        self.assertEqual(template_pins.telegram_files(files), files[:5])
 
     def test_an_unreadable_or_cut_compare_is_unknown(self):
         github = FakeGitHub()
@@ -232,6 +265,89 @@ class Changes(unittest.TestCase):
             raise RuntimeError("HTTP 500")
 
         self.assertIsNone(compare_files(failing, TEMPLATE, "v1.2.0", "v1.3.0"))
+
+
+V6, V7, V8 = "6" * 40, "7" * 40, "8" * 40
+
+
+def published(commit, tag):
+    return {"step": "dev-worker", "template": TEMPLATE, "tag": tag, "commit": commit, "build_id": "b:1"}
+
+
+class Spans:
+    """The template's compares by commit: (base, head) -> (status, files), or an exception."""
+
+    def __init__(self, spans):
+        self.spans = spans
+        self.paths = []
+
+    def __call__(self, path):
+        self.paths.append(path)
+        base, head = path[len(f"/repos/{TEMPLATE}/compare/") :].split("...")
+        answer = self.spans[(base, head)]
+        if isinstance(answer, Exception):
+            raise answer
+        status, files = answer
+        return {"status": status, "files": [{"filename": name} for name in files]}
+
+
+class PublishedSteps(unittest.TestCase):
+    """Whether a template update runs the image and the bot's setup: one compare from each record's commit to the new
+    tag's commit over the whole span, the step's inputs in it; fail safe."""
+
+    def steps(self, spans, image=None, telegram=None, tag_sha=V8):
+        return published_steps(Spans(spans), TEMPLATE, {"image": image, "telegram": telegram}, tag_sha)
+
+    def test_unchanged_inputs_over_the_span_run_nothing(self):
+        """(a) Recorded v6, update to v8, none of the steps' inputs changed anywhere in v6..v8."""
+        spans = {(V6, V8): ("ahead", ["docs/SETUP.md", "modules/stack/fast_lane.tf"])}
+        steps = self.steps(spans, published(V6, "v1.0.6"), published(V6, "v1.0.6"))
+        self.assertEqual(steps, {
+            "image": {"run": False, "from": "v1.0.6", "why": "unchanged"},
+            "telegram": {"run": False, "from": "v1.0.6", "why": "unchanged"},
+        })
+
+    def test_a_change_in_a_skipped_version_still_runs_the_step(self):
+        """(b) v7 changed an image file and was never published, v8 changes only infrastructure: the one compare v6..v8
+        holds the v7 change, so the image is built; the bot's inputs did not change."""
+        spans = {(V6, V8): ("ahead", ["scripts/dev-worker/src/lanes/worker/Worker.ts", "modules/stack/fast_lane.tf"])}
+        github = Spans(spans)
+        steps = published_steps(github, TEMPLATE, {"image": published(V6, "v1.0.6"), "telegram": published(V6, "v1.0.6")}, V8)
+        self.assertEqual(steps["image"], {"run": True, "from": "v1.0.6", "why": "changed"})
+        self.assertEqual(steps["telegram"], {"run": False, "from": "v1.0.6", "why": "unchanged"})
+        # One compare for both records of the same commit
+        self.assertEqual(github.paths, [f"/repos/{TEMPLATE}/compare/{V6}...{V8}"])
+
+    def test_several_versions_without_a_publish_then_an_update_on_the_same_commit(self):
+        """youtube-pip: the pins moved rc.3 → rc.7 without a publish; the image and the bot are from rc.3. The update's
+        own compare (rc.7 → rc.8) is empty, the records' span is not."""
+        spans = {(V6, V8): ("ahead", ["scripts/dev-worker/src/x.ts", "scripts/dev-worker/release/setup-telegram.mjs"])}
+        steps = self.steps(spans, published(V6, "v1.0.0-rc.3"), published(V6, "v1.0.0-rc.3"))
+        self.assertTrue(steps["image"]["run"] and steps["telegram"]["run"])
+        self.assertEqual(steps["image"]["from"], "v1.0.0-rc.3")
+
+    def test_a_record_of_the_new_commit_runs_nothing_without_a_compare(self):
+        github = Spans({})
+        steps = published_steps(github, TEMPLATE, {"image": published(V8, "v1.0.8"), "telegram": published(V8, "v1.0.8")}, V8)
+        self.assertFalse(steps["image"]["run"] or steps["telegram"]["run"])
+        self.assertEqual(github.paths, [])
+
+    def test_no_record_runs_the_step(self):
+        for record in (None, "not a dict", {"template": TEMPLATE, "commit": "main"}, {**published(V6, "v1.0.6"), "template": "other/template"}, {**published(V6, "v1.0.6"), "template": ""}):
+            steps = self.steps({}, record, record)
+            self.assertEqual(steps["image"], {"run": True, "from": None, "why": "none"}, record)
+
+    def test_an_unreadable_cut_or_diverged_compare_runs_the_step(self):
+        for answer in (RuntimeError("HTTP 404"), ("ahead", [f"f{n}" for n in range(template_pins.COMPARE_FILES_MAX)]), ("behind", []), ("diverged", [])):
+            steps = self.steps({(V7, V8): answer}, published(V7, "v1.0.7"), published(V7, "v1.0.7"))
+            self.assertEqual(steps["image"], {"run": True, "from": "v1.0.7", "why": "unreadable"}, answer)
+            self.assertEqual(steps["telegram"]["run"], True)
+
+    def test_no_tag_commit_runs_the_step(self):
+        steps = self.steps({}, published(V6, "v1.0.6"), published(V6, None), tag_sha=None)
+        self.assertEqual(steps["image"], {"run": True, "from": "v1.0.6", "why": "unreadable"})
+        # A record without a tag shows its short commit
+        self.assertEqual(steps["telegram"]["from"], "6666666")
 
 
 if __name__ == "__main__":
