@@ -65,6 +65,7 @@ resource "aws_lambda_function" "oncall_schedule" {
       TEMPLATE_REPOSITORY               = var.template_repository
       TEMPLATE_UPDATE_FILES             = join(",", length(var.template_update_files) > 0 ? var.template_update_files : [var.template_source_file])
       TEMPLATE_UPDATE_PRERELEASES       = var.template_update_prereleases ? "true" : "false"
+      CI_CHECKS_REQUIRED                = var.ci_checks_required ? "true" : "false"
       # The template update flow (docs/TEMPLATE_UPDATES.md, "The flow in the chat"): its record, the owner's chat (bot
       # token and chat id of the on-call secret), the requests it asks dev-ops for, the image it waits for
       STATE_BUCKET      = aws_s3_bucket.dev_worker_state.bucket

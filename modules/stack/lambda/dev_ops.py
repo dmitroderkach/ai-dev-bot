@@ -35,7 +35,6 @@ here; English by default; the phrases in gate_messages.py); tf-plan gets it as G
 """
 
 import base64
-import datetime
 import json
 import os
 import re
@@ -173,9 +172,9 @@ CHECK_OK = {"success", "neutral", "skipped"}
 # Workflow runs that check a commit; scheduled and dispatched ones (the on-call run, the Claude Code update) run on
 # main's head too, but test nothing of it
 CHECK_EVENTS = {"push", "pull_request", "pull_request_target", "merge_group"}
-# A commit with no check runs at all passes (a project without CI) only once its checks had this long to start: right
-# after a push or a merge GitHub has not registered the CI's runs yet
-CHECKS_START_SECONDS = 180
+# The module input ci_checks_required (variables.tf): true (the default) needs at least one check run, on the commit or
+# on the PR merged as it; only "false" lets a commit without any pass (a project without CI)
+CI_CHECKS_REQUIRED = os.environ.get("CI_CHECKS_REQUIRED", "true") != "false"
 # The workflow that sends the publish request after a merge: it waits for the other checks (still running while it asks)
 REQUEST_WORKFLOWS = {".github/workflows/dev-worker-publish.yml"}
 
@@ -208,35 +207,16 @@ def merged_pr(sha):
     return None
 
 
-def git_commit(sha):
-    return github(f"/git/commits/{sha}")
-
-
 def tree_of(sha):
-    return git_commit(sha)["tree"]["sha"]
+    return github(f"/git/commits/{sha}")["tree"]["sha"]
 
 
-def epoch(timestamp):
-    """Seconds of a GitHub ISO 8601 time ("2026-12-06T19:58:00Z"), 0 for none."""
-    if not timestamp:
-        return 0
-    return datetime.datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp()
-
-
-def checks_could_start(sha, since=None):
-    """True when the commit (and `since`, e.g. the PR's last update) is older than CHECKS_START_SECONDS: a CI would
-    have registered its runs by now."""
-    latest = max(epoch((git_commit(sha).get("committer") or {}).get("date")), epoch(since))
-    return time.time() - latest >= CHECKS_START_SECONDS
-
-
-def checks_of(sha, since=None):
+def checks_of(sha):
     """(state, summary) of the check runs of a commit: "green" when every run completed and passed, "pending" or
     "failed" otherwise. A commit with no check runs of its own (a project whose CI runs only on pull requests) is
     judged by the checks of the PR merged as it, read now, when that PR's head has exactly the commit's tree (it was up
     to date with main, so its checks tested this very code); merged behind main it is "untested". No check runs
-    anywhere (a project without CI): "absent", which passes, once the commit is older than CHECKS_START_SECONDS
-    ("none" until then: its CI may not have registered yet)."""
+    anywhere: "none", or with ci_checks_required off (a project without CI) "absent", which passes."""
     runs = check_runs(sha)
     via = None
     if not runs:
@@ -249,9 +229,7 @@ def checks_of(sha, since=None):
             else:
                 runs, via = check_runs(head), pr["number"]
     if not runs:
-        if checks_could_start(sha, since):
-            return "absent", msg("ops.checks.absent")
-        return "none", msg("ops.checks.none")
+        return ("none", msg("ops.checks.none")) if CI_CHECKS_REQUIRED else ("absent", msg("ops.checks.absent"))
     state, summary = verdict_of(runs)
     return state, msg("ops.checks.via_pr", checks=summary, number=via) if via else summary
 
@@ -269,11 +247,11 @@ def verdict_of(runs):
     return "green", msg("ops.checks.green", count=len(runs))
 
 
-def green_checks(sha, what, since=None):
-    """(summary, None) when every check of the commit finished green or it has none at all, else (None, the refusal):
-    nothing goes to the owner then. `checks` tells the caller whether waiting helps (none, pending) or not (failed,
-    untested)."""
-    state, summary = checks_of(sha, since)
+def green_checks(sha, what):
+    """(summary, None) when every check of the commit finished green (or it has none at all and ci_checks_required is
+    off), else (None, the refusal): nothing goes to the owner then. `checks` tells the caller whether waiting helps
+    (none, pending) or not (failed, untested)."""
+    state, summary = checks_of(sha)
     if state in ("green", "absent"):
         return summary, None
     return None, {"error": f"{what} checks are not green: {summary}", "checks": state, "sha": sha}
@@ -292,7 +270,7 @@ def merge(event):
     if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != GITHUB_REPO:
         return {"error": f"PR #{number} comes from a fork: refused"}
     sha = pr["head"]["sha"]
-    checks, refused = green_checks(sha, f"PR #{number}", since=pr.get("updated_at"))
+    checks, refused = green_checks(sha, f"PR #{number}")
     if refused:
         return refused
     files = github(f"/pulls/{number}/files?per_page=100")
