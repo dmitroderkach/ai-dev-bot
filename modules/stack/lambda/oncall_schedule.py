@@ -659,6 +659,8 @@ CHECK_OK = {"success", "neutral", "skipped"}
 CHECK_NAMES_SHOWN = 5
 # dev-ops' refusals that waiting ends (dev_ops.py, green_checks: the commit's checks have not all finished yet)
 CHECKS_WAIT = {"none", "pending"}
+# The module input require_green_checks: false only for a project without CI; the update PR's checks are not read then
+REQUIRE_GREEN_CHECKS = os.environ.get("REQUIRE_GREEN_CHECKS", "true") != "false"
 
 
 def checks_verdict(runs):
@@ -1001,7 +1003,9 @@ class UpdateFlow:
             # Just pushed: its checks start now
             return {**result, "step": "ci"}
         head = result["head"]
-        verdict, failed = checks_verdict(_check_runs(self.project, head, self.token))
+        verdict, failed = (
+            checks_verdict(_check_runs(self.project, head, self.token)) if REQUIRE_GREEN_CHECKS else ("green", [])
+        )
         if verdict == "pending":
             return {**result, "step": "ci"}
         if verdict == "failed":

@@ -15,6 +15,7 @@ Env:
   RELEASE_BRANCH                    optional: the protected branch that serves RELEASE_ASSET (default release)
   GATE_APP_ID, GATE_APP_INSTALLATION_ID, GATE_APP_PRIVATE_KEY   from the gate App secret (<project>-gate-github-app)
   GATE_LANGUAGE                     the owner's chat language, set by dev-bot (English by default)
+  REQUIRE_GREEN_CHECKS              false: merge without reading the PR's checks (the module's require_green_checks)
 Prints one line for the chat (the phrases in gate_messages.py, next to this script in the gate bundle);
 exits 1 when nothing was done.
 """
@@ -35,6 +36,8 @@ from gate_messages import environment_language, t
 API = "https://api.github.com"
 REPO = os.environ["GITHUB_REPO"]
 CHECK_OK = {"success", "neutral", "skipped"}
+# The module input require_green_checks: false only for a project without CI (dev-ops asked without reading checks)
+REQUIRE_GREEN_CHECKS = os.environ.get("REQUIRE_GREEN_CHECKS", "true") != "false"
 
 
 def msg(key, **params):
@@ -118,7 +121,7 @@ def merge(token):
         sys.exit(msg("github.pr_not_main", number=number))
     if pr["head"]["sha"] != sha:
         sys.exit(msg("github.pr_moved", number=number, head=pr["head"]["sha"][:7], sha=sha[:7]))
-    ok, bad = checks_green(token, sha)
+    ok, bad = checks_green(token, sha) if REQUIRE_GREEN_CHECKS else (True, [])
     if not ok:
         sys.exit(msg("github.pr_checks", number=number, names=", ".join(bad) or msg("github.checks_none")))
     # sha: GitHub refuses if the head moved in the meantime

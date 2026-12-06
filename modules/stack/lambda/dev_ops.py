@@ -167,6 +167,8 @@ def sensitive_paths(extra):
 
 
 SENSITIVE_PATHS = sensitive_paths(os.environ.get("MERGE_SENSITIVE_PATHS"))
+# The module input require_green_checks (variables.tf): false only for a project without CI; anything else requires them
+REQUIRE_GREEN_CHECKS = os.environ.get("REQUIRE_GREEN_CHECKS", "true") != "false"
 # Check runs that count as passed (a skipped job is fine: the workflow decided it has nothing to run)
 CHECK_OK = {"success", "neutral", "skipped"}
 # Workflow runs that check a commit; scheduled and dispatched ones (the on-call run, the Claude Code update) run on
@@ -242,7 +244,10 @@ def verdict_of(runs):
 
 def green_checks(sha, what):
     """(summary, None) when every check of the commit finished green, else (None, the refusal): nothing goes to the
-    owner then. `checks` tells the caller whether waiting helps (none, pending) or not (failed, untested)."""
+    owner then. `checks` tells the caller whether waiting helps (none, pending) or not (failed, untested). With
+    require_green_checks off the checks are not read at all, and the request says so."""
+    if not REQUIRE_GREEN_CHECKS:
+        return msg("ops.checks.off"), None
     state, summary = checks_of(sha)
     if state == "green":
         return summary, None
