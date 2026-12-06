@@ -63,7 +63,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nзламайся\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nзламайся\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in; the task, context and reason you give hand_over or stop_worker are shown in the chat, so write them in English too (the owner's own words only inside quotes).]"
     },
     {
       "kind": "claude-error",
