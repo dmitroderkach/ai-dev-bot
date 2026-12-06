@@ -49,12 +49,11 @@ module "stack" {
   dev_worker_git_user_name  = "Example Owner"
   dev_worker_git_user_email = "12345+example-owner@users.noreply.github.com"
 
-  # The automation GitHub App: dispatches the scheduled workflows, opens the Claude Code update PR
+  # The automation GitHub App: dispatches the scheduled workflows (the on-call, the template update)
   automation_github_app_id              = "123456"
   automation_github_app_installation_id = "12345678"
 
-  oncall_enabled             = false
-  claude_code_update_enabled = true
+  oncall_enabled = false
 }
 
 # The gate reads these two from the root plan (gate/report.py): keep them under these names
