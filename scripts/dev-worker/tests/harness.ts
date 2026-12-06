@@ -618,7 +618,8 @@ export function normalize(value: unknown, root: string): unknown {
     .replace(/(?<!\d)\d{8}T\d{6}-\d{1,6}(?!\d)/g, '<task-id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(-\d{2})?/g, '<stamp>')
     .replace(/(?<!\d)1[6-9]\d{8}(\d{3})?(?!\d)/g, '<epoch>')
-    .replace(/(?<![\p{L}\d])\d+(\.\d+)?\s?(ms|s|с|сек|хв|min|год|h)(?![\p{L}\d])/gu, '<dur>')
+    // Not a part of callback data (`f|q:<random id>:0.0`: a random base-36 id such as `62813s` is no duration)
+    .replace(/(?<![\p{L}\d:])\d+(\.\d+)?\s?(ms|s|с|сек|хв|min|год|h)(?![\p{L}\d:])/gu, '<dur>')
     .replace(/(?<!\d)\d{1,2}:\d{2}(:\d{2})?(?!\d)/g, '<hh:mm>')
     .replace(/(?<!\d)\d{2}\.\d{2}(\.\d{4})?(?!\d)/g, '<dd.mm>')
     .replace(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g, '<date>');
