@@ -24,7 +24,8 @@ locals {
   worker_process_name    = "worker"
   fast_lane_process_name = "fast-lane"
 
-  # Thresholds: one evaluation window; a datapoint at or above the threshold in it raises the alarm
+  # Thresholds: one evaluation window; a datapoint at or above the threshold in it raises the alarm. Checked against
+  # the first day of data (docs/DEV_WORKER.md, "Failures"): kept; revisit after a week
   alarm_period_seconds = 600
   # Final failures of external calls of one process within the window (each already retried by its client)
   process_errors_threshold = 5

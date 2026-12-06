@@ -20,9 +20,12 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
   "build") on the worker and the fast lane; the request shows the commit it was built from and the image's digests,
   recorded with it. On ✅ dev-bot turns candidate mode on with exactly those digests (candidate.tf).
 
-merge, release, publish, plan and test ask only once every check run of the exact commit (the PR's head, main's head,
-the candidate's commit) has completed green (checks_of); otherwise they answer {"error", "checks": none | pending |
-failed} and nothing reaches the owner.
+merge, release, publish, plan, telegram and test ask only once every check run of the exact commit (the PR's head,
+main's head, the candidate's commit) has completed green (checks_of); otherwise they answer {"error", "checks": none |
+pending | failed} and nothing reaches the owner.
+
+image-build runs one build at a time (concurrent_build_limit = 1): a build asked for while one runs is refused with
+{"error": <ops.build.busy in the chat language>, "busy": true}.
 
 Nothing started here changes the infrastructure or a published image: what changes them waits for the owner's button,
 and the message with the button is sent from here or from tf-plan, never by the worker.
@@ -298,6 +301,16 @@ def candidate_key(image_tag):
     return f"candidates/{image_tag}.json"
 
 
+# StartBuild's refusal while the project runs its concurrent_build_limit of builds (AccountLimitExceededException is
+# the only limit error StartBuild has)
+BUILD_LIMIT_ERRORS = {"AccountLimitExceededException"}
+
+
+def error_code(error):
+    """The AWS error code of a botocore ClientError, else None."""
+    return ((getattr(error, "response", None) or {}).get("Error") or {}).get("Code")
+
+
 def build_image(event):
     image, ref = event.get("image"), event.get("ref") or "main"
     if image not in IMAGES:
@@ -314,14 +327,21 @@ def build_image(event):
         return {"error": f"ref {ref} names no commit of {GITHUB_REPO}"}
     sha, subject = commit["sha"], commit["commit"]["message"].splitlines()[0]
     tag = re.sub(r"[^A-Za-z0-9._-]", "-", ref)[:80] + "-" + time.strftime("%Y%m%d%H%M%S", time.gmtime())
-    build = codebuild.start_build(
-        projectName=IMAGE_BUILD_PROJECT,
-        environmentVariablesOverride=[
-            {"name": "IMAGE", "value": image, "type": "PLAINTEXT"},
-            {"name": "REF", "value": sha, "type": "PLAINTEXT"},
-            {"name": "TAG", "value": tag, "type": "PLAINTEXT"},
-        ],
-    )["build"]
+    try:
+        build = codebuild.start_build(
+            projectName=IMAGE_BUILD_PROJECT,
+            environmentVariablesOverride=[
+                {"name": "IMAGE", "value": image, "type": "PLAINTEXT"},
+                {"name": "REF", "value": sha, "type": "PLAINTEXT"},
+                {"name": "TAG", "value": tag, "type": "PLAINTEXT"},
+            ],
+        )["build"]
+    except Exception as error:
+        if error_code(error) not in BUILD_LIMIT_ERRORS:
+            raise
+        # One build at a time: nothing started, nothing recorded
+        print(f"build refused: {error!r}")
+        return {"error": msg("ops.build.busy"), "busy": True}
     image_tag = f"{image}-{tag}"
     candidates_store.put(
         candidate_key(image_tag),
@@ -382,15 +402,19 @@ def menu_commands(sha):
 
 def telegram_setup(_event):
     sha, subject = main_commit()
+    checks, refused = green_checks(sha, f"main@{sha[:7]}")
+    if refused:
+        return refused
     commands = menu_commands(sha)
     text = msg(
         "ops.telegram.request",
         sha=sha[:7],
         subject=subject[:120],
+        checks=checks,
         commands="\n".join(commands) if commands else msg("ops.telegram.menu_unreadable"),
     )
     request_id = ask_owner("telegram", sha, text[:3900], msg("ops.telegram.button"), {})
-    return {"request_id": request_id, "sha": sha, "commands": len(commands)}
+    return {"request_id": request_id, "sha": sha, "checks": checks, "commands": len(commands)}
 
 
 def publish(event):

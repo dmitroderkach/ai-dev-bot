@@ -174,6 +174,7 @@ EN = {
     # ------------------------------------------------------------------ dev-ops: the owner's requests
     "ops.image.runner": "The runner runs all of CI: new jobs will run on it.",
     "ops.image.dev-worker": "The worker takes it on the next /up.",
+    "ops.build.busy": "An image build is already running (one at a time): try again in a few minutes.",
     "ops.checks.none": "none",
     "ops.checks.pending": "still running: {names}",
     "ops.checks.failed": "failed: {names}",
@@ -196,7 +197,7 @@ EN = {
     "ops.release.no_notes": "(CHANGELOG.md has no section for this version)",
     "ops.release.button": "✅ Release",
     "ops.telegram.request": (
-        "🤖 Set the Telegram bot up from main@{sha}?\n«{subject}»\n\n"
+        "🤖 Set the Telegram bot up from main@{sha}?\n«{subject}»\nChecks: {checks}.\n\n"
         "Webhook to dev-bot (the webhook secret stays), the command menu:\n{commands}\n\n"
         "Runs CodeBuild telegram-setup from this commit. The button is valid for an hour."
     ),
@@ -279,8 +280,8 @@ EN = {
     "plan.rest_in_file": "… (the rest is in the file)",
     "plan.file_caption": "The full plan of main@{sha}",
     "plan.gate": (
-        "🔒 Touches protected resources (the worker's gate): {addresses}. Not applied with a button: terraform apply "
-        "from main locally."
+        "🔒 Touches protected resources (the worker's gate): {addresses}. No Apply button: your local apply is needed "
+        "from the root of the project repository:\n{commands}"
     ),
     "plan.unbounded": (
         "⛔ Roles without the permissions boundary: {addresses}. tf-apply neither creates nor changes such roles: they "
@@ -485,6 +486,7 @@ UK = {
     # ------------------------------------------------------------------ dev-ops: the owner's requests
     "ops.image.runner": "Ранер виконує весь CI: нові джоби підуть уже на ньому.",
     "ops.image.dev-worker": "Воркер візьме його на наступному /up.",
+    "ops.build.busy": "Збірка образу вже йде (по одній за раз): спробуй ще раз за кілька хвилин.",
     "ops.checks.none": "перевірок нема",
     "ops.checks.pending": "ще йдуть: {names}",
     "ops.checks.failed": "впали: {names}",
@@ -505,7 +507,7 @@ UK = {
     "ops.release.no_notes": "(у CHANGELOG.md нема розділу цієї версії)",
     "ops.release.button": "✅ Випустити",
     "ops.telegram.request": (
-        "🤖 Налаштувати Telegram-бота з main@{sha}?\n«{subject}»\n\n"
+        "🤖 Налаштувати Telegram-бота з main@{sha}?\n«{subject}»\nПеревірки {checks}.\n\n"
         "Вебхук на dev-bot (секрет вебхука лишається), меню команд:\n{commands}\n\n"
         "Запустить CodeBuild telegram-setup з цього коміту. Кнопка діє годину."
     ),
@@ -583,8 +585,8 @@ UK = {
     "plan.rest_in_file": "… (решта у файлі)",
     "plan.file_caption": "Повний план main@{sha}",
     "plan.gate": (
-        "🔒 Зачіпає захищені ресурси (ворота воркера): {addresses}. Кнопкою не застосовується: terraform apply з main "
-        "локально."
+        "🔒 Зачіпає захищені ресурси (ворота воркера): {addresses}. Кнопки Apply не буде: потрібен твій локальний apply "
+        "з кореня репозиторію проєкту:\n{commands}"
     ),
     "plan.unbounded": (
         "⛔ Ролі без permissions boundary: {addresses}. tf-apply такі не створює й не змінює: треба "
@@ -788,6 +790,7 @@ PL = {
     # ------------------------------------------------------------------ dev-ops: the owner's requests
     "ops.image.runner": "Runner wykonuje całe CI: nowe joby pójdą już na nim.",
     "ops.image.dev-worker": "Worker weźmie go przy następnym /up.",
+    "ops.build.busy": "Budowanie obrazu już trwa (jedno naraz): spróbuj ponownie za kilka minut.",
     "ops.checks.none": "brak sprawdzeń",
     "ops.checks.pending": "jeszcze trwają: {names}",
     "ops.checks.failed": "nie przeszły: {names}",
@@ -808,7 +811,7 @@ PL = {
     "ops.release.no_notes": "(w CHANGELOG.md nie ma sekcji tej wersji)",
     "ops.release.button": "✅ Wydaj",
     "ops.telegram.request": (
-        "🤖 Skonfigurować bota Telegram z main@{sha}?\n„{subject}”\n\n"
+        "🤖 Skonfigurować bota Telegram z main@{sha}?\n„{subject}”\nSprawdzenia {checks}.\n\n"
         "Webhook na dev-bot (sekret webhooka zostaje), menu komend:\n{commands}\n\n"
         "Uruchomi CodeBuild telegram-setup z tego commita. Przycisk działa godzinę."
     ),
@@ -886,8 +889,8 @@ PL = {
     "plan.rest_in_file": "… (reszta w pliku)",
     "plan.file_caption": "Pełny plan main@{sha}",
     "plan.gate": (
-        "🔒 Dotyka chronionych zasobów (bramki workera): {addresses}. Nie stosuje się przyciskiem: terraform apply z main "
-        "lokalnie."
+        "🔒 Dotyka chronionych zasobów (bramki workera): {addresses}. Przycisku Apply nie będzie: potrzebny twój lokalny "
+        "apply z katalogu głównego repozytorium projektu:\n{commands}"
     ),
     "plan.unbounded": (
         "⛔ Role bez permissions boundary: {addresses}. tf-apply takich nie tworzy ani nie zmienia: potrzebne "
@@ -974,6 +977,21 @@ def settings_language(settings):
 def environment_language(environ=None):
     """A CodeBuild project's language: GATE_LANGUAGE as the Lambda that started it set it, else the default."""
     return valid_language((os.environ if environ is None else environ).get(LANGUAGE_ENV))
+
+
+def local_apply_commands(terraform_dir, layer_script):
+    """The owner's local apply of main (a gate change), from the project repository's root: the same commands in every
+    language (the scheduler's merged message, tf-plan's report of a plan that touches the gate). layer_script: the
+    module's lambda/build-layer.sh relative to that root."""
+    return "\n".join(
+        [
+            "git checkout main && git pull",
+            f"terraform -chdir={terraform_dir} init",
+            f"bash {layer_script}",
+            f"terraform -chdir={terraform_dir} plan -out=tfplan",
+            f"terraform -chdir={terraform_dir} apply tfplan",
+        ]
+    )
 
 
 def t(lang, key, **params):

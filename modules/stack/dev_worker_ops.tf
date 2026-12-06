@@ -67,18 +67,14 @@ locals {
   gate_github_app_secret_name = var.gate_github_app_secret_name != "" ? var.gate_github_app_secret_name : "${var.project_name}-gate-github-app"
   boundary_policy_arn         = "arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-permissions-boundary"
 
-  # Roles of the gate: nothing the apply role creates may be given them (iam:PassRole). By prefix where every role of
-  # the prefix belongs to the gate (the boundary stays short); the worker's task and execution roles (dev-…) are passed
-  # by the gated apply to their task definitions, so dev-ops and dev-bot by name
+  # Roles of the gate, by name prefix where every role of the prefix belongs to the gate (a new gate role takes one of
+  # them): every dev-* role (dev-bot, dev-ops, the worker's task and execution roles; gate_deny_statements) and these
+  # CodeBuild ones. Nothing the apply role creates may be given them (iam:PassRole) but the worker's task and execution
+  # roles, which the gated apply passes to their task definitions: dev-ops and dev-bot by name
   gate_pass_role_arns = concat(
     [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-"] : "arn:aws:iam::*:role/${local.name_prefix}-${prefix}*"],
     [for name in ["dev-ops-lambda-role", "dev-bot-role"] : "arn:aws:iam::*:role/${local.name_prefix}-${name}"],
   )
-  # By name prefix (compact: the boundary has to stay under IAM's 6144 characters): every dev-* role (dev-bot, dev-ops,
-  # the worker's task and execution roles), the CodeBuild roles; a new gate role takes one of these prefixes
-  gate_role_arns = [
-    for prefix in ["dev-", "tf-", "image-", "telegram-setup-", "github-gate-"] : "arn:aws:iam::*:role/${local.name_prefix}-${prefix}*"
-  ]
   gate_policy_arns = [
     for name in ["permissions-boundary", "project-read", "project-apply"] :
     "arn:aws:iam::*:policy/${local.name_prefix}-${name}"
@@ -89,30 +85,46 @@ locals {
       "arn:aws:lambda:*:*:function:${name}:*",
     ]
   ])
-  # Every CodeBuild project of this project is part of the gate (a new one, too)
-  gate_project_arns = ["arn:aws:codebuild:*:*:project/${local.project_glob}"]
   # SNS topics of this stack (the alarm topic, alarms.tf): the only targets of alarm actions and subscriptions
   project_topic_arns = "arn:aws:sns:${var.aws_region}:${local.account_id}:${local.name_prefix}-*"
+  # What changes a role (its policies, boundary, trust, tags; deleting it) or creates one
+  role_change_actions = ["iam:Attach*", "iam:Detach*", "iam:Put*", "iam:Delete*", "iam:Update*", "iam:Tag*", "iam:Untag*", "iam:CreateRole"]
+  # Reads that stay allowed on what the boundary otherwise closes (codebuild:, s3:, secretsmanager: each only ever
+  # applies to its own service's resources, so one list serves all of them)
+  gate_read_actions = [
+    "codebuild:BatchGet*", "codebuild:List*", "codebuild:Describe*", "s3:Get*", "s3:List*",
+    "secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds", "secretsmanager:GetResourcePolicy",
+  ]
 
-
-  # Part of the permissions boundary of every role a gated apply may change or create (and of the apply role itself)
+  # Part of the permissions boundary of every role a gated apply may change or create (and of the apply role itself).
+  # Compact: IAM takes at most 6144 characters (modules/stack/tests/boundary_size.tftest.hcl checks a 30-character
+  # project name), and the name is in almost every pattern. Unconditional denies share a statement where that denies
+  # nothing more: an action only ever applies to resources of its own type (an iam: role action never to a function,
+  # iam:PassRole only to roles), so listing the actions and resources of several groups in one statement adds only
+  # pairs no request can have; what would add a real pair (iam:PassRole on every dev-* role) stays apart.
   gate_deny_statements = [
     {
-      Effect   = "Deny"
-      Action   = ["iam:Attach*", "iam:Detach*", "iam:Put*", "iam:Delete*", "iam:Update*", "iam:Tag*", "iam:Untag*", "iam:CreateRole"]
-      Resource = local.gate_role_arns
+      # Changing or passing the gate's roles (dev-* below), its policies (role_change_actions brings DeletePolicy,
+      # DeletePolicyVersion, TagPolicy and UntagPolicy: no other action of those families applies to a policy), its
+      # Lambdas (dev-ops, dev-bot), writing the worker's queue (only dev-bot writes it: a message there is the owner's word)
+      Effect = "Deny"
+      Action = concat(
+        local.role_change_actions,
+        ["iam:CreatePolicy", "iam:CreatePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:PassRole"],
+        ["lambda:Update*", "lambda:Delete*", "lambda:Put*", "lambda:AddPermission", "lambda:RemovePermission", "lambda:CreateFunctionUrlConfig", "lambda:CreateAlias", "lambda:PublishVersion", "lambda:TagResource", "lambda:UntagResource"],
+        ["sqs:SendMessage"],
+      )
+      Resource = concat(local.gate_pass_role_arns, local.gate_policy_arns, local.gate_function_arns, [aws_sqs_queue.dev_worker_inbox.arn])
     },
     {
+      # Every dev-* role (dev-ops' and dev-bot's are in the statement above too); passing the worker's roles stays allowed
       Effect   = "Deny"
-      Action   = "iam:PassRole"
-      Resource = local.gate_pass_role_arns
+      Action   = local.role_change_actions
+      Resource = "arn:aws:iam::*:role/${local.name_prefix}-dev-*"
     },
     {
-      Effect   = "Deny"
-      Action   = ["iam:CreatePolicy", "iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:TagPolicy", "iam:UntagPolicy"]
-      Resource = local.gate_policy_arns
-    },
-    {
+      # Every role keeps its boundary. IAM users, groups, their keys and identity providers need no deny of their own: no
+      # Allow above reaches them (modules/stack/tests/boundary_size.tftest.hcl keeps it so)
       Effect   = "Deny"
       Action   = "iam:DeleteRolePermissionsBoundary"
       Resource = "*"
@@ -125,46 +137,18 @@ locals {
       Condition = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_policy_arn } }
     },
     {
-      Effect = "Deny"
-      Action = [
-        "iam:CreateUser", "iam:CreateAccessKey", "iam:UpdateAccessKey", "iam:CreateLoginProfile", "iam:UpdateLoginProfile",
-        "iam:PutUserPolicy", "iam:AttachUserPolicy", "iam:AddUserToGroup", "iam:PutGroupPolicy", "iam:AttachGroupPolicy",
-        "iam:CreateOpenIDConnectProvider", "iam:UpdateOpenIDConnectProviderThumbprint", "iam:AddClientIDToOpenIDConnectProvider",
-        "iam:CreateSAMLProvider", "iam:CreateServiceSpecificCredential", "iam:UploadSSHPublicKey"
+      # Reads only: every CodeBuild project of this project (part of the gate, a new one too), the ops bucket, the
+      # worker's secret (its webhook secret would let anyone fake the owner's ✅; the GitHub token is the worker's) and
+      # the gate App's (it may merge into main and tag releases)
+      Effect    = "Deny"
+      NotAction = local.gate_read_actions
+      Resource = [
+        "arn:aws:codebuild:*:*:project/${local.project_glob}",
+        "arn:aws:s3:::${local.dev_ops_bucket_name}",
+        "arn:aws:s3:::${local.dev_ops_bucket_name}/*",
+        data.aws_secretsmanager_secret.dev_worker.arn,
+        data.aws_secretsmanager_secret.gate_github_app.arn,
       ]
-      Resource = "*"
-    },
-    {
-      Effect   = "Deny"
-      Action   = ["lambda:Update*", "lambda:Delete*", "lambda:Put*", "lambda:AddPermission", "lambda:RemovePermission", "lambda:CreateFunctionUrlConfig", "lambda:CreateAlias", "lambda:PublishVersion", "lambda:TagResource", "lambda:UntagResource"]
-      Resource = local.gate_function_arns
-    },
-    {
-      Effect    = "Deny"
-      NotAction = ["codebuild:BatchGet*", "codebuild:List*", "codebuild:Describe*"]
-      Resource  = local.gate_project_arns
-    },
-    {
-      Effect    = "Deny"
-      NotAction = ["s3:Get*", "s3:List*"]
-      Resource  = ["arn:aws:s3:::${local.dev_ops_bucket_name}", "arn:aws:s3:::${local.dev_ops_bucket_name}/*"]
-    },
-    {
-      # The webhook secret would let anyone fake the owner's ✅; the GitHub token is the worker's
-      Effect    = "Deny"
-      NotAction = ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds", "secretsmanager:GetResourcePolicy"]
-      Resource  = data.aws_secretsmanager_secret.dev_worker.arn
-    },
-    {
-      Effect   = "Deny"
-      Action   = "sqs:SendMessage"
-      Resource = aws_sqs_queue.dev_worker_inbox.arn
-    },
-    {
-      # The gate App may merge into main and tag releases
-      Effect    = "Deny"
-      NotAction = ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds", "secretsmanager:GetResourcePolicy"]
-      Resource  = data.aws_secretsmanager_secret.gate_github_app.arn
     },
     {
       # Alarm actions (alarm, OK, insufficient data; metric and composite alarms) only notify this project's topics
@@ -347,7 +331,7 @@ resource "aws_iam_policy" "project_boundary" {
           Effect = "Allow"
           Action = [
             "ec2:Describe*", "ecs:Describe*", "ecs:List*", "ecs:RegisterTaskDefinition", "ecs:DeregisterTaskDefinition",
-            "ecr:GetAuthorizationToken", "ecr:Describe*", "lambda:ListLayers", "lambda:ListLayerVersions",
+            "ecr:GetAuthorizationToken", "ecr:Describe*", "lambda:ListLayer*",
             "lambda:ListEventSourceMappings", "lambda:GetAccountSettings", "iam:Get*", "iam:List*",
             "sqs:ListQueues", "events:List*", "events:Describe*", "scheduler:List*", "logs:Describe*",
             "secretsmanager:ListSecrets", "budgets:ViewBudget", "servicecatalog:*", "resource-groups:Get*",
@@ -358,7 +342,7 @@ resource "aws_iam_policy" "project_boundary" {
         },
         {
           Effect    = "Allow"
-          Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping", "lambda:GetEventSourceMapping", "lambda:ListTags", "lambda:TagResource", "lambda:UntagResource"]
+          Action    = ["lambda:*EventSourceMapping", "lambda:ListTags", "lambda:TagResource", "lambda:UntagResource"]
           Resource  = "*"
           Condition = { ArnLikeIfExists = { "lambda:FunctionArn" = "arn:aws:lambda:*:*:function:${local.project_glob}" } }
         },
@@ -1174,6 +1158,8 @@ resource "aws_codebuild_project" "image_build" {
   description   = "Dev worker: builds an image from a branch / commit into the candidates repository (dev_worker_ops.tf)."
   service_role  = aws_iam_role.image_build.arn
   build_timeout = 60
+  # One build at a time (a second StartBuild is refused: dev-ops answers "a build is already running")
+  concurrent_build_limit = 1
 
   artifacts {
     type = "NO_ARTIFACTS"

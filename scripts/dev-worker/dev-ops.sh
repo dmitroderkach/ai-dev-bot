@@ -12,11 +12,12 @@ usage() {
 Usage:
   dev-ops plan                          terraform plan of main in CodeBuild (tf-plan), printed here; the owner gets it
                                         in Telegram with ✅ Apply, and tf-apply applies exactly that plan on ✅
-  (plan, publish, release, test, merge: refused until every check of the commit has finished green)
+  (plan, publish, telegram, release, test, merge: refused until every check of the commit has finished green)
   dev-ops build <runner|dev-worker> [ref]
                                         build the image from a branch or commit (default main) into the candidates
                                         repository (neither CI nor the worker runs it); waits, prints the image and
-                                        the commit it was built from (recorded for dev-ops test)
+                                        the commit it was built from (recorded for dev-ops test); one build at a
+                                        time: refused while another one runs
   dev-ops publish <runner|dev-worker>   ask the owner to publish :latest built from the current main commit (✅ in
                                         Telegram); the result comes to the chat
   dev-ops telegram                      ask the owner to set the bot up from the current main commit
@@ -129,7 +130,8 @@ case "${1:-}" in
   telegram)
     response="$(invoke '{"action":"telegram"}')"
     echo "Asked the owner in Telegram: set the bot up from main@$(jq -r '.sha[0:7]' <<<"$response")" \
-      "($(jq -r .commands <<<"$response") menu commands). On ✅ telegram-setup runs and reports to the chat."
+      "(checks $(jq -r .checks <<<"$response"), $(jq -r .commands <<<"$response") menu commands)." \
+      "On ✅ telegram-setup runs and reports to the chat."
     ;;
   merge)
     [[ "${2:-}" =~ ^[0-9]+$ ]] || {

@@ -199,6 +199,22 @@ test('permission prompt shows the command or the edit as a diff, escaped', () =>
   assert.equal(permissionKeyboard(en, 'i', false).inline_keyboard.length, 1);
 });
 
+test('permission prompt names a file once', () => {
+  const FILE = '/home/worker/project/a.ts';
+  const content = { file_path: FILE, content: 'x' };
+  // Without a title or description that names it: the path line
+  assert.equal(permissionHtml(en, 'Write', content).split(FILE).length - 1, 1);
+  for (const options of [
+    { title: `Claude wants to create ${FILE}` },
+    { description: `Write ${FILE}` },
+  ]) {
+    const html = permissionHtml(en, 'Write', content, options);
+    assert.equal(html.split(FILE).length - 1, 1, html);
+    assert.doesNotMatch(html, /<code>/);
+    assert.match(html, /<pre>x<\/pre>/);
+  }
+});
+
 test('model and effort keyboards', () => {
   const models = [
     { value: 'opus', displayName: 'Opus', description: 'Most capable' },

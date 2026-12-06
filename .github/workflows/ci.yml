@@ -91,7 +91,7 @@ jobs:
         run: |
           terraform init -backend=false -input=false -no-color
           terraform validate -no-color
-      - name: Buildspecs fit CodeBuild (terraform test, AWS mocked)
+      - name: Buildspecs and the permissions boundary fit AWS limits (terraform test, AWS mocked)
         working-directory: modules/stack
         run: |
           terraform init -backend=false -input=false -no-color

@@ -9,7 +9,8 @@ Runs in CodeBuild (stdlib only, S3 through the aws CLI):
   report.py plan-failed <log>         tf-plan: terraform plan failed
   report.py apply <exit code> <log>   tf-apply: the result, as a reply to the plan message
 
-Environment: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, OPS_BUCKET; SHA, SUBJECT, RUN_ID for the plan modes; GATE_LANGUAGE (the
+Environment: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, OPS_BUCKET; SHA, SUBJECT, RUN_ID for the plan modes, TERRAFORM_DIR and
+MODULE_DIR for the local apply commands of a plan that touches the gate (dev_worker_ops.tf); GATE_LANGUAGE (the
 owner's chat language, set by whoever started the build: dev-ops for tf-plan, dev-bot for tf-apply; English by default).
 The phrases are in gate_messages.py, next to this script in the gate bundle (/tmp/gate, dev_worker_ops.tf).
 """
@@ -23,7 +24,7 @@ import time
 import urllib.request
 import uuid
 
-from gate_messages import environment_language, t
+from gate_messages import environment_language, local_apply_commands, t
 
 MAX_TEXT = 3800
 SYMBOLS = {
@@ -146,6 +147,15 @@ def summarize(plan):
     return lines, touched, unbounded, outputs
 
 
+def local_apply():
+    """The commands of the owner's local apply from the project repository's root (TERRAFORM_DIR: the root
+    configuration, MODULE_DIR: the module relative to it, dev_worker_ops.tf local.gate_scripts)."""
+    terraform_dir = os.environ.get("TERRAFORM_DIR") or "terraform"
+    module_dir = os.environ.get("MODULE_DIR") or "."
+    layer = os.path.normpath(os.path.join(terraform_dir, module_dir, "lambda", "build-layer.sh"))
+    return local_apply_commands(terraform_dir, layer)
+
+
 def plan_report(plan_path):
     sha, subject, run_id = os.environ["SHA"], os.environ["SUBJECT"], os.environ["RUN_ID"]
     plan = json.load(open(plan_path))
@@ -171,7 +181,7 @@ def plan_report(plan_path):
         {"document": (f"plan-{sha[:7]}.txt", plan_text)},
     )
     if touched:
-        say(text + "\n\n" + msg("plan.gate", addresses=", ".join(touched[:8])))
+        say(text + "\n\n" + msg("plan.gate", addresses=", ".join(touched[:8]), commands=local_apply()))
         return
     if unbounded:
         say(text + "\n\n" + msg("plan.unbounded", addresses=", ".join(unbounded[:8])))
