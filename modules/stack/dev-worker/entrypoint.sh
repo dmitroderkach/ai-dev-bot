@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Dev worker entrypoint (docs/DEV_WORKER.md): runs as devworker, which holds the secrets; Claude Code runs as
-# CLAUDE_USER without them (isolation.mjs). exec keeps the worker PID 1, so ECS StopTask's SIGTERM reaches it (it
-# saves the session to S3 and reports in the chat).
+# CLAUDE_USER without them (isolation.mjs). tini is PID 1 (the image's ENTRYPOINT) and forwards SIGTERM to this
+# process; exec makes it the worker, so ECS StopTask's SIGTERM reaches the worker (it saves the session to S3 and
+# reports in the chat). tini also reaps orphaned processes.
 set -euo pipefail
 
 # The worker's own GitHub App: a fresh installation token for every git / gh call (github-app-token caches it for its
