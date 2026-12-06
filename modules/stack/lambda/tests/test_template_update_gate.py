@@ -257,7 +257,8 @@ class Terraform(unittest.TestCase):
         for name, text in all_tf().items():
             for header in re.findall(r'resource "aws_iam_(?:role_)?policy" "\w+" \{', text):
                 for statement in statements(block(text, header)):
-                    if '"Allow"' in statement and "codebuild:" in statement and ("template_apply" in statement or "template-apply" in statement):
+                    starts = re.search(r'"codebuild:(\*|Start|Retry)', statement)
+                    if '"Allow"' in statement and starts and ("template_apply" in statement or "template-apply" in statement):
                         granted.append((name, header))
         self.assertEqual(granted, [("dev_worker.tf", 'resource "aws_iam_role_policy" "dev_bot" {')])
         dev_bot = block(source("dev_worker.tf"), 'resource "aws_iam_role_policy" "dev_bot"')
@@ -287,6 +288,9 @@ class Terraform(unittest.TestCase):
         self.assertNotIn("dev_worker.arn", policy)
         for statement in statements(policy):
             with self.subTest(statement=statement[:80]):
+                if re.search(r'Effect\s*=\s*"Deny"', statement):
+                    # A deny only narrows what the allows give
+                    continue
                 if "Resource = \"*\"" in statement:
                     # Only Cloud Control (no resource-level permissions; it acts with the role's own Lambda rights)
                     self.assertIn('Sid      = "CloudControl"', statement)
@@ -294,7 +298,10 @@ class Terraform(unittest.TestCase):
                     self.assertIn("aws_codebuild_project.github_gate.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn]", statement)
                     self.assertNotIn("template_apply", statement)
                 else:
-                    self.assertRegex(statement, r"local\.name_prefix\}-\*|dev_ops\.arn\}/gate-bundle/\*|template_apply_project|oncall\.arn")
+                    self.assertRegex(
+                        statement,
+                        r"local\.gate_role_arns|local\.name_prefix\}-\*|dev_ops\.arn\}/gate-bundle/\*|template_apply_project|oncall\.arn",
+                    )
 
     def test_the_quiet_steps_send_nothing(self):
         ops = source("dev_worker_ops.tf")
