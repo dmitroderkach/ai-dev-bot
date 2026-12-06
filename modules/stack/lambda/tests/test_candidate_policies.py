@@ -33,10 +33,16 @@ def block(text, header):
 
 
 def statements(policy_block):
-    """The IAM statements of a jsonencode'd policy block, as source text (one per `{ … }` of the Statement list)."""
+    """The IAM statements of a jsonencode'd policy block, as source text (one per `{ … }` of the Statement list, or of
+    every list of a `concat(…)`). A Statement that is a local (`Statement = local.x`: the gate's boundary) is that
+    local's expression in the module's sources."""
     body = policy_block[policy_block.index("Statement") :]
-    body = body[body.index("[") + 1 :]
-    found, depth, start = [], 0, None
+    named = re.match(r"Statement\s*=\s*local\.(\w+)\s*\n", body)
+    if named:
+        text = "\n".join(all_tf().values())
+        body = text[re.search(rf"\n\s+{named.group(1)}\s*=\s*", text).end() :]
+    body = body[re.search(r"[\[(]", body).end() :]
+    found, depth, nesting, start = [], 0, 0, None
     for index, char in enumerate(body):
         if char == "{":
             if depth == 0:
@@ -46,8 +52,12 @@ def statements(policy_block):
             depth -= 1
             if depth == 0:
                 found.append(body[start : index + 1])
-        elif char == "]" and depth == 0:
-            break
+        elif char in "[(" and depth == 0:
+            nesting += 1
+        elif char in "])" and depth == 0:
+            if nesting == 0:
+                break
+            nesting -= 1
     return found
 
 

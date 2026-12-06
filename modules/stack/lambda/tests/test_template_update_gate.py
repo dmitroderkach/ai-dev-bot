@@ -1,7 +1,8 @@
 """The template update's one ✅ (docs/TEMPLATE_UPDATES.md): dev-ops' request (action template_merge: only the template
 update PR, a pure pin bump to a tag on the template's main, once its checks are green), dev-bot's ✅ (only the record of
 that kind starts template-apply, with the record's facts, and nothing is said in between), and the Terraform that
-keeps it so (only dev-bot's role may start template-apply; its role outside the boundary, limited to the project).
+keeps it so (only dev-bot's role may start template-apply; its role under the gate's boundary, limited to the project;
+every role of the module under one of the two boundaries).
 
 Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
@@ -266,12 +267,14 @@ class Terraform(unittest.TestCase):
         self.assertEqual(len(start), 1)
         self.assertIn('Action   = "codebuild:StartBuild"', start[0])
 
-    def test_its_role_is_outside_the_boundary_and_a_gate_address(self):
+    def test_its_role_is_under_the_gate_boundary_and_a_gate_address(self):
         ops = source("dev_worker_ops.tf")
         role = block(ops, 'resource "aws_iam_role" "template_apply"')
-        self.assertNotIn("permissions_boundary", role)
+        self.assertIn("permissions_boundary = aws_iam_policy.gate_boundary.arn", role)
         addresses = block(ops, "gate_addresses = [")
         for address in (
+            "aws_iam_policy.project_boundary",
+            "aws_iam_policy.gate_boundary",
             "aws_iam_role.template_apply",
             "aws_iam_role_policy_attachment.template_apply_read",
             "aws_iam_role_policy_attachment.template_apply_apply",
@@ -300,8 +303,42 @@ class Terraform(unittest.TestCase):
                 else:
                     self.assertRegex(
                         statement,
-                        r"local\.gate_role_arns|local\.name_prefix\}-\*|dev_ops\.arn\}/gate-bundle/\*|template_apply_project|oncall\.arn",
+                        r"local\.gate_bounded_role_arns|local\.name_prefix\}-\*|dev_ops\.arn\}/gate-bundle/\*|template_apply_project|oncall\.arn",
                     )
+                if "local.gate_bounded_role_arns" in statement:
+                    # Role rights on the gate's roles only with the gate's boundary on them
+                    self.assertIn('{ "iam:PermissionsBoundary" = local.gate_boundary_arn }', statement)
+
+    def test_every_role_has_one_of_the_two_boundaries(self):
+        """No role of the module without a permissions boundary: the project's, or the gate's for exactly the gate's
+        roles but tf-apply (modules/stack/tests/gate_boundary.tftest.hcl checks the planned values)."""
+        bounded = {}
+        for name, text in all_tf().items():
+            for match in re.finditer(r'resource "aws_iam_role" "(\w+)" \{', text):
+                role = block(text, match.group(0))
+                found = re.search(r"\n  permissions_boundary\s*=\s*aws_iam_policy\.(project_boundary|gate_boundary)\.arn\n", role)
+                with self.subTest(file=name, role=match.group(1)):
+                    self.assertIsNotNone(found, "a role without one of the two permissions boundaries")
+                bounded[match.group(1)] = found and found.group(1)
+        gate = sorted(role for role, boundary in bounded.items() if boundary == "gate_boundary")
+        self.assertEqual(
+            gate,
+            sorted([
+                "dev_bot", "dev_ops_lambda", "dev_worker_execution", "dev_worker_task", "github_gate", "image_build",
+                "image_candidate", "image_publish", "telegram_setup", "template_apply", "tf_plan",
+            ]),
+        )
+        self.assertEqual(bounded["tf_apply"], "project_boundary")
+        # The gate's boundary names the same roles (by their names: <prefix>-<name>-role)
+        names = block(source("dev_worker_ops.tf"), "gate_role_names = {")
+        for role in gate:
+            self.assertIn(f'"{role.replace("_", "-")}"', names)
+
+    def test_template_apply_checks_the_boundaries_before_it_applies(self):
+        script = source(os.path.join("gate", "template_apply.py"))
+        body = script[script.index("    def plan_and_apply(") :]
+        body = body[: body.index("\n    def ", 10)]
+        self.assertLess(body.index("boundary_changes(plan, self.module_address)"), body.index("self.after.apply(name)"))
 
     def test_the_quiet_steps_send_nothing(self):
         ops = source("dev_worker_ops.tf")

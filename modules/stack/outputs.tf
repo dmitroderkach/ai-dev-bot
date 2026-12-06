@@ -52,3 +52,8 @@ output "project_boundary_arn" {
   description = "The permissions boundary of the project's roles."
   value       = aws_iam_policy.project_boundary.arn
 }
+
+output "gate_boundary_arn" {
+  description = "The permissions boundary of the gate's roles (dev_worker_ops.tf, aws_iam_policy.gate_boundary)."
+  value       = aws_iam_policy.gate_boundary.arn
+}

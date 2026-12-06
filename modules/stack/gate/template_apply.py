@@ -14,7 +14,9 @@ tag (TAG_SHA). It trusts none of them beyond what it checks again here, all read
 3. The merge, through github-gate (it holds the gate App's key; this build never does), waited for; then main's head
    must be exactly that merge commit, on top of the main that was planned, with the PR head's tree.
 4. terraform plan of the merge commit (its module: the template's source at VERSION, the commit TAG_SHA, on the
-   template's main), every resource change under the stack module; then the apply of exactly that plan.
+   template's main), every resource change under the stack module and none to the permissions boundaries (either
+   boundary policy, which boundary a role is under, a new role under anything but the project's boundary: only the
+   owner's local apply changes those, and IAM denies them to template-apply); then the apply of exactly that plan.
 5. When the template changed image files between the versions (template_pins.IMAGE_PATHS): image-publish of the merge
    commit (the dev worker and the fast lane images, quietly: no message, no plan request of its own), then the same
    plan / apply again (the fast lane moves to the new image). A running worker keeps its image until it stops (it stops
@@ -65,6 +67,10 @@ LOCK_TIMEOUT = "5m"
 TELEGRAM_MAX = 3800
 TELEGRAM_ATTEMPTS = 3
 ADDRESSES_SHOWN = 5
+# The permissions boundaries (dev_worker_ops.tf): the policies and which role is under which change only by the owner's
+# local apply; the project's boundary as the root configuration outputs it (gate/report.py reads it too)
+BOUNDARY_POLICIES = ("aws_iam_policy.project_boundary", "aws_iam_policy.gate_boundary")
+BOUNDARY_OUTPUT = "dev_worker_permissions_boundary"
 # The end of a failed command's output in the message (the rest is in the log; the local apply commands follow it)
 OUTPUT_TAIL_LINES = 15
 OUTPUT_TAIL_CHARS = 1500
@@ -118,6 +124,11 @@ class Shell:
         if not quiet and result.stdout:
             print(result.stdout, end="" if result.stdout.endswith("\n") else "\n", flush=True)
         return result.returncode, result.stdout or ""
+
+
+def listed(addresses):
+    """The first ADDRESSES_SHOWN addresses for a message, "…" for the rest."""
+    return ", ".join(addresses[:ADDRESSES_SHOWN]) + (" …" if len(addresses) > ADDRESSES_SHOWN else "")
 
 
 def tail(text, lines=OUTPUT_TAIL_LINES):
@@ -176,13 +187,47 @@ class Builds:
         return build_id, status
 
 
-def resource_changes(plan):
-    """The addresses of the managed resources a plan (terraform show -json) changes."""
+def changed(plan):
+    """The managed resource changes of a plan (terraform show -json) that change something."""
     return [
-        change["address"]
+        change
         for change in plan.get("resource_changes") or []
         if change.get("mode") == "managed" and tuple((change.get("change") or {}).get("actions") or ()) not in (("no-op",), ("read",))
     ]
+
+
+def resource_changes(plan):
+    """The addresses of the managed resources a plan changes."""
+    return [change["address"] for change in changed(plan)]
+
+
+def boundary_changes(plan, module_address):
+    """The addresses of a plan's changes that only the owner's local apply may make (both permissions boundaries deny
+    them to every role under them, template-apply's own included): either boundary policy, the boundary of an existing
+    role (changed, removed, unknown), a new role under anything but the project's boundary (a new gate role: under the
+    gate's boundary, or none). The project's boundary is the root output dev_worker_permissions_boundary."""
+    policies = {f"{module_address}.{name}" for name in BOUNDARY_POLICIES}
+    outputs = (plan.get("planned_values") or {}).get("outputs") or {}
+    project_boundary = (outputs.get(BOUNDARY_OUTPUT) or {}).get("value")
+    found = []
+    for rc in changed(plan):
+        change = rc.get("change") or {}
+        actions = tuple(change.get("actions") or ())
+        if rc["address"] in policies:
+            found.append(rc["address"])
+            continue
+        if rc.get("type") != "aws_iam_role" or actions == ("delete",):
+            continue
+        before = change.get("before")
+        after = (change.get("after") or {}).get("permissions_boundary")
+        if (change.get("after_unknown") or {}).get("permissions_boundary") is True:
+            found.append(rc["address"])
+        elif before is None:
+            if not after or after != project_boundary:
+                found.append(rc["address"])
+        elif after != before.get("permissions_boundary"):
+            found.append(rc["address"])
+    return found
 
 
 class Workspace:
@@ -380,11 +425,7 @@ class TemplateApply:
         before.prepare(self.main)
         changes = resource_changes(before.plan("tfplan"))
         if changes:
-            raise Stop(
-                "template.cause.not_clean",
-                count=len(changes),
-                addresses=", ".join(changes[:ADDRESSES_SHOWN]) + (" …" if len(changes) > ADDRESSES_SHOWN else ""),
-            )
+            raise Stop("template.cause.not_clean", count=len(changes), addresses=listed(changes))
         print(f"main {self.main[:7]}: no changes")
 
     def merge(self):
@@ -419,11 +460,11 @@ class TemplateApply:
         changes = resource_changes(plan)
         outside = [address for address in changes if not address.startswith(self.module_address + ".")]
         if outside:
-            raise Stop(
-                "template.cause.outside",
-                module=self.module_address,
-                addresses=", ".join(outside[:ADDRESSES_SHOWN]) + (" …" if len(outside) > ADDRESSES_SHOWN else ""),
-            )
+            raise Stop("template.cause.outside", module=self.module_address, addresses=listed(outside))
+        # Nothing of it is applied (IAM would deny it half-way): the owner's local apply
+        bounded = boundary_changes(plan, self.module_address)
+        if bounded:
+            raise Stop("template.cause.boundary", addresses=listed(bounded))
         if not changes:
             print(f"{name}: no resource changes")
             return ""
