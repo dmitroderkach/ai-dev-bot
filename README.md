@@ -4,6 +4,8 @@
 
 This repository is a template: create your project from it, follow the setup checklist, and your project gets its own bot.
 
+<p align="center"><img src="docs/images/chat-demo.png" width="320" alt="The bot in a Telegram chat: a status line, a pull request link, a merge request with buttons, a reminder and a voice reply"><br><sub>A demo illustration, not a real screenshot: a mock of the chat with a made-up project.</sub></p>
+
 ![How a day with the template looks](docs/images/workflow.png)
 
 ## Who it is for
