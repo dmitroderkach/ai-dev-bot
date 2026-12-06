@@ -50,12 +50,20 @@ class FakeGitHub:
         self.checks = checks or {}
         self.workflow_runs = workflow_runs or {}
         self.commits = commits or {"main": MAIN}
+        # Pull requests associated with a commit, and each commit's tree (its own sha unless set)
+        self.pulls = {}
+        self.trees = {}
         self.paths = []
 
     def __call__(self, path):
         self.paths.append(path)
         if path.startswith("/commits/") and "/check-runs" in path:
             return {"check_runs": self.checks.get(path.split("/")[2], [])}
+        if path.startswith("/commits/") and "/pulls" in path:
+            return self.pulls.get(path.split("/")[2], [])
+        if path.startswith("/git/commits/"):
+            sha = path.split("/")[3]
+            return {"sha": sha, "tree": {"sha": self.trees.get(sha, "tree-of-" + sha)}}
         if path.startswith("/actions/runs?head_sha="):
             sha = path.split("=")[1].split("&")[0]
             return {"workflow_runs": self.workflow_runs.get(sha, [])}
@@ -132,6 +140,86 @@ class ChecksOfACommit(Case):
         self.github.checks[MAIN] = [run("oncall", suite=2)]
         self.github.workflow_runs[MAIN] = [{"check_suite_id": 2, "event": "workflow_dispatch", "path": "x.yml"}]
         self.assertEqual(self.ops.checks_of(MAIN)[0], "none")
+
+
+HEAD = "e" * 40
+
+
+def merged(number=17, merge_commit=MAIN, head=HEAD, repo="example-owner/example-project", base="main", at="2026-12-06"):
+    return {
+        "number": number,
+        "merged_at": at,
+        "merge_commit_sha": merge_commit,
+        "base": {"ref": base},
+        "head": {"sha": head, "repo": {"full_name": repo}},
+    }
+
+
+class MainWithoutChecksOfItsOwn(Case):
+    """A project whose CI runs only on pull requests: main's merge commit has no check runs; the PR merged as it vouches
+    for it when its head has the same tree (up to date with main) and its checks are green now."""
+
+    def setUp(self):
+        super().setUp()
+        self.github.checks[MAIN] = []
+        self.github.checks[HEAD] = GREEN
+        self.github.trees[HEAD] = self.github.trees[MAIN] = "same-tree"
+
+    def test_green_checks_of_the_pr_merged_as_this_commit(self):
+        self.github.pulls[MAIN] = [merged()]
+        self.assertEqual(self.ops.checks_of(MAIN), ("green", "green (3) on PR #17"))
+        self.assertIn(f"/commits/{HEAD}/check-runs?per_page=100", self.github.paths)
+
+    def test_every_main_request_goes_on_with_them(self):
+        self.github.pulls[MAIN] = [merged()]
+        for action, event in MainRequests.REQUESTS.items():
+            with self.subTest(action=action):
+                result = self.call(**event)
+                self.assertEqual(result["checks"], "green (3) on PR #17", result)
+                self.assertNotIn("error", result)
+
+    def test_pushed_without_a_pr_it_is_refused(self):
+        with mock.patch("builtins.print"):
+            result = self.call(action="plan")
+        self.assertEqual(result["checks"], "none")
+        self.clients["codebuild"].start_build.assert_not_called()
+
+    def test_a_pr_that_is_not_this_merge_does_not_count(self):
+        others = {
+            "open": merged(at=None),
+            "another merge commit": merged(merge_commit="f" * 40),
+            "another base": merged(base="develop"),
+            "a fork": merged(repo="someone/fork"),
+        }
+        for name, pr in others.items():
+            with self.subTest(pr=name):
+                self.github.pulls[MAIN] = [pr]
+                self.assertEqual(self.ops.checks_of(MAIN)[0], "none")
+
+    def test_the_prs_checks_must_be_green_now(self):
+        self.github.pulls[MAIN] = [merged()]
+        for state, runs in CASES.items():
+            with self.subTest(state=state):
+                self.github.checks[HEAD] = runs
+                with mock.patch("builtins.print"):
+                    result = self.call(action="publish", image="dev-worker")
+                self.assertEqual(result["checks"], state)
+                self.ops.ask_owner.assert_not_called()
+
+    def test_a_pr_merged_behind_main_did_not_test_this_commit(self):
+        self.github.pulls[MAIN] = [merged()]
+        self.github.trees[HEAD] = "older-tree"
+        with mock.patch("builtins.print"):
+            result = self.call(action="release")
+        self.assertEqual(result["checks"], "untested")
+        self.assertIn("PR #17 was merged behind main", result["error"])
+        self.ops.ask_owner.assert_not_called()
+
+    def test_checks_of_its_own_win_over_the_pr(self):
+        self.github.pulls[MAIN] = [merged()]
+        self.github.checks[MAIN] = FAILED
+        self.assertEqual(self.ops.checks_of(MAIN)[0], "failed")
+        self.assertNotIn(f"/commits/{MAIN}/pulls?per_page=100", self.github.paths)
 
 
 class MainRequests(Case):

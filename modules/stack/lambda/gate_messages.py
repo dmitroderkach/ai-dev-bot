@@ -179,6 +179,8 @@ EN = {
     "ops.checks.pending": "still running: {names}",
     "ops.checks.failed": "failed: {names}",
     "ops.checks.green": "green ({count})",
+    "ops.checks.via_pr": "{checks} on PR #{number}",
+    "ops.checks.untested": "none of its own, and PR #{number} was merged behind main, so its checks did not test this commit",
     "ops.merge.request": (
         "🔀 Merge PR #{number} into main (squash)?\n«{title}»\n\n"
         "Commit {sha}, files: {files}, +{additions}/−{deletions}; checks: {checks}.\n"
@@ -491,6 +493,8 @@ UK = {
     "ops.checks.pending": "ще йдуть: {names}",
     "ops.checks.failed": "впали: {names}",
     "ops.checks.green": "зелені ({count})",
+    "ops.checks.via_pr": "{checks} на PR #{number}",
+    "ops.checks.untested": "своїх нема, а PR #{number} змерджено, коли він відставав від main, тож його перевірки не тестували цей коміт",
     "ops.merge.request": (
         "🔀 Змерджити PR #{number} у main (squash)?\n«{title}»\n\n"
         "Коміт {sha}, файлів: {files}, +{additions}/−{deletions}; перевірки {checks}.\n"
@@ -795,6 +799,8 @@ PL = {
     "ops.checks.pending": "jeszcze trwają: {names}",
     "ops.checks.failed": "nie przeszły: {names}",
     "ops.checks.green": "zielone ({count})",
+    "ops.checks.via_pr": "{checks} w PR #{number}",
+    "ops.checks.untested": "brak własnych, a PR #{number} scalono, gdy był za main, więc jego sprawdzenia nie testowały tego commita",
     "ops.merge.request": (
         "🔀 Zmergować PR #{number} do main (squash)?\n„{title}”\n\n"
         "Commit {sha}, plików: {files}, +{additions}/−{deletions}; sprawdzenia {checks}.\n"
