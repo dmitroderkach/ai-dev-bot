@@ -1,0 +1,260 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🔎 Found several “Springfield”. Which city?",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["Springfield, Missouri, United States · America/Chicago", "f|tz:z:America/Chicago"]],
+        [
+          [
+            "Springfield, Massachusetts, United States · America/New_York",
+            "f|tz:z:America/New_York"
+          ]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageReplyMarkup",
+      "buttons": []
+    },
+    {
+      "method": "sendMessage",
+      "text": "🕐 Time zone: America/New_York, now <hh:mm>.\nThe daily on-call keeps its terraform schedule (<hh:mm> Europe/Warsaw)."
+    },
+    {
+      "method": "editMessageText",
+      "text": "💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 America/New_York\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "en"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "uk"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "pl"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "de"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "fr"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "es"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "it"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "pt"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "nl"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "cs"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "sk"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "hu"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "ro"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "bg"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "hr"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "sr"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "sl"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "el"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "tr"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "lt"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "lv"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "et"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "fi"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "sv"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "da"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "no"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "he"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "ja"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "zh"
+    },
+    {
+      "kind": "geocoding",
+      "name": "Springfield",
+      "language": "ko"
+    }
+  ],
+  "s3": {
+    "state/chat-log.jsonl": {
+      "at": "<time>",
+      "role": "owner",
+      "kind": "text",
+      "lane": "fast-lane",
+      "text": "/timezone Springfield"
+    },
+    "state/settings.json": {
+      "shared": {
+        "timeZone": "America/New_York"
+      }
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "America/New_York",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put state/chat-log.jsonl",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 2,
+      "wake": true
+    }
+  ]
+}

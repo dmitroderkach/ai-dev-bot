@@ -130,6 +130,9 @@ export class ClaudeSessionRunner {
         settingSources: ['user', 'project', 'local'],
         // Subagents' text comes through the stream too (agent_id = their task id): /agents shows it from there
         forwardSubagentText: true,
+        // /background stops a task by itself (stopTask): /stop then interrupts only the turn, and background subagents
+        // and workflows keep running (without the declaration Claude Code's interrupt kills them all)
+        perTaskStopAffordance: true,
         env: childEnv,
         // Claude Code as Claude's user without the worker's secrets; the SDK's own spawn otherwise
         ...(claudeUser() ? { spawnClaudeCodeProcess: spawnClaudeCode } : {}),

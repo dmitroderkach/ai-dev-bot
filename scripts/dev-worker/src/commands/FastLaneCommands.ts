@@ -13,6 +13,7 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import { FastLaneSession } from '../lanes/fast-lane/FastLaneSession';
 import { HandOverService } from '../lanes/fast-lane/HandOverService';
 import { Chat } from '../services/Chat';
+import { OwnerTimeZone } from '../services/OwnerTimeZone';
 import { PinnedStatus } from '../services/PinnedStatus';
 import { ScheduledTaskStore } from '../services/ScheduledTaskStore';
 import { SeriesConfirmations } from '../services/SeriesConfirmations';
@@ -125,6 +126,7 @@ export class FastLaneCommands {
     @inject(HandOverService) private readonly handOver: HandOverService,
     @inject(FastLaneSession) private readonly session: FastLaneSession,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
+    @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config,
@@ -240,6 +242,9 @@ export class FastLaneCommands {
 
   private async setTimeZone(timeZone: string, place: string | null): Promise<void> {
     await this.setShared({ timeZone });
+    // This lane's own view at once (it read the zone at the invocation's start), as the worker's
+    this.zone.set(timeZone);
+    this.session.applyTimeZone(timeZone);
     // Series run at the owner's wall clock in the current zone: their next run moves with it at once
     const moved = await this.scheduled.retimeAll(timeZone);
     const time = this.localTime(timeZone);
@@ -252,6 +257,8 @@ export class FastLaneCommands {
         this.i18n.t('commands.oncallSchedule'),
       ].join('\n')
     );
+    // The pinned status shows the new zone (after the line; a button press's hold lets it run when the press is done)
+    void this.pinned.update();
   }
 
   private async timeZoneCommand(argument: string): Promise<void> {

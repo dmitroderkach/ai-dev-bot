@@ -12,6 +12,11 @@
  * { "message": {…} } raw stream messages (task events, rate limits); { "waitFor": "interrupt" } wait for
  * query.interrupt(); { "result", "isError" } the turn's result (default: the last text). A message without a matching
  * turn gets the reply "golden ok". Every prompt, option set, permission decision and control call is recorded.
+ *
+ * interrupt() acts as Claude Code's does on an open-input session: it ends the turn, and unless the session declared
+ * `perTaskStopAffordance` (the consumer stops background tasks one by one; the SDK's typings name background agents
+ * and workflows as spared) it also kills the running background tasks (the last `background_tasks_changed` set): each
+ * gets a `task_notification` with status `stopped`, then an empty set.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -75,10 +80,31 @@ export function query({ prompt, options = {} }) {
   let failure = null;
   record('claude-query', { options: optionSummary(options) });
 
+  /** Background tasks running now (the last background_tasks_changed of the script). */
+  let liveTasks = [];
+
   const push = (message) => {
+    if (message.type === 'system' && message.subtype === 'background_tasks_changed')
+      liveTasks = message.tasks ?? [];
     outbox.push({ session_id: sessionId, ...message });
     wake?.();
   };
+
+  /** What an interrupt does to the background tasks: kept with the per-task stop declared, killed otherwise. */
+  function interruptBackground() {
+    if (options.perTaskStopAffordance || !liveTasks.length) return;
+    for (const task of liveTasks) {
+      push({
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: task.task_id,
+        ...(task.run_id ? { run_id: task.run_id } : {}),
+        status: 'stopped',
+        summary: 'Stopped by the interrupt',
+      });
+    }
+    push({ type: 'system', subtype: 'background_tasks_changed', tasks: [] });
+  }
 
   function nextTurn(text) {
     const turns = plan.turns ?? [];
@@ -258,6 +284,7 @@ export function query({ prompt, options = {} }) {
   return Object.assign(iterator, {
     async interrupt() {
       record('claude-control', { call: 'interrupt' });
+      interruptBackground();
       interrupted = true;
       interruptWaiter?.();
       interruptWaiter = null;

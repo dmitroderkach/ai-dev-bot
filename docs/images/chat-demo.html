@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+  <!-- Source of chat-demo.png: a mock of the Telegram chat with demo texts (no real data). Render at 570x1280, device scale 2, with the Roboto font (@fontsource/roboto) next to this file. -->
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: R;
+        font-weight: 400;
+        src:
+          local('Roboto'), url(node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff2);
+      }
+      @font-face {
+        font-family: R;
+        font-weight: 500;
+        src:
+          local('Roboto'), url(node_modules/@fontsource/roboto/files/roboto-latin-500-normal.woff2);
+      }
+      @font-face {
+        font-family: R;
+        font-weight: 700;
+        src:
+          local('Roboto'), url(node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff2);
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        width: 570px;
+        height: 1280px;
+        overflow: hidden;
+        background: #050505;
+      }
+      body {
+        font-family: R, 'Noto Color Emoji', sans-serif;
+        color: #fff;
+        font-size: 20px;
+        line-height: 26px;
+        position: relative;
+      }
+      #wall {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+      }
+      #wall span {
+        position: absolute;
+        color: #3a3a3a;
+        font-family: 'Liberation Serif', serif;
+        white-space: nowrap;
+      }
+
+      /* messages, anchored to the bottom, scrolling under the header */
+      .messages {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 126px;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .row {
+        display: flex;
+        align-items: flex-end;
+        gap: 12px;
+        padding: 0 16px;
+      }
+      .row.out {
+        justify-content: flex-end;
+      }
+      .bubble {
+        background: #202123;
+        border-radius: 18px;
+        padding: 9px 16px 8px;
+        max-width: 452px;
+        position: relative;
+      }
+      .out .bubble {
+        background: #2f5d8a;
+      }
+      .meta {
+        float: right;
+        font-size: 14px;
+        line-height: 14px;
+        color: #7f8185;
+        margin: 14px -4px -4px 14px;
+      }
+      .out .meta {
+        color: #a3c4e4;
+      }
+      .ticks {
+        margin-left: 4px;
+        letter-spacing: -6px;
+        color: #a3c4e4;
+      }
+      a {
+        color: #6ab2f2;
+        text-decoration: none;
+      }
+      .mono {
+        font-family: 'Liberation Mono', monospace;
+        font-size: 18px;
+        color: #e6e6e6;
+      }
+      .reply {
+        background: rgba(110, 190, 100, 0.16);
+        border-left: 4px solid #6fbf62;
+        border-radius: 6px;
+        padding: 5px 12px 6px;
+        margin: 1px -4px 8px -6px;
+      }
+      .reply .who {
+        color: #92d18a;
+        font-weight: 500;
+        font-size: 19px;
+      }
+      .reply .what {
+        color: #e6e6e6;
+        font-size: 19px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 400px;
+      }
+      .out .reply {
+        background: rgba(255, 255, 255, 0.12);
+        border-color: #cfe4f7;
+      }
+      .out .reply .who {
+        color: #e3f0fb;
+      }
+      .voice {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 2px 0 0;
+      }
+      .play {
+        width: 60px;
+        height: 60px;
+        border-radius: 50%;
+        background: #4a95e0;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .out .play {
+        background: #fff;
+      }
+      .wave {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        height: 30px;
+      }
+      .wave i {
+        width: 3px;
+        border-radius: 2px;
+        background: #4a95e0;
+        display: block;
+      }
+      .out .wave i {
+        background: #e3f0fb;
+      }
+      .dur {
+        font-size: 15px;
+        color: #7f8185;
+        margin-top: 4px;
+      }
+      .dur b {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #4a95e0;
+        margin: 0 0 2px 5px;
+      }
+      .out .dur {
+        color: #a3c4e4;
+      }
+      .tr {
+        background: #242f4d;
+        color: #6ab2f2;
+        border-radius: 10px;
+        padding: 4px 7px;
+        font-size: 16px;
+        font-weight: 500;
+        margin-left: 4px;
+      }
+      .fwd {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: rgba(80, 80, 80, 0.55);
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 8px;
+      }
+      .kb {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        padding: 0 16px;
+        width: 484px;
+        margin-top: -3px;
+      }
+      .kb div {
+        background: rgba(70, 70, 72, 0.55);
+        border-radius: 14px;
+        text-align: center;
+        padding: 10px 0;
+        font-size: 18px;
+        font-weight: 500;
+      }
+
+      /* top overlays */
+      .status {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 92px;
+        background: linear-gradient(#050505 0, rgba(5, 5, 5, 0.85) 60%, rgba(5, 5, 5, 0));
+      }
+      .sb {
+        position: absolute;
+        top: 34px;
+        left: 42px;
+        right: 26px;
+        display: flex;
+        align-items: center;
+        font-size: 21px;
+        font-weight: 500;
+      }
+      .sb .icons {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .bat {
+        background: #fff;
+        color: #000;
+        border-radius: 7px;
+        font-size: 15px;
+        font-weight: 700;
+        padding: 1px 6px;
+        line-height: 19px;
+      }
+      .head {
+        position: absolute;
+        top: 98px;
+        left: 10px;
+        right: 10px;
+        height: 64px;
+        display: flex;
+        gap: 10px;
+      }
+      .circ {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        background: #252628;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+      }
+      .pill {
+        flex: 1;
+        background: #252628;
+        border-radius: 32px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 0 12px 0 8px;
+      }
+      .ava {
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #4f8fe8, #1d3e8a 70%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+      }
+      .name {
+        font-size: 22px;
+        font-weight: 500;
+        line-height: 26px;
+      }
+      .sub {
+        font-size: 17px;
+        color: #9a9ca0;
+        line-height: 22px;
+      }
+      .pinned {
+        position: absolute;
+        top: 172px;
+        left: 10px;
+        right: 10px;
+        background: #28292b;
+        border-radius: 22px;
+        overflow: hidden;
+      }
+      .pin1 {
+        display: flex;
+        align-items: center;
+        padding: 9px 22px 9px 18px;
+        gap: 10px;
+      }
+      .pin1 .bar {
+        width: 3px;
+        height: 44px;
+        border-radius: 2px;
+        background: #6d9ec7;
+        flex: none;
+      }
+      .pin1 .t1 {
+        color: #6ab2f2;
+        font-size: 18px;
+        font-weight: 500;
+        line-height: 22px;
+      }
+      .pin1 .t2 {
+        font-size: 18px;
+        line-height: 24px;
+        color: #b8babd;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        width: 440px;
+      }
+      .pin1 .x {
+        margin-left: auto;
+        color: #9a9ca0;
+        font-size: 26px;
+      }
+
+      /* composer */
+      .composer {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 50px;
+        height: 64px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .field {
+        flex: 1;
+        height: 64px;
+        background: #2a2b2d;
+        border-radius: 32px;
+        display: flex;
+        align-items: center;
+        padding: 0 10px 0 10px;
+        gap: 12px;
+      }
+      .menu {
+        background: #3b8ee0;
+        border-radius: 24px;
+        height: 48px;
+        padding: 0 18px 0 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 19px;
+        font-weight: 500;
+      }
+      .ph {
+        color: #85878b;
+        font-size: 22px;
+        flex: 1;
+        margin-left: 6px;
+      }
+      .mic {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        background: #3b8ee0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+      }
+      .nav {
+        position: absolute;
+        bottom: 12px;
+        left: 50%;
+        margin-left: -80px;
+        width: 160px;
+        height: 6px;
+        border-radius: 3px;
+        background: #e8e8e8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wall"></div>
+
+    <div class="messages">
+      <div class="row">
+        <div class="bubble">
+          ⚙️ Working · 3 min<br />
+          <span style="color: #b8babd"
+            >✏️ Edit <span class="mono">src/settings/ThemeToggle.tsx</span><br />🧪 npm test · 212
+            passed</span
+          >
+          <span class="meta">10:44</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="bubble">
+          Done: a <b>Dark mode</b> switch in Settings, saved per user, with tests.<br />
+          PR: <a>https://github.com/acme/my-app/pull/42</a><br />
+          Checks are running; I'll ask you to merge when they're green.
+          <span class="meta">10:45</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="bubble" style="width: 484px">
+          🔀 Merge PR #42 «Dark mode switch in Settings» at <span class="mono">a1b2c3d</span>:
+          checks green (5), 0 sensitive files. On ✅ the gate merges exactly this commit.
+          <span class="meta">10:52</span>
+        </div>
+      </div>
+      <div class="kb">
+        <div>✅ Merge</div>
+        <div>✖️ Decline</div>
+      </div>
+      <div class="row">
+        <div class="bubble">
+          <div class="reply">
+            <div class="who">My Project Dev Bot</div>
+            <div class="what">🔀 Merge PR #42 «Dark mode switch in Settings» at a1b2c3d</div>
+          </div>
+          ✅ Merged into main (<span class="mono">e4f5a6b</span>). Pre-release build started.
+          <span class="meta">10:53</span>
+        </div>
+      </div>
+      <div class="row out">
+        <div class="bubble">
+          Nice. Remind me tomorrow at 9 to check the error logs
+          <span class="meta">10:54<span class="ticks">✓✓</span></span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="bubble">
+          <div class="reply">
+            <div class="who">You</div>
+            <div class="what">Nice. Remind me tomorrow at 9 to check the error logs</div>
+          </div>
+          ⏰ Scheduled: tomorrow 09:00, check the error logs.
+          <span class="meta">10:54</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="bubble">
+          <div class="voice">
+            <div class="play">
+              <svg width="24" height="26" viewBox="0 0 24 26">
+                <path
+                  d="M3 2 L22 13 L3 24 Z"
+                  fill="#fff"
+                  stroke="#fff"
+                  stroke-width="3"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </div>
+            <div>
+              <div style="display: flex; align-items: center">
+                <div class="wave" id="w1"></div>
+                <span class="tr">→A</span>
+              </div>
+              <div class="dur">00:09<b></b></div>
+            </div>
+          </div>
+          <span class="meta" style="margin-top: -12px">10:54</span>
+        </div>
+        <div class="fwd">
+          <svg width="22" height="20" viewBox="0 0 22 20">
+            <path d="M12 1 L21 9.5 L12 18 V13 C6 13 3 15 1 19 C2 11 5 7 12 6 Z" fill="#fff" />
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="status">
+      <div class="sb">
+        10:54
+        <div class="icons">
+          <svg width="26" height="20" viewBox="0 0 26 20">
+            <path d="M13 19 L1 6 A17 17 0 0 1 25 6 Z" fill="#fff" />
+          </svg>
+          <svg width="22" height="20" viewBox="0 0 22 20">
+            <rect x="0" y="13" width="4" height="7" fill="#fff" />
+            <rect x="6" y="9" width="4" height="11" fill="#fff" />
+            <rect x="12" y="5" width="4" height="15" fill="#fff" />
+            <rect x="18" y="0" width="4" height="20" fill="#fff" />
+          </svg>
+          <span class="bat">80</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="head">
+      <div class="circ">
+        <svg width="26" height="24" viewBox="0 0 26 24">
+          <path
+            d="M24 12 H3 M12 2 L2 12 L12 22"
+            stroke="#fff"
+            stroke-width="3"
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+      <div class="pill">
+        <div class="ava">🤖</div>
+        <div>
+          <div class="name">My Project Dev Bot</div>
+          <div class="sub">bot</div>
+        </div>
+      </div>
+      <div class="circ">
+        <svg width="8" height="28" viewBox="0 0 8 28">
+          <circle cx="4" cy="4" r="3.2" fill="#fff" />
+          <circle cx="4" cy="14" r="3.2" fill="#fff" />
+          <circle cx="4" cy="24" r="3.2" fill="#fff" />
+        </svg>
+      </div>
+    </div>
+
+    <div class="pinned">
+      <div class="pin1">
+        <div class="bar"></div>
+        <div>
+          <div class="t1">Pinned Message</div>
+          <div class="t2">🟢🚀 opus · ctx 14% · ⚡sonnet ctx 6% · 5h 18% · week 9%</div>
+        </div>
+        <div class="x">✕</div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="field">
+        <div class="menu">
+          <svg width="22" height="18" viewBox="0 0 22 18">
+            <path
+              d="M2 2 H20 M2 9 H20 M2 16 H20"
+              stroke="#fff"
+              stroke-width="3"
+              stroke-linecap="round"
+            /></svg
+          >Menu
+        </div>
+        <svg width="30" height="30" viewBox="0 0 30 30">
+          <circle cx="15" cy="15" r="12.5" stroke="#9a9ca0" stroke-width="2.4" fill="none" />
+          <circle cx="10.5" cy="12" r="1.8" fill="#9a9ca0" />
+          <circle cx="19.5" cy="12" r="1.8" fill="#9a9ca0" />
+          <path
+            d="M9 18 Q15 23 21 18"
+            stroke="#9a9ca0"
+            stroke-width="2.4"
+            fill="none"
+            stroke-linecap="round"
+          />
+        </svg>
+        <div class="ph">Message</div>
+        <svg width="30" height="30" viewBox="0 0 30 30">
+          <path
+            d="M22 13 L13.5 21.5 A5 5 0 0 1 6.5 14.5 L16 5 A3.3 3.3 0 0 1 20.7 9.7 L11.5 18.9 A1.6 1.6 0 0 1 9.2 16.6 L17 8.8"
+            stroke="#9a9ca0"
+            stroke-width="2.4"
+            fill="none"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+      <div class="mic">
+        <svg width="22" height="32" viewBox="0 0 22 32">
+          <rect x="6" y="1" width="10" height="19" rx="5" fill="#fff" />
+          <path
+            d="M2 14 A9 9 0 0 0 20 14 M11 23 V30"
+            stroke="#fff"
+            stroke-width="2.8"
+            fill="none"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+    </div>
+    <div class="nav"></div>
+
+    <script>
+      let s = 11;
+      const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+      const words = [
+        'a² + b² = c²',
+        '∫ f(x) dx',
+        'π',
+        'x = 2,718',
+        '√2',
+        'Σ',
+        'λ',
+        'sin x',
+        'Δ',
+        '∞',
+        'f(x)',
+        '∂y/∂x',
+        'log₂',
+        'e^iπ',
+        'θ',
+        '3,14',
+        'y = kx',
+        'n!',
+        '(a+b)²',
+        'cos α',
+        '∛',
+        'lim',
+      ];
+      const wall = document.getElementById('wall');
+      for (let row = 0; row < 16; row++)
+        for (let col = 0; col < 4; col++) {
+          const el = document.createElement('span');
+          el.textContent = words[Math.floor(rnd() * words.length)];
+          el.style.left = col * 150 + rnd() * 90 - 20 + 'px';
+          el.style.top = row * 82 + rnd() * 50 + 'px';
+          el.style.fontSize = 20 + rnd() * 22 + 'px';
+          el.style.transform = `rotate(${(rnd() - 0.5) * 40}deg)`;
+          wall.appendChild(el);
+        }
+      const w = document.getElementById('w1');
+      for (let k = 0; k < 40; k++) {
+        const i = document.createElement('i');
+        i.style.height =
+          Math.max(4, Math.round(6 + rnd() * 22 * (0.4 + 0.6 * Math.sin((k / 40) * Math.PI)))) +
+          'px';
+        w.appendChild(i);
+      }
+    </script>
+  </body>
+</html>

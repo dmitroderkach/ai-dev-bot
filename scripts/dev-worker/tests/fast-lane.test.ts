@@ -11,6 +11,11 @@ import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
 const SERIES_ID = '20261205T100000-1234';
+/**
+ * A day and month in the English (en-GB) format of the chat texts and the on-call note (07/12), not one of normalize()'s
+ * placeholders: it follows the day the scenario runs (a series' next runs, a run's time).
+ */
+const DAY_MONTH: [RegExp, string] = [/\d{2}\/\d{2}(?!\d)/g, '<dd/mm>'];
 /** The chat language of the "in Ukrainian" runs (state/settings.json, as Settings.ts reads it). */
 const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
 
@@ -19,6 +24,8 @@ interface FastLaneScenario {
   claude?: Record<string, unknown>;
   google?: Record<string, unknown>;
   github?: Record<string, unknown>;
+  /** Other canned answers of the fakes, as files of the scenario (geocoding.json, transcribe.json). */
+  canned?: Record<string, unknown>;
   files?: Record<string, string>;
   record?: RecordOptions;
   /** Messages on the queue before the invocation. */
@@ -147,6 +154,7 @@ async function runIn(
   world.writeJson('claude.json', scenario.claude ?? {});
   if (scenario.google) world.writeJson('google.json', scenario.google);
   if (scenario.github) world.writeJson('github.json', scenario.github);
+  for (const [file, value] of Object.entries(scenario.canned ?? {})) world.writeJson(file, value);
   for (const [id, content] of Object.entries(scenario.files ?? {}))
     world.seedTelegramFile(id, content);
   for (const queued of scenario.messages ?? []) world.enqueueFastLane(queued);
@@ -161,6 +169,43 @@ async function runIn(
 }
 
 const handOver = (task: string) => ({ mcp: 'hand_over', input: { task } });
+
+/** An on-call run that sent its report to the chat an hour ago (the fetch fake's GitHub answers). */
+const ONCALL_RUN = 9002;
+const REPO_API = '/repos/example-owner/example-project/actions';
+const ONCALL_GITHUB = {
+  [`GET ${REPO_API}/workflows/oncall.yml/runs`]: {
+    workflow_runs: [
+      {
+        id: ONCALL_RUN,
+        html_url: `https://github.com/example-owner/example-project/actions/runs/${ONCALL_RUN}`,
+        updated_at: new Date(Date.now() - 3_600_000).toISOString(),
+      },
+    ],
+  },
+  [`GET ${REPO_API}/runs/${ONCALL_RUN}/jobs`]: {
+    jobs: [{ steps: [{ name: 'Send to Telegram', conclusion: 'success' }] }],
+  },
+};
+/** Places of Open-Meteo's answer: similar sizes in two time zones, so the owner picks one. */
+const SPRINGFIELDS = [
+  {
+    id: 4409896,
+    name: 'Springfield',
+    admin1: 'Missouri',
+    country: 'United States',
+    timezone: 'America/Chicago',
+    population: 169176,
+  },
+  {
+    id: 4951788,
+    name: 'Springfield',
+    admin1: 'Massachusetts',
+    country: 'United States',
+    timezone: 'America/New_York',
+    population: 155929,
+  },
+];
 
 describe.concurrent('integration: fast lane', () => {
   it(
@@ -286,7 +331,8 @@ describe.concurrent('integration: fast lane', () => {
 
   it(
     'confirm_series from dev-bot: the draft series with its buttons',
-    () => run('confirm-series', SCENARIO_CONFIRM_SERIES),
+    // The draft's next runs are dates from today (the weekday stays: the series runs on Mondays only)
+    () => run('confirm-series', { ...SCENARIO_CONFIRM_SERIES, record: { replace: [DAY_MONTH] } }),
     SCENARIO_TIMEOUT_MS
   );
   it(
@@ -322,6 +368,58 @@ describe.concurrent('integration: fast lane', () => {
         },
         messages: [message('how are you?')],
         then: { messages: [message('/language pl'), message('and CI?')] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a voice message with a runaway Gemini transcript (the output bound hit): AWS Transcribe takes it',
+    () =>
+      run('voice-transcribe-fallback', {
+        google: { transcript: 'Що нового', finishReason: 'MAX_TOKENS' },
+        canned: { 'transcribe.json': { transcript: 'Що нового в CI?' } },
+        files: { 'voice-4': 'OggS-golden-voice' },
+        claude: {
+          turns: [{ match: 'Що нового в CI', steps: [{ text: 'У CI все зелене.' }] }],
+        },
+        messages: [
+          message('', {
+            attachments: [
+              { kind: 'voice', file_id: 'voice-4', mime_type: 'audio/ogg', duration: 2 },
+            ],
+          }),
+        ],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'an on-call report sent since the fast lane last looked: the note with the run link goes with the message',
+    () =>
+      run('oncall-note', {
+        github: ONCALL_GITHUB,
+        claude: { turns: [{ match: 'on-call', steps: [{ text: 'Звіт про e2e.' }] }] },
+        messages: [message('що в on-call?')],
+        record: { replace: [DAY_MONTH] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '/timezone <city>: the geocoder finds several, the owner picks one, the zone is saved in settings.json',
+    () =>
+      run('timezone', {
+        canned: { 'geocoding.json': { en: SPRINGFIELDS } },
+        during: async (world) => {
+          // The invocation's pinned status (after its speech budget pull) first, then the command: the geocoder's
+          // calls and the answer follow them in the record
+          await world.waitFor('the pinned status', (events) =>
+            events.some((e) => e.kind === 'telegram' && e.method === 'pinChatMessage')
+          );
+          world.enqueueFastLane(message('/timezone Springfield'));
+          await world.waitAndPress(/Massachusetts/, 'fast-lane');
+          await world.waitForTelegram('sendMessage', /America\/New_York/);
+        },
       }),
     SCENARIO_TIMEOUT_MS
   );
