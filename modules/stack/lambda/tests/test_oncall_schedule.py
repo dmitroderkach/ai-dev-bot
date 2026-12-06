@@ -243,11 +243,13 @@ class FakeDevOps:
     def __init__(self):
         self.events = []
         self.error = None
+        # dev-ops' refusal while the commit's checks are missing / running / failed (dev_ops.py, green_checks)
+        self.checks = None
 
     def __call__(self, event):
         self.events.append(event)
         if self.error:
-            return {"error": self.error}
+            return {"error": self.error, **({"checks": self.checks} if self.checks else {})}
         if event["action"] == "plan":
             return {"build_id": "tf-plan:run-1", "run_id": "run-1"}
         return {"request_id": f"req-{len(self.events)}"}
@@ -1102,6 +1104,32 @@ class AfterMerge(FlowCase):
         self.assertIn("terraform -chdir=terraform apply tfplan", self.chat.texts[0])
         # No releases read, no PR touched while the merged version waits for its apply
         self.assertEqual(github.writes(), [])
+
+    def test_a_plan_refused_until_mains_checks_finish_is_asked_again_without_a_message(self):
+        self.put_record()
+        self.dev_ops.error, self.dev_ops.checks = "main@ccccccc checks are not green: still running: lint", "pending"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.main_at())["step"], "plan-checks")
+        self.assertEqual(self.chat.texts, [])
+        self.assertNotIn("plan", self.s3.record().get("requests", {}))
+        self.dev_ops.checks = "none"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.main_at())["step"], "plan-checks")
+        self.assertEqual(self.chat.texts, [])
+        # Green: the plan request and the merged message
+        self.dev_ops.error = self.dev_ops.checks = None
+        self.now += HOUR
+        self.assertEqual(self.run_with(self.main_at())["step"], "plan-sent")
+        self.assertEqual(len(self.dev_ops.events), 3)
+        self.assertIn("✅ Template v1.3.0 is on main", self.chat.texts[0])
+
+    def test_a_plan_refused_for_failed_checks_is_told_once(self):
+        self.put_record()
+        self.dev_ops.error, self.dev_ops.checks = "main@ccccccc checks are not green: failed: lint", "failed"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.main_at())["step"], "plan-failed")
+        self.assertEqual(len(self.chat.texts), 1)
+        self.assertIn("could not send the terraform plan request", self.chat.texts[0])
 
     def test_a_failed_plan_request_sends_no_merged_message(self):
         self.put_record()

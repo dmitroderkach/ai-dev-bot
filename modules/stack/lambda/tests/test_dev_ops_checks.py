@@ -1,0 +1,298 @@
+"""dev-ops asks the owner only once every check of the exact commit finished green: publish, release, plan (main's
+head) and test (the commit the candidate was built from, as `build` recorded it in the ops bucket).
+
+Run: python3 -m unittest discover -s modules/stack/lambda/tests
+"""
+
+import base64
+import io
+import json
+import unittest
+import urllib.error
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+from test_dev_bot_candidate import DIGEST, LAMBDA_DIGEST, REPO_URL, TAG, load
+
+ENV = {
+    "TF_PLAN_PROJECT": "plan",
+    "IMAGE_BUILD_PROJECT": "build",
+    "OPS_BUCKET": "ops",
+    "ONCALL_SECRET_ARN": "oncall",
+    "GITHUB_REPO": "example-owner/example-project",
+    "CANDIDATES_REPO_URL": REPO_URL,
+    "CANDIDATES_REPO": "p-prod-image-candidates",
+}
+MAIN = "c" * 40
+BRANCH = "d" * 40
+BUILD_ID = "p-prod-image-build:1111"
+START = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+END = START + timedelta(minutes=12)
+PUSHED = START + timedelta(minutes=10)
+
+
+def run(name, status="completed", conclusion="success", suite=1):
+    return {"name": name, "status": status, "conclusion": conclusion, "check_suite": {"id": suite}}
+
+
+GREEN = [run("lint"), run("node-tests"), run("python-tests", conclusion="skipped")]
+PENDING = [run("lint"), run("node-tests", status="in_progress", conclusion=None)]
+FAILED = [run("lint"), run("node-tests", conclusion="failure")]
+CASES = {"none": [], "pending": PENDING, "failed": FAILED}
+
+
+class FakeGitHub:
+    """The repository as dev-ops reads it: main's head, check runs and workflow runs per commit, files, refs."""
+
+    def __init__(self, checks=None, workflow_runs=None, commits=None):
+        self.checks = checks or {}
+        self.workflow_runs = workflow_runs or {}
+        self.commits = commits or {"main": MAIN}
+        self.paths = []
+
+    def __call__(self, path):
+        self.paths.append(path)
+        if path.startswith("/commits/") and "/check-runs" in path:
+            return {"check_runs": self.checks.get(path.split("/")[2], [])}
+        if path.startswith("/actions/runs?head_sha="):
+            sha = path.split("=")[1].split("&")[0]
+            return {"workflow_runs": self.workflow_runs.get(sha, [])}
+        if path.startswith("/commits/"):
+            ref = urllib.parse.unquote(path[len("/commits/") :])
+            if ref not in self.commits:
+                raise urllib.error.HTTPError(path, 422, "No commit found", {}, io.BytesIO(b""))
+            return {"sha": self.commits[ref], "commit": {"message": f"Subject of {ref}\n\nbody"}}
+        if path.startswith("/contents/package.json"):
+            return {"content": base64.b64encode(b'{"version": "1.2.3"}').decode()}
+        if path.startswith("/contents/CHANGELOG.md"):
+            return {"content": base64.b64encode(b"## [1.2.3] - 2026-12-06\n\n- X\n").decode()}
+        if path.startswith("/git/ref/tags/"):
+            raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b""))
+        raise AssertionError(f"unexpected GitHub call {path}")
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.ops, self.clients = load("dev_ops", ENV)
+        self.ops.ask_owner = mock.MagicMock(return_value="request-id")
+        self.github = FakeGitHub(checks={MAIN: GREEN, BRANCH: GREEN})
+        self.ops.github = self.github
+        self.clients["codebuild"].start_build.return_value = {"build": {"id": BUILD_ID}}
+        self.records = {}
+
+        def put_object(Bucket, Key, Body, **_kwargs):
+            self.records[(Bucket, Key)] = Body
+            return {"ETag": '"e"'}
+
+        def get_object(Bucket, Key):
+            if (Bucket, Key) not in self.records:
+                raise Exception("An error occurred (AccessDenied) when calling the GetObject operation")
+            return {"Body": io.BytesIO(self.records[(Bucket, Key)])}
+
+        self.clients["s3"].put_object.side_effect = put_object
+        self.clients["s3"].get_object.side_effect = get_object
+
+    def call(self, **event):
+        return self.ops.handler(event, None)
+
+
+class ChecksOfACommit(Case):
+    def test_green_needs_every_run_completed_and_passed(self):
+        self.assertEqual(self.ops.checks_of(MAIN), ("green", "green (3)"))
+        for state, runs in CASES.items():
+            with self.subTest(state=state):
+                self.github.checks[MAIN] = runs
+                self.assertEqual(self.ops.checks_of(MAIN)[0], state)
+
+    def test_scheduled_dispatched_and_request_runs_are_not_checks_of_the_commit(self):
+        self.github.checks[MAIN] = [
+            run("lint", suite=1),
+            run("oncall", status="in_progress", conclusion=None, suite=2),
+            run("update", conclusion="failure", suite=3),
+            run("publish-request", status="in_progress", conclusion=None, suite=4),
+            # Another app's check (no workflow run): counts
+            run("external", suite=5),
+        ]
+        self.github.workflow_runs[MAIN] = [
+            {"check_suite_id": 1, "event": "push", "path": ".github/workflows/ci.yml"},
+            {"check_suite_id": 2, "event": "workflow_dispatch", "path": ".github/workflows/oncall.yml"},
+            {"check_suite_id": 3, "event": "schedule", "path": ".github/workflows/claude-code-update.yml"},
+            {"check_suite_id": 4, "event": "push", "path": ".github/workflows/dev-worker-publish.yml"},
+        ]
+        self.assertEqual(self.ops.checks_of(MAIN), ("green", "green (2)"))
+        # A failed run of a check workflow still fails
+        self.github.checks[MAIN][0]["conclusion"] = "failure"
+        self.assertEqual(self.ops.checks_of(MAIN), ("failed", "failed: lint"))
+
+    def test_only_ignored_runs_read_as_none(self):
+        self.github.checks[MAIN] = [run("oncall", suite=2)]
+        self.github.workflow_runs[MAIN] = [{"check_suite_id": 2, "event": "workflow_dispatch", "path": "x.yml"}]
+        self.assertEqual(self.ops.checks_of(MAIN)[0], "none")
+
+
+class MainRequests(Case):
+    """publish, release and plan judge main's head commit."""
+
+    REQUESTS = {
+        "publish": {"action": "publish", "image": "dev-worker"},
+        "release": {"action": "release"},
+        "plan": {"action": "plan"},
+    }
+
+    def assert_nothing_sent(self):
+        self.ops.ask_owner.assert_not_called()
+        self.clients["codebuild"].start_build.assert_not_called()
+
+    def test_refused_while_checks_are_missing_running_or_failed(self):
+        for action, event in self.REQUESTS.items():
+            for state, runs in CASES.items():
+                with self.subTest(action=action, state=state):
+                    self.github.checks[MAIN] = runs
+                    with mock.patch("builtins.print"):
+                        result = self.call(**event)
+                    self.assertEqual(result["checks"], state)
+                    self.assertEqual(result["sha"], MAIN)
+                    self.assertTrue(result["error"].startswith("main@ccccccc checks are not green: "), result)
+                    self.assert_nothing_sent()
+
+    def test_publish_on_green_shows_the_checks(self):
+        result = self.call(**self.REQUESTS["publish"])
+        self.assertEqual(result["sha"], MAIN)
+        self.assertEqual(result["checks"], "green (3)")
+        kind, sha, text, _button, extra = self.ops.ask_owner.call_args.args
+        self.assertEqual((kind, sha, extra), ("image", MAIN, {"image": "dev-worker"}))
+        self.assertIn("main@ccccccc?\n«Subject of main»\nChecks: green (3).\n", text)
+
+    def test_release_on_green_shows_the_checks(self):
+        result = self.call(**self.REQUESTS["release"])
+        self.assertEqual((result["version"], result["sha"]), ("1.2.3", MAIN))
+        kind, sha, text, _button, extra = self.ops.ask_owner.call_args.args
+        self.assertEqual((kind, sha, extra), ("release", MAIN, {"version": "1.2.3"}))
+        self.assertIn("🚀 Release v1.2.3 from main@ccccccc?\n«Subject of main»\nChecks: green (3).\n", text)
+
+    def test_plan_on_green_plans_exactly_that_commit(self):
+        result = self.call(**self.REQUESTS["plan"])
+        self.assertEqual(result, {"build_id": BUILD_ID, "run_id": "1111", "sha": MAIN, "checks": "green (3)"})
+        overrides = self.clients["codebuild"].start_build.call_args.kwargs["environmentVariablesOverride"]
+        self.assertIn({"name": "COMMIT", "value": MAIN, "type": "PLAINTEXT"}, overrides)
+
+    def test_the_checks_are_read_for_the_head_of_main(self):
+        self.call(**self.REQUESTS["publish"])
+        self.assertIn(f"/commits/{MAIN}/check-runs?per_page=100", self.github.paths)
+        self.assertIn(f"/actions/runs?head_sha={MAIN}&per_page=100", self.github.paths)
+
+
+class CandidateBuildRecord(Case):
+    def test_build_resolves_the_ref_builds_that_commit_and_records_it(self):
+        self.github.commits["feature/x"] = BRANCH
+        with mock.patch.object(self.ops.time, "strftime", return_value="20261206100000"):
+            result = self.call(action="build", image="dev-worker", ref="feature/x")
+        tag = "dev-worker-feature-x-20261206100000"
+        self.assertEqual(result, {"build_id": BUILD_ID, "image_uri": f"{REPO_URL}:{tag}", "sha": BRANCH})
+        # The ref is resolved by its encoded name; image-build gets the commit, not the ref
+        self.assertIn("/commits/feature%2Fx", self.github.paths)
+        overrides = self.clients["codebuild"].start_build.call_args.kwargs["environmentVariablesOverride"]
+        self.assertIn({"name": "REF", "value": BRANCH, "type": "PLAINTEXT"}, overrides)
+        record = json.loads(self.records[("ops", f"candidates/{tag}.json")])
+        self.assertEqual(
+            {k: record[k] for k in ("image", "tag", "ref", "sha", "subject", "build_id")},
+            {
+                "image": "dev-worker",
+                "tag": tag,
+                "ref": "feature/x",
+                "sha": BRANCH,
+                "subject": "Subject of feature/x",
+                "build_id": BUILD_ID,
+            },
+        )
+
+    def test_a_ref_that_names_no_commit_starts_nothing(self):
+        result = self.call(action="build", image="dev-worker", ref="no-such-branch")
+        self.assertIn("names no commit", result["error"])
+        self.clients["codebuild"].start_build.assert_not_called()
+        self.assertEqual(self.records, {})
+
+
+class CandidateTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.record()
+        self.images = {
+            TAG: {"imageDigest": DIGEST, "imagePushedAt": PUSHED},
+            f"{TAG}-lambda": {"imageDigest": LAMBDA_DIGEST, "imagePushedAt": PUSHED},
+        }
+        self.clients["ecr"].describe_images.side_effect = lambda repositoryName, imageIds: {
+            "imageDetails": [self.images[imageIds[0]["imageTag"]]]
+        }
+        self.build = {"id": BUILD_ID, "buildStatus": "SUCCEEDED", "startTime": START, "endTime": END}
+        self.clients["codebuild"].batch_get_builds.side_effect = lambda ids: {
+            "builds": [self.build] if ids == [BUILD_ID] else []
+        }
+
+    def record(self, **fields):
+        value = {"image": "dev-worker", "tag": TAG, "ref": "refactor-v1", "sha": BRANCH, "subject": "Refactor"}
+        value.update({"build_id": BUILD_ID, **fields})
+        self.records[("ops", f"candidates/{TAG}.json")] = json.dumps(value).encode()
+
+    def ask(self):
+        with mock.patch("builtins.print"):
+            return self.call(action="test", image="dev-worker", tag=TAG)
+
+    def test_on_green_the_request_shows_the_commit_and_its_checks(self):
+        result = self.ask()
+        self.assertEqual(
+            result, {"request_id": "request-id", "tag": TAG, "digest": DIGEST, "sha": BRANCH, "checks": "green (3)"}
+        )
+        kind, sha, text, _button, extra = self.ops.ask_owner.call_args.args
+        self.assertEqual((kind, sha), ("test", DIGEST))
+        self.assertEqual(extra, {"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST, "commit": BRANCH})
+        self.assertIn("Commit ddddddd «Refactor», checks: green (3).\n", text)
+        self.assertIn(f"/commits/{BRANCH}/check-runs?per_page=100", self.github.paths)
+
+    def test_refused_while_the_commits_checks_are_missing_running_or_failed(self):
+        for state, runs in CASES.items():
+            with self.subTest(state=state):
+                self.github.checks[BRANCH] = runs
+                result = self.ask()
+                self.assertEqual((result["checks"], result["sha"]), (state, BRANCH))
+                self.assertTrue(result["error"].startswith(f"{TAG} (commit ddddddd) checks are not green: "))
+                self.ops.ask_owner.assert_not_called()
+
+    def test_without_a_record_of_its_commit_it_is_refused(self):
+        for broken in (None, {"tag": "dev-worker-other-1"}, {"sha": "main"}, {"sha": None}, {"build_id": ""}):
+            with self.subTest(record=broken):
+                if broken is None:
+                    self.records.clear()
+                else:
+                    self.record(**broken)
+                result = self.ask()
+                self.assertIn("no record of the commit", result["error"])
+                self.ops.ask_owner.assert_not_called()
+                self.assertFalse([p for p in self.github.paths if "/check-runs" in p])
+
+    def test_a_record_the_caller_cannot_write_is_the_only_source(self):
+        # Whatever the event says, the commit is the recorded one
+        result = self.call(action="test", image="dev-worker", tag=TAG, sha=MAIN, commit=MAIN)
+        self.assertEqual(result["sha"], BRANCH)
+
+    def test_its_build_must_have_succeeded_and_pushed_both_images_while_it_ran(self):
+        cases = {
+            "failed build": lambda: self.build.update(buildStatus="FAILED"),
+            "running build": lambda: self.build.update(buildStatus="IN_PROGRESS", endTime=None),
+            "unknown build": lambda: self.record(build_id="p-prod-image-build:other"),
+            "pushed again later": lambda: self.images[TAG].update(imagePushedAt=END + timedelta(minutes=5)),
+            "lambda pushed before": lambda: self.images[f"{TAG}-lambda"].update(imagePushedAt=START - timedelta(1)),
+            "no push time": lambda: self.images[TAG].pop("imagePushedAt"),
+        }
+        for name, breaks in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                breaks()
+                result = self.ask()
+                self.assertTrue(result["error"].startswith(f"{TAG}: "), result)
+                self.ops.ask_owner.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

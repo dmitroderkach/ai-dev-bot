@@ -465,6 +465,18 @@ class DevOpsTest(unittest.TestCase):
         }
         self.ops, self.clients = load("dev_ops", env)
         self.ops.ask_owner = mock.MagicMock(return_value="request-id")
+        # What `build` recorded, its build, the commit's checks (test_dev_ops_checks.py covers each refusal)
+        record = {"tag": TAG, "sha": "d" * 40, "subject": "Refactor", "build_id": "build:1"}
+        self.clients["s3"].get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(json.dumps(record).encode())}
+        start, end = datetime(2026, 12, 5, 20, 0, tzinfo=timezone.utc), datetime(2026, 12, 5, 21, 0, tzinfo=timezone.utc)
+        self.clients["codebuild"].batch_get_builds.return_value = {
+            "builds": [{"buildStatus": "SUCCEEDED", "startTime": start, "endTime": end}]
+        }
+        self.ops.github = lambda path: (
+            {"check_runs": [{"name": "lint", "status": "completed", "conclusion": "success"}]}
+            if "/check-runs" in path
+            else {"workflow_runs": []}
+        )
 
     def images(self, found):
         def describe(repositoryName, imageIds):
@@ -484,11 +496,13 @@ class DevOpsTest(unittest.TestCase):
             }
         )
         result = self.ops.handler({"action": "test", "image": "dev-worker", "tag": TAG}, None)
-        self.assertEqual(result, {"request_id": "request-id", "tag": TAG, "digest": DIGEST})
+        self.assertEqual(
+            result, {"request_id": "request-id", "tag": TAG, "digest": DIGEST, "sha": "d" * 40, "checks": "green (1)"}
+        )
         kind, sha, text, button, extra = self.ops.ask_owner.call_args.args
         self.assertEqual((kind, sha, button), ("test", DIGEST, "✅ Test"))
         self.assertTrue(text.startswith(f"🧪 Try the worker and the fast lane on candidate {TAG}?"), text)
-        self.assertEqual(extra, {"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST})
+        self.assertEqual(extra, {"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST, "commit": "d" * 40})
         self.assertIn(TAG, text)
         self.assertIn("2026-12-05 20:27 UTC", text)
 

@@ -6,7 +6,8 @@
 # - tf-apply (CodeBuild, apply role): applies exactly that saved plan. Started only by dev-bot when the owner presses ✅
 #   under the message tf-plan sent; dev-bot checks the pressed message against the gate record tf-plan wrote.
 # - image-build (CodeBuild): builds an image from any branch / commit into the candidates repository, which neither CI
-#   nor the worker runs. Started by the dev-ops Lambda.
+#   nor the worker runs. Started by the dev-ops Lambda, with the commit it resolved and recorded (candidates/<tag>.json
+#   in the ops bucket: what a test request checks).
 # - image-publish (CodeBuild): builds an image from a main commit and pushes it as :latest. Started only by dev-bot when
 #   the owner presses ✅ under the request the dev-ops Lambda posted.
 # - telegram-setup (CodeBuild): runs the committed, self-contained bundle of the setup-telegram CLI
@@ -779,10 +780,22 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
         Resource = [aws_codebuild_project.tf_plan.arn, aws_codebuild_project.image_build.arn]
       },
       {
+        # Test requests: the candidate's build succeeded and pushed its images while it ran
+        Effect   = "Allow"
+        Action   = "codebuild:BatchGetBuilds"
+        Resource = aws_codebuild_project.image_build.arn
+      },
+      {
         # Publish requests (the message the owner answers)
         Effect   = "Allow"
         Action   = "s3:PutObject"
         Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*"
+      },
+      {
+        # The commit each candidate was built from (build writes it, test reads it); nobody else writes the ops bucket
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject"]
+        Resource = "${aws_s3_bucket.dev_ops.arn}/candidates/*"
       },
       {
         # Bot token and chat for the requests; github_read_token for the GitHub API (dev_ops.py)
@@ -913,10 +926,14 @@ resource "aws_codebuild_project" "tf_plan" {
       name  = "OPS_BUCKET"
       value = aws_s3_bucket.dev_ops.bucket
     }
-    # Set by dev-ops: the owner's chat language (gate/report.py)
+    # Set by dev-ops: the owner's chat language (gate/report.py), the main commit whose checks it saw green
     environment_variable {
       name  = "GATE_LANGUAGE"
       value = "en"
+    }
+    environment_variable {
+      name  = "COMMIT"
+      value = ""
     }
   }
 
@@ -928,7 +945,8 @@ resource "aws_codebuild_project" "tf_plan" {
 
   source {
     type = "NO_SOURCE"
-    # Always main: the plan the owner approves is of merged code only
+    # Always main: the plan the owner approves is of merged code only, and of the commit whose checks dev-ops saw green
+    # (main moved on since: no plan; the newer commit is asked for once its checks are green)
     buildspec = yamlencode({
       version = "0.2"
       env     = { shell = "bash", "secrets-manager" = local.telegram_secrets }
@@ -940,6 +958,7 @@ resource "aws_codebuild_project" "tf_plan" {
         build = {
           commands = concat(local.gate_scripts, [
             "git clone --quiet --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
+            "[[ \"$COMMIT\" =~ ^[0-9a-f]{40}$ ]] && [ \"$(git -C /tmp/repo rev-parse HEAD)\" = \"$COMMIT\" ] || { echo \"main is $(git -C /tmp/repo rev-parse HEAD), not the commit dev-ops saw green ($COMMIT): not planning it\"; false; }",
             "bash /tmp/gate/plan.sh",
           ])
         }
@@ -1101,14 +1120,14 @@ resource "aws_codebuild_project" "image_build" {
       name  = "ECR_REPO"
       value = aws_ecr_repository.image_candidates.name
     }
-    # Set by the dev-ops Lambda
+    # Set by the dev-ops Lambda (REF: the commit it resolved and recorded)
     environment_variable {
       name  = "IMAGE"
       value = ""
     }
     environment_variable {
       name  = "REF"
-      value = "main"
+      value = ""
     }
     environment_variable {
       name  = "TAG"
@@ -1130,9 +1149,10 @@ resource "aws_codebuild_project" "image_build" {
       phases = {
         build = {
           commands = [
-            "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[A-Za-z0-9._/][A-Za-z0-9._/-]*$ ]] && [[ \"$TAG\" =~ ^[A-Za-z0-9._-]+$ ]]",
+            "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[0-9a-f]{40}$ ]] && [[ \"$TAG\" =~ ^[A-Za-z0-9._-]+$ ]]",
             "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
-            "cd /tmp/repo && (git checkout --quiet --detach \"origin/$REF\" 2>/dev/null || git checkout --quiet --detach \"$REF\") && git log -1 --format='%H %s'",
+            # Exactly the recorded commit (a full object name: never a branch or tag of that name)
+            "cd /tmp/repo && git checkout --quiet --detach \"$REF\" && test \"$(git rev-parse HEAD)\" = \"$REF\" && git log -1 --format='%H %s'",
             var.template_repository == "" ? "cd /tmp/repo && bash \"scripts/build-$IMAGE-image.sh\" \"$IMAGE-$TAG\"" : "cd /tmp/repo && if [ \"$IMAGE\" = dev-worker ]; then ${local.template_checkout} && cd /tmp/template; fi && bash \"scripts/build-$IMAGE-image.sh\" \"$IMAGE-$TAG\"",
           ]
         }
@@ -1256,8 +1276,10 @@ resource "aws_codebuild_project" "image_publish" {
             local.gate_messages_script,
             "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} publish.done image=\"$IMAGE\" ref=\"$${REF:0:7}\")\"; else TEXT=\"$(${local.gate_message} publish.failed image=\"$IMAGE\" ref=\"$${REF:0:7}\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
             # A published dev-worker image: the fast lane runs it only after a plan (its image is the published
-            # digest), so the owner gets that plan with ✅ Apply now (dev-ops "plan"; the apply still waits for the button)
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ] && [ \"$IMAGE\" = dev-worker ]; then aws lambda invoke --function-name \"$DEV_OPS_FUNCTION\" --cli-binary-format raw-in-base64-out --payload '{\"action\":\"plan\"}' /tmp/plan-request.json >/dev/null && cat /tmp/plan-request.json || echo 'plan request failed'; fi",
+            # digest), so the owner gets that plan with ✅ Apply now (dev-ops "plan"; the apply still waits for the button).
+            # dev-ops plans main only once its head's checks are green: while they run (a newer merge), asked again
+            # every 30 s for 15 minutes; refused in the end, the chat hears why
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ] && [ \"$IMAGE\" = dev-worker ]; then for _ in $(seq 1 30); do aws lambda invoke --function-name \"$DEV_OPS_FUNCTION\" --cli-binary-format raw-in-base64-out --payload '{\"action\":\"plan\"}' /tmp/plan-request.json >/dev/null || echo '{\"error\":\"dev-ops could not be invoked\"}' > /tmp/plan-request.json; cat /tmp/plan-request.json; echo; case \"$(jq -r '.checks // empty' /tmp/plan-request.json)\" in pending | none) sleep 30 ;; *) break ;; esac; done; if ! jq -e '.build_id' /tmp/plan-request.json >/dev/null; then TEXT=\"$(${local.gate_message} publish.plan_refused reason=\"$(jq -r '.error // \"?\"' /tmp/plan-request.json)\")\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; fi; fi",
           ]
         }
       }

@@ -2,9 +2,11 @@
 
 Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
 
-- {"action": "plan"}: terraform plan of main in CodeBuild (tf-plan); the plan goes to the owner's chat with ✅ Apply.
+- {"action": "plan"}: terraform plan of main in CodeBuild (tf-plan), of exactly the head commit whose checks were seen
+  green here; the plan goes to the owner's chat with ✅ Apply.
 - {"action": "build", "image": "runner" | "dev-worker", "ref": "<branch or commit>"}: builds the image into the
-  candidates repository (CodeBuild image-build), which neither CI nor the worker runs.
+  candidates repository (CodeBuild image-build), which neither CI nor the worker runs, from the commit the ref names
+  now (resolved here, recorded in the ops bucket as candidates/<image tag>.json: what "test" checks).
 - {"action": "publish", "image": "runner" | "dev-worker"}: asks the owner (✅ / 🚫 under a message sent from here) to
   publish :latest built from the current main commit; dev-bot starts image-publish on ✅.
 - {"action": "telegram"}: asks the owner to set the bot up from the current main commit (webhook to dev-bot, the command
@@ -12,12 +14,15 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
 - {"action": "merge", "pr": <number>}: asks the owner to squash-merge an open PR into main at its current head commit;
   the request shows facts read from GitHub (files, +/−, ⚠️ sensitive paths, checks), not the worker's words. On ✅
   dev-bot starts github-gate, which merges with the gate GitHub App only if the head is still that commit.
-- {"action": "release"}: asks the owner to release the version in package.json of the current main commit (main has no
-  check runs of its own: it only gets merges whose PR checks passed); on ✅
+- {"action": "release"}: asks the owner to release the version in package.json of the current main commit; on ✅
   github-gate creates the tag vX.Y.Z on that commit with the gate App (release.yml builds and publishes the release).
 - {"action": "test", "image": "dev-worker", "tag": "<candidate tag>"}: asks the owner to try a candidate image (made by
-  "build") on the worker and the fast lane; the request shows the image's digests, recorded with it. On ✅ dev-bot turns
-  candidate mode on with exactly those digests (candidate.tf).
+  "build") on the worker and the fast lane; the request shows the commit it was built from and the image's digests,
+  recorded with it. On ✅ dev-bot turns candidate mode on with exactly those digests (candidate.tf).
+
+merge, release, publish, plan and test ask only once every check run of the exact commit (the PR's head, main's head,
+the candidate's commit) has completed green (checks_of); otherwise they answer {"error", "checks": none | pending |
+failed} and nothing reaches the owner.
 
 Nothing started here changes the infrastructure or a published image: what changes them waits for the owner's button,
 and the message with the button is sent from here or from tf-plan, never by the worker.
@@ -32,6 +37,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -66,6 +72,10 @@ REF = re.compile(r"^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$")
 
 # Gate records (what dev-bot compares a pressed message with); only this Lambda and tf-plan write them
 ops_store = StateStore(s3, OPS_BUCKET)
+# The commit each candidate was built from (candidates/<image tag>.json): written by "build" here only (the worker, CI
+# and image-build, which runs branch code, cannot write the ops bucket); no s3:ListBucket: a missing record reads as
+# AccessDenied
+candidates_store = StateStore(s3, OPS_BUCKET, access_denied_is_missing=True)
 # No s3:ListBucket on the state bucket: a missing settings file reads as AccessDenied
 settings_store = StateStore(s3, STATE_BUCKET, access_denied_is_missing=True) if STATE_BUCKET else None
 _telegram = None
@@ -156,20 +166,49 @@ def sensitive_paths(extra):
 SENSITIVE_PATHS = sensitive_paths(os.environ.get("MERGE_SENSITIVE_PATHS"))
 # Check runs that count as passed (a skipped job is fine: the workflow decided it has nothing to run)
 CHECK_OK = {"success", "neutral", "skipped"}
+# Workflow runs that check a commit; scheduled and dispatched ones (the on-call run, the Claude Code update) run on
+# main's head too, but test nothing of it
+CHECK_EVENTS = {"push", "pull_request", "pull_request_target", "merge_group"}
+# The workflow that sends the publish request after a merge: it waits for the other checks (still running while it asks)
+REQUEST_WORKFLOWS = {".github/workflows/dev-worker-publish.yml"}
+
+
+def check_runs(sha):
+    """The check runs of a commit that check it: all but those of the workflow runs of other events and of the request
+    workflow (check runs of other apps all count)."""
+    runs = github(f"/commits/{sha}/check-runs?per_page=100").get("check_runs", [])
+    workflow_runs = github(f"/actions/runs?head_sha={sha}&per_page=100").get("workflow_runs", [])
+    ignored = {
+        w["check_suite_id"]
+        for w in workflow_runs
+        if w.get("check_suite_id")
+        and (w.get("event") not in CHECK_EVENTS or (w.get("path") or "").split("@")[0] in REQUEST_WORKFLOWS)
+    }
+    return [r for r in runs if (r.get("check_suite") or {}).get("id") not in ignored]
 
 
 def checks_of(sha):
-    """(ok, summary) of the check runs of a commit: every run completed and passed, at least one run."""
-    runs = github(f"/commits/{sha}/check-runs?per_page=100").get("check_runs", [])
+    """(state, summary) of the check runs of a commit: "green" when every run completed and passed (at least one run),
+    else "none", "pending" or "failed"."""
+    runs = check_runs(sha)
     pending = [r["name"] for r in runs if r.get("status") != "completed"]
     failed = [r["name"] for r in runs if r.get("status") == "completed" and r.get("conclusion") not in CHECK_OK]
     if not runs:
-        return False, msg("ops.checks.none")
+        return "none", msg("ops.checks.none")
     if pending:
-        return False, msg("ops.checks.pending", names=", ".join(pending))
+        return "pending", msg("ops.checks.pending", names=", ".join(pending))
     if failed:
-        return False, msg("ops.checks.failed", names=", ".join(failed))
-    return True, msg("ops.checks.green", count=len(runs))
+        return "failed", msg("ops.checks.failed", names=", ".join(failed))
+    return "green", msg("ops.checks.green", count=len(runs))
+
+
+def green_checks(sha, what):
+    """(summary, None) when every check of the commit finished green, else (None, the refusal): nothing goes to the
+    owner then. `checks` tells the caller whether waiting helps (none, pending) or not (failed)."""
+    state, summary = checks_of(sha)
+    if state == "green":
+        return summary, None
+    return None, {"error": f"{what} checks are not green: {summary}", "checks": state, "sha": sha}
 
 
 def merge(event):
@@ -185,9 +224,9 @@ def merge(event):
     if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != GITHUB_REPO:
         return {"error": f"PR #{number} comes from a fork: refused"}
     sha = pr["head"]["sha"]
-    ok, checks = checks_of(sha)
-    if not ok:
-        return {"error": f"PR #{number} checks are not green: {checks}"}
+    checks, refused = green_checks(sha, f"PR #{number}")
+    if refused:
+        return refused
     files = github(f"/pulls/{number}/files?per_page=100")
     sensitive = sorted({f["filename"] for f in files if f["filename"].startswith(SENSITIVE_PATHS)})
     paths = "\n".join(f"• {name}" for name in sensitive[:20])
@@ -222,22 +261,41 @@ def release(_event):
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
-    # No checks on main itself (CI runs on PRs): main only gets merges whose PR checks passed (ruleset)
+    # CI runs on the push to main too (ci.yml): the merge commit has check runs of its own
+    checks, refused = green_checks(sha, f"main@{sha[:7]}")
+    if refused:
+        return refused
     changelog = raw_file(sha, "CHANGELOG.md")
     section = re.search(rf"^## \[?{re.escape(version)}\]?.*?(?=^## |\Z)", changelog, re.M | re.S)
     notes = section.group(0).strip()[:1500] if section else msg("ops.release.no_notes")
-    text = msg("ops.release.request", tag=tag, sha=sha[:7], subject=subject[:120], notes=notes)
+    text = msg("ops.release.request", tag=tag, sha=sha[:7], subject=subject[:120], checks=checks, notes=notes)
     request_id = ask_owner("release", sha, text[:3900], msg("ops.release.button"), {"version": version})
-    return {"request_id": request_id, "version": version, "sha": sha}
+    return {"request_id": request_id, "version": version, "sha": sha, "checks": checks}
 
 
 def plan(_event):
-    # The plan report in the owner's language (gate/report.py)
+    sha, _subject = main_commit()
+    checks, refused = green_checks(sha, f"main@{sha[:7]}")
+    if refused:
+        return refused
+    # The plan report in the owner's language (gate/report.py); tf-plan plans only this commit (it fails when main has
+    # moved on: the newer commit's checks were not seen)
     build = codebuild.start_build(
         projectName=TF_PLAN_PROJECT,
-        environmentVariablesOverride=[{"name": LANGUAGE_ENV, "value": language(), "type": "PLAINTEXT"}],
+        environmentVariablesOverride=[
+            {"name": LANGUAGE_ENV, "value": language(), "type": "PLAINTEXT"},
+            {"name": "COMMIT", "value": sha, "type": "PLAINTEXT"},
+        ],
     )["build"]
-    return {"build_id": build["id"], "run_id": build["id"].split(":")[-1]}
+    return {"build_id": build["id"], "run_id": build["id"].split(":")[-1], "sha": sha, "checks": checks}
+
+
+SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def candidate_key(image_tag):
+    """The ops bucket record of the commit a candidate image tag was built from."""
+    return f"candidates/{image_tag}.json"
 
 
 def build_image(event):
@@ -246,16 +304,38 @@ def build_image(event):
         return {"error": f"image must be one of {sorted(IMAGES)}"}
     if not REF.match(ref) or ".." in ref:
         return {"error": "ref must be a branch name or a commit"}
+    # The commit the ref names now: image-build checks out exactly this one, and it is what a test request shows and
+    # checks (a branch that moves meanwhile changes neither)
+    try:
+        commit = github(f"/commits/{urllib.parse.quote(ref, safe='')}")
+    except urllib.error.HTTPError as error:
+        if error.code not in (404, 422):
+            raise
+        return {"error": f"ref {ref} names no commit of {GITHUB_REPO}"}
+    sha, subject = commit["sha"], commit["commit"]["message"].splitlines()[0]
     tag = re.sub(r"[^A-Za-z0-9._-]", "-", ref)[:80] + "-" + time.strftime("%Y%m%d%H%M%S", time.gmtime())
     build = codebuild.start_build(
         projectName=IMAGE_BUILD_PROJECT,
         environmentVariablesOverride=[
             {"name": "IMAGE", "value": image, "type": "PLAINTEXT"},
-            {"name": "REF", "value": ref, "type": "PLAINTEXT"},
+            {"name": "REF", "value": sha, "type": "PLAINTEXT"},
             {"name": "TAG", "value": tag, "type": "PLAINTEXT"},
         ],
     )["build"]
-    return {"build_id": build["id"], "image_uri": f"{CANDIDATES_REPO_URL}:{image}-{tag}"}
+    image_tag = f"{image}-{tag}"
+    candidates_store.put(
+        candidate_key(image_tag),
+        {
+            "image": image,
+            "tag": image_tag,
+            "ref": ref,
+            "sha": sha,
+            "subject": subject[:200],
+            "build_id": build["id"],
+            "created_at": int(time.time()),
+        },
+    )
+    return {"build_id": build["id"], "image_uri": f"{CANDIDATES_REPO_URL}:{image_tag}", "sha": sha}
 
 
 def ask_owner(kind, sha, text, button, extra):
@@ -318,15 +398,40 @@ def publish(event):
     if image not in IMAGES:
         return {"error": f"image must be one of {sorted(IMAGES)}"}
     sha, subject = main_commit()
+    checks, refused = green_checks(sha, f"main@{sha[:7]}")
+    if refused:
+        return refused
     text = msg(
-        "ops.publish.request", image=image, sha=sha[:7], subject=subject[:120], effect=msg(f"ops.image.{image}")
+        "ops.publish.request",
+        image=image,
+        sha=sha[:7],
+        subject=subject[:120],
+        checks=checks,
+        effect=msg(f"ops.image.{image}"),
     )
     request_id = ask_owner("image", sha, text, msg("ops.publish.button"), {"image": image})
-    return {"request_id": request_id, "image": image, "sha": sha}
+    return {"request_id": request_id, "image": image, "sha": sha, "checks": checks}
 
 
 # A tag `dev-ops build dev-worker <ref>` pushed (`dev-worker-<ref>-<time>`); its `-lambda` twin is the fast lane's
 CANDIDATE_TAG = re.compile(r"^dev-worker-[A-Za-z0-9._-]{1,110}$")
+
+
+def build_problem(build_id, images):
+    """Why the candidate's images may not be what its recorded build pushed, or None: that build succeeded and pushed
+    both while it ran (a tag pushed again later, by any build, is caught here)."""
+    builds = codebuild.batch_get_builds(ids=[build_id]).get("builds") or []
+    if not builds:
+        return f"its build {build_id} is unknown"
+    build = builds[0]
+    if build.get("buildStatus") != "SUCCEEDED":
+        return f"its build {build_id} is {build.get('buildStatus')}"
+    start, end = build.get("startTime"), build.get("endTime")
+    for image in images:
+        pushed = image.get("imagePushedAt")
+        if not (start and end and pushed and start <= pushed <= end):
+            return f"an image of it was pushed outside its build {build_id}: build it again"
+    return None
 
 
 def test_candidate(event):
@@ -335,6 +440,12 @@ def test_candidate(event):
         return {"error": "image must be dev-worker (the worker and the fast lane)"}
     if not CANDIDATE_TAG.match(tag) or tag.endswith("-lambda") or tag == "dev-worker-candidate":
         return {"error": "tag must be a candidate tag printed by `dev-ops build dev-worker <ref>`"}
+    # The commit it was built from, as "build" recorded it (never what the caller says)
+    record = candidates_store.read(candidate_key(tag))
+    record = record.value if record is not None and isinstance(record.value, dict) else {}
+    sha = record.get("sha")
+    if record.get("tag") != tag or not isinstance(sha, str) or not SHA.match(sha) or not record.get("build_id"):
+        return {"error": f"no record of the commit {tag} was built from: build it again with dev-ops build dev-worker <ref>"}
     found = {}
     for wanted in (tag, f"{tag}-lambda"):
         try:
@@ -347,17 +458,31 @@ def test_candidate(event):
             return {"error": f"no image {wanted} in {CANDIDATES_REPO}: build it with dev-ops build dev-worker <ref>"}
         found[wanted] = details[0]
     worker, fast = found[tag], found[f"{tag}-lambda"]
+    problem = build_problem(record["build_id"], (worker, fast))
+    if problem:
+        return {"error": f"{tag}: {problem}"}
+    checks, refused = green_checks(sha, f"{tag} (commit {sha[:7]})")
+    if refused:
+        return refused
     pushed = worker.get("imagePushedAt")
     pushed_text = pushed.strftime("%Y-%m-%d %H:%M UTC") if hasattr(pushed, "strftime") else "?"
-    text = msg("ops.test.request", tag=tag, digest=worker["imageDigest"][:19], pushed=pushed_text)
+    text = msg(
+        "ops.test.request",
+        tag=tag,
+        sha=sha[:7],
+        subject=str(record.get("subject") or "")[:120],
+        checks=checks,
+        digest=worker["imageDigest"][:19],
+        pushed=pushed_text,
+    )
     request_id = ask_owner(
         "test",
         worker["imageDigest"],
         text,
         msg("ops.test.button"),
-        {"tag": tag, "digest": worker["imageDigest"], "lambda_digest": fast["imageDigest"]},
+        {"tag": tag, "digest": worker["imageDigest"], "lambda_digest": fast["imageDigest"], "commit": sha},
     )
-    return {"request_id": request_id, "tag": tag, "digest": worker["imageDigest"]}
+    return {"request_id": request_id, "tag": tag, "digest": worker["imageDigest"], "sha": sha, "checks": checks}
 
 
 ACTIONS = {

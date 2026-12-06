@@ -3,7 +3,8 @@ name: Dev worker publish request
 # After a merge that changes the dev worker's Agent SDK (the weekly Claude Code update PR, claude-code-update.yml),
 # ask the owner to publish the worker image: the dev-ops Lambda sends the usual ✅ button to Telegram, so nobody has
 # to wake the dev worker for it. Only the owner's ✅ builds and publishes (docs/DEV_WORKER.md, "Infrastructure and
-# images").
+# images"). dev-ops asks only once every check of main's head finished green, so this waits for them first; a failed
+# check ends it red with no request.
 on:
   push:
     branches: [main]
@@ -11,9 +12,12 @@ on:
       - 'scripts/dev-worker/package.json'
       - 'scripts/dev-worker/package-lock.json'
 
-# id-token: GitHub OIDC for the stack's ci role (it may invoke the dev-ops Lambda; main only)
+# id-token: GitHub OIDC for the stack's ci role (it may invoke the dev-ops Lambda; main only); checks, actions: the
+# commit's check runs and the workflow runs they belong to
 permissions:
   contents: read
+  checks: read
+  actions: read
   id-token: write
 
 jobs:
@@ -31,7 +35,8 @@ jobs:
   publish-request:
     if: vars.AWS_CI_ROLE_ARN != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The wait for the other checks (CI, the image build) included
+    timeout-minutes: 60
 
     steps:
       - name: Checkout code
@@ -56,6 +61,60 @@ jobs:
           done
           echo "main does not contain $GITHUB_SHA yet"; exit 1
 
+      - name: Wait until every other check of main has finished green
+        # dev-ops' rule (modules/stack/lambda/dev_ops.py, check_runs / checks_of): the check runs of main's head, but
+        # those of scheduled or dispatched workflow runs and of this workflow; at least one, all completed as success,
+        # neutral or skipped. main is read again each round: dev-ops judges whatever main is when it is asked.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'EOF'
+          const api = async (path) => {
+            const response = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${path}`, {
+              headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
+            });
+            if (!response.ok) throw new Error(`GET ${path}: HTTP ${response.status}`);
+            return response.json();
+          };
+          const passed = new Set(['success', 'neutral', 'skipped']);
+          const checkEvents = new Set(['push', 'pull_request', 'pull_request_target', 'merge_group']);
+          const self = '.github/workflows/dev-worker-publish.yml';
+          const deadline = Date.now() + 50 * 60 * 1000;
+          for (;;) {
+            const sha = (await api('/commits/main')).sha;
+            const short = `main@${sha.slice(0, 7)}`;
+            const runs = (await api(`/commits/${sha}/check-runs?per_page=100`)).check_runs;
+            const workflowRuns = (await api(`/actions/runs?head_sha=${sha}&per_page=100`)).workflow_runs;
+            const ignored = new Set(
+              workflowRuns
+                .filter((run) => !checkEvents.has(run.event) || (run.path ?? '').split('@')[0] === self)
+                .map((run) => run.check_suite_id),
+            );
+            const checks = runs.filter((run) => !ignored.has(run.check_suite?.id));
+            const pending = checks.filter((run) => run.status !== 'completed').map((run) => run.name);
+            const failed = checks
+              .filter((run) => run.status === 'completed' && !passed.has(run.conclusion))
+              .map((run) => run.name);
+            if (checks.length > 0 && pending.length === 0) {
+              if (failed.length > 0) {
+                console.log(
+                  `::error::Checks of ${short} failed: ${failed.join(', ')}. No publish request (dev-ops refuses it); ` +
+                    'once main is green again the worker asks for it: dev-ops publish dev-worker',
+                );
+                process.exit(1);
+              }
+              console.log(`Checks of ${short} are green (${checks.length})`);
+              process.exit(0);
+            }
+            if (Date.now() > deadline) {
+              console.log(`::error::Checks of ${short} have not finished in 50 minutes: no publish request`);
+              process.exit(1);
+            }
+            console.log(`${short}: waiting for ${pending.length > 0 ? pending.join(', ') : 'its checks to start'}`);
+            await new Promise((resolve) => setTimeout(resolve, 30_000));
+          }
+          EOF
+
       - name: Build the dev worker CLIs (the Lambda invoke)
         # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
         run: |
@@ -71,4 +130,8 @@ jobs:
       - name: Ask the owner to publish the dev worker image
         env:
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
-        run: node scripts/dev-worker/dist/cli/aws-invoke.js "$NAME_PREFIX-dev-ops" '{"action":"publish","image":"dev-worker"}'
+        run: |
+          answer="$(node scripts/dev-worker/dist/cli/aws-invoke.js "$NAME_PREFIX-dev-ops" '{"action":"publish","image":"dev-worker"}')"
+          echo "$answer"
+          # A refusal (e.g. main moved on and its checks still run) sends nothing to the owner: the run fails with it
+          node -e 'const a = JSON.parse(process.argv[1]); if (a.error) { console.log(`::error::dev-ops refused the publish request: ${a.error}`); process.exit(1); }' "$answer"

@@ -251,6 +251,15 @@ def update(text):
     return {"headers": {"X-Telegram-Bot-Api-Secret-Token": "s"}, "body": json.dumps(body), "requestContext": {}}
 
 
+def green_github(path):
+    """GitHub as dev-ops reads a commit's checks: one green check run of a push workflow."""
+    if "/check-runs" in path:
+        return {"check_runs": [{"name": "lint", "status": "completed", "conclusion": "success"}]}
+    if path.startswith("/actions/runs"):
+        return {"workflow_runs": [{"check_suite_id": 1, "event": "push", "path": ".github/workflows/ci.yml"}]}
+    raise AssertionError(path)
+
+
 def load_dev_ops(env):
     stubs = {"boto3": types.SimpleNamespace(client=lambda *_args, **_kwargs: mock.MagicMock())}
     with mock.patch.dict(sys.modules, stubs), mock.patch.dict(os.environ, env):
@@ -283,24 +292,32 @@ class DevOpsLanguage(unittest.TestCase):
 
     def test_tf_plan_gets_the_language(self):
         ops = self.load({"shared": {"language": "uk"}})
+        ops.main_commit = mock.MagicMock(return_value=("c" * 40, "Subject"))
+        ops.github = green_github
         ops.codebuild.start_build.return_value = {"build": {"id": "plan:run-1"}}
-        self.assertEqual(ops.handler({"action": "plan"}, None), {"build_id": "plan:run-1", "run_id": "run-1"})
+        self.assertEqual(
+            ops.handler({"action": "plan"}, None),
+            {"build_id": "plan:run-1", "run_id": "run-1", "sha": "c" * 40, "checks": "зелені (1)"},
+        )
         ops.codebuild.start_build.assert_called_once_with(
             projectName="plan",
-            environmentVariablesOverride=[{"name": "GATE_LANGUAGE", "value": "uk", "type": "PLAINTEXT"}],
+            environmentVariablesOverride=[
+                {"name": "GATE_LANGUAGE", "value": "uk", "type": "PLAINTEXT"},
+                {"name": "COMMIT", "value": "c" * 40, "type": "PLAINTEXT"},
+            ],
         )
 
     def test_a_publish_request_in_both_languages(self):
         for settings, text, buttons in (
             (
                 None,
-                "🐳 Publish the image dev-worker:latest from main@abcdef1?\n«Subject»\n\n"
+                "🐳 Publish the image dev-worker:latest from main@abcdef1?\n«Subject»\nChecks: green (1).\n\n"
                 "The worker takes it on the next /up. CodeBuild builds it from this commit. The button is valid for an hour.",
                 ["✅ Publish", "🚫 Reject"],
             ),
             (
                 {"shared": {"language": "uk"}},
-                "🐳 Опублікувати образ dev-worker:latest з main@abcdef1?\n«Subject»\n\n"
+                "🐳 Опублікувати образ dev-worker:latest з main@abcdef1?\n«Subject»\nПеревірки зелені (1).\n\n"
                 "Воркер візьме його на наступному /up. Збере CodeBuild з цього коміту. Кнопка діє годину.",
                 ["✅ Опублікувати", "🚫 Відхилити"],
             ),
@@ -308,6 +325,7 @@ class DevOpsLanguage(unittest.TestCase):
             with self.subTest(settings=settings):
                 ops = self.load(settings)
                 ops.main_commit = mock.MagicMock(return_value=("abcdef1234", "Subject"))
+                ops.github = green_github
                 api = mock.MagicMock(chat_id="42")
                 api.call.return_value = {"message_id": 9, "text": "t"}
                 ops.telegram = mock.MagicMock(return_value=api)

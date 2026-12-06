@@ -165,7 +165,7 @@ EN = {
     "ops.merge.sensitive": "⚠️ Sensitive paths:\n{paths}\n",
     "ops.merge.button": "✅ Merge",
     "ops.release.request": (
-        "🚀 Release {tag} from main@{sha}?\n«{subject}»\n\n{notes}\n\n"
+        "🚀 Release {tag} from main@{sha}?\n«{subject}»\nChecks: {checks}.\n\n{notes}\n\n"
         "github-gate creates the tag on this commit; then the project's release workflows (if any) run. "
         "The button is valid for an hour."
     ),
@@ -179,12 +179,13 @@ EN = {
     "ops.telegram.menu_unreadable": "(could not read the menu from botCommands.ts)",
     "ops.telegram.button": "✅ Set up",
     "ops.publish.request": (
-        "🐳 Publish the image {image}:latest from main@{sha}?\n«{subject}»\n\n"
+        "🐳 Publish the image {image}:latest from main@{sha}?\n«{subject}»\nChecks: {checks}.\n\n"
         "{effect} CodeBuild builds it from this commit. The button is valid for an hour."
     ),
     "ops.publish.button": "✅ Publish",
     "ops.test.request": (
         "🧪 Try the worker and the fast lane on candidate {tag}?\n"
+        "Commit {sha} «{subject}», checks: {checks}.\n"
         "Image {digest}…, built {pushed}.\n\n"
         "After ✅: /up starts the worker from this image, the fast lane answers from it too, the status shows 🧪. "
         "It turns off on /down or after an hour without /up; then :latest again. The button is valid for an hour."
@@ -305,6 +306,10 @@ EN = {
     # ------------------------------------------------------------------ the other builds' result lines (buildspecs)
     "publish.done": "✅ Image {image}:latest published from main@{ref}",
     "publish.failed": "🔴 Publishing {image}:latest from main@{ref} failed, log: {build}",
+    "publish.plan_refused": (
+        "🟡 No plan request after the publish (it moves the fast lane to the new image): {reason}. "
+        "The worker asks for it with dev-ops plan once main's checks are green."
+    ),
     "telegram.done": "✅ The Telegram bot is set up from main@{ref}:",
     "telegram.failed": "🔴 Setting the Telegram bot up from main@{ref} failed:",
     "candidate.on": (
@@ -450,7 +455,7 @@ UK = {
     "ops.merge.sensitive": "⚠️ Чутливі шляхи:\n{paths}\n",
     "ops.merge.button": "✅ Змерджити",
     "ops.release.request": (
-        "🚀 Випустити реліз {tag} з main@{sha}?\n«{subject}»\n\n{notes}\n\n"
+        "🚀 Випустити реліз {tag} з main@{sha}?\n«{subject}»\nПеревірки {checks}.\n\n{notes}\n\n"
         "github-gate створить тег на цьому коміті; далі — релізні workflow проєкту (якщо є). Кнопка діє годину."
     ),
     "ops.release.no_notes": "(у CHANGELOG.md нема розділу цієї версії)",
@@ -463,12 +468,13 @@ UK = {
     "ops.telegram.menu_unreadable": "(не вдалося прочитати меню з botCommands.ts)",
     "ops.telegram.button": "✅ Налаштувати",
     "ops.publish.request": (
-        "🐳 Опублікувати образ {image}:latest з main@{sha}?\n«{subject}»\n\n"
+        "🐳 Опублікувати образ {image}:latest з main@{sha}?\n«{subject}»\nПеревірки {checks}.\n\n"
         "{effect} Збере CodeBuild з цього коміту. Кнопка діє годину."
     ),
     "ops.publish.button": "✅ Опублікувати",
     "ops.test.request": (
         "🧪 Тестовий запуск воркера і fast lane з кандидата {tag}?\n"
+        "Коміт {sha} «{subject}», перевірки {checks}.\n"
         "Образ {digest}…, зібраний {pushed}.\n\n"
         "Після ✅: /up підніме робочий воркер із цього образу, швидка лінія відповідатиме з нього ж, у статусі буде 🧪. "
         "Вимкнеться на /down або через годину без /up; далі знову :latest. Кнопка діє годину."
@@ -583,6 +589,10 @@ UK = {
     # ------------------------------------------------------------------ the other builds' result lines (buildspecs)
     "publish.done": "✅ Образ {image}:latest опубліковано з main@{ref}",
     "publish.failed": "🔴 Публікація {image}:latest з main@{ref} не вдалася, лог: {build}",
+    "publish.plan_refused": (
+        "🟡 Після публікації план не запитано (він переводить fast lane на новий образ): {reason}. "
+        "Воркер запросить його через dev-ops plan, коли перевірки main стануть зеленими."
+    ),
     "telegram.done": "✅ Telegram-бота налаштовано з main@{ref}:",
     "telegram.failed": "🔴 Налаштування Telegram-бота з main@{ref} не вдалося:",
     "candidate.on": (

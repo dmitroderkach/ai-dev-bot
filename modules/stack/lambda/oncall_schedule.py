@@ -657,6 +657,8 @@ RESEND_SECONDS = 24 * 3600
 CHECK_OK = {"success", "neutral", "skipped"}
 # At most this many failed check names in the chat
 CHECK_NAMES_SHOWN = 5
+# dev-ops' refusals that waiting ends (dev_ops.py, green_checks: the commit's checks have not all finished yet)
+CHECKS_WAIT = {"none", "pending"}
 
 
 def checks_verdict(runs):
@@ -950,7 +952,9 @@ class UpdateFlow:
 
     def _request(self, step, key, event, label):
         """Ask dev-ops for `event` once per `key`; again only after RESEND_SECONDS (the request expired unanswered).
-        sent | resent | waiting | failed (the owner hears of a failure once per key; the next run tries again)."""
+        sent | resent | waiting | checks | failed (the owner hears of a failure once per key; the next run tries again).
+        checks: dev-ops waits for the commit's checks to finish (it asks only once all are green); no message, the next
+        run asks again."""
         requests = self.state.setdefault("requests", {})
         sent = requests.get(step) or {}
         same = sent.get("key") == key
@@ -958,6 +962,9 @@ class UpdateFlow:
             return "waiting"
         try:
             answer = _invoke_dev_ops(event)
+            if answer.get("error") and answer.get("checks") in CHECKS_WAIT:
+                print(f"dev-ops {event.get('action')} for {key}: {answer['error']}; asked again on the next run")
+                return "checks"
             if answer.get("error"):
                 raise DevOpsRefused(answer["error"])
         except Exception as error:
@@ -1024,7 +1031,7 @@ class UpdateFlow:
             self.state["merged_at"] = self.now
             self._save()
         outcome = self._request("plan", current, {"action": "plan"}, msg("update.label.plan"))
-        if outcome != "failed":
+        if outcome not in ("failed", "checks"):
             self._say_once("merged", current, merged_text(self.state))
         return {"status": "merged", "version": current, "applied": applied, "step": f"plan-{outcome}"}
 
@@ -1038,8 +1045,8 @@ class UpdateFlow:
             return {"status": "applied" if semver(applied) else "merged", "version": version, "step": stopped}
         if not semver(applied):
             outcome = self._request("plan", version, {"action": "plan"}, msg("update.label.plan"))
-            if outcome == "failed":
-                return {"status": "merged", "version": version, "step": "plan-failed"}
+            if outcome in ("failed", "checks"):
+                return {"status": "merged", "version": version, "step": f"plan-{outcome}"}
             self._say_once("merged", version, merged_text(self.state, apply_seen=False))
             self._drop("the applied module version is unknown")
             return {"status": "merged", "version": version, "step": f"plan-{outcome}-untracked"}
