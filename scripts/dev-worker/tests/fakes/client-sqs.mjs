@@ -3,7 +3,15 @@
  * Fake @aws-sdk/client-sqs (integration tests): a queue is the directory $INTEGRATION_ROOT/sqs/<queue name>, one JSON file
  * per message (the body), received in name order. An empty receive waits briefly, like a short long poll.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { record } from './record.mjs';
 
@@ -55,7 +63,9 @@ export class SQSClient {
     if (command instanceof SendMessageCommand) {
       mkdirSync(dir, { recursive: true });
       const name = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`;
-      writeFileSync(join(dir, name), command.input.MessageBody);
+      // Written aside, then renamed: a receive in another process lists *.json and never reads a half-written message
+      writeFileSync(join(dir, `${name}.tmp`), command.input.MessageBody);
+      renameSync(join(dir, `${name}.tmp`), join(dir, name));
       record('sqs-send', {
         queue: String(command.input.QueueUrl).split('/').pop(),
         body: command.input.MessageBody,
