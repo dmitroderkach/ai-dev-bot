@@ -276,7 +276,8 @@ locals {
         # dev-ops CLI (scripts/dev-worker/dev-ops.sh, dev_worker_ops.tf)
         { name = "DEV_OPS_FUNCTION", value = aws_lambda_function.dev_ops.function_name },
         { name = "OPS_BUCKET", value = aws_s3_bucket.dev_ops.bucket },
-        { name = "DEV_OPS_PROJECTS", value = join(",", [aws_codebuild_project.tf_plan.name, aws_codebuild_project.tf_apply.name, aws_codebuild_project.image_build.name, aws_codebuild_project.image_publish.name, local.telegram_setup_project, local.github_gate_project]) }
+        # By name (locals): the task definitions never wait on the gate's projects in an apply
+        { name = "DEV_OPS_PROJECTS", value = join(",", [local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project]) }
     ])
     secrets = [
       { name = "CLAUDE_CODE_OAUTH_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.oncall.arn}:claude_code_oauth_token::" },
@@ -310,6 +311,12 @@ resource "aws_ecs_task_definition" "dev_worker" {
   task_role_arn            = aws_iam_role.dev_worker_task.arn
 
   container_definitions = jsonencode([local.dev_worker_container_definition])
+
+  # A new revision is registered before the old one is deregistered: an apply that fails in between leaves the family
+  # with its previous revision (dev-bot runs the family's latest), never with none
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # ------------------------------------------------------------------------------------------------ dev-bot Lambda

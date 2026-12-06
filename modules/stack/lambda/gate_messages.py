@@ -74,10 +74,31 @@ EN = {
     "forward.queued": "📥 Got it, passing it on as soon as the worker is up",
     "agents.no_worker": "🤖 The worker is not running: no subagents",
     "callback.no_worker": "The worker is not running: /up",
-    "update.unsupported": (
-        "I do not support this type of message: text, photos, voice messages, audio, files, checklists, polls, "
-        "locations or contacts"
-    ),
+    # A message dev-bot cannot read: what it got (its type when known), then what it reads (dev_bot.READ_KINDS)
+    "update.unsupported.named": "I do not support this type of message: {kind}.",
+    "update.unsupported.other": "I do not support this type of message.",
+    "update.supported": "I can read: {kinds}.",
+    "update.kind.sticker": "a sticker",
+    "update.kind.video_note": "a video note",
+    "update.kind.video": "a video",
+    "update.kind.animation": "a GIF",
+    "update.kind.story": "a story",
+    "update.kind.game": "a game",
+    "update.kind.invoice": "an invoice",
+    "update.kind.paid_media": "paid media",
+    "update.kind.giveaway": "a giveaway",
+    "update.read.text": "text",
+    "update.read.caption": "captions of media",
+    "update.read.rich_text": "formatted text",
+    "update.read.photo": "photos",
+    "update.read.voice": "voice messages",
+    "update.read.audio": "audio",
+    "update.read.file": "files",
+    "update.read.checklist": "checklists",
+    "update.read.poll": "polls",
+    "update.read.place": "locations",
+    "update.read.contact": "contacts",
+    "update.read.dice": "dice",
     "start.help": (
         "Write here: the fast assistant answers ordinary questions and hands long tasks over to the worker. "
         "/up starts the worker, /down stops it; "
@@ -363,10 +384,30 @@ UK = {
     "forward.queued": "📥 Отримав, передам, щойно підніметься",
     "agents.no_worker": "🤖 Робочий воркер не запущений: субагентів немає",
     "callback.no_worker": "Робочий воркер не запущений: /up",
-    "update.unsupported": (
-        "Такий тип повідомлень не підтримую: текст, фото, голосові, аудіо, файли, чеклісти, опитування, "
-        "локації або контакти"
-    ),
+    "update.unsupported.named": "Такий тип повідомлень не підтримую: {kind}.",
+    "update.unsupported.other": "Такий тип повідомлень не підтримую.",
+    "update.supported": "Читаю: {kinds}.",
+    "update.kind.sticker": "стікер",
+    "update.kind.video_note": "відеоповідомлення",
+    "update.kind.video": "відео",
+    "update.kind.animation": "GIF",
+    "update.kind.story": "історія",
+    "update.kind.game": "гра",
+    "update.kind.invoice": "рахунок",
+    "update.kind.paid_media": "платний медіавміст",
+    "update.kind.giveaway": "розіграш",
+    "update.read.text": "текст",
+    "update.read.caption": "підписи до медіа",
+    "update.read.rich_text": "форматований текст",
+    "update.read.photo": "фото",
+    "update.read.voice": "голосові",
+    "update.read.audio": "аудіо",
+    "update.read.file": "файли",
+    "update.read.checklist": "чеклісти",
+    "update.read.poll": "опитування",
+    "update.read.place": "локації",
+    "update.read.contact": "контакти",
+    "update.read.dice": "кубики",
     "start.help": (
         "Пиши сюди: на звичайні питання відповідає швидкий помічник, довгі задачі він передає робочому воркеру. "
         "/up — підняти робочий воркер, /down — зупинити його; "

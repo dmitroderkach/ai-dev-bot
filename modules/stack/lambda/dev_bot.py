@@ -183,6 +183,41 @@ SERVICE_MESSAGE_KEYS = (
     "chat_shared",
     "write_access_allowed",
 )
+# Telegram message types dev-bot does not read, by the message's key: their names in the reply that refuses one
+UNSUPPORTED_KIND_NAMES = {
+    "sticker": "update.kind.sticker",
+    "video_note": "update.kind.video_note",
+    "video": "update.kind.video",
+    "animation": "update.kind.animation",
+    "story": "update.kind.story",
+    "game": "update.kind.game",
+    "invoice": "update.kind.invoice",
+    "paid_media": "update.kind.paid_media",
+    "giveaway": "update.kind.giveaway",
+}
+# Rich messages (Bot API, "Rich messages"): blocks without quotable text, and the keys of an unknown block or rich text
+# that may hold text (a future type is read through them instead of refusing the message)
+RICH_SILENT_BLOCKS = ("divider", "anchor", "buttons")
+RICH_QUOTATION_BLOCKS = ("blockquote", "expandable_blockquote", "pullquote")
+RICH_TEXT_KEYS = ("text", "summary", "caption", "credit", "expression", "alternative_text")
+# Parts of a message that are no content of its own: the generic fallback never reads text from them (the replied-to
+# message, the quote, the sender, the buttons under it, …)
+NOT_CONTENT_KEYS = (
+    "from",
+    "chat",
+    "sender_chat",
+    "sender_business_bot",
+    "via_bot",
+    "reply_to_message",
+    "external_reply",
+    "quote",
+    "reply_to_story",
+    "forward_origin",
+    "reply_markup",
+    "link_preview_options",
+    "entities",
+    "caption_entities",
+)
 GATE_DATA = re.compile(r"^gate:([0-9a-f-]{36}):(ok|no)$")
 GATE_TTL_SECONDS = 3600
 # Alarms (alarms.tf): the topic that delivers them and the names of this project's alarms; empty: alarms are off
@@ -672,14 +707,17 @@ def down():
 
 
 def attachments_of(message):
-    """Photos, voice, audio and files of a message: the worker downloads them through the Bot API."""
+    """Photos, voice, audio and files of a message (the "file" kinds of READ_KINDS): the worker downloads them through
+    the Bot API."""
     found = []
-    if message.get("photo"):
-        # Sizes ascending: the last one is the original resolution
-        found.append({"kind": "photo", "file_id": message["photo"][-1]["file_id"], "mime_type": "image/jpeg"})
-    for kind in ("voice", "audio", "document"):
+    for kind, _name, read in READ_KINDS:
         item = message.get(kind)
-        if item:
+        if read != "file" or not item:
+            continue
+        if kind == "photo":
+            # Sizes ascending: the last one is the original resolution
+            found.append({"kind": "photo", "file_id": item[-1]["file_id"], "mime_type": "image/jpeg"})
+        else:
             found.append(
                 {
                     "kind": kind,
@@ -723,23 +761,158 @@ def contact_text(contact):
     return f"👤 Contact: {', '.join(filter(None, [name, contact.get('phone_number')]))}"
 
 
+def rich_text(value):
+    """A RichText as plain text: a string as it is, an array concatenated, a styled wrapper (bold, a mention, …)
+    unwrapped to its text; a link keeps its URL after the text; buttons and anchors are no text."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(rich_text(item) for item in value)
+    if not isinstance(value, dict) or value.get("type") in ("button", "anchor"):
+        return ""
+    inner = next((rich_text(value[key]) for key in RICH_TEXT_KEYS if value.get(key)), "")
+    url = value.get("url") if value.get("type") == "url" else None
+    if isinstance(url, str) and url and url != inner:
+        return f"{inner} ({url})" if inner else url
+    return inner
+
+
+def rich_caption(caption):
+    """A RichBlockCaption (text, then credit) or a table's caption (a RichText): its non-empty lines."""
+    if isinstance(caption, dict) and "type" not in caption:
+        return [line for line in (rich_text(caption.get("text")), rich_text(caption.get("credit"))) if line]
+    return [line for line in [rich_text(caption)] if line]
+
+
+def rich_item_prefix(item):
+    """A list item's mark: its checkbox, then its label ("1." / "a." of an ordered list as given, "- " for a bullet)."""
+    box = ("[x] " if item.get("is_checked") else "[ ] ") if item.get("has_checkbox") else ""
+    label = str(item.get("label") or "").strip()
+    if label and label[-1].isalnum():
+        label += "."
+    return (f"{label} " if label and any(c.isalnum() for c in label) else "- ") + box
+
+
+def rich_unknown(part):
+    """A block of a type this code does not know: the texts under its text-like keys and its nested blocks, in order."""
+    if isinstance(part, list):
+        return [line for item in part for line in rich_unknown(item)]
+    if not isinstance(part, dict):
+        return []
+    lines = []
+    for key, value in part.items():
+        if key == "blocks":
+            lines += rich_blocks(value)
+        elif key in RICH_TEXT_KEYS:
+            lines += rich_caption(value)
+        elif isinstance(value, (dict, list)):
+            lines += rich_unknown(value)
+    return lines
+
+
+def rich_block(block):
+    """One RichBlock as its lines: each quotable text of it (Bot API, ReplyParameters.quote_rich_texts) on its own line;
+    list items marked, a quotation's lines start with "> ", a table row's cells joined by " | "."""
+    if not isinstance(block, dict):
+        return []
+    kind = block.get("type")
+    if kind in RICH_SILENT_BLOCKS:
+        return []
+    if kind in ("paragraph", "heading", "pre", "footer", "mathematical_expression"):
+        return rich_caption(block.get("expression") if kind == "mathematical_expression" else block.get("text"))
+    if kind == "list":
+        lines = []
+        for item in block.get("items") or []:
+            if isinstance(item, dict):
+                body = rich_blocks(item.get("blocks")) or [""]
+                prefix = rich_item_prefix(item)
+                lines += [(prefix + body[0]).rstrip(), *("  " + line for line in body[1:])]
+        return lines
+    if kind in RICH_QUOTATION_BLOCKS:
+        body = rich_blocks(block.get("blocks")) + rich_caption(block.get("text"))
+        credit = [f"— {line}" for line in rich_caption(block.get("credit"))]
+        return [f"> {line}" for line in body + credit]
+    if kind == "details":
+        return rich_caption(block.get("summary")) + rich_blocks(block.get("blocks"))
+    if kind == "table":
+        rows = [
+            " | ".join(rich_text(cell.get("text")) for cell in row if isinstance(cell, dict) and "text" in cell)
+            for row in block.get("cells") or []
+            if isinstance(row, list)
+        ]
+        return rich_caption(block.get("caption")) + [row for row in rows if row]
+    if kind in ("collage", "slideshow"):
+        return rich_blocks(block.get("blocks")) + rich_caption(block.get("caption"))
+    if kind in ("photo", "video", "animation", "audio", "document", "voice_note", "map"):
+        return rich_caption(block.get("caption"))
+    return rich_unknown(block)
+
+
+def rich_blocks(blocks):
+    return [line for block in blocks for line in rich_block(block)] if isinstance(blocks, list) else []
+
+
+def rich_message_text(rich):
+    """A rich message (formatted text: headings, lists, quotations, tables, …) as plain text: its quotable texts joined
+    by line feeds (the text a quote's position counts in, Bot API TextQuote.position), with list and quotation marks."""
+    return "\n".join(rich_blocks(rich.get("blocks")))
+
+
+def loose_text(message):
+    """The last resort for a message of a type nothing above renders: the texts under text-like keys anywhere in its
+    own parts (never the replied-to message, the sender or the buttons), so a new type with text is read, not refused."""
+    parts = [value for key, value in message.items() if key not in NOT_CONTENT_KEYS and isinstance(value, (dict, list))]
+    return "\n".join(line for line in rich_unknown(parts) if line.strip())
+
+
+def dice_text(message):
+    return f"🎲 Dice: {message['dice'].get('emoji') or '🎲'} {message['dice'].get('value')}"
+
+
+# Every kind of message dev-bot reads, in the order it tries them: the message's key, the kind's name in the reply to a
+# message it cannot read (catalogue), and how it is read: "text" (the string itself), "file" (an attachment the worker
+# downloads, attachments_of) or a renderer of the message into text (text_of). Only these are read, and that reply lists
+# exactly these: a new kind is one entry here.
+READ_KINDS = (
+    ("text", "update.read.text", "text"),
+    ("caption", "update.read.caption", "text"),
+    ("rich_message", "update.read.rich_text", lambda message: rich_message_text(message["rich_message"])),
+    ("photo", "update.read.photo", "file"),
+    ("voice", "update.read.voice", "file"),
+    ("audio", "update.read.audio", "file"),
+    ("document", "update.read.file", "file"),
+    ("checklist", "update.read.checklist", lambda message: checklist_text(message["checklist"])),
+    ("poll", "update.read.poll", lambda message: poll_text(message["poll"])),
+    # A venue message carries its location too: the venue wins (place_text)
+    ("venue", "update.read.place", place_text),
+    ("location", "update.read.place", place_text),
+    ("contact", "update.read.contact", lambda message: contact_text(message["contact"])),
+    ("dice", "update.read.dice", dice_text),
+)
+
+
 def text_of(message):
     """The text of a message as the owner sees it: its text or caption, else a rendering of a message type without
-    text (a checklist, a poll, a location or venue, a contact, a dice roll); "" for anything else."""
-    text = message.get("text") or message.get("caption")
-    if text:
-        return text
-    if isinstance(message.get("checklist"), dict):
-        return checklist_text(message["checklist"])
-    if isinstance(message.get("poll"), dict):
-        return poll_text(message["poll"])
-    if isinstance(message.get("venue"), dict) or isinstance(message.get("location"), dict):
-        return place_text(message)
-    if isinstance(message.get("contact"), dict):
-        return contact_text(message["contact"])
-    if isinstance(message.get("dice"), dict):
-        return f"🎲 Dice: {message['dice'].get('emoji') or '🎲'} {message['dice'].get('value')}"
-    return ""
+    text (READ_KINDS: a rich message, a checklist, a poll, a location or venue, a contact, a dice roll), else any text
+    found in its unknown parts; "" when there is none."""
+    for kind, _name, read in READ_KINDS:
+        value = message.get(kind)
+        if read == "text" and isinstance(value, str) and value:
+            return value
+        if callable(read) and isinstance(value, dict):
+            rendered = read(message)
+            if rendered.strip():
+                return rendered
+    return loose_text(message)
+
+
+def unsupported_reply(message):
+    """The reply to a message dev-bot cannot read: that its type is not supported (named when it is a known Telegram
+    type), then the kinds it reads (READ_KINDS, each name once)."""
+    named = next((UNSUPPORTED_KIND_NAMES[key] for key in message if key in UNSUPPORTED_KIND_NAMES), None)
+    head = msg("update.unsupported.named", kind=msg(named)) if named else msg("update.unsupported.other")
+    kinds = ", ".join(dict.fromkeys(msg(name) for _kind, name, _read in READ_KINDS))
+    return f"{head}\n{msg('update.supported', kinds=kinds)}"
 
 
 def context_of(message):
@@ -757,7 +930,9 @@ def context_of(message):
             # a voice message is not transcribed again: the worker keeps transcripts by message id
             "files": attachments_of(reply),
         }
-        quote = (message.get("quote") or {}).get("text")
+        quoted = message.get("quote") or {}
+        # A quote chosen from a rich message may have an empty text: its quoted texts are in rich_texts
+        quote = quoted.get("text") or "\n".join(rich_text(part) for part in quoted.get("rich_texts") or [])
         if quote:
             context["reply_to"]["quote"] = quote[:REPLY_MAX_CHARS]
     origin = message.get("forward_origin")
@@ -1067,7 +1242,7 @@ def telegram_update(event):
     if not text and not attachments:
         # Only the message's keys (no content): the next unknown type shows in the logs
         print(f"unsupported message: keys {sorted(message.keys())}")
-        say(msg("update.unsupported"))
+        say(unsupported_reply(message))
         return {"statusCode": 200, "body": "ok"}
     # A command only from the message's own text (never from a checklist title or a poll question)
     own_text = (message.get("text") or "").strip()

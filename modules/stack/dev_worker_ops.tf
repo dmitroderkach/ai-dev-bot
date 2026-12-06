@@ -17,8 +17,11 @@
 #   request the dev-ops Lambda posted.
 # - github-gate (CodeBuild): squash-merges a PR at the approved head commit, or tags a release on the approved main
 #   commit, with the gate GitHub App (the only identity besides the owner's that may update main and create version
-#   tags: repository rulesets). Its script is embedded from terraform/codebuild/github_gate.py; the only role that reads
-#   the App's key. Started only by dev-bot on the owner's ✅ under the request the dev-ops Lambda posted.
+#   tags: repository rulesets). Its script (codebuild/github_gate.py) comes from the gate bundle; the only role that
+#   reads the App's key. Started only by dev-bot on the owner's ✅ under the request the dev-ops Lambda posted.
+#
+# The gate's own files (gate/, codebuild/github_gate.py, lambda/gate_messages.py) reach these builds as the gate bundle:
+# a zip in the ops bucket under its sha256, which each buildspec checks (local.gate_bundle_fetch).
 #
 # The worker never holds write credentials: it cannot start tf-apply / image-publish / telegram-setup / github-gate nor
 # write the ops bucket, and
@@ -182,6 +185,7 @@ locals {
     "aws_s3_bucket_public_access_block.dev_ops",
     "aws_s3_bucket_server_side_encryption_configuration.dev_ops",
     "aws_s3_bucket_lifecycle_configuration.dev_ops",
+    "aws_s3_object.gate_bundle",
     "aws_cloudwatch_log_group.dev_ops",
     "aws_iam_role.dev_ops_lambda",
     "aws_iam_role_policy_attachment.dev_ops_lambda_basic",
@@ -259,23 +263,24 @@ locals {
     Action    = "sts:AssumeRole"
   }]
 
+  # The gate bundle (data.archive_file.gate_bundle: the gate's scripts, github_gate.py and the chat phrases) into
+  # /tmp/gate: from the ops bucket under the key of its sha256, checked against the sha256 this apply computed (a
+  # literal of the buildspec: neither the object nor the key can be swapped). Never embedded in the buildspecs
+  # themselves (CodeBuild takes at most 25600 characters; modules/stack/tests/buildspec_size.tftest.hcl)
+  gate_bundle_fetch = "rm -rf /tmp/gate /tmp/gate-bundle.zip && aws s3 cp --quiet 's3://${aws_s3_object.gate_bundle.bucket}/${aws_s3_object.gate_bundle.key}' /tmp/gate-bundle.zip && echo '${data.archive_file.gate_bundle.output_sha256}  /tmp/gate-bundle.zip' | sha256sum -c --quiet - && unzip -oq /tmp/gate-bundle.zip -d /tmp/gate"
+
   # The gate's scripts (gate/) go into the build from the module itself (the project repository only holds the root
   # configuration that calls the module); TERRAFORM_DIR: the root configuration in the project repository,
   # MODULE_DIR: this module relative to it (path.module), where lambda/build-layer.sh fills the dependencies layer
   gate_scripts = [
-    "mkdir -p /tmp/gate",
-    local.gate_messages_script,
-    "echo '${base64encode(file("${path.module}/gate/plan.sh"))}' | base64 -d > /tmp/gate/plan.sh",
-    "echo '${base64encode(file("${path.module}/gate/apply.sh"))}' | base64 -d > /tmp/gate/apply.sh",
-    "echo '${base64encode(file("${path.module}/gate/module-on-main.sh"))}' | base64 -d > /tmp/gate/module-on-main.sh",
-    "echo '${base64encode(file("${path.module}/gate/report.py"))}' | base64 -d > /tmp/gate/report.py",
+    local.gate_bundle_fetch,
     "export TERRAFORM_DIR='${var.terraform_dir}' MODULE_DIR='${path.module}'",
   ]
 
-  # The gate's chat phrases (lambda/gate_messages.py: a catalogue per chat language), next to the gate's scripts in /tmp/gate
-  # (report.py and github_gate.py import it; the buildspecs' result lines run it as a command). The language comes from
-  # whoever starts the build (GATE_LANGUAGE: dev-ops for tf-plan, dev-bot for the others; English by default)
-  gate_messages_script = "mkdir -p /tmp/gate && echo '${base64gzip(file("${path.module}/lambda/gate_messages.py"))}' | base64 -d | gunzip > /tmp/gate/gate_messages.py"
+  # The gate's chat phrases (lambda/gate_messages.py: a catalogue per chat language) are in the bundle, next to the
+  # gate's scripts in /tmp/gate (report.py and github_gate.py import it; the buildspecs' result lines run it as a
+  # command). The language comes from whoever starts the build (GATE_LANGUAGE: dev-ops for tf-plan, dev-bot for the
+  # others; English by default)
   # A result line of a buildspec: the phrase <key> (arguments name="value" …) in the build's language
   gate_message = "python3 /tmp/gate/gate_messages.py"
 
@@ -682,7 +687,8 @@ resource "aws_iam_policy" "project_apply" {
 # ------------------------------------------------------------------------------------------------ ops bucket
 
 # tf-runs/<run>/: the saved plan with the files it was made with (bundle.tgz) and its text; gate/<id>.json: what the
-# owner is asked to approve (written by tf-plan / dev-ops), gate/<id>.decision.json: the answer (dev-bot, once).
+# owner is asked to approve (written by tf-plan / dev-ops), gate/<id>.decision.json: the answer (dev-bot, once);
+# gate-bundle/<sha256>.zip: the gate bundle (the owner's apply only).
 resource "aws_s3_bucket" "dev_ops" {
   bucket = local.dev_ops_bucket_name
 }
@@ -704,18 +710,69 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "dev_ops" {
   }
 }
 
+# One rule per prefix (S3 lifecycle filters cannot exclude a prefix): the runs, the gate records and the candidates'
+# commits expire after two weeks; the gate bundle (gate-bundle/) never does, Terraform replaces it
 resource "aws_s3_bucket_lifecycle_configuration" "dev_ops" {
   bucket = aws_s3_bucket.dev_ops.id
+
+  dynamic "rule" {
+    for_each = ["tf-runs", "gate", "candidates"]
+    content {
+      id     = "${rule.value}-expire-after-two-weeks"
+      status = "Enabled"
+      filter {
+        prefix = "${rule.value}/"
+      }
+      expiration {
+        days = 14
+      }
+    }
+  }
+
   rule {
-    id     = "expire-after-two-weeks"
+    id     = "abort-incomplete-uploads"
     status = "Enabled"
     filter {}
-    expiration {
-      days = 14
-    }
     abort_incomplete_multipart_upload {
       days_after_initiation = 1
     }
+  }
+}
+
+# The gate bundle: the files the gate's builds run (local.gate_bundle_fetch), never embedded in a buildspec. Same zip on
+# every machine (contents only, fixed file mode): a plan in CodeBuild matches one made locally
+data "archive_file" "gate_bundle" {
+  type             = "zip"
+  output_path      = "${path.module}/lambda/gate_bundle.zip"
+  output_file_mode = "0666"
+
+  dynamic "source" {
+    for_each = {
+      "plan.sh"           = "gate/plan.sh"
+      "apply.sh"          = "gate/apply.sh"
+      "module-on-main.sh" = "gate/module-on-main.sh"
+      "report.py"         = "gate/report.py"
+      "github_gate.py"    = "codebuild/github_gate.py"
+      "gate_messages.py"  = "lambda/gate_messages.py"
+    }
+    content {
+      content  = file("${path.module}/${source.value}")
+      filename = source.key
+    }
+  }
+}
+
+# Under the key of its sha256, in the bucket only the owner's apply writes (the boundary denies tf-apply, the worker's
+# role denies the worker; no other role may write gate-bundle/). A new bundle is a new key: created before the projects
+# move to it, the old one deleted after
+resource "aws_s3_object" "gate_bundle" {
+  bucket      = aws_s3_bucket.dev_ops.id
+  key         = "gate-bundle/${data.archive_file.gate_bundle.output_sha256}.zip"
+  source      = data.archive_file.gate_bundle.output_path
+  source_hash = data.archive_file.gate_bundle.output_base64sha256
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 
@@ -887,6 +944,12 @@ resource "aws_iam_role_policy" "tf_plan" {
     Version = "2012-10-17"
     Statement = [
       {
+        # The gate bundle (local.gate_bundle_fetch)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
+      },
+      {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.dev_ops[local.tf_plan_project].arn}:*"
@@ -991,6 +1054,12 @@ resource "aws_iam_role_policy" "tf_apply" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      {
+        # The gate bundle (local.gate_bundle_fetch)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
+      },
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -1173,6 +1242,12 @@ resource "aws_iam_role_policy" "image_publish" {
     Version = "2012-10-17"
     Statement = [
       {
+        # The gate bundle (local.gate_bundle_fetch)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
+      },
+      {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.dev_ops[local.image_publish_project].arn}:*"
@@ -1273,7 +1348,7 @@ resource "aws_codebuild_project" "image_publish" {
         }
         post_build = {
           commands = [
-            local.gate_messages_script,
+            local.gate_bundle_fetch,
             "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} publish.done image=\"$IMAGE\" ref=\"$${REF:0:7}\")\"; else TEXT=\"$(${local.gate_message} publish.failed image=\"$IMAGE\" ref=\"$${REF:0:7}\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
             # A published dev-worker image: the fast lane runs it only after a plan (its image is the published
             # digest), so the owner gets that plan with ✅ Apply now (dev-ops "plan"; the apply still waits for the button).
@@ -1300,6 +1375,12 @@ resource "aws_iam_role_policy" "telegram_setup" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      {
+        # The gate bundle (local.gate_bundle_fetch)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
+      },
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -1379,7 +1460,7 @@ resource "aws_codebuild_project" "telegram_setup" {
         }
         post_build = {
           commands = [
-            local.gate_messages_script,
+            local.gate_bundle_fetch,
             "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} telegram.done ref=\"$${REF:0:7}\")\"$'\\n'\"$(cat /tmp/setup.log)\"; else TEXT=\"$(${local.gate_message} telegram.failed ref=\"$${REF:0:7}\")\"$'\\n'\"$(tail -5 /tmp/setup.log 2>/dev/null)\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
           ]
         }
@@ -1405,6 +1486,12 @@ resource "aws_iam_role_policy" "github_gate" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      {
+        # The gate bundle (local.gate_bundle_fetch)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
+      },
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -1492,9 +1579,9 @@ resource "aws_codebuild_project" "github_gate" {
         }
         build = {
           commands = [
-            # The script and its phrases are part of this file's apply (the owner's), never fetched from the repository
-            local.gate_messages_script,
-            "echo '${base64encode(file("${path.module}/codebuild/github_gate.py"))}' | base64 -d > /tmp/gate/github_gate.py",
+            # The script and its phrases come from the gate bundle (this file's apply, the owner's), never from the
+            # repository
+            local.gate_bundle_fetch,
             "python3 /tmp/gate/github_gate.py > /tmp/gate.log 2>&1; status=$?; cat /tmp/gate.log; exit $status",
           ]
         }
