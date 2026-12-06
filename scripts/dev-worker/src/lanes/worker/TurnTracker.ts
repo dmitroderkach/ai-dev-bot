@@ -69,14 +69,37 @@ export class TurnTracker {
     this.voiceKey = Boolean(config.string('GOOGLE_TTS_API_KEY'));
   }
 
-  /** Start tracking a turn (a message from the owner, or a turn Claude starts for a finished background task). */
-  public ensureTurn(): TurnState {
+  /**
+   * Start tracking a turn (a message from the owner, or a turn Claude starts for a finished background task). `quiet`:
+   * a turn that only gives Claude a worker note, with no "⏳ Working…" and no answer in the chat.
+   */
+  public ensureTurn({ quiet = false }: { quiet?: boolean } = {}): TurnState {
     if (this.state.turn) return this.state.turn;
-    const current: TurnState = { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
+    const current: TurnState = {
+      progress: null,
+      started: Date.now(),
+      steps: 0,
+      lastEdit: 0,
+      quiet,
+    };
     this.state.turn = current;
     this.state.currentStep = null;
     this.activity.publishActivity(true);
     this.activity.scheduleProgress();
+    if (!quiet) this.sendProgress(current);
+    return current;
+  }
+
+  /** An owner message joins a quiet turn: from now on it is shown and answers like any other. */
+  public claimQuietTurn(): void {
+    const current = this.state.turn;
+    if (!current?.quiet) return;
+    current.quiet = false;
+    this.sendProgress(current);
+  }
+
+  /** "⏳ Working…" of the turn. */
+  private sendProgress(current: TurnState): void {
     // Kept as a promise: a fast turn can end before Telegram has returned the message to edit
     current.progressSent = this.bestEffort
       .run({ reason: 'turn progress message', service: 'Telegram', operation: 'sendMessage' }, () =>
@@ -88,7 +111,6 @@ export class TurnTracker {
         current.progress = progress ?? null;
         return current.progress;
       });
-    return current;
   }
 
   /** A tool call of the turn: one more step, shown at most every few seconds. */
@@ -156,6 +178,15 @@ export class TurnTracker {
     // "⏹ The current task is stopped" already said it, so neither the error nor its text is shown (the owner, 2026-12-05)
     const stopped = failed && !answer && state.stoppedByOwner;
     state.stoppedByOwner = false;
+    if (current.quiet) {
+      // Claude only took note of a worker note: its reply is not the owner's answer
+      this.logger.info(`quiet turn ended: ${result.subtype}`, {
+        answer: answer.slice(0, WORKER.ERROR_SHORT),
+      });
+      this.activity.publishActivity(false);
+      await this.saveAfterAnswer();
+      return;
+    }
     const seconds = Math.round((Date.now() - current.started) / MS_PER_SECOND);
     const limited =
       failed &&

@@ -99,14 +99,15 @@ export class WorkerSettings {
 
   /**
    * The voice settings, the time zone and the chat language of meta.json, to the services that read them. A language
-   * changed while the session runs (its system prompt names the old one) is a note for Claude's next prompt.
+   * changed while the session runs (its system prompt names the old one) is a note for Claude (the newest only):
+   * MessageDelivery sends it at once or with the next owner message.
    */
   public syncShared(): void {
     this.zone.set(this.ownerTimeZone());
     const previous = this.i18n.current;
     this.i18n.setLanguage(this.state.meta?.language);
     if (this.languageSynced && this.i18n.current !== previous)
-      this.state.notesForClaude.push(languageChangedNote(this.i18n.current));
+      this.state.languageNote = languageChangedNote(this.i18n.current);
     this.languageSynced = true;
     const voice: VoicePreferences = {};
     for (const key of VOICE_KEYS) {

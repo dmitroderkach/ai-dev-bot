@@ -109,7 +109,10 @@ export class WorkerCommands {
         ),
       windowInForce: (lane) => this.settings.windowInForce(lane),
     };
-    this.language.persist = (language) => this.settings.setLanguage(language);
+    this.language.persist = async (language) => {
+      await this.settings.setLanguage(language);
+      this.delivery.deliverLanguageNote();
+    };
     this.compactSwitch.compactLane = async (lane, instructions) => {
       if (lane === 'w') return this.delivery.compact(instructions);
       // The fast lane's compaction is its own: the worker cannot reach that session (the lane switch's `⚡`)
@@ -216,6 +219,7 @@ export class WorkerCommands {
           `[Worker note: the owner's working time zone is now ${shared.timeZone}; read times the owner gives in it.]`
         );
       await this.settings.saveMetaQuietly();
+      this.delivery.deliverLanguageNote();
       Object.assign(applied, shared);
     }
     if (Object.keys(applied).length)
