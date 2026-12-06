@@ -336,8 +336,9 @@ class ErrorLines(unittest.TestCase):
         replies = [body["text"] for method, body in calls if method == "sendMessage"]
         self.assertEqual(
             replies[-1],
-            "⏳ Another gate action is still running (they run one at a time), nothing was started: ask the worker for "
-            "this request again in a minute.",
+            "⏳ Another gate action is still running, nothing was started. Gate requests run strictly one at a time: "
+            "press ✅ on the next one only after the previous one reported its result. Ask the worker for this request "
+            "again in a minute.",
         )
         # The buttons are gone and the decision stays: the same message cannot start anything later
         markups = [body["reply_markup"] for method, body in calls if method == "editMessageReplyMarkup"]
