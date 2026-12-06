@@ -119,7 +119,7 @@ class FastLaneRouting(unittest.TestCase):
         self.assertEqual(overrides["environment"], [{"name": "UP_AT", "value": str(since)}])
         shown = bot.bot_api.call_args.args[1]
         self.assertEqual(shown["parse_mode"], "HTML")
-        self.assertIn("Довга задача", shown["text"])
+        self.assertIn("🛠 A long task: starting the worker…", shown["text"])
         # The whole message's task is shown (longer than the reason)
         self.assertIn("do it", shown["text"])
 
@@ -161,10 +161,20 @@ class FastLaneRouting(unittest.TestCase):
         self.stored_hand_over(clients, {"reason": "Fix the budget…", "message": {"text": text}})
         bot.handler({"action": "hand_over", "key": KEY}, None)
         shown = bot.bot_api.call_args.args[1]["text"]
-        self.assertIn("🛠 Передано робочому воркеру:", shown)
+        self.assertIn("🛠 Handed over to the worker:", shown)
         self.assertIn("<blockquote expandable>Fix the budget pull &amp; &lt;the&gt; line " + "x" * 200, shown)
-        self.assertIn("Контекст:<blockquote expandable>the owner&#x27;s screenshot at 11:07</blockquote>", shown)
+        self.assertIn("Context:<blockquote expandable>the owner&#x27;s screenshot at 11:07</blockquote>", shown)
         self.assertNotIn("Fix the budget…", shown)
+        # In Ukrainian (the owner's /language)
+        bot, clients = load_dev_bot()
+        bot.config = mock.MagicMock(return_value={"chat_id": "42"})
+        bot.language = mock.MagicMock(return_value="uk")
+        bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        self.stored_hand_over(clients, {"reason": "Fix the budget…", "message": {"text": text}})
+        bot.handler({"action": "hand_over", "key": KEY}, None)
+        shown = bot.bot_api.call_args.args[1]["text"]
+        self.assertTrue(shown.startswith("🛠 Передано робочому воркеру:"), shown)
+        self.assertIn("Контекст:<blockquote expandable>the owner&#x27;s screenshot at 11:07</blockquote>", shown)
 
     def test_a_task_in_the_event_itself_is_never_queued(self):
         bot, clients = load_dev_bot()
@@ -744,4 +754,4 @@ class AgentsCommand(unittest.TestCase):
                 clients["sqs"].send_message.assert_not_called()
                 clients["lambda"].invoke.assert_not_called()
                 bot.start_worker.assert_not_called()
-                self.assertIn("субагентів немає", bot.say.call_args.args[0])
+                self.assertEqual(bot.say.call_args.args[0], "🤖 The worker is not running: no subagents")

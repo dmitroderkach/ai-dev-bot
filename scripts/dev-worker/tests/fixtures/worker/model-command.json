@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "⏳🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -11,39 +11,39 @@
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Робочий воркер готовий (opus). Нова сесія; гілка (detached)."
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Модель (Робочий воркер): <b>opus</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model &lt;назва&gt;</i>",
+      "text": "🛠 Model (Worker): <b>opus</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["Haiku", "model:0:w"]],
         [["Sonnet", "model:1:w"]],
         [["✓ Opus", "model:2:w"]],
         [["Fable", "model:3:w"]],
-        [["⚡ Показати для: Лямбда (швидка смуга)", "model:show:f"]]
+        [["⚡ Show for: Fast lane (Lambda)", "model:show:f"]]
       ]
     },
     {
       "method": "editMessageText",
-      "text": "🛠 Модель (Робочий воркер): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model &lt;назва&gt;</i>",
+      "text": "🛠 Model (Worker): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["Haiku", "model:0:w"]],
         [["✓ Sonnet", "model:1:w"]],
         [["Opus", "model:2:w"]],
         [["Fable", "model:3:w"]],
-        [["⚡ Показати для: Лямбда (швидка смуга)", "model:show:f"]]
+        [["⚡ Show for: Fast lane (Lambda)", "model:show:f"]]
       ]
     },
     {
       "method": "sendMessage",
-      "text": "😴 Робочий воркер засинає: контекст збережено"
+      "text": "😴 The worker is going to sleep: context saved"
     },
     {
       "method": "editMessageText",
-      "text": "💤🚀 sonnet · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з <hh:mm> · режим bypass · sonnet · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+      "text": "💤🚀 sonnet · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · sonnet · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [

@@ -1,4 +1,5 @@
 import { inject, injectable } from '../../di/decorators';
+import { Translator } from '../../i18n/Translator';
 import { ONCALL } from '../../constants/oncall';
 import { CloudWatchLogsClient } from '../../clients/CloudWatchLogsClient';
 import { StateStore } from '../../clients/StateStore';
@@ -129,6 +130,7 @@ export class AssistantTools {
     @inject(TaintGate) private readonly taint: TaintGate,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(Clock) private readonly clock: Clock,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('AssistantTools');
@@ -396,16 +398,16 @@ export class AssistantTools {
       await this.store.put(scheduledKey(record.id), JSON.stringify(record));
       const shown = await this.announceSeries(record.id);
       return (
-        `Draft series ${record.id}: ${describeRule(record.repeat as RepeatRule)} (${owner}). ` +
+        `Draft series ${record.id}: ${describeRule(this.i18n, record.repeat as RepeatRule)} (${owner}). ` +
         (shown
-          ? 'The owner got the confirmation with the rule, the next dates and the buttons ✅ Створити / ✖️ Скасувати; it runs only after ✅ (the draft is dropped after a day). Tell the owner in one line to check it and press ✅; do not repeat the rule at length.'
-          : 'The confirmation could not be sent now: the owner can confirm it in /scheduled (✅ Створити).')
+          ? 'The owner got the confirmation with the rule, the next dates and the buttons ✅ / ✖️; it runs only after ✅ (the draft is dropped after a day). Tell the owner in one line to check it and press ✅; do not repeat the rule at length.'
+          : 'The confirmation could not be sent now: the owner can confirm it in /scheduled (✅).')
       );
     }
     const { task, error } = newScheduledTask({ when, text, zone: zone || owner });
     if (error || !task) return `Not scheduled: ${error}.`;
     await this.store.put(`${SCHEDULED_PREFIX}${task.id}.json`, JSON.stringify(task));
-    return `Scheduled ${task.id}: ${describeTask(task)}`;
+    return `Scheduled ${task.id}: ${describeTask(this.i18n, task)}`;
   }
 
   public async scheduleList(): Promise<string> {
@@ -418,7 +420,9 @@ export class AssistantTools {
     return shown
       .slice(0, LIMITS.LIST_ITEMS)
       .map((record) =>
-        isSeries(record) ? describeSeries(record, zone, this.now()) : describeTask(record)
+        isSeries(record)
+          ? describeSeries(this.i18n, record, zone, this.now())
+          : describeTask(this.i18n, record)
       )
       .join('\n');
   }
@@ -433,7 +437,7 @@ export class AssistantTools {
     return `Cancelled ${task}.`;
   }
 
-  /** A change of a series' text and / or rule: kept as pending, and the owner gets ✅ Змінити / ✖️ Скасувати. */
+  /** A change of a series' text and / or rule: kept as pending, and the owner gets ✅ / ✖️ to apply or drop it. */
   public async scheduleUpdate({
     id,
     text,
@@ -469,7 +473,7 @@ export class AssistantTools {
     if (result.deleted)
       return `Skipped ${result.skipped}; no occurrence was left, so the series was removed.`;
     const dueAt = String(result.record?.dueAt);
-    return `Skipped ${result.skipped}; next ${dueAt} (${localWhen(dueAt, zone)} ${zone}).`;
+    return `Skipped ${result.skipped}; next ${dueAt} (${localWhen(this.i18n, dueAt, zone)} ${zone}).`;
   }
 
   /** Bring back a skipped occurrence: `date` (YYYY-MM-DD) or the nearest skipped one still ahead. */
@@ -484,7 +488,7 @@ export class AssistantTools {
     const record = result.record as ScheduledRecord;
     const next =
       record.state === 'active' && record.dueAt
-        ? `; next ${record.dueAt} (${localWhen(record.dueAt, zone)} ${zone})`
+        ? `; next ${record.dueAt} (${localWhen(this.i18n, record.dueAt, zone)} ${zone})`
         : ` (the series is ${record.state}: it runs once resumed)`;
     return `Brought back ${result.restored}${next}.`;
   }
@@ -505,7 +509,7 @@ export class AssistantTools {
     );
     if (result.error) return `Not resumed: ${result.error}.`;
     const dueAt = String(result.record?.dueAt);
-    return `Resumed ${task}; next ${dueAt} (${localWhen(dueAt, zone)} ${zone}).`;
+    return `Resumed ${task}; next ${dueAt} (${localWhen(this.i18n, dueAt, zone)} ${zone}).`;
   }
 
   /** The project's log groups (Lambdas, ECS tasks, CodeBuild projects). */

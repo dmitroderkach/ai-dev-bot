@@ -1,13 +1,15 @@
+import { chatLanguageNote } from '../../constants/i18n';
 import { inject, injectable } from '../../di/decorators';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { ChatLog } from '../../services/ChatLog';
 import { IncomingAssembler } from '../../services/IncomingAssembler';
 import { Interactions } from '../../services/Interactions';
-import { VOICE_NOTE, VoiceService } from '../../services/VoiceService';
+import { voiceNote, VoiceService } from '../../services/VoiceService';
 import { voiceReplyWanted } from '../../utils/SessionState';
 import type { IncomingMessage } from '../../types/chat';
 import { AgentsView } from './AgentsView';
@@ -59,6 +61,7 @@ export class MessageDelivery {
     @inject(ChatLog) private readonly chatLog: ChatLog,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('MessageDelivery');
@@ -81,11 +84,11 @@ export class MessageDelivery {
   public async deliver(message: QueuedMessage, receivedAt = Date.now()): Promise<void> {
     const { state } = this;
     // The fast lane's /autocompact for the worker is read here (no control message carries it)
-    await this.settings.syncAutoCompact();
+    await this.settings.syncBeforeTurn();
     // The plan limit is still in force: Claude would refuse it, so say when it resets instead of running a turn
     if (this.limits.limitInForce()) {
       await this.chat.say(
-        `${this.limits.limitMessage()}\nЦе повідомлення не передав: надішли його ще раз після скидання.`
+        this.i18n.t('worker.notDeliveredLimit', { limit: this.limits.limitMessage() })
       );
       return;
     }
@@ -96,13 +99,17 @@ export class MessageDelivery {
     };
     let text = await this.incoming.buildPrompt(message, setStatus);
     if (!text) {
-      await this.chat.say('ℹ️ Нічого передати: порожнє повідомлення');
+      await this.chat.say(this.i18n.t('worker.emptyMessage'));
       return;
     }
     if (state.viewing) {
       text = this.agents.forShownAgent(text);
       await this.chat.say(
-        `📨 Для 🤖 ${state.agents.get(state.viewing.taskId)?.description ?? 'субагента'} (передає основний агент)`
+        this.i18n.t('worker.forSubagent', {
+          name:
+            state.agents.get(state.viewing.taskId)?.description ??
+            this.i18n.t('worker.subagentGenitive'),
+        })
       );
     }
     state.turnPurpose = text;
@@ -111,6 +118,9 @@ export class MessageDelivery {
       (message.attachments ?? []).some((a) => a.kind === 'voice') ||
       (message.handover === true && message.spoken === true);
     void this.chatLog.append('owner', text, { kind: spokenByOwner ? 'voice' : 'text' });
+    // The chat language on every message (not in the chat log): Claude follows /language, not the language the owner
+    // writes in or earlier turns of a resumed session used
+    text = `${text}\n\n${chatLanguageNote(this.i18n.current)}`;
     this.activity.scheduleProgress();
     if (state.notesForClaude.length)
       text = `${state.notesForClaude.splice(0).join('\n')}\n\n${text}`;
@@ -128,7 +138,7 @@ export class MessageDelivery {
     // A voice message wins over a text one in the same answer
     if (state.voiceTrigger !== 'voice') state.voiceTrigger = spokenByOwner ? 'voice' : 'text';
     if (this.voiceKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
-      text = `${text}\n\n${VOICE_NOTE}`;
+      text = `${text}\n\n${voiceNote(this.i18n.profile.englishName)}`;
     }
     if (state.turn && state.session) {
       // Blocking commands in the foreground go to the background (Ctrl+B), so the turn reaches its next step at once
@@ -157,7 +167,7 @@ export class MessageDelivery {
         'next'
       );
       await this.chat.say(
-        moved ? '📨 Передав одразу; поточні команди пішли у фон' : '📨 Передав одразу'
+        this.i18n.t(moved ? 'worker.deliveredMovedToBackground' : 'worker.delivered')
       );
     } else {
       state.lastPrompt = text;
@@ -173,13 +183,13 @@ export class MessageDelivery {
     this.activity.scheduleProgress();
   }
 
-  /** `🔁 Повторити` under an API error: the same message to Claude again, once. */
+  /** `🔁 Retry` under an API error: the same message to Claude again, once. */
   public async onRetryButton(messageId: number, id: string): Promise<void> {
     const { state } = this;
     const prompt = state.retryPrompts.get(id);
     await this.chat.editButtons(messageId);
     if (!prompt) {
-      await this.chat.say('ℹ️ Цей повтор уже неактуальний');
+      await this.chat.say(this.i18n.t('worker.retryStale'));
       return;
     }
     state.retryPrompts.delete(id);
@@ -204,7 +214,7 @@ export class MessageDelivery {
         : '';
     const session = this.state.session;
     if (!this.state.turn || !session) {
-      await this.chat.say(`ℹ️ Робочий воркер зараз нічого не виконує${why}`);
+      await this.chat.say(this.i18n.t('worker.nothingRunning', { why }));
       return;
     }
     this.logger.info(`turn interrupted by the owner${why}`);
@@ -214,14 +224,14 @@ export class MessageDelivery {
       () => session.interrupt()
     );
     void this.chatLog.append('owner', `/stop${why}`, { kind: 'text' });
-    await this.chat.say(`⏹ Поточну задачу зупинено${why}`);
+    await this.chat.say(this.i18n.t('worker.turnStopped', { why }));
   }
 
   /** `/compact` of this session: its result (context before → after) is reported instead of an answer. */
   public async compact(instructions?: string): Promise<void> {
     const session = this.state.session;
     if (this.state.turn || !session) {
-      await this.chat.say('⏳ Зараз іде хід Claude: /compact — після відповіді');
+      await this.chat.say(this.i18n.t('worker.compactAfterTurn'));
       return;
     }
     const before = await this.settings.contextUsage();

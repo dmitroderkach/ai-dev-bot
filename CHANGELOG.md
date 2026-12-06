@@ -16,6 +16,8 @@ The first major version: the dev worker and the fast lane rewritten in TypeScrip
 4. `dev-ops publish dev-worker` → ✅: the worker image from the template at v1.0.0; image-publish then sends the plan request (a clean plan after the local apply, apart from the fast lane's new image).
 5. `dev-ops telegram` → ✅ once: the bot's command menu from the new setup CLI.
 
+6. The chat switches to **English** on upgrade: `/language uk` (and `gh variable set CHAT_LANGUAGE --body uk` for the on-call and update reports) brings Ukrainian back.
+
 New inputs, all with defaults: `alarms_enabled` (true), `error_metric_filter_enabled` (true), `github_oidc_subject_prefix` (empty: the legacy subject only), `template_update_prereleases` (false). No input removed or renamed; the image keeps its entry points (`/entrypoint.sh`, the fast lane's `/opt/dev-worker/fast-lane.mjs`, `/usr/local/bin/{schedule,dev-ops,github-app-token,github-token,gh}`); state in the bucket keeps its format (new records: `state/template-update.json`, the candidate record's `started`).
 
 ### Changed
@@ -29,6 +31,10 @@ New inputs, all with defaults: `alarms_enabled` (true), `error_metric_filter_ena
 - The workflows that use the CI role (`oncall.yml`, `dev-worker-publish.yml`) skip with a notice when the repository variable `AWS_CI_ROLE_ARN` is not set (a copy of the template without a stack) instead of failing.
 
 - **Every script is TypeScript**: the on-call (`oncall-s3-put`, `oncall-scrub-secrets`), the Claude Code update (`aws-invoke`, `claude-update-versions`, `claude-update-open-pr`), `sdk-smoke` and `setup-telegram` are bundled CLIs (`scripts/dev-worker/dist/cli/`) on the shared clients. Kept as `.mjs`: `build.mjs` (runs before anything is compiled), `fast-lane.mjs` (the Lambda's entry shim) and the integration test fakes Node loads into the lane process under test. Gate: telegram-setup runs the committed, self-contained bundle `scripts/dev-worker/release/setup-telegram.mjs` (every dependency inlined, `npm --prefix scripts/dev-worker run build:setup`; CI fails when it is not the build of `src/`) with plain `node`: no `npm ci` or build next to the bot token and the webhook secret.
+
+- **Gate requests only after green checks** (gate): dev-ops `publish`, `release`, `plan` and `test` refuse, sending nothing to the owner, until every check run of the exact commit has finished green (main's head; for `test` the commit the candidate was built from, which `build` now resolves, has image-build check out exactly and records in the ops bucket, `candidates/<tag>.json`), as `merge` already did for the PR head; scheduled and dispatched workflow runs and `dev-worker-publish.yml` itself do not count. tf-plan plans only the commit dev-ops judged (`COMMIT`); image-publish waits up to 15 minutes for main's checks before its plan request; `dev-worker-publish.yml` waits for the commit's other checks and fails with a notice on a red one; the template update flow waits silently. Candidates built before 1.0.0 cannot be tested: build them again.
+
+- **Chat language** (`/language`, English and Ukrainian today, **English by default**; generic: a new language is its two catalogues and one registry entry, docs/DEV_WORKER.md "Adding a chat language"): every chat text of the worker, the fast lane, dev-bot, dev-ops, the scheduler and the gate's builds comes from message catalogues (`scripts/dev-worker/src/i18n/<code>`, `modules/stack/lambda/gate_messages.py`), the supported set from one registry (`scripts/dev-worker/src/constants/i18n.ts`; the gate: the keys of `MESSAGES`); the setting is `shared.language` in `state/settings.json`, live for a running worker; Claude, the voice note, speech output and input follow it; the gate's builds get it as `GATE_LANGUAGE`; the on-call and Claude Code update reports follow the repository variable `CHAT_LANGUAGE`. The bot's menu in every chat language. The module input `transcribe_language` defaults to empty (each language's own code; it was `uk-UA`, the Ukrainian code anyway).
 
 ### Added
 
@@ -73,6 +79,11 @@ Fixes of an independent security review of this release (all gate changes, in th
 - A change of the worker's environment no longer touches dev-bot (its task definition ARNs are built from names), so it stays a gated plan with ✅ Apply.
 - The CI role can trust GitHub's immutable OIDC subject (`github_oidc_subject_prefix`, an exact string, no wildcards): then only that one.
 - telegram-setup failed silently (`| tee` hid the exit code) and looked up the on-call secret under a wrong name without `PROJECT_NAME`; it now gets the secret names and fails on a failed setup.
+
+- dev-bot no longer reports an alarm's OK unless it was in ALARM (a new alarm's INSUFFICIENT_DATA -> OK said "passed" for an alarm that never fired).
+- `/down` ends candidate mode also when the running or stopping worker task is a candidate one (a record written before the `started` flag kept the mode).
+- English voice messages no longer fall back to AWS Transcribe (the transcript runaway check took any 10 Latin-script words in a row for a runaway).
+- A voice message in another supported language than the chat language (e.g. English in a Ukrainian chat, or the other way round) is transcribed as spoken: the Gemini prompt names every supported language and asks not to translate, the runaway check no longer rejects English words in a row in a non-Latin chat language (specific meta-text phrases instead), and AWS Transcribe identifies the language among them (`IdentifyLanguage` with `LanguageOptions`) instead of taking the chat language's code.
 
 ## [0.2.0] - 2026-12-05
 

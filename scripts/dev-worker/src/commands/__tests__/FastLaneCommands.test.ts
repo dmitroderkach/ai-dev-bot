@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HANDOVER_FAILED } from '../../lanes/fast-lane/HandOverService';
+import { LANGUAGES } from '../../constants/i18n';
 import { STATE_KEYS } from '../../constants/state';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { createTestContainer } from '../../test-utils';
 import type { InlineKeyboard } from '../../types/telegram';
@@ -24,6 +26,7 @@ const RUNNING = { worker: 'running', turnActive: true, updatedAt: new Date().toI
 const STOPPED = { worker: 'stopped', turnActive: false };
 const SETTINGS = STATE_KEYS.SETTINGS;
 const PROGRESS = STATE_KEYS.PROGRESS;
+const NOTIFY_OTHER = 'the fast lane applies it from its next answer';
 
 const callbackOf = (markup: InlineKeyboard | undefined, text: string): string | undefined =>
   (markup?.inline_keyboard ?? []).flat().find((button) => button.text.includes(text))
@@ -32,11 +35,13 @@ const callbackOf = (markup: InlineKeyboard | undefined, text: string): string | 
 describe('FastLaneCommands', () => {
   let fixture: CommandsFixture;
   let commands: FastLaneCommands;
+  let i18n: Translator;
 
   function build(objects: Record<string, unknown> = {}): void {
     const container = createTestContainer();
     fixture = bindCommandsFixture(container, objects);
     commands = container.get(FastLaneCommands);
+    i18n = container.get(Translator);
   }
 
   /** The last thing sent. */
@@ -71,16 +76,16 @@ describe('FastLaneCommands', () => {
     it('its own buttons with a lane switch, never the SDK', async () => {
       expect(await commands.handleCommand('/model')).toBe(true);
       const model = last();
-      expect(model.html).toMatch(/Лямбда/);
+      expect(model.html).toMatch(/Fast lane/);
       expect(model.html).toMatch(/<b>sonnet<\/b>/);
       expect(callbackOf(model.markup, 'Haiku')).toBe('model:0:f');
       expect(callbackOf(model.markup, '✓')).toBe('model:1:f');
-      expect(callbackOf(model.markup, 'Показати для')).toBe('model:show:w');
+      expect(callbackOf(model.markup, 'Show for')).toBe('model:show:w');
       expect(await commands.handleCommand('/effort')).toBe(true);
       const effort = last();
-      expect(effort.html).toMatch(/Effort \(Лямбда.*<b>low<\/b>/);
+      expect(effort.html).toMatch(/Effort \(Fast lane.*<b>low<\/b>/);
       expect(callbackOf(effort.markup, '✓ low')).toBe('effort:low:f');
-      expect(callbackOf(effort.markup, 'Показати для')).toBe('effort:show:w');
+      expect(callbackOf(effort.markup, 'Show for')).toBe('effort:show:w');
       // Every callback fits Telegram's limit with the fast lane prefix
       for (const button of [
         ...(model.markup?.inline_keyboard ?? []),
@@ -106,7 +111,7 @@ describe('FastLaneCommands', () => {
         effort: null,
         autoCompactWindow: null,
       });
-      expect(last().text).toMatch(/Лямбда.*effort за замовчуванням моделі/);
+      expect(last().text).toMatch(/Fast lane.*effort model default/);
       await commands.handleCommand('/effort huge');
       expect(last().text).toMatch(/low \| medium/);
       expect(fixture.toWorker).toHaveLength(0);
@@ -119,7 +124,7 @@ describe('FastLaneCommands', () => {
       await press({ kind: 'mode', id: 'auto', value: '' }, 4);
       expect(settings().worker).toEqual({ model: 'opus', effort: 'high', mode: 'auto' });
       expect(fixture.toWorker).toHaveLength(0);
-      expect(last().html).toMatch(/застосує при наступному старті/);
+      expect(last().html).toMatch(/the worker applies it at its next start/);
       expect(fixture.bucket.read(STATE_KEYS.META)).toBeNull();
 
       build({ [PROGRESS]: RUNNING });
@@ -129,14 +134,14 @@ describe('FastLaneCommands', () => {
         { text: '/model haiku', control: { model: 'haiku' } },
         { text: '/mode plan', control: { mode: 'plan' } },
       ]);
-      expect(last().text).toMatch(/Робочий воркер: режим plan \(передано/);
+      expect(last().text).toMatch(/Worker: mode plan \(passed to the worker/);
     });
 
     it('/mode in the fast lane only reads; the buttons are the worker modes', async () => {
       build({ [SETTINGS]: { worker: { mode: 'manual' } } });
       await commands.handleCommand('/mode');
-      expect(last().html).toMatch(/Лямбда: завжди лише читає/);
-      expect(last().html).toMatch(/Режим: ✋ <b>manual<\/b>/);
+      expect(last().html).toMatch(/Fast lane: always read-only/);
+      expect(last().html).toMatch(/Mode: ✋ <b>manual<\/b>/);
       expect(callbackOf(last().markup, 'auto')).toBe('mode:auto');
       await commands.handleCommand('/mode god');
       expect(last().text).toMatch(/bypass \| auto/);
@@ -164,7 +169,7 @@ describe('FastLaneCommands', () => {
           live.push({ lane, ...patch });
           return !refuse;
         },
-        notifyOther: async () => 'Лямбда застосує з наступної відповіді',
+        notifyOther: async () => NOTIFY_OTHER,
         windowInForce: async () => null,
       };
       read = (key) => {
@@ -177,9 +182,9 @@ describe('FastLaneCommands', () => {
       buildWorker();
       await worker.handleCommand('model', '');
       const view = sent.at(-1) as SentItem;
-      expect(view.html).toMatch(/Робочий воркер/);
+      expect(view.html).toMatch(/Worker/);
       expect(callbackOf(view.markup, '✓')).toBe('model:2:w');
-      expect(callbackOf(view.markup, 'Показати для')).toBe('model:show:f');
+      expect(callbackOf(view.markup, 'Show for')).toBe('model:show:f');
       await worker.handleCommand('effort', 'max');
       expect(live).toEqual([{ lane: 'w', effort: 'max' }]);
       expect(read(SETTINGS)?.worker).toEqual({ effort: 'max' });
@@ -191,7 +196,7 @@ describe('FastLaneCommands', () => {
       await worker.handleCallback(2, { kind: 'model', id: '0', value: 'f' });
       expect(live).toHaveLength(3);
       expect(read(SETTINGS)?.fastLane).toEqual({ model: 'haiku' });
-      expect(sent.at(-1)?.html).toMatch(/Лямбда застосує з наступної відповіді/);
+      expect(sent.at(-1)?.html).toContain(NOTIFY_OTHER);
       expect(await worker.handleCommand('voice', '')).toBe(false);
     });
 
@@ -215,6 +220,32 @@ describe('FastLaneCommands', () => {
       await commands.setShared({ voiceMode: 'on' });
       expect(settings().shared).toEqual({ voiceMode: 'on' });
       expect(fixture.toWorker).toEqual([{ text: '/voice on', control: { voiceMode: 'on' } }]);
+    });
+
+    it('/language: buttons, a text argument, an invalid one; kept in settings.json, a running worker told', async () => {
+      build({ [PROGRESS]: STOPPED });
+      await commands.handleCommand('/language');
+      expect(last().html).toContain('Chat language: <b>English</b>');
+      expect(callbackOf(last().markup, 'English')).toBe('lang:en');
+      expect(callbackOf(last().markup, '✅')).toBe('lang:en');
+      expect(callbackOf(last().markup, 'Українська')).toBe('lang:uk');
+
+      await commands.handleCommand('/language pl');
+      expect(last().text).toBe(`ℹ️ /language ${LANGUAGES.join(' | ')}`);
+      expect(settings()).toBeUndefined();
+
+      await pressButton('Українська');
+      expect(settings().shared).toEqual({ language: 'uk' });
+      expect(i18n.current).toBe('uk');
+      expect(last().html).toContain('Мова чату: <b>Українська</b>');
+      expect(callbackOf(last().markup, '✅')).toBe('lang:uk');
+      expect(fixture.toWorker).toHaveLength(0);
+
+      build({ [PROGRESS]: RUNNING, [SETTINGS]: { shared: { language: 'uk' } } });
+      await commands.handleCommand('/language en');
+      expect(settings().shared).toEqual({ language: 'en' });
+      expect(last().text).toBe('🌐 Chat language: English');
+      expect(fixture.toWorker).toEqual([{ text: '/language en', control: { language: 'en' } }]);
     });
 
     it('/timezone asks between places of different zones; the press sets it', async () => {
@@ -254,10 +285,10 @@ describe('FastLaneCommands', () => {
     build({ [`state/scheduled/${TASK_ID}.json`]: task });
     await commands.handleCommand('/scheduled');
     expect(last().html).toMatch(/Check the flag/);
-    expect(callbackOf(last().markup, 'Скасувати 1')).toBe(`sch:${TASK_ID}`);
+    expect(callbackOf(last().markup, 'Cancel 1')).toBe(`sch:${TASK_ID}`);
     await press({ kind: 'sch', id: TASK_ID, value: '' }, 5);
     expect(fixture.bucket.objects.size).toBe(0);
-    expect(last().html).toMatch(/Запланованих задач немає/);
+    expect(last().html).toMatch(/No scheduled tasks/);
   });
 
   it('/stop only to a busy worker; /compact asks before starting a sleeping one', async () => {
@@ -268,9 +299,9 @@ describe('FastLaneCommands', () => {
       { text: '/stop', interrupt: true, start: false, reason: 'the owner sent /stop' },
     ]);
     await commands.handleCommand('/compact keep the PR list');
-    expect(last().html).toMatch(/Чий контекст стиснути/);
+    expect(last().html).toMatch(/Whose context should I compact/);
     expect(last().html).toMatch(/keep the PR list/);
-    await pressButton('Робочий воркер');
+    await pressButton('Worker');
     expect(fixture.toWorker.at(-1)).toEqual({ text: '/compact keep the PR list', start: false });
 
     // A crashed worker's record (running, not refreshed for an hour): treated as asleep, nothing is sent to it
@@ -282,43 +313,43 @@ describe('FastLaneCommands', () => {
       },
     });
     await commands.handleCommand('/stop');
-    expect(last().text).toMatch(/нічого не виконує/);
+    expect(last().text).toMatch(/not running anything/);
     await commands.handleCommand('/compact');
-    await pressButton('Робочий воркер');
+    await pressButton('Worker');
     expect(fixture.toWorker).toHaveLength(0);
-    expect(callbackOf(last().markup, 'Підняти')).toBe('compact:yes');
+    expect(callbackOf(last().markup, 'Start and compact')).toBe('compact:yes');
 
     build({ [PROGRESS]: STOPPED });
     await commands.handleCommand('/stop');
-    expect(last().text).toMatch(/нічого не виконує/);
+    expect(last().text).toMatch(/not running anything/);
     await commands.handleCommand('/compact');
-    await pressButton('Робочий воркер');
+    await pressButton('Worker');
     expect(fixture.toWorker).toHaveLength(0);
-    expect(callbackOf(last().markup, 'Підняти')).toBe('compact:yes');
+    expect(callbackOf(last().markup, 'Start and compact')).toBe('compact:yes');
     await press({ kind: 'compact', id: 'yes', value: '' }, 6);
     expect(fixture.toWorker).toEqual([{ text: '/compact' }]);
     await commands.handleCommand('/whatever');
-    expect(last().text).toMatch(/не знаю/);
+    expect(last().text).toMatch(/do not know this command/);
   });
 
   it("/stop and the worker's /compact: no line of their own, dev-bot's hand-over line is the only one", async () => {
-    // dev-bot shows every hand-over that is not a control message ("🛠 Передано робочому воркеру: …" or "🛠 Довга
-    // задача: піднімаю робочий воркер…"): a second line from this lane told the owner the same event twice
+    // dev-bot shows every hand-over that is not a control message ("🛠 Handed over to the worker: …" or "🛠 Long
+    // task: starting the worker…"): a second line from this lane told the owner the same event twice
     const handOverLines = () =>
       fixture.sent.filter((item) =>
-        /Передав робочому|Піднімаю робочий/.test(item.text ?? item.html ?? '')
+        /Passed to the worker|Starting the worker/i.test(item.text ?? item.html ?? '')
       );
     build({ [PROGRESS]: RUNNING });
     await commands.handleCommand('/stop');
     await commands.handleCommand('/compact');
-    await pressButton('Робочий воркер');
+    await pressButton('Worker');
     expect(fixture.toWorker).toHaveLength(2);
     expect(handOverLines()).toEqual([]);
 
     build({ [PROGRESS]: STOPPED });
     await commands.handleCommand('/compact');
-    await pressButton('Робочий воркер');
-    await pressButton('Підняти');
+    await pressButton('Worker');
+    await pressButton('Start and compact');
     expect(fixture.toWorker).toEqual([{ text: '/compact' }]);
     expect(handOverLines()).toEqual([]);
   });
@@ -328,34 +359,34 @@ describe('FastLaneCommands', () => {
     await commands.handleCommand('/compact keep the release notes');
     const question = last();
     expect((question.markup?.inline_keyboard[0] ?? []).map((button) => button.text)).toEqual([
-      '⚡ Лямбда',
-      '🛠 Робочий воркер',
+      '⚡ Fast lane',
+      '🛠 Worker',
     ]);
-    expect(callbackOf(question.markup, 'Лямбда')).toMatch(/^cmp:f:[0-9a-f]{12}$/);
-    await pressButton('Лямбда');
+    expect(callbackOf(question.markup, 'Fast lane')).toMatch(/^cmp:f:[0-9a-f]{12}$/);
+    await pressButton('Fast lane');
     expect(fixture.session.compactOwn).toHaveBeenLastCalledWith('keep the release notes');
     expect(fixture.toWorker).toHaveLength(0);
     // The same question pressed again: its instructions are used up, so it is not run without them
-    await press(parseCallback(callbackOf(question.markup, 'Лямбда')), 78);
-    expect(last().text).toMatch(/неактуальне/);
+    await press(parseCallback(callbackOf(question.markup, 'Fast lane')), 78);
+    expect(last().text).toMatch(/no longer current/);
     expect(fixture.session.compactOwn).toHaveBeenCalledTimes(1);
     // Without instructions the buttons carry none (a press works in a later sandbox too)
     await commands.handleCommand('/compact');
-    expect(callbackOf(last().markup, 'Лямбда')).toBe('cmp:f');
-    await pressButton('Лямбда');
+    expect(callbackOf(last().markup, 'Fast lane')).toBe('cmp:f');
+    await pressButton('Fast lane');
     expect(fixture.session.compactOwn).toHaveBeenLastCalledWith('');
-    // 🛠 for a sleeping worker: started only after "✅ Підняти і стиснути", with the instructions kept
+    // 🛠 for a sleeping worker: started only after "✅ Start and compact", with the instructions kept
     await commands.handleCommand('/compact keep the PR list');
-    await pressButton('Робочий воркер');
+    await pressButton('Worker');
     expect(fixture.toWorker).toHaveLength(0);
-    expect(callbackOf(last().markup, 'Підняти')).toMatch(/^compact:yes:[0-9a-f]{12}$/);
-    await pressButton('Підняти');
+    expect(callbackOf(last().markup, 'Start and compact')).toMatch(/^compact:yes:[0-9a-f]{12}$/);
+    await pressButton('Start and compact');
     expect(fixture.toWorker).toEqual([{ text: '/compact keep the PR list' }]);
     // A question from another sandbox (its instructions are not here): refused, never compacted without them
     await press({ kind: 'compact', id: 'yes', value: 'aaaaaaaaaaaa' }, 79);
-    expect(last().text).toMatch(/неактуальне/);
+    expect(last().text).toMatch(/no longer current/);
     await press({ kind: 'cmp', id: 'w', value: 'bbbbbbbbbbbb' }, 80);
-    expect(last().text).toMatch(/неактуальне/);
+    expect(last().text).toMatch(/no longer current/);
     expect(fixture.toWorker).toHaveLength(1);
     expect(() => prefixCallbacks(question.markup)).not.toThrow();
   });
@@ -376,8 +407,8 @@ describe('FastLaneCommands', () => {
       },
     });
     await commands.handleCommand('/background');
-    expect(last().html).toMatch(/1\. bash: Wait for CI \(з 18:00 UTC\)/);
-    expect(callbackOf(last().markup, 'Зупинити 1')).toBe('bgs:b7x2k');
+    expect(last().html).toMatch(/1\. bash: Wait for CI \(since 18:00 UTC\)/);
+    expect(callbackOf(last().markup, 'Stop 1')).toBe('bgs:b7x2k');
     // /agents goes to the running worker itself (its list has the switch buttons and the subagent view)
     const sentBefore = fixture.sent.length;
     await commands.handleCommand('/agents');
@@ -386,10 +417,15 @@ describe('FastLaneCommands', () => {
     expect(fixture.sent).toHaveLength(sentBefore);
     await commands.handleCommand('/context');
     const context = String(last().text);
-    expect(context).toMatch(/5 год 12%/);
-    expect(context).toMatch(/тиждень \?/);
-    expect(context).toMatch(/Робочий воркер: ctx 42% \(на 18:10 UTC\)/);
-    expect(context).toMatch(/Лямбда: ctx 7%/);
+    expect(context).toMatch(/5 h 12%/);
+    expect(context).toMatch(/week \?/);
+    expect(context).toMatch(/Worker: ctx 42% \(at 18:10 UTC\)/);
+    expect(context).toMatch(/Fast lane: ctx 7%/);
+    i18n.setLanguage('uk');
+    await commands.handleCommand('/context');
+    expect(String(last().text)).toMatch(
+      /^📊 5 год 12% ↻.* · тиждень \?\n🛠 Робочий воркер: ctx 42% \(на 18:10 UTC\)\n⚡ Лямбда: ctx 7%/
+    );
 
     build({
       [PROGRESS]: STOPPED,
@@ -400,9 +436,9 @@ describe('FastLaneCommands', () => {
       },
     });
     await commands.handleCommand('/background');
-    expect(last().text).toMatch(/спить; незавершені.*\n1\. npm test/);
+    expect(last().text).toMatch(/asleep; unfinished.*\n1\. npm test \(since 17:00 UTC\)/);
     await commands.handleCommand('/agents');
-    expect(last().text).toMatch(/спить/);
+    expect(last().text).toMatch(/asleep/);
     // A sleeping worker is never started for /agents
     expect(fixture.toWorker).toHaveLength(0);
   });
@@ -418,7 +454,7 @@ describe('FastLaneCommands', () => {
     });
     fixture.handOver.handOverRaw.mockResolvedValue(HANDOVER_FAILED);
     await commands.handleCommand('/agents');
-    expect(last().text).toMatch(/1\. Implement \/autocompact[\s\S]*Не вдалося передати/);
+    expect(last().text).toMatch(/1\. Implement \/autocompact[\s\S]*Could not pass/);
   });
 
   it('/plans: newest first with buttons; a button sends the plan file', async () => {
@@ -452,7 +488,7 @@ describe('FastLaneCommands', () => {
     // A task that already ended, a malformed id: nothing goes to the worker
     for (const id of ['gone1', '../x', '']) {
       await press({ kind: 'bgs', id, value: '' }, 43);
-      expect(last().text).toMatch(/вже немає/);
+      expect(last().text).toMatch(/is gone/);
     }
     expect(fixture.toWorker).toHaveLength(1);
     build({ [PROGRESS]: { ...progress, worker: 'stopped' } });

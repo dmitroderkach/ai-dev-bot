@@ -1,3 +1,5 @@
+import type { TextKey } from '../i18n/catalogues';
+
 /** The long-running worker (docs/DEV_WORKER.md): its timings, state keys and limits. */
 export const WORKER = {
   /** Exit code of a failure the worker has already reported in the chat (dev-bot does not report it again). */
@@ -59,7 +61,7 @@ export const WORKER_KEYS = {
   WORKSPACE: 'state/workspace.tar.gz',
   /** { lastAnswerAt, turnActive, stopping } for dev-bot's idle watchdog. */
   ACTIVITY: 'state/activity.json',
-  /** What the worker is doing now, for the fast lane's "як там" (progressRecord). */
+  /** What the worker is doing now, for the fast lane's "how is it going" (progressRecord). */
   PROGRESS: 'state/progress.json',
   PROJECTS_PREFIX: 'claude/projects/',
   /** Session transcripts, kept for good outside the expiring `claude/` prefix. */
@@ -89,15 +91,15 @@ export const WORKSPACE_EXCLUDES = [
 /** Excluded at any depth: every package install and Python caches. */
 export const WORKSPACE_EXCLUDES_ANYWHERE = ['node_modules', '__pycache__'];
 
-/** Plan rate-limit window names as the owner reads them. */
-export const LIMIT_NAMES: Record<string, string> = {
-  five_hour: '5-годинний',
-  seven_day: 'тижневий',
-  seven_day_opus: 'тижневий Opus',
-  seven_day_sonnet: 'тижневий Sonnet',
-  seven_day_overage_included: 'тижневий',
-  overage: 'додаткового використання',
-};
+/** Plan rate-limit window names as the owner reads them (keys of the `worker` catalogue section). */
+export const LIMIT_NAMES = {
+  five_hour: 'worker.limitFiveHour',
+  seven_day: 'worker.limitWeekly',
+  seven_day_opus: 'worker.limitWeeklyOpus',
+  seven_day_sonnet: 'worker.limitWeeklySonnet',
+  seven_day_overage_included: 'worker.limitWeekly',
+  overage: 'worker.limitOverage',
+} as const satisfies Record<string, TextKey>;
 
 /**
  * Worker mode → SDK permission mode. `bypass` and `manual` both run Claude Code's `default` mode, so every permission

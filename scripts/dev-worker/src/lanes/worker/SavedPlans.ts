@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inject, injectable } from '../../di/decorators';
 import { WORKER, WORKER_KEYS } from '../../constants/worker';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { readPlainFile } from '../../utils/Isolation';
@@ -29,7 +30,8 @@ export class SavedPlans {
   constructor(
     @inject(WorkerPaths) private readonly paths: WorkerPaths,
     @inject(Chat) private readonly chat: Chat,
-    @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone
+    @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
+    @inject(Translator) private readonly i18n: Translator
   ) {}
 
   /** The saved plans, newest first. */
@@ -53,13 +55,13 @@ export class SavedPlans {
           const version = /-v(\d+)\.md$/.exec(name)?.[1];
           const [, day, hour, minute] = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)/.exec(name) ?? [];
           const when = day
-            ? new Date(`${day}T${hour}:${minute}:00Z`).toLocaleString('uk-UA', {
+            ? new Date(`${day}T${hour}:${minute}:00Z`).toLocaleString(this.i18n.locale, {
                 timeZone: this.zone.get(),
                 dateStyle: 'short',
                 timeStyle: 'short',
               })
             : '';
-          return { name, title: planTitle(text), decision, version, when };
+          return { name, title: planTitle(this.i18n, text), decision, version, when };
         })
     );
   }
@@ -68,9 +70,7 @@ export class SavedPlans {
   public async report(): Promise<void> {
     this.listed = this.list().slice(0, WORKER.PLANS_LIST_MAX);
     if (!this.listed.length) {
-      await this.chat.say(
-        '📋 Збережених планів немає (вони зʼявляються в режимі plan: /mode plan)'
-      );
+      await this.chat.say(this.i18n.t('worker.noPlans'));
       return;
     }
     const lines = this.listed.map(
@@ -78,7 +78,10 @@ export class SavedPlans {
         `<b>${i + 1}.</b> ${escapeHtml(plan.title)}${plan.version ? ` · v${plan.version}` : ''}\n<i>${escapeHtml(plan.when)} · ${escapeHtml(plan.decision)}</i>`
     );
     await this.chat.sayHtml(
-      `📋 <b>Плани</b> (s3: ${WORKER_KEYS.PLANS_PREFIX})\n\n${lines.join('\n')}`,
+      this.i18n.t('worker.plansHeader', {
+        prefix: WORKER_KEYS.PLANS_PREFIX,
+        lines: lines.join('\n'),
+      }),
       {
         inline_keyboard: [
           this.listed.map((_, i) => ({ text: String(i + 1), callback_data: `plans:${i}` })),
@@ -92,7 +95,7 @@ export class SavedPlans {
     const plan = this.listed[index];
     const path = plan ? join(this.paths.plansDir, plan.name) : '';
     if (!plan || !existsSync(path)) {
-      await this.chat.say('ℹ️ Цього плану вже немає в списку: /plans');
+      await this.chat.say(this.i18n.t('worker.planGone'));
       return;
     }
     await this.chat.sendFile(path);

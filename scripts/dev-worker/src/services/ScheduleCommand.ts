@@ -1,6 +1,7 @@
 import { inject, injectable } from '../di/decorators';
 import { StateStore } from '../clients/StateStore';
 import { Clock } from '../core/Clock';
+import { Translator } from '../i18n/Translator';
 import { describeRule } from '../utils/Recurrence';
 import {
   DEFAULT_TIME_ZONE,
@@ -45,7 +46,8 @@ export class ScheduleCommand {
   constructor(
     @inject(StateStore) private readonly store: StateStore,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
-    @inject(Clock) private readonly clock: Clock
+    @inject(Clock) private readonly clock: Clock,
+    @inject(Translator) private readonly i18n: Translator
   ) {}
 
   /** The owner's working time zone (state/settings.json shared.timeZone, the old meta.json as a fallback). */
@@ -93,7 +95,7 @@ export class ScheduleCommand {
         );
         if (error || !record) throw new Error(error ?? 'no series');
         await this.store.put(scheduledKey(record.id), JSON.stringify(record), { ifNoneMatch: '*' });
-        return `draft series ${record.id}: ${describeRule(record.repeat as never)} (${zone}). It runs only after the owner's ✅: dev-bot sends the owner the rule with ✅ Створити / ✖️ Скасувати within a minute. Tell the owner to confirm it.`;
+        return `draft series ${record.id}: ${describeRule(this.i18n, record.repeat as never)} (${zone}). It runs only after the owner's ✅: dev-bot sends the owner the rule with the ✅ / ✖️ buttons within a minute. Tell the owner to confirm it.`;
       }
       case 'list': {
         const records = (await this.scheduled.readAll()).filter((record) =>
@@ -102,7 +104,9 @@ export class ScheduleCommand {
         if (!records.length) return 'no scheduled tasks';
         return records
           .map((record) =>
-            isSeries(record) ? describeSeries(record, zone, now()) : describeTask(record)
+            isSeries(record)
+              ? describeSeries(this.i18n, record, zone, now())
+              : describeTask(this.i18n, record)
           )
           .join('\n');
       }
@@ -115,7 +119,7 @@ export class ScheduleCommand {
         return outcome(result, (r) =>
           r.deleted
             ? `skipped ${r.skipped}; no occurrence left, the series was removed`
-            : `skipped ${r.skipped}; next ${r.record?.dueAt} (${localWhen(String(r.record?.dueAt), zone)} ${zone})`
+            : `skipped ${r.skipped}; next ${r.record?.dueAt} (${localWhen(this.i18n, String(r.record?.dueAt), zone)} ${zone})`
         );
       }
       case 'unskip': {
@@ -126,7 +130,7 @@ export class ScheduleCommand {
         );
         return outcome(result, (r) =>
           r.record?.state === 'active' && r.record.dueAt
-            ? `brought back ${r.restored}; next ${r.record.dueAt} (${localWhen(r.record.dueAt, zone)} ${zone})`
+            ? `brought back ${r.restored}; next ${r.record.dueAt} (${localWhen(this.i18n, r.record.dueAt, zone)} ${zone})`
             : `brought back ${r.restored} (the series is ${r.record?.state})`
         );
       }
@@ -140,7 +144,7 @@ export class ScheduleCommand {
         return outcome(
           result,
           (r) =>
-            `resumed ${id}; next ${r.record?.dueAt} (${localWhen(String(r.record?.dueAt), zone)} ${zone})`
+            `resumed ${id}; next ${r.record?.dueAt} (${localWhen(this.i18n, String(r.record?.dueAt), zone)} ${zone})`
         );
       }
       case 'update': {

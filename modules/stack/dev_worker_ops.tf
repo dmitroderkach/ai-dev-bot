@@ -6,7 +6,8 @@
 # - tf-apply (CodeBuild, apply role): applies exactly that saved plan. Started only by dev-bot when the owner presses ✅
 #   under the message tf-plan sent; dev-bot checks the pressed message against the gate record tf-plan wrote.
 # - image-build (CodeBuild): builds an image from any branch / commit into the candidates repository, which neither CI
-#   nor the worker runs. Started by the dev-ops Lambda.
+#   nor the worker runs. Started by the dev-ops Lambda, with the commit it resolved and recorded (candidates/<tag>.json
+#   in the ops bucket: what a test request checks).
 # - image-publish (CodeBuild): builds an image from a main commit and pushes it as :latest. Started only by dev-bot when
 #   the owner presses ✅ under the request the dev-ops Lambda posted.
 # - telegram-setup (CodeBuild): runs the committed, self-contained bundle of the setup-telegram CLI
@@ -263,12 +264,20 @@ locals {
   # MODULE_DIR: this module relative to it (path.module), where lambda/build-layer.sh fills the dependencies layer
   gate_scripts = [
     "mkdir -p /tmp/gate",
+    local.gate_messages_script,
     "echo '${base64encode(file("${path.module}/gate/plan.sh"))}' | base64 -d > /tmp/gate/plan.sh",
     "echo '${base64encode(file("${path.module}/gate/apply.sh"))}' | base64 -d > /tmp/gate/apply.sh",
     "echo '${base64encode(file("${path.module}/gate/module-on-main.sh"))}' | base64 -d > /tmp/gate/module-on-main.sh",
     "echo '${base64encode(file("${path.module}/gate/report.py"))}' | base64 -d > /tmp/gate/report.py",
     "export TERRAFORM_DIR='${var.terraform_dir}' MODULE_DIR='${path.module}'",
   ]
+
+  # The gate's chat phrases (lambda/gate_messages.py: a catalogue per chat language), next to the gate's scripts in /tmp/gate
+  # (report.py and github_gate.py import it; the buildspecs' result lines run it as a command). The language comes from
+  # whoever starts the build (GATE_LANGUAGE: dev-ops for tf-plan, dev-bot for the others; English by default)
+  gate_messages_script = "mkdir -p /tmp/gate && echo '${base64gzip(file("${path.module}/lambda/gate_messages.py"))}' | base64 -d | gunzip > /tmp/gate/gate_messages.py"
+  # A result line of a buildspec: the phrase <key> (arguments name="value" …) in the build's language
+  gate_message = "python3 /tmp/gate/gate_messages.py"
 
   install_terraform = [
     "curl -fsSLo /tmp/terraform.zip https://releases.hashicorp.com/terraform/${local.dev_ops_terraform_version}/terraform_${local.dev_ops_terraform_version}_linux_amd64.zip",
@@ -771,10 +780,22 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
         Resource = [aws_codebuild_project.tf_plan.arn, aws_codebuild_project.image_build.arn]
       },
       {
+        # Test requests: the candidate's build succeeded and pushed its images while it ran
+        Effect   = "Allow"
+        Action   = "codebuild:BatchGetBuilds"
+        Resource = aws_codebuild_project.image_build.arn
+      },
+      {
         # Publish requests (the message the owner answers)
         Effect   = "Allow"
         Action   = "s3:PutObject"
         Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*"
+      },
+      {
+        # The commit each candidate was built from (build writes it, test reads it); nobody else writes the ops bucket
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject"]
+        Resource = "${aws_s3_bucket.dev_ops.arn}/candidates/*"
       },
       {
         # Bot token and chat for the requests; github_read_token for the GitHub API (dev_ops.py)
@@ -787,12 +808,18 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
         Effect   = "Allow"
         Action   = "ecr:DescribeImages"
         Resource = aws_ecr_repository.image_candidates.arn
+      },
+      {
+        # The owner's chat language (/language: the worker's settings file), for the requests and tf-plan's report
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json"
       }
     ]
   })
 }
 
-# The handler and the gate Lambdas' shared module (lambda/gate_common.py)
+# The handler and the gate Lambdas' shared modules (lambda/gate_common.py, lambda/gate_messages.py: the chat phrases)
 data "archive_file" "dev_ops" {
   type             = "zip"
   output_path      = "${path.module}/lambda/dev_ops.zip"
@@ -806,6 +833,11 @@ data "archive_file" "dev_ops" {
   source {
     content  = file("${path.module}/lambda/gate_common.py")
     filename = "gate_common.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_messages.py")
+    filename = "gate_messages.py"
   }
 }
 
@@ -830,6 +862,8 @@ resource "aws_lambda_function" "dev_ops" {
       CANDIDATES_REPO     = aws_ecr_repository.image_candidates.name
       # The project's own ⚠️ paths of a merge request, next to the template's defaults (dev_ops.py)
       MERGE_SENSITIVE_PATHS = join(",", var.merge_sensitive_paths)
+      # The owner's chat language: state/settings.json of this bucket (the only object read there)
+      STATE_BUCKET = aws_s3_bucket.dev_worker_state.bucket
     }
   }
 }
@@ -892,6 +926,15 @@ resource "aws_codebuild_project" "tf_plan" {
       name  = "OPS_BUCKET"
       value = aws_s3_bucket.dev_ops.bucket
     }
+    # Set by dev-ops: the owner's chat language (gate/report.py), the main commit whose checks it saw green
+    environment_variable {
+      name  = "GATE_LANGUAGE"
+      value = "en"
+    }
+    environment_variable {
+      name  = "COMMIT"
+      value = ""
+    }
   }
 
   logs_config {
@@ -902,7 +945,8 @@ resource "aws_codebuild_project" "tf_plan" {
 
   source {
     type = "NO_SOURCE"
-    # Always main: the plan the owner approves is of merged code only
+    # Always main: the plan the owner approves is of merged code only, and of the commit whose checks dev-ops saw green
+    # (main moved on since: no plan; the newer commit is asked for once its checks are green)
     buildspec = yamlencode({
       version = "0.2"
       env     = { shell = "bash", "secrets-manager" = local.telegram_secrets }
@@ -914,6 +958,7 @@ resource "aws_codebuild_project" "tf_plan" {
         build = {
           commands = concat(local.gate_scripts, [
             "git clone --quiet --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
+            "[[ \"$COMMIT\" =~ ^[0-9a-f]{40}$ ]] && [ \"$(git -C /tmp/repo rev-parse HEAD)\" = \"$COMMIT\" ] || { echo \"main is $(git -C /tmp/repo rev-parse HEAD), not the commit dev-ops saw green ($COMMIT): not planning it\"; false; }",
             "bash /tmp/gate/plan.sh",
           ])
         }
@@ -981,10 +1026,14 @@ resource "aws_codebuild_project" "tf_apply" {
       name  = "OPS_BUCKET"
       value = aws_s3_bucket.dev_ops.bucket
     }
-    # Set by dev-bot: the approved run of tf-plan
+    # Set by dev-bot: the approved run of tf-plan, the owner's chat language (gate/report.py)
     environment_variable {
       name  = "RUN_ID"
       value = ""
+    }
+    environment_variable {
+      name  = "GATE_LANGUAGE"
+      value = "en"
     }
   }
 
@@ -1071,14 +1120,14 @@ resource "aws_codebuild_project" "image_build" {
       name  = "ECR_REPO"
       value = aws_ecr_repository.image_candidates.name
     }
-    # Set by the dev-ops Lambda
+    # Set by the dev-ops Lambda (REF: the commit it resolved and recorded)
     environment_variable {
       name  = "IMAGE"
       value = ""
     }
     environment_variable {
       name  = "REF"
-      value = "main"
+      value = ""
     }
     environment_variable {
       name  = "TAG"
@@ -1100,9 +1149,10 @@ resource "aws_codebuild_project" "image_build" {
       phases = {
         build = {
           commands = [
-            "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[A-Za-z0-9._/][A-Za-z0-9._/-]*$ ]] && [[ \"$TAG\" =~ ^[A-Za-z0-9._-]+$ ]]",
+            "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[0-9a-f]{40}$ ]] && [[ \"$TAG\" =~ ^[A-Za-z0-9._-]+$ ]]",
             "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
-            "cd /tmp/repo && (git checkout --quiet --detach \"origin/$REF\" 2>/dev/null || git checkout --quiet --detach \"$REF\") && git log -1 --format='%H %s'",
+            # Exactly the recorded commit (a full object name: never a branch or tag of that name)
+            "cd /tmp/repo && git checkout --quiet --detach \"$REF\" && test \"$(git rev-parse HEAD)\" = \"$REF\" && git log -1 --format='%H %s'",
             var.template_repository == "" ? "cd /tmp/repo && bash \"scripts/build-$IMAGE-image.sh\" \"$IMAGE-$TAG\"" : "cd /tmp/repo && if [ \"$IMAGE\" = dev-worker ]; then ${local.template_checkout} && cd /tmp/template; fi && bash \"scripts/build-$IMAGE-image.sh\" \"$IMAGE-$TAG\"",
           ]
         }
@@ -1185,7 +1235,7 @@ resource "aws_codebuild_project" "image_publish" {
       name  = "DEV_OPS_FUNCTION"
       value = local.dev_ops_lambda_name
     }
-    # Set by dev-bot: what the owner approved
+    # Set by dev-bot: what the owner approved, the owner's chat language (the result line)
     environment_variable {
       name  = "IMAGE"
       value = ""
@@ -1193,6 +1243,10 @@ resource "aws_codebuild_project" "image_publish" {
     environment_variable {
       name  = "REF"
       value = ""
+    }
+    environment_variable {
+      name  = "GATE_LANGUAGE"
+      value = "en"
     }
   }
 
@@ -1219,10 +1273,13 @@ resource "aws_codebuild_project" "image_publish" {
         }
         post_build = {
           commands = [
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"✅ Образ $IMAGE:latest опубліковано з main@$${REF:0:7}\"; else TEXT=\"🔴 Публікація $IMAGE:latest з main@$${REF:0:7} не вдалася, лог: $CODEBUILD_BUILD_ID\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
+            local.gate_messages_script,
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} publish.done image=\"$IMAGE\" ref=\"$${REF:0:7}\")\"; else TEXT=\"$(${local.gate_message} publish.failed image=\"$IMAGE\" ref=\"$${REF:0:7}\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
             # A published dev-worker image: the fast lane runs it only after a plan (its image is the published
-            # digest), so the owner gets that plan with ✅ Apply now (dev-ops "plan"; the apply still waits for the button)
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ] && [ \"$IMAGE\" = dev-worker ]; then aws lambda invoke --function-name \"$DEV_OPS_FUNCTION\" --cli-binary-format raw-in-base64-out --payload '{\"action\":\"plan\"}' /tmp/plan-request.json >/dev/null && cat /tmp/plan-request.json || echo 'plan request failed'; fi",
+            # digest), so the owner gets that plan with ✅ Apply now (dev-ops "plan"; the apply still waits for the button).
+            # dev-ops plans main only once its head's checks are green: while they run (a newer merge), asked again
+            # every 30 s for 15 minutes; refused in the end, the chat hears why
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ] && [ \"$IMAGE\" = dev-worker ]; then for _ in $(seq 1 30); do aws lambda invoke --function-name \"$DEV_OPS_FUNCTION\" --cli-binary-format raw-in-base64-out --payload '{\"action\":\"plan\"}' /tmp/plan-request.json >/dev/null || echo '{\"error\":\"dev-ops could not be invoked\"}' > /tmp/plan-request.json; cat /tmp/plan-request.json; echo; case \"$(jq -r '.checks // empty' /tmp/plan-request.json)\" in pending | none) sleep 30 ;; *) break ;; esac; done; if ! jq -e '.build_id' /tmp/plan-request.json >/dev/null; then TEXT=\"$(${local.gate_message} publish.plan_refused reason=\"$(jq -r '.error // \"?\"' /tmp/plan-request.json)\")\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; fi; fi",
           ]
         }
       }
@@ -1283,10 +1340,14 @@ resource "aws_codebuild_project" "telegram_setup" {
       name  = "WEBHOOK_URL"
       value = aws_lambda_function_url.dev_bot.function_url
     }
-    # Set by dev-bot: the main commit the owner approved
+    # Set by dev-bot: the main commit the owner approved, the owner's chat language (the result line)
     environment_variable {
       name  = "REF"
       value = ""
+    }
+    environment_variable {
+      name  = "GATE_LANGUAGE"
+      value = "en"
     }
   }
 
@@ -1318,7 +1379,8 @@ resource "aws_codebuild_project" "telegram_setup" {
         }
         post_build = {
           commands = [
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"✅ Telegram-бота налаштовано з main@$${REF:0:7}:\"$'\\n'\"$(cat /tmp/setup.log)\"; else TEXT=\"🔴 Налаштування Telegram-бота з main@$${REF:0:7} не вдалося:\"$'\\n'\"$(tail -5 /tmp/setup.log 2>/dev/null)\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
+            local.gate_messages_script,
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} telegram.done ref=\"$${REF:0:7}\")\"$'\\n'\"$(cat /tmp/setup.log)\"; else TEXT=\"$(${local.gate_message} telegram.failed ref=\"$${REF:0:7}\")\"$'\\n'\"$(tail -5 /tmp/setup.log 2>/dev/null)\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
           ]
         }
       }
@@ -1394,6 +1456,11 @@ resource "aws_codebuild_project" "github_gate" {
         value = ""
       }
     }
+    # Set by dev-bot: the owner's chat language (github_gate.py's lines)
+    environment_variable {
+      name  = "GATE_LANGUAGE"
+      value = "en"
+    }
   }
 
   logs_config {
@@ -1425,14 +1492,15 @@ resource "aws_codebuild_project" "github_gate" {
         }
         build = {
           commands = [
-            # The script is part of this file's apply (the owner's), never fetched from the repository
-            "echo '${base64encode(file("${path.module}/codebuild/github_gate.py"))}' | base64 -d > /tmp/github_gate.py",
-            "python3 /tmp/github_gate.py > /tmp/gate.log 2>&1; status=$?; cat /tmp/gate.log; exit $status",
+            # The script and its phrases are part of this file's apply (the owner's), never fetched from the repository
+            local.gate_messages_script,
+            "echo '${base64encode(file("${path.module}/codebuild/github_gate.py"))}' | base64 -d > /tmp/gate/github_gate.py",
+            "python3 /tmp/gate/github_gate.py > /tmp/gate.log 2>&1; status=$?; cat /tmp/gate.log; exit $status",
           ]
         }
         post_build = {
           commands = [
-            "TEXT=\"$(tail -5 /tmp/gate.log 2>/dev/null)\"; [ -n \"$TEXT\" ] || TEXT=\"🔴 github-gate ($ACTION) не відпрацював: див. CloudWatch ${aws_cloudwatch_log_group.dev_ops[local.github_gate_project].name}\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
+            "TEXT=\"$(tail -5 /tmp/gate.log 2>/dev/null)\"; [ -n \"$TEXT\" ] || TEXT=\"$(${local.gate_message} github.no_output action=\"$ACTION\" log_group=${aws_cloudwatch_log_group.dev_ops[local.github_gate_project].name})\"; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
           ]
         }
       }

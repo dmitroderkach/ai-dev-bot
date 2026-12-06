@@ -20,6 +20,7 @@ import type { IncomingMessage } from '../../../types/chat';
 import type { ContextUsage } from '../../../types/settings';
 import type { InlineKeyboard, TelegramMessage } from '../../../types/telegram';
 import { CompactCommand } from '../../CompactCommand';
+import { LanguageCommand } from '../../LanguageCommand';
 import { FastLaneCommands } from '../../FastLaneCommands';
 import { SettingsCommands } from '../../SettingsCommands';
 
@@ -146,6 +147,7 @@ export function bindCommandsFixture(
   container.bind(VoiceService).toInstance(fixture.voice);
   container.bind(SettingsCommands).toSelf();
   container.bind(CompactCommand).toSelf();
+  container.bind(LanguageCommand).toSelf();
   container.bind(GeocodingClient).toInstance(fixture.geocoding);
   container.bind(HandOverService).toInstance(handOver);
   container.bind(FastLaneSession).toInstance(fixture.session);

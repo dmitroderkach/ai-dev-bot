@@ -243,11 +243,13 @@ class FakeDevOps:
     def __init__(self):
         self.events = []
         self.error = None
+        # dev-ops' refusal while the commit's checks are missing / running / failed (dev_ops.py, green_checks)
+        self.checks = None
 
     def __call__(self, event):
         self.events.append(event)
         if self.error:
-            return {"error": self.error}
+            return {"error": self.error, **({"checks": self.checks} if self.checks else {})}
         if event["action"] == "plan":
             return {"build_id": "tf-plan:run-1", "run_id": "run-1"}
         return {"request_id": f"req-{len(self.events)}"}
@@ -698,10 +700,10 @@ class BeforeMerge(FlowCase):
         self.assertEqual((result["status"], result["step"]), ("opened", "announced"))
         self.assertEqual(len(self.chat.texts), 1)
         text = self.chat.texts[0]
-        self.assertIn("🧩 Шаблон ai-dev-bot v1.3.0 (зараз v1.2.0) → PR #7", text)
+        self.assertIn("🧩 Template ai-dev-bot v1.3.0 (now v1.2.0) → PR #7", text)
         self.assertIn("https://github.com/example-owner/example-project/pull/7", text)
-        self.assertIn("Зміна гейта: так (файлів гейта: 1), після мерджу потрібен твій локальний apply.", text)
-        self.assertIn("Новий образ: так", text)
+        self.assertIn("Gate change: yes (1 gate files), after the merge your local apply is needed.", text)
+        self.assertIn("New image: yes", text)
         record = self.s3.record()
         self.assertEqual((record["version"], record["pr"], record["from"]), ("v1.3.0", 7, "v1.2.0"))
         self.assertEqual(record["gate"], ["modules/stack/dev_worker_ops.tf"])
@@ -716,13 +718,13 @@ class BeforeMerge(FlowCase):
 
     def test_announcement_without_gate_and_image_changes(self):
         self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], compare_files=["docs/SETUP.md"]))
-        self.assertIn("Зміна гейта: ні, після мерджу apply кнопкою.", self.chat.texts[0])
-        self.assertIn("Новий образ: ні.", self.chat.texts[0])
+        self.assertIn("Gate change: no, apply with the button after the merge.", self.chat.texts[0])
+        self.assertIn("New image: no.", self.chat.texts[0])
 
     def test_an_unreadable_compare_is_announced_as_unknown(self):
         self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], compare_error=True))
-        self.assertIn("Зміна гейта: невідомо", self.chat.texts[0])
-        self.assertIn("Новий образ: мабуть", self.chat.texts[0])
+        self.assertIn("Gate change: unknown", self.chat.texts[0])
+        self.assertIn("New image: probably", self.chat.texts[0])
         record = self.s3.record()
         self.assertIsNone(record["gate"])
         self.assertIsNone(record["image"])
@@ -778,7 +780,7 @@ class BeforeMerge(FlowCase):
         red = [run("lint"), run("tests", conclusion="failure")]
         self.assertEqual(self.run_with(self.open_pr(check_runs=red))["step"], "ci-red")
         self.assertEqual(len(self.chat.texts), 1)
-        self.assertIn("🔴 Шаблон v1.3.0, PR #5: перевірки впали на aaaaaaa (tests)", self.chat.texts[0])
+        self.assertIn("🔴 Template v1.3.0, PR #5: checks failed on aaaaaaa (tests)", self.chat.texts[0])
         self.assertIn(f"{PR_URL}/checks", self.chat.texts[0])
         self.run_with(self.open_pr(check_runs=red))
         self.assertEqual(len(self.chat.texts), 1)
@@ -806,8 +808,8 @@ class BeforeMerge(FlowCase):
         green = [run("lint")]
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-failed")
         self.assertEqual(len(self.chat.texts), 1)
-        self.assertIn("⚠️ Шаблон v1.3.0: не вдалося надіслати запит на мердж PR #5", self.chat.texts[0])
-        self.assertIn("сервіс тимчасово недоступний (деталі в логах)", self.chat.texts[0])
+        self.assertIn("⚠️ Template v1.3.0: could not send the merge request for PR #5", self.chat.texts[0])
+        self.assertIn("the service is temporarily unavailable (details in the logs)", self.chat.texts[0])
         self.assertNotIn("Bad Gateway", self.chat.texts[0])
         self.assertNotIn("merge", self.s3.record()["requests"])
 
@@ -961,10 +963,10 @@ class PrereleaseTag(FlowCase):
         self.assertEqual(github.writes(), [])
         self.assertEqual(len(self.chat.texts), 1)
         text = self.chat.texts[0]
-        self.assertIn(f"⛔ Шаблон {RC}: тег пре-релізу {RC} у шаблоні перенесли на інший коміт", text)
-        self.assertIn("(sha-old → sha-new) уже після перевірок", text)
-        self.assertIn("Оновлення зупинив, запитів більше не надсилаю.", text)
-        self.assertIn("закрити PR без мерджу", text)
+        self.assertIn(f"⛔ Template {RC}: the pre-release tag {RC} was moved in the template to another commit", text)
+        self.assertIn("(sha-old → sha-new) after the checks", text)
+        self.assertIn("I stopped the update and send no more requests.", text)
+        self.assertIn("close the PR without merging", text)
         self.assertEqual(self.s3.record()["tag_sha"], "sha-old")
 
         # Told once; nothing sent while it stays moved
@@ -982,7 +984,7 @@ class PrereleaseTag(FlowCase):
 
         self.assertEqual((result["status"], result["step"]), ("stopped", "rc-stopped"))
         self.assertEqual((self.dev_ops.events, github.writes()), ([], []))
-        self.assertIn(f"тег пре-релізу {RC} вказує на коміт sha-old, якого немає в main шаблону", self.chat.texts[0])
+        self.assertIn(f"the pre-release tag {RC} points to commit sha-old, which is not on the template's main", self.chat.texts[0])
         self.assertEqual(self.s3.record()["version"], RC)  # kept: not taken for "no newer release"
 
     def test_closing_the_stopped_pr_lets_the_flow_go(self):
@@ -1006,8 +1008,8 @@ class PrereleaseTag(FlowCase):
         result = self.run_with(self.github(("commit", "sha-new", "ahead"), main_version=RC))
         self.assertEqual((result["status"], result["step"]), ("merged", "rc-stopped"))
         self.assertEqual(self.dev_ops.events, [])
-        self.assertIn("перенесли на інший коміт (sha-old → sha-new)", self.chat.texts[0])
-        self.assertIn("Не запускай plan / apply цієї версії", self.chat.texts[0])
+        self.assertIn("to another commit (sha-old → sha-new)", self.chat.texts[0])
+        self.assertIn("Do not run plan / apply of this version", self.chat.texts[0])
         self.assertNotIn("merged_at", self.s3.record())
 
     def test_merged_rc_unreadable_tag_fails_closed(self):
@@ -1036,7 +1038,7 @@ class PrereleaseTag(FlowCase):
         result = self.run_with(self.github(("commit", "sha-old", "diverged"), main_version=RC))
         self.assertEqual((result["status"], result["step"]), ("applied", "rc-stopped"))
         self.assertEqual(self.dev_ops.events, [])
-        self.assertIn("якого немає в main шаблону", self.chat.texts[0])
+        self.assertIn("which is not on the template's main", self.chat.texts[0])
         self.assertIsNotNone(self.s3.record())
 
 
@@ -1054,8 +1056,8 @@ class AfterMerge(FlowCase):
         self.assertEqual(self.dev_ops.events, [{"action": "plan"}])
         self.assertEqual(len(self.chat.texts), 1)
         text = self.chat.texts[0]
-        self.assertIn("✅ Шаблон v1.3.0 у main (PR #5). Запросив terraform plan", text)
-        self.assertIn("🔒 Зміна гейта: кнопки Apply не буде, потрібен твій локальний apply", text)
+        self.assertIn("✅ Template v1.3.0 is on main (PR #5). Requested terraform plan", text)
+        self.assertIn("🔒 Gate change: there will be no Apply button, your local apply is needed", text)
         for command in (
             "git checkout main && git pull",
             "terraform -chdir=terraform init",
@@ -1064,7 +1066,7 @@ class AfterMerge(FlowCase):
             "terraform -chdir=terraform apply tfplan",
         ):
             self.assertIn(command, text)
-        self.assertIn("попрошу опублікувати образ dev-worker", text)
+        self.assertIn("ask to publish the dev-worker image", text)
         record = self.s3.record()
         self.assertEqual(record["merged_at"], self.now)
         self.assertEqual(record["requests"]["plan"]["id"], "run-1")
@@ -1085,8 +1087,8 @@ class AfterMerge(FlowCase):
         self.put_record()
         self.run_with(self.main_at())
         text = self.chat.texts[0]
-        self.assertIn("Гейт не змінюється: застосуй кнопкою ✅ Apply під звітом.", text)
-        self.assertIn("Образ не змінився, публікувати не треба.", text)
+        self.assertIn("The gate does not change: apply with the ✅ Apply button under the report.", text)
+        self.assertIn("The image did not change, nothing to publish.", text)
         self.assertNotIn("terraform -chdir", text)
 
     def test_merged_without_a_record_is_derived_from_main_and_the_applied_version(self):
@@ -1098,17 +1100,43 @@ class AfterMerge(FlowCase):
         record = self.s3.record()
         self.assertEqual((record["version"], record["from"], record["pr"]), ("v1.3.0", "v1.2.0", None))
         self.assertEqual(record["gate"], ["modules/stack/lambda/dev_ops.py"])
-        self.assertIn("✅ Шаблон v1.3.0 у main (PR).", self.chat.texts[0])
+        self.assertIn("✅ Template v1.3.0 is on main (PR).", self.chat.texts[0])
         self.assertIn("terraform -chdir=terraform apply tfplan", self.chat.texts[0])
         # No releases read, no PR touched while the merged version waits for its apply
         self.assertEqual(github.writes(), [])
+
+    def test_a_plan_refused_until_mains_checks_finish_is_asked_again_without_a_message(self):
+        self.put_record()
+        self.dev_ops.error, self.dev_ops.checks = "main@ccccccc checks are not green: still running: lint", "pending"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.main_at())["step"], "plan-checks")
+        self.assertEqual(self.chat.texts, [])
+        self.assertNotIn("plan", self.s3.record().get("requests", {}))
+        self.dev_ops.checks = "none"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.main_at())["step"], "plan-checks")
+        self.assertEqual(self.chat.texts, [])
+        # Green: the plan request and the merged message
+        self.dev_ops.error = self.dev_ops.checks = None
+        self.now += HOUR
+        self.assertEqual(self.run_with(self.main_at())["step"], "plan-sent")
+        self.assertEqual(len(self.dev_ops.events), 3)
+        self.assertIn("✅ Template v1.3.0 is on main", self.chat.texts[0])
+
+    def test_a_plan_refused_for_failed_checks_is_told_once(self):
+        self.put_record()
+        self.dev_ops.error, self.dev_ops.checks = "main@ccccccc checks are not green: failed: lint", "failed"
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(self.main_at())["step"], "plan-failed")
+        self.assertEqual(len(self.chat.texts), 1)
+        self.assertIn("could not send the terraform plan request", self.chat.texts[0])
 
     def test_a_failed_plan_request_sends_no_merged_message(self):
         self.put_record()
         self.dev_ops.error = "timed out"
         self.assertEqual(self.run_with(self.main_at())["step"], "plan-failed")
         self.assertEqual(len(self.chat.texts), 1)
-        self.assertIn("не вдалося надіслати запит на terraform plan: не відповіло вчасно", self.chat.texts[0])
+        self.assertIn("could not send the terraform plan request: did not answer in time", self.chat.texts[0])
 
     def test_applied_with_a_changed_image_asks_for_the_publish_then_closes(self):
         os.environ["MODULE_VERSION"] = "v1.3.0"
@@ -1127,7 +1155,8 @@ class AfterMerge(FlowCase):
         self.assertEqual((result["status"], result["published"]), ("done", True))
         self.assertEqual(len(self.chat.texts), 1)
         self.assertIn(
-            "🏁 Шаблон v1.3.0 готовий: PR #5 змерджено, інфраструктуру застосовано, образ dev-worker", self.chat.texts[0]
+            "🏁 Template v1.3.0 is ready: PR #5 merged, the infrastructure applied, the dev-worker image published",
+            self.chat.texts[0],
         )
         self.assertIsNone(self.s3.record())
         self.assertEqual(len(self.dev_ops.events), 1)
@@ -1139,7 +1168,7 @@ class AfterMerge(FlowCase):
 
         self.assertEqual((result["status"], result["published"]), ("done", False))
         self.assertEqual(self.dev_ops.events, [])
-        self.assertIn("Образ не змінювався.", self.chat.texts[0])
+        self.assertIn("The image did not change.", self.chat.texts[0])
         self.assertIsNone(self.s3.record())
         # Then the flow is idle: up to date, nothing sent
         self.assertEqual(self.run_with(self.main_at())["status"], "up-to-date")
@@ -1175,6 +1204,53 @@ class AfterMerge(FlowCase):
                 self.run_with(self.main_at())
         self.assertEqual(self.dev_ops.events, [])
         self.assertEqual(self.chat.texts, [])
+
+
+class InUkrainian(FlowCase):
+    """The flow's messages in the owner's chat language (state/settings.json shared.language)."""
+
+    def setUp(self):
+        super().setUp()
+        self.s3.put_object(
+            Bucket="state-bucket", Key="state/settings.json", Body=json.dumps({"shared": {"language": "uk"}}).encode()
+        )
+
+    def test_the_announcement(self):
+        github = FakeGitHub(self.mod, [release("v1.3.0")], compare_files=["modules/stack/dev_worker_ops.tf"])
+        self.run_with(github)
+        text = self.chat.texts[0]
+        self.assertIn("🧩 Шаблон ai-dev-bot v1.3.0 (зараз v1.2.0) → PR #7", text)
+        self.assertIn("Зміна гейта: так (файлів гейта: 1), після мерджу потрібен твій локальний apply.", text)
+        self.assertIn("Новий образ: ні.", text)
+        self.assertIn("Чекаю CI, далі запит на мердж.", text)
+
+    def test_a_refused_request(self):
+        self.put_record()
+        self.dev_ops.error = "HTTP Error 502: Bad Gateway"
+        pr = {**OPEN_PR, "head": {"sha": "a" * 40}}
+        github = FakeGitHub(self.mod, [release("v1.3.0")], open_prs=[pr], branch_file=AT_RELEASE, check_runs=[run("lint")])
+        self.run_with(github)
+        self.assertEqual(
+            self.chat.texts[0],
+            "⚠️ Шаблон v1.3.0: не вдалося надіслати запит на мердж PR #5: сервіс тимчасово недоступний (деталі в логах). "
+            "Спробую знову за годину.",
+        )
+
+    def test_the_merged_message(self):
+        os.environ["MODULE_VERSION"] = "v1.2.0"
+        self.put_record(gate=["modules/stack/dev_worker_ops.tf"], image=[])
+        self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], main_version="v1.3.0"))
+        text = self.chat.texts[0]
+        self.assertIn("✅ Шаблон v1.3.0 у main (PR #5). Запросив terraform plan, звіт прийде окремо.", text)
+        self.assertIn("🔒 Зміна гейта: кнопки Apply не буде, потрібен твій локальний apply", text)
+        self.assertIn("Образ не змінився, публікувати не треба.", text)
+
+    def test_an_unknown_language_is_english(self):
+        self.s3.put_object(
+            Bucket="state-bucket", Key="state/settings.json", Body=json.dumps({"shared": {"language": "pl"}}).encode()
+        )
+        self.run_with(FakeGitHub(self.mod, [release("v1.3.0")], compare_files=["docs/SETUP.md"]))
+        self.assertIn("🧩 Template ai-dev-bot v1.3.0 (now v1.2.0)", self.chat.texts[0])
 
 
 class Dispatch(unittest.TestCase):

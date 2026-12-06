@@ -4,6 +4,8 @@
  * expandable blockquotes; callback data of the buttons. The keyboards themselves: utils/Keyboards.ts.
  */
 
+import type { Translator } from '../i18n/Translator';
+
 /** Telegram allows 4096 characters per message; HTML tags count too, so keep a margin. */
 export const HTML_CHUNK_MAX = 3800;
 /** A section with more lines than this is folded into an expandable blockquote (tap to expand). */
@@ -222,13 +224,13 @@ export function planMessages(markdown: string, header: string, max = HTML_CHUNK_
   return messages;
 }
 
-/** The first heading of a plan (its title), else its first line, plain text. */
-export function planTitle(markdown: string): string {
+/** The first heading of a plan (its title), else its first line, plain text ("Plan" in the chat language for none). */
+export function planTitle(i18n: Translator, markdown: string): string {
   const lines = String(markdown)
     .split('\n')
     .map((line) => line.trim());
   const heading = lines.find((line) => /^#{1,3}\s+\S/.test(line));
-  const title = (heading ?? lines.find(Boolean) ?? 'План')
+  const title = (heading ?? lines.find(Boolean) ?? i18n.t('chat.planTitle'))
     .replace(/^#+\s*/, '')
     .replace(/[*_`]/g, '');
   return title.slice(0, PLAN_TITLE_MAX);

@@ -120,9 +120,9 @@ variable "dev_worker_model" {
 }
 
 variable "transcribe_language" {
-  description = "AWS Transcribe language code of voice messages (the fallback after Gemini)."
+  description = "A regional variant of a chat language for AWS Transcribe, the fallback after Gemini (e.g. en-GB in place of en-US; ignored for another language). Empty: each chat language's own code (scripts/dev-worker/src/constants/i18n.ts)."
   type        = string
-  default     = "uk-UA"
+  default     = ""
 }
 
 variable "trusted_github_logins" {

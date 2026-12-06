@@ -8,9 +8,12 @@ import { compactKeyboard } from '../../utils/Keyboards';
 import { compactResultText } from '../../utils/CompactText';
 import { parseCallback } from '../../utils/TelegramFormat';
 import type { InlineKeyboard } from '../../types/telegram';
-import { createTestContainer } from '../../test-utils';
+import { createTestContainer, createTranslator } from '../../test-utils';
 
 type Sent = { text?: string; html?: string; markup?: InlineKeyboard; editButtons?: number };
+
+const en = createTranslator();
+const uk = createTranslator('uk');
 
 describe('CompactCommand (worker cases)', () => {
   let chat: MockProxy<Chat>;
@@ -41,9 +44,9 @@ describe('CompactCommand (worker cases)', () => {
   });
 
   it('the lane switch: two buttons, the instructions behind a token, one press each', async () => {
-    assert.deepEqual(compactKeyboard().inline_keyboard[0], [
-      { text: '⚡ Лямбда', callback_data: 'cmp:f' },
-      { text: '🛠 Робочий воркер', callback_data: 'cmp:w' },
+    assert.deepEqual(compactKeyboard(en).inline_keyboard[0], [
+      { text: '⚡ Fast lane', callback_data: 'cmp:f' },
+      { text: '🛠 Worker', callback_data: 'cmp:w' },
     ]);
 
     await compact.handleCommand('  keep <the> plan  ');
@@ -61,14 +64,14 @@ describe('CompactCommand (worker cases)', () => {
     assert.deepEqual(sent.at(-1), { editButtons: 5 });
     // The other button of the same question: its instructions are used up
     await compact.handleCallback(5, parseCallback(fast));
-    assert.match(String(sent.at(-1)?.text), /неактуальне/);
+    assert.match(String(sent.at(-1)?.text), /no longer current/);
     assert.equal(runs.length, 1);
 
     await compact.handleCommand('');
     await compact.handleCallback(6, parseCallback('cmp:f'));
     assert.deepEqual(runs.at(-1), ['f', '']);
     await compact.handleCallback(7, parseCallback('cmp:x'));
-    assert.match(String(sent.at(-1)?.text), /неактуальне/);
+    assert.match(String(sent.at(-1)?.text), /no longer current/);
     assert.equal(await compact.handleCallback(8, parseCallback('model:0:f')), false);
   });
 
@@ -76,16 +79,16 @@ describe('CompactCommand (worker cases)', () => {
     const before = { percentage: 61.2, totalTokens: 120_400 };
     const after = { percentage: 9, totalTokens: 18_000 };
     assert.equal(
-      compactResultText({ subtype: 'success' }, before, after),
-      '🗜 Контекст стиснуто: 61% (120k) → 9% (18k)'
+      compactResultText(en, { subtype: 'success' }, before, after),
+      '🗜 Context compacted: 61% (120k) → 9% (18k)'
     );
     assert.equal(
-      compactResultText({ subtype: 'success' }, null, after, 'Лямбда: '),
+      compactResultText(uk, { subtype: 'success' }, null, after, 'f'),
       '🗜 Лямбда: Контекст стиснуто: ? → 9% (18k)'
     );
     assert.equal(
-      compactResultText({ subtype: 'error_during_execution', errors: ['boom'] }, before, after),
-      '⚠️ /compact не вдався: внутрішня помилка (деталі в логах)'
+      compactResultText(en, { subtype: 'error_during_execution', errors: ['boom'] }, before, after),
+      '⚠️ /compact failed: internal error (details in the logs)'
     );
   });
 });

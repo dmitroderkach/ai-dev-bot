@@ -4,6 +4,7 @@ import {
   StartTranscriptionJobCommand,
   type MediaFormat,
   type LanguageCode,
+  type StartTranscriptionJobRequest,
 } from '@aws-sdk/client-transcribe';
 import { inject, injectable } from '../di/decorators';
 import { AWS } from '../constants/aws';
@@ -21,7 +22,7 @@ interface TranscriptFile {
 
 /**
  * AWS Transcribe (the voice fallback when Gemini cannot transcribe): one batch job for an audio file already in the
- * state bucket, polled until it ends (AWS.TRANSCRIBE_TIMEOUT_MS), its transcript read, the job deleted. The caller
+ * state bucket (its language identified among the job's options), polled until it ends (AWS.TRANSCRIBE_TIMEOUT_MS), its transcript read, the job deleted. The caller
  * uploads and removes the audio. Failures throw ExternalServiceError (service Transcribe).
  */
 @injectable()
@@ -41,7 +42,7 @@ export class TranscribeClient {
             TranscriptionJobName: job.name,
             Media: { MediaFileUri: job.mediaUri },
             MediaFormat: job.format as MediaFormat,
-            LanguageCode: job.language as LanguageCode,
+            ...this.languageSettings(job.languages),
           })
         )
       );
@@ -71,6 +72,18 @@ export class TranscribeClient {
     } finally {
       await this.deleteJob(job.name);
     }
+  }
+
+  /**
+   * The job's language: identified among the options when there are enough of them (the speech may be in any supported
+   * language whatever the chat language), else the one code (a request with both fails).
+   */
+  private languageSettings(
+    languages: string[]
+  ): Pick<StartTranscriptionJobRequest, 'IdentifyLanguage' | 'LanguageOptions' | 'LanguageCode'> {
+    if (languages.length >= AWS.TRANSCRIBE_LANGUAGE_OPTIONS_MIN)
+      return { IdentifyLanguage: true, LanguageOptions: languages as LanguageCode[] };
+    return { LanguageCode: languages[0] as LanguageCode };
   }
 
   private async transcript(uri: string | undefined): Promise<string> {

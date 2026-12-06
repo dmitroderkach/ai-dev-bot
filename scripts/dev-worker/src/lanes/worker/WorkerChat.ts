@@ -4,6 +4,7 @@ import { inject, injectable } from '../../di/decorators';
 import { TelegramClient } from '../../clients/TelegramClient';
 import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { isPlainFile } from '../../utils/Isolation';
 import { IsolationRunner } from './IsolationRunner';
@@ -20,9 +21,10 @@ export class WorkerChat extends Chat {
     @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
-    @inject(WorkerPaths) private readonly paths: WorkerPaths
+    @inject(WorkerPaths) private readonly paths: WorkerPaths,
+    @inject(Translator) i18n: Translator
   ) {
-    super(telegram, config, loggerFactory);
+    super(telegram, config, loggerFactory, i18n);
   }
 
   /**

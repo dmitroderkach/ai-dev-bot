@@ -2,6 +2,7 @@ import { inject, injectable } from '../di/decorators';
 import { BestEffort } from '../core/BestEffort';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import { Translator } from '../i18n/Translator';
 import { Chat } from './Chat';
 import { IncomingAssembler } from './IncomingAssembler';
 import { PendingWork } from './PendingWork';
@@ -10,8 +11,10 @@ import { VoiceService } from './VoiceService';
 const ERROR_SHOWN_MAX = 300;
 
 /** The chat line when a voice reply could not be made or sent (both lanes). */
-export const voiceFailureText = (error: unknown): string =>
-  `⚠️ Голосову відповідь не вдалося озвучити: ${String((error as Error)?.message ?? error).slice(0, ERROR_SHOWN_MAX)}`;
+export const voiceFailureText = (i18n: Translator, error: unknown): string =>
+  i18n.t('chat.voiceReplyFailed', {
+    error: String((error as Error)?.message ?? error).slice(0, ERROR_SHOWN_MAX),
+  });
 
 /**
  * Voice replies in the background (both lanes): `enqueue(speech, replyTo)` returns at once (the next message and its
@@ -30,6 +33,7 @@ export class VoiceReplies {
     @inject(IncomingAssembler) private readonly incoming: IncomingAssembler,
     @inject(PendingWork) private readonly pending: PendingWork,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('VoiceReplies');
@@ -48,7 +52,7 @@ export class VoiceReplies {
         this.logger.warn('voice reply failed', { error });
         await this.bestEffort.run(
           { reason: 'voice reply failure line', service: 'Telegram', operation: 'sendMessage' },
-          () => this.chat.say(voiceFailureText(error))
+          () => this.chat.say(voiceFailureText(this.i18n, error))
         );
       }
     });

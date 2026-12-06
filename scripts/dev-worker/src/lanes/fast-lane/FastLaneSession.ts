@@ -30,7 +30,9 @@ import {
   shouldSuppressAnswer,
   tooBigToResume,
 } from '../../utils/FastLaneCore';
-import { renderPrompt } from '../../utils/Project';
+import { renderPrompt, withChatLanguage } from '../../utils/Project';
+import { languageChangedNote, type Language } from '../../constants/i18n';
+import { Translator } from '../../i18n/Translator';
 import { voiceReplyWanted } from '../../utils/SessionState';
 import { autoCompactOptions } from '../../utils/Settings';
 import { rateWindows, type RateLimitInfo } from '../../utils/StatusView';
@@ -82,6 +84,8 @@ export class FastLaneSession {
   private sessionId: string | null = null;
   /** False once the live session's stream ended (its Claude Code process is gone). */
   private sessionAlive = false;
+  /** The chat language the session's system prompt names. */
+  private sessionLanguage: Language | null = null;
   /** Pids of the live session's Claude Code process (not killed as leftovers). */
   private sessionPids: number[] = [];
   /** Claude Code processes running just before the session started (to tell its own process apart). */
@@ -111,6 +115,7 @@ export class FastLaneSession {
     @inject(StateStore) private readonly store: StateStore,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('FastLaneSession');
@@ -152,6 +157,16 @@ export class FastLaneSession {
         }) as Promise<ContextUsage>
     );
     return usage ?? null;
+  }
+
+  /**
+   * A note for the next prompt when the chat language changed since the session started (its system prompt names the
+   * old one): once, then the session counts as switched.
+   */
+  public languageNote(): string | null {
+    if (!this.session || this.sessionLanguage === this.i18n.current) return null;
+    this.sessionLanguage = this.i18n.current;
+    return languageChangedNote(this.i18n.current);
   }
 
   /** Its Claude Code process ended (while frozen or before): the next message starts a new one. */
@@ -231,7 +246,7 @@ export class FastLaneSession {
       settingSources: [],
       canUseTool: ask,
       permissionMode: 'default',
-      systemPrompt: this.prompt,
+      systemPrompt: withChatLanguage(this.prompt, this.i18n.current),
       env: environment,
       stderr: (data: string) =>
         this.logger.info(`claude: ${String(data).trim().slice(0, LOG_LINE_MAX)}`),
@@ -280,6 +295,7 @@ export class FastLaneSession {
       }),
     });
     this.appliedAutoCompact = settings.autoCompactWindow ?? null;
+    this.sessionLanguage = this.i18n.current;
     this.sessionDone = this.consume()
       .catch(async (error: unknown) => {
         this.logger.error('session failed', { error });
@@ -377,7 +393,7 @@ export class FastLaneSession {
       state.lastAnswerAt = new Date().toISOString();
       await this.chatLog.append('fast-lane', shown);
     } else if (failed) {
-      await this.chat.say('⚠️ Швидка смуга не змогла відповісти (див. логи)');
+      await this.chat.say(this.i18n.t('fastLane.answerFailed'));
     }
     if (state.turnTiming) {
       const { start: _start, ...fields } = state.turnTiming;
@@ -455,18 +471,16 @@ export class FastLaneSession {
   // ------------------------------------------------------------------------------------------ /compact
 
   /**
-   * `/compact` with the lane switch on `⚡ Лямбда`: this lane compacts its own live Claude Code session. The owner's "/"
+   * `/compact` with the lane switch on the fast lane (⚡): this lane compacts its own live Claude Code session. The owner's "/"
    * messages never reach the SDK; this handler-made `/compact` is the only command the session gets.
    */
   public async compactOwn(instructions = ''): Promise<string> {
     if (!this.session || !this.sessionAlive || this.state.isolationFailed) {
-      await this.chat.say(
-        '🗜 Лямбда: живої сесії зараз немає, стискати нічого; наступна почнеться зі збереженої'
-      );
+      await this.chat.say(this.i18n.t('fastLane.compactNoSession'));
       return 'no session';
     }
     if (this.state.turnActive) {
-      await this.chat.say('⏳ Лямбда зараз відповідає: /compact — після відповіді');
+      await this.chat.say(this.i18n.t('fastLane.compactBusy'));
       return 'busy';
     }
     const before = await this.contextUsage();
@@ -485,7 +499,7 @@ export class FastLaneSession {
     const after = await this.contextUsage();
     if (result.subtype !== 'success' || result.is_error)
       this.logger.warn(`compact failed: ${result.subtype}`, { errors: result.errors ?? [] });
-    await this.chat.say(compactResultText(result, before, after, 'Лямбда: '));
+    await this.chat.say(compactResultText(this.i18n, result, before, after, 'f'));
     void this.pinned.update();
     // Messages that came meanwhile: their turn starts now
     const queued = state.afterCompact.splice(0);

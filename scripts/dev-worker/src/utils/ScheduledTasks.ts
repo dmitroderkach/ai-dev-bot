@@ -8,6 +8,7 @@
  * and conditional writes are services/ScheduledTaskStore.ts.
  */
 import { createHash } from 'node:crypto';
+import type { Translator } from '../i18n/Translator';
 import type { RepeatRule, ScheduledRecord, SeriesChange, NormalizedRule } from '../types/scheduled';
 import {
   describeRule,
@@ -101,9 +102,11 @@ export function validTaskId(id: unknown): string | null {
   return /^\d{8}T\d{6}-\d{1,5}$/.test(String(id ?? '')) ? String(id) : null;
 }
 
-/** One line per task for the chat / the CLI: id, due time in UTC and local, text. */
-export function describeTask(task: ScheduledRecord): string {
-  const local = new Date(String(task.dueAt)).toLocaleString('uk-UA', { timeZone: task.timeZone });
+/** One line per task for the model / the CLI: id, due time in UTC and local (the chat language's format), text. */
+export function describeTask(i18n: Translator, task: ScheduledRecord): string {
+  const local = new Date(String(task.dueAt)).toLocaleString(i18n.locale, {
+    timeZone: task.timeZone,
+  });
   const text = String(task.text).replace(/\n/g, ' ').slice(0, TEXT_MODEL_MAX);
   return `${task.id}\t${task.dueAt}\t${local} ${task.timeZone}\t${text}`;
 }
@@ -388,9 +391,9 @@ export function retimeForZone(
   return { ...record, dueAt: next.at, dueDate: next.date, dueZone: zone };
 }
 
-/** A local date and time for the owner: "пн, 08.12, 09:00". */
-export function localWhen(iso: string, zone: string): string {
-  return new Date(iso).toLocaleString('uk-UA', {
+/** A local date and time for the owner in the chat language: "Mon 08/12, 09:00" in English. */
+export function localWhen(i18n: Translator, iso: string, zone: string): string {
+  return new Date(iso).toLocaleString(i18n.locale, {
     timeZone: zone,
     weekday: 'short',
     day: '2-digit',
@@ -405,43 +408,49 @@ function shortDate(date: string): string {
   return `${date.slice(8, 10)}.${date.slice(5, 7)}`;
 }
 
-const STATE_WORDS: Record<string, string | null> = {
-  draft: 'чернетка, чекає ✅',
-  paused: 'на паузі',
-  active: null,
-};
+const STATE_WORDS = {
+  draft: 'scheduled.stateDraft',
+  paused: 'scheduled.statePaused',
+} as const;
 
-/** One line of a series for the owner (/scheduled): "🔁 щопонеділка о 09:00 — text, наступний пн, 08.12, 09:00". */
+/** One line of a series for the owner (/scheduled): "🔁 every Monday at 09:00 — text, next Mon 08/12, 09:00". */
 export function seriesLine(
+  i18n: Translator,
   record: ScheduledRecord,
   zone: string,
   now: number = Date.now()
 ): string {
   const text = String(record.text).replace(/\n/g, ' ').slice(0, TEXT_LINE_MAX);
-  const state = STATE_WORDS[String(record.state)];
+  const stateKey = STATE_WORDS[String(record.state) as keyof typeof STATE_WORDS];
+  const state = stateKey ? ` (${i18n.t(stateKey)})` : '';
   const next =
-    record.state === 'active' && record.dueAt ? `, наступний ${localWhen(record.dueAt, zone)}` : '';
-  const change = record.pending ? ' (зміна чекає ✅)' : '';
+    record.state === 'active' && record.dueAt
+      ? i18n.t('scheduled.lineNext', { when: localWhen(i18n, record.dueAt, zone) })
+      : '';
+  const change = record.pending ? i18n.t('scheduled.lineChange') : '';
   const ahead = skippedAhead(record, now, zone);
-  const skipped = ahead.length ? `, пропущено: ${ahead.map(shortDate).join(', ')}` : '';
-  return `🔁 ${describeRule(record.repeat as RepeatRule)} — ${text}${next}${skipped}${state ? ` (${state})` : ''}${change}`;
+  const skipped = ahead.length
+    ? i18n.t('scheduled.lineSkipped', { dates: ahead.map(shortDate).join(', ') })
+    : '';
+  return `🔁 ${describeRule(i18n, record.repeat as RepeatRule)} — ${text}${next}${skipped}${state}${change}`;
 }
 
-/** One line of a series for the model / the CLI. */
+/** One line of a series for the model / the CLI (the rule and the dates in the chat language). */
 export function describeSeries(
+  i18n: Translator,
   record: ScheduledRecord,
   zone: string,
   now: number = Date.now()
 ): string {
   const next =
     record.dueAt && record.state === 'active'
-      ? `next ${record.dueAt} (${localWhen(record.dueAt, zone)} ${zone})`
+      ? `next ${record.dueAt} (${localWhen(i18n, record.dueAt, zone)} ${zone})`
       : 'no next run';
   const pending = record.pending ? `\tpending change: ${JSON.stringify(record.pending)}` : '';
   const ahead = skippedAhead(record, now, zone);
   const skipped = ahead.length ? `\tskipped ahead (can be brought back): ${ahead.join(', ')}` : '';
   const text = String(record.text).replace(/\n/g, ' ').slice(0, TEXT_MODEL_MAX);
-  return `${record.id}\tseries\t${record.state}\t${describeRule(record.repeat as RepeatRule)}\t${next}\truns ${record.fired ?? 0}\t${text}${skipped}${pending}`;
+  return `${record.id}\tseries\t${record.state}\t${describeRule(i18n, record.repeat as RepeatRule)}\t${next}\truns ${record.fired ?? 0}\t${text}${skipped}${pending}`;
 }
 
 /**
@@ -449,6 +458,7 @@ export function describeSeries(
  * the task, what each occurrence does, and a warning when the turn that wrote it read web or log text.
  */
 export function confirmationText(
+  i18n: Translator,
   record: ScheduledRecord,
   { zone, now = Date.now(), tainted = false }: { zone: string; now?: number; tainted?: boolean }
 ): string {
@@ -458,25 +468,26 @@ export function confirmationText(
   ) as RepeatRule;
   const text = update && record.pending?.text ? record.pending.text : record.text;
   const dates = upcoming(rule, { zone, notBefore: now, exceptions: record.exceptions ?? [] }).map(
-    (o) => localWhen(o.at, zone)
+    (o) => localWhen(i18n, o.at, zone)
   );
   return [
-    update ? '🔁 Змінити регулярну задачу?' : '🔁 Нова регулярна задача (чернетка)',
-    `Правило: ${describeRule(rule)} (${zone})`,
-    `Найближчі: ${dates.join('; ') || 'немає'}`,
-    `Задача: ${String(text).slice(0, TEXT_CONFIRM_MAX)}`,
+    i18n.t(update ? 'scheduled.confirmUpdateTitle' : 'scheduled.confirmNewTitle'),
+    i18n.t('scheduled.confirmRule', { rule: describeRule(i18n, rule), zone }),
+    i18n.t('scheduled.confirmNext', {
+      dates: dates.join('; ') || i18n.t('scheduled.confirmNone'),
+    }),
+    i18n.t('scheduled.confirmTask', { text: String(text).slice(0, TEXT_CONFIRM_MAX) }),
     ...(update
       ? [
-          `Було: ${describeRule(record.repeat as RepeatRule)} — ${String(record.text).slice(0, TEXT_LINE_MAX)}`,
+          i18n.t('scheduled.confirmBefore', {
+            rule: describeRule(i18n, record.repeat as RepeatRule),
+            text: String(record.text).slice(0, TEXT_LINE_MAX),
+          }),
         ]
       : []),
-    'Кожен повтор приходить як твоє повідомлення; якщо це робота для воркера, кожен повтор запускає воркера.',
-    ...(tainted || seriesUntrusted(record)
-      ? ['⚠️ Цей хід читав веб / логи: перевір, що це справді твоє прохання.']
-      : []),
-    update
-      ? 'Зміна діє лише після ✅.'
-      : 'Серія запрацює лише після ✅ Створити (чернетка зникне за добу).',
+    i18n.t('scheduled.confirmEach'),
+    ...(tainted || seriesUntrusted(record) ? [i18n.t('scheduled.confirmTainted')] : []),
+    i18n.t(update ? 'scheduled.confirmUpdateNote' : 'scheduled.confirmDraftNote'),
   ].join('\n');
 }
 

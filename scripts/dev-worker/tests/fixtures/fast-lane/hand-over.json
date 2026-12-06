@@ -5,7 +5,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -14,7 +14,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳🚀 opus · ⚡sonnet ctx 13% · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low · ctx 13%\n🗜 Автокомпакт: воркер 1M · лямбда авто (1M)\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+      "text": "⏳🚀 opus · ⚡sonnet ctx 13% · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low · ctx 13%\n🗜 Auto-compact: worker 1M · fast lane auto (1M)\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [
@@ -62,7 +62,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nвиправ цей тест\n\n[The owner attached an image: <root>/fast-lane-home/inbox/<epoch>-<epoch>. Open it with the view_attachment tool.]"
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nвиправ цей тест\n\n[The owner attached an image: <root>/fast-lane-home/inbox/<epoch>-<epoch>. Open it with the view_attachment tool.]\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-mcp",

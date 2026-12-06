@@ -9,7 +9,9 @@ Runs in CodeBuild (stdlib only, S3 through the aws CLI):
   report.py plan-failed <log>         tf-plan: terraform plan failed
   report.py apply <exit code> <log>   tf-apply: the result, as a reply to the plan message
 
-Environment: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, OPS_BUCKET; SHA, SUBJECT, RUN_ID for the plan modes.
+Environment: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, OPS_BUCKET; SHA, SUBJECT, RUN_ID for the plan modes; GATE_LANGUAGE (the
+owner's chat language, set by whoever started the build: dev-ops for tf-plan, dev-bot for tf-apply; English by default).
+The phrases are in gate_messages.py, embedded next to this script (/tmp/gate) from modules/stack/lambda/.
 """
 
 import json
@@ -21,6 +23,8 @@ import time
 import urllib.request
 import uuid
 
+from gate_messages import environment_language, t
+
 MAX_TEXT = 3800
 SYMBOLS = {
     ("create",): "+",
@@ -29,6 +33,11 @@ SYMBOLS = {
     ("delete", "create"): "-/+",
     ("create", "delete"): "+/-",
 }
+
+
+def msg(key, **params):
+    """The catalogue phrase `key` in the build's language (GATE_LANGUAGE)."""
+    return t(environment_language(), key, **params)
 
 
 def telegram(method, payload=None, files=None):
@@ -124,7 +133,7 @@ def summarize(plan):
             detail = ", ".join(names[:4]) + (" …" if len(names) > 4 else "")
         elif "delete" in actions and "create" in actions:
             paths = [".".join(map(str, p)) for p in rc["change"].get("replace_paths") or []]
-            detail = "заміна: " + ", ".join(paths[:3]) if paths else "заміна"
+            detail = msg("plan.replace_paths", paths=", ".join(paths[:3])) if paths else msg("plan.replace")
         lines.append((symbol, rc["address"], detail))
         if base_address(rc["address"]) in gate:
             touched.append(rc["address"])
@@ -141,51 +150,41 @@ def plan_report(plan_path):
     sha, subject, run_id = os.environ["SHA"], os.environ["SUBJECT"], os.environ["RUN_ID"]
     plan = json.load(open(plan_path))
     lines, touched, unbounded, outputs = summarize(plan)
-    head = f"🏗 Terraform plan: main@{sha[:7]}\n«{subject[:120]}»"
+    head = msg("plan.head", sha=sha[:7], subject=subject[:120])
     if not lines and not outputs:
-        say(f"{head}\n\n✅ Змін немає: AWS відповідає main.")
+        say(f"{head}\n\n{msg('plan.no_changes')}")
         return
     counts = {s: sum(1 for line in lines if line[0] == s) for s in ("+", "~", "-", "-/+")}
     body = [f"+{counts['+']} ~{counts['~']} -{counts['-']} -/+{counts['-/+']}", ""]
     for symbol, address, detail in lines:
         body.append(f"{symbol} {address}" + (f" ({detail})" if detail else ""))
     if outputs and not lines:
-        body.append("Змінюються тільки outputs: " + ", ".join(outputs))
+        body.append(msg("plan.outputs_only", outputs=", ".join(outputs)))
     text = head + "\n" + "\n".join(body)
     if len(text) > 3000:
-        text = text[:3000].rsplit("\n", 1)[0] + "\n… (решта у файлі)"
+        text = text[:3000].rsplit("\n", 1)[0] + "\n" + msg("plan.rest_in_file")
 
     plan_text = open("plan.txt", "rb").read()
     telegram(
         "sendDocument",
-        {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "caption": f"Повний план main@{sha[:7]}"},
+        {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "caption": msg("plan.file_caption", sha=sha[:7])},
         {"document": (f"plan-{sha[:7]}.txt", plan_text)},
     )
     if touched:
-        say(
-            text
-            + "\n\n🔒 Зачіпає захищені ресурси (ворота воркера): "
-            + ", ".join(touched[:8])
-            + ". Кнопкою не застосовується: terraform apply з main локально."
-        )
+        say(text + "\n\n" + msg("plan.gate", addresses=", ".join(touched[:8])))
         return
     if unbounded:
-        say(
-            text
-            + "\n\n⛔ Ролі без permissions boundary: "
-            + ", ".join(unbounded[:8])
-            + ". tf-apply такі не створює й не змінює: треба permissions_boundary = aws_iam_policy.project_boundary.arn."
-        )
+        say(text + "\n\n" + msg("plan.unbounded", addresses=", ".join(unbounded[:8])))
         return
     markup = {
         "inline_keyboard": [
             [
-                {"text": "✅ Apply", "callback_data": f"gate:{run_id}:ok"},
-                {"text": "🚫 Відхилити", "callback_data": f"gate:{run_id}:no"},
+                {"text": msg("plan.apply_button"), "callback_data": f"gate:{run_id}:ok"},
+                {"text": msg("gate.reject_button"), "callback_data": f"gate:{run_id}:no"},
             ]
         ]
     }
-    message = say(text + "\n\nПовний план — у файлі вище. Кнопка діє годину.", reply_markup=markup)
+    message = say(text + "\n\n" + msg("plan.footer"), reply_markup=markup)
     # What dev-bot compares the pressed message with: this exact message, unedited, with these buttons
     s3_put_json(
         f"gate/{run_id}.json",
@@ -204,7 +203,7 @@ def plan_report(plan_path):
 
 def plan_failed(log_path):
     tail = "\n".join(open(log_path, errors="replace").read().strip().splitlines()[-25:])
-    say(f"🔴 Terraform plan main@{os.environ['SHA'][:7]} не вдався:\n\n{tail}")
+    say(msg("plan.failed", sha=os.environ["SHA"][:7], tail=tail))
 
 
 def apply_report(code, log_path):
@@ -214,10 +213,10 @@ def apply_report(code, log_path):
     reply = {"reply_parameters": {"message_id": record["message_id"], "allow_sending_without_reply": True}} if record.get("message_id") else {}
     if code == "0":
         summary = next((line for line in reversed(log) if line.startswith("Apply complete!")), "Apply complete")
-        say(f"✅ Apply main@{run['sha'][:7]} застосовано: {summary}", **reply)
+        say(msg("apply.done", sha=run["sha"][:7], summary=summary), **reply)
     else:
         tail = "\n".join(log[-25:])
-        say(f"🔴 Apply main@{run['sha'][:7]} не вдався (exit {code}):\n\n{tail}", **reply)
+        say(msg("apply.failed", sha=run["sha"][:7], code=code, tail=tail), **reply)
 
 
 if __name__ == "__main__":

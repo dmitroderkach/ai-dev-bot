@@ -4,6 +4,7 @@ import { BestEffort } from '../../core/BestEffort';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { WORKER_KEYS } from '../../constants/worker';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
@@ -58,6 +59,7 @@ export class BackgroundTasks {
     @inject(ClaudeInput) private readonly input: ClaudeInput,
     @inject(TurnTracker) private readonly turns: TurnTracker,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('BackgroundTasks');
@@ -167,8 +169,8 @@ export class BackgroundTasks {
       { reason: 'restore offer', service: 'Telegram', operation: 'sendMessage' },
       () =>
         this.chat.sayHtml(
-          backgroundRestoreHtml(records, { timeZone: this.zone.get() }),
-          backgroundRestoreKeyboard(id, records)
+          backgroundRestoreHtml(this.i18n, records, { timeZone: this.zone.get() }),
+          backgroundRestoreKeyboard(this.i18n, id, records)
         )
     );
     offer.messageId = sent?.message_id ?? null;
@@ -179,7 +181,7 @@ export class BackgroundTasks {
     const offer = this.offers.get(id);
     if (!offer) {
       await this.chat.editButtons(messageId);
-      await this.chat.say('ℹ️ Це питання вже неактуальне');
+      await this.chat.say(this.i18n.t('worker.questionStale'));
       return;
     }
     const zone = this.zone.get();
@@ -189,8 +191,8 @@ export class BackgroundTasks {
       else if (index < offer.records.length) offer.picked.add(index);
       await this.chat.editHtml(
         messageId,
-        backgroundRestoreHtml(offer.records, { picked: offer.picked, timeZone: zone }),
-        backgroundRestoreKeyboard(id, offer.records, offer.picked)
+        backgroundRestoreHtml(this.i18n, offer.records, { picked: offer.picked, timeZone: zone }),
+        backgroundRestoreKeyboard(this.i18n, id, offer.records, offer.picked)
       );
       return;
     }
@@ -201,7 +203,7 @@ export class BackgroundTasks {
     const chosen = offer.records.filter((_, i) => offer.picked.has(i));
     await this.chat.editHtml(
       messageId,
-      backgroundRestoreHtml(offer.records, {
+      backgroundRestoreHtml(this.i18n, offer.records, {
         picked: offer.picked,
         decision: chosen.length ? 'restore' : 'none',
         timeZone: zone,
@@ -225,17 +227,15 @@ export class BackgroundTasks {
   /** `/background`: the session's background tasks, answered without a Claude turn. */
   public async report(): Promise<void> {
     const tasks = this.state.backgroundTasks;
-    const lines = [
-      this.state.turn ? '⏳ Claude зараз працює над задачею' : '💤 Claude зараз вільний',
-    ];
+    const lines = [this.i18n.t(this.state.turn ? 'worker.claudeBusy' : 'worker.claudeFree')];
     if (!tasks.size) {
-      lines.push('Фонових задач немає');
+      lines.push(this.i18n.t('worker.noBackgroundTasks'));
     } else {
-      lines.push(`Фонові задачі: ${tasks.size}`);
+      lines.push(this.i18n.t('worker.backgroundTasks', { count: tasks.size }));
       let n = 0;
       for (const task of tasks.values()) {
         lines.push(
-          `${++n}. ${task.type} · ${task.description || '(без опису)'} · ${elapsedText(task.since)}`
+          `${++n}. ${task.type} · ${task.description || this.i18n.t('worker.noDescription')} · ${elapsedText(task.since)}`
         );
       }
     }
@@ -247,16 +247,20 @@ export class BackgroundTasks {
     const task = this.state.backgroundTasks.get(taskId);
     const session = this.state.session;
     if (!task || !session) {
-      await this.chat.say('ℹ️ Цієї фонової задачі вже немає: /background');
+      await this.chat.say(this.i18n.t('worker.backgroundTaskGone'));
       return;
     }
     try {
       await session.stopTask(taskId);
       this.logger.info(`background task ${taskId} stopped by the owner (fast lane)`);
-      await this.chat.say(`⏹ Фонову задачу зупинено: ${task.description || task.type}`);
+      await this.chat.say(
+        this.i18n.t('worker.backgroundTaskStopped', { name: task.description || task.type })
+      );
     } catch (error) {
       this.logger.warn('stop task failed', { error });
-      await this.chat.say(`🔴 Не вдалося зупинити фонову задачу: ${ownerReason(error)}`);
+      await this.chat.say(
+        this.i18n.t('worker.backgroundTaskStopFailed', { reason: ownerReason(this.i18n, error) })
+      );
     }
   }
 }

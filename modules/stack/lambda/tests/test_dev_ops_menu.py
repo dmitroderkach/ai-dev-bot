@@ -4,6 +4,7 @@ Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
 
 import os
+import re
 import unittest
 from unittest import mock
 
@@ -20,7 +21,8 @@ class MenuCommands(unittest.TestCase):
         with mock.patch.object(dev_ops, "raw_file", return_value=text) as raw:
             commands = dev_ops.menu_commands("abc1234")
         raw.assert_called_once_with("abc1234", "scripts/dev-worker/src/constants/botCommands.ts")
-        self.assertEqual(commands.count("/up — Підняти воркера (Claude Code)"), 1)
+        # Whatever the language of the descriptions: each command once, with its description
+        self.assertEqual(len([line for line in commands if re.fullmatch(r"/up — \S.*", line)]), 1)
         # prettier puts a long entry on several lines with a trailing comma: it is listed too
         self.assertTrue(any(line.startswith("/autocompact — ") for line in commands))
         self.assertEqual(len(commands), text.count("command: '"))

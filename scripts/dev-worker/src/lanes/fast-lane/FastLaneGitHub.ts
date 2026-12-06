@@ -13,6 +13,7 @@ import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { GitHubApiError } from '../../errors/GitHubApiError';
 import { StateConflictError } from '../../errors/StateConflictError';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { tokenExpiryWarning, tokenWarningKey, type TokenWarning } from '../../utils/FastLaneCore';
@@ -40,6 +41,7 @@ export class FastLaneGitHub {
     @inject(Chat) private readonly chat: Chat,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
@@ -120,12 +122,14 @@ export class FastLaneGitHub {
         )
           return;
         const when = warning.expiresAt
-          ? new Date(warning.expiresAt).toLocaleString('uk-UA', { timeZone: zone })
+          ? new Date(warning.expiresAt).toLocaleString(this.i18n.locale, { timeZone: zone })
           : null;
         await this.chat.say(
           warning.reason === 'expired'
-            ? '🔑 Токен GitHub швидкої смуги (github_read_token у секреті on-call) більше не працює: онови його, інакше вона не читає PR, код і логи CI.'
-            : `🔑 Токен GitHub швидкої смуги (github_read_token у секреті on-call) спливає ${when} (за ${warning.daysLeft} дн.): онови його заздалегідь.`
+            ? this.i18n.t('fastLane.githubTokenExpired')
+            : this.i18n.plural('fastLane.githubTokenExpires', Number(warning.daysLeft), {
+                when: String(when),
+              })
         );
       }
     );

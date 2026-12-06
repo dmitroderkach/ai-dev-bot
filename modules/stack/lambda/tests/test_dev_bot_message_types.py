@@ -103,7 +103,7 @@ class Webhook(unittest.TestCase):
         with mock.patch("builtins.print") as printed:
             self.post(update(sticker={"file_id": "secret-file-id", "emoji": "🙂"}))
         self.clients["sqs"].send_message.assert_not_called()
-        self.assertIn("не підтримую", self.bot.say.call_args.args[0])
+        self.assertIn("I do not support this type of message", self.bot.say.call_args.args[0])
         logged = " ".join(str(call.args[0]) for call in printed.call_args_list)
         self.assertIn("sticker", logged)
         self.assertNotIn("secret-file-id", logged)

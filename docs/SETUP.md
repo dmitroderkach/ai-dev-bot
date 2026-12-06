@@ -51,17 +51,22 @@ The module reads these by name (inputs `*_secret_name` override the defaults); a
 
 ## 6. Telegram
 
-`node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"` (the committed self-contained bundle: no `npm ci` or build) (with `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults): generates the webhook secret (stored in the secret, never printed), sets the webhook and the command menu. Later changes of the menu go through `dev-ops telegram` and the owner's ✅.
+`node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"` (the committed self-contained bundle: no `npm ci` or build) (with `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults): generates the webhook secret (stored in the secret, never printed), sets the webhook and the command menu (English by default, plus a Ukrainian one for Telegram users whose app is in Ukrainian). Later changes of the menu go through `dev-ops telegram` and the owner's ✅.
+
+**Chat language**: English by default; `/language` in the chat switches to another supported language (today Ukrainian) and back (kept in `state/settings.json` `shared.language`). A new language is its catalogues and one registry entry ([DEV_WORKER.md](DEV_WORKER.md), "Adding a chat language"). Both lanes and the gate's own lines (dev-bot, dev-ops, the scheduler, the gate's builds) follow it. The workflows that post to the chat cannot read that file: they follow the repository variable `CHAT_LANGUAGE` (step 7).
+
+**Upgrading an existing deployment**: its `settings.json` has no `shared.language`, so the chat (the gate's lines too) switches to English with the new version. `/language uk` in the chat brings Ukrainian back, and `gh variable set CHAT_LANGUAGE --body uk` does the same for the on-call and the Claude Code update.
 
 ## 7. Repository variables (Settings → Secrets and variables → Actions → Variables)
 
-| Variable             | Value                                              |
-| -------------------- | -------------------------------------------------- |
-| `AWS_CI_ROLE_ARN`    | `terraform output -raw ci_role_arn`                |
-| `AWS_REGION`         | the stack's region                                 |
-| `ONCALL_SECRET_NAME` | `<project>-oncall` (or the input's value)          |
-| `NAME_PREFIX`        | `<prefix>` (module output `name_prefix`)           |
-| `STATE_BUCKET`       | module output `state_bucket` (on-call transcripts) |
+| Variable             | Value                                                                                                                                                                                                                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWS_CI_ROLE_ARN`    | `terraform output -raw ci_role_arn`                                                                                                                                                                                                                                                      |
+| `AWS_REGION`         | the stack's region                                                                                                                                                                                                                                                                       |
+| `ONCALL_SECRET_NAME` | `<project>-oncall` (or the input's value)                                                                                                                                                                                                                                                |
+| `NAME_PREFIX`        | `<prefix>` (module output `name_prefix`)                                                                                                                                                                                                                                                 |
+| `STATE_BUCKET`       | module output `state_bucket` (on-call transcripts)                                                                                                                                                                                                                                       |
+| `CHAT_LANGUAGE`      | optional: a chat language code (`en`, `uk`, …; unset or unknown = English), the language of the on-call report and the Claude Code update's lines in the chat; set it to match `/language` (`gh variable set CHAT_LANGUAGE --body uk`), since a workflow cannot read the owner's setting |
 
 No AWS keys or tokens go into repository secrets: the scheduled workflows get AWS credentials from GitHub OIDC (`<prefix>-ci-role`, trusted only for runs of `main`) and read their secrets from Secrets Manager.
 
@@ -73,7 +78,7 @@ Until the template has its own bot, stack and Apps, its weekly Claude Code updat
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `CLAUDE_CODE_OAUTH_TOKEN`                | `claude setup-token` (the smoke tests run the real Claude)                                                                                                                                                                                             |
 | `UPDATE_PR_TOKEN`                        | opens the update PR so that its checks run (a PR opened with `GITHUB_TOKEN` starts none): a fine-grained PAT for this repository only (Contents, Pull requests, Workflows: read and write), or the template's automation App token once it has a stack |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional: where the report goes; without them the run log is the report                                                                                                                                                                                |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional: where the report goes (in the language of the repository variable `CHAT_LANGUAGE`, step 7); without them the run log is the report                                                                                                           |
 
 The owner merges the PR and then **publishes a release** (docs/TEMPLATE_UPDATES.md): only a published release reaches the projects. GitHub disables a public repository's schedule after 60 days without activity; re-enable it in the Actions tab, or let the template's own stack dispatch the job later.
 

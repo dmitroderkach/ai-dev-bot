@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { WORKER } from '../../constants/worker';
 import { Chat } from '../../services/Chat';
+import { Translator } from '../../i18n/Translator';
 import { claudeHome, claudeUser } from '../../utils/Isolation';
 import { createWorkerContainer, workerEnvironment } from './container';
 import { WorkerLane } from './WorkerLane';
@@ -36,7 +37,10 @@ try {
 } catch (error) {
   logger.error('fatal', { error });
   try {
-    await container.get<Chat>(Chat).say(`🔴 Воркер упав: ${ownerReason(error)}`);
+    const i18n = container.get<Translator>(Translator);
+    await container
+      .get<Chat>(Chat)
+      .say(i18n.t('worker.crashed', { reason: ownerReason(i18n, error) }));
   } catch (sayError) {
     logger.error('fatal notice failed', { error: sayError });
   }

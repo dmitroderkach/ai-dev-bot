@@ -2,12 +2,12 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "🔁 Нова регулярна задача (чернетка)\nПравило: щопонеділка о <hh:mm> (Europe/Warsaw)\nНайближчі: пн, <dd.mm>, <hh:mm>; пн, <dd.mm>, <hh:mm>; пн, <dd.mm>, <hh:mm>\nЗадача: Weekly review of the open pull requests\nКожен повтор приходить як твоє повідомлення; якщо це робота для воркера, кожен повтор запускає воркера.\nСерія запрацює лише після ✅ Створити (чернетка зникне за добу).",
+      "text": "🔁 New recurring task (draft)\nRule: every Monday at <hh:mm> (Europe/Warsaw)\nNext: Mon 07/12, <hh:mm>; Mon 14/12, <hh:mm>; Mon 21/12, <hh:mm>\nTask: Weekly review of the open pull requests\nEach occurrence comes as your message; if it is work for the worker, each occurrence starts the worker.\nThe series starts only after ✅ Create (the draft expires in a day).",
       "parse_mode": "HTML",
       "buttons": [
         [
-          ["✅ Створити", "f|series:<task-id>:ok:<id>"],
-          ["✖️ Скасувати", "f|series:<task-id>:no:<id>"]
+          ["✅ Create", "f|series:<task-id>:ok:<id>"],
+          ["✖️ Cancel", "f|series:<task-id>:no:<id>"]
         ]
       ]
     },
@@ -17,11 +17,11 @@
     },
     {
       "method": "sendMessage",
-      "text": "✅ Серію створено: щопонеділка о <hh:mm> — Weekly review of the open pull requests.\nПерший запуск: пн, <dd.mm>, <hh:mm>"
+      "text": "✅ Series created: every Monday at <hh:mm> — Weekly review of the open pull requests.\nFirst run: Mon 07/12, <hh:mm>"
     },
     {
       "method": "sendMessage",
-      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw · 🔁 1\n\nоновлено <hh:mm>",
+      "text": "💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw · 🔁 1\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {

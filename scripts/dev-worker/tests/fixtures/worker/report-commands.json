@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "⏳🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -11,24 +11,24 @@
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Робочий воркер готовий (opus). Нова сесія; гілка (detached)."
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
     },
     {
       "method": "sendMessage",
-      "text": "Агенти: зараз у чаті <b>🧠 основний</b>\n\nСубагентів зараз немає",
+      "text": "Agents: in the chat now <b>🧠 main</b>\n\nNo subagents now",
       "parse_mode": "HTML",
-      "buttons": [[["✓ 🧠 Основний агент", "agents:0"]]]
+      "buttons": [[["✓ 🧠 Main agent", "agents:0"]]]
     },
     {
       "method": "sendMessage",
-      "text": "ctx 13% · <dur> ? · week ?\nконтекст: 25k з 1000k токенів (undefined)\nавтокомпакт: 1M (з наступної сесії: 1M) · стиснення з ~900K\nліміти зʼявляться після першої відповіді Claude у цьому запуску"
+      "text": "ctx 13% · <dur> ? · week ?\ncontext: 25k of 1000k tokens (undefined)\nauto-compact: 1M (from the next session: 1M) · compaction from ~900K\nthe limits show up after Claude's first answer in this run"
     },
     {
       "method": "unpinChatMessage"
     },
     {
       "method": "sendMessage",
-      "text": "🟢🚀 opus · ctx 13% · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: 🟢 запущений, вільний · режим bypass · opus · effort default · ctx 13%\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M (з наступної сесії: 1M) · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "🟢🚀 opus · ctx 13% · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 🟢 running, free · mode bypass · opus · effort default · ctx 13%\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M (from the next session: 1M) · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -37,25 +37,25 @@
     },
     {
       "method": "sendMessage",
-      "text": "📋 Збережених планів немає (вони зʼявляються в режимі plan: /mode plan)"
+      "text": "📋 No saved plans (they appear in plan mode: /mode plan)"
     },
     {
       "method": "sendMessage",
-      "text": "⏰ Запланованих задач немає. Напиши, наприклад: «о <hh:mm> перевір CI» або «щопонеділка о 9 підсумуй PR».",
+      "text": "⏰ No scheduled tasks. Write, for example: “at <hh:mm> check CI” or “every Monday at 9 sum up the PRs”.",
       "parse_mode": "HTML",
       "buttons": []
     },
     {
       "method": "sendMessage",
-      "text": "💤 Claude зараз вільний\nФонових задач немає"
+      "text": "💤 Claude is free now\nNo background tasks"
     },
     {
       "method": "sendMessage",
-      "text": "😴 Робочий воркер засинає: контекст збережено"
+      "text": "😴 The worker is going to sleep: context saved"
     },
     {
       "method": "editMessageText",
-      "text": "💤🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+      "text": "💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [

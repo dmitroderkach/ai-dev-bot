@@ -5,6 +5,7 @@ import { TelegramClient } from '../clients/TelegramClient';
 import { Config } from '../core/Config';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import { Translator } from '../i18n/Translator';
 import { TELEGRAM } from '../constants/telegram';
 import type { InlineKeyboard, TelegramMessage } from '../types/telegram';
 
@@ -26,7 +27,8 @@ export class Chat {
   constructor(
     @inject(TelegramClient) protected readonly telegram: TelegramClient,
     @inject(Config) config: Config,
-    @inject(LoggerFactory) loggerFactory: LoggerFactory
+    @inject(LoggerFactory) loggerFactory: LoggerFactory,
+    @inject(Translator) protected readonly i18n: Translator
   ) {
     this.logger = loggerFactory.create('Chat');
     this.inboxDir = config.string('CHAT_INBOX_DIR', '/tmp/inbox');
@@ -99,13 +101,11 @@ export class Chat {
       if (!stat.isFile()) throw new Error('not a plain file');
       size = stat.size;
     } catch {
-      await this.say(`⚠️ ${name}: не звичайний файл (посилання чи пристрій), не надсилаю`);
+      await this.say(this.i18n.t('chat.fileNotPlain', { name }));
       return;
     }
     if (size > TELEGRAM.FILE_MAX_BYTES) {
-      await this.say(
-        `⚠️ ${name}: ${Math.round(size / MEGABYTE)} МБ, більше ліміту Telegram (50 МБ)`
-      );
+      await this.say(this.i18n.t('chat.fileTooBig', { name, size: Math.round(size / MEGABYTE) }));
       return;
     }
     const content = await this.readFile(path);
@@ -114,7 +114,10 @@ export class Chat {
     } catch (error) {
       this.logger.warn(`sending ${name} failed`, { error });
       await this.say(
-        `⚠️ Не вдалося надіслати ${name}: ${(error as Error).message ?? 'помилка Telegram'}`
+        this.i18n.t('chat.fileSendFailed', {
+          name,
+          error: (error as Error).message ?? this.i18n.t('chat.telegramError'),
+        })
       );
     }
   }

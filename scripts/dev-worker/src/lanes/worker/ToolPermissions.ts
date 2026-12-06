@@ -6,6 +6,7 @@ import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { MODES } from '../../constants/chat';
 import { WORKER_KEYS } from '../../constants/worker';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions, type PendingEntry } from '../../services/Interactions';
 import { readPlainFile } from '../../utils/Isolation';
@@ -43,6 +44,7 @@ export class ToolPermissions {
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(Chat) private readonly chat: Chat,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('ToolPermissions');
@@ -117,20 +119,23 @@ export class ToolPermissions {
     input: Record<string, unknown>,
     options: ToolOptions
   ): Promise<PermissionAnswer> {
-    const plan = this.planOf(input) || '(Claude не передав текст плану)';
-    const title = planTitle(plan);
+    const plan = this.planOf(input) || this.i18n.t('worker.planMissing');
+    const title = planTitle(this.i18n, plan);
     const draft = this.planDraft
       ? { ...this.planDraft, version: this.planDraft.version + 1 }
       : { slug: planSlug(title), version: 1 };
     this.planDraft = draft;
     const name = `${draft.slug}${draft.version > 1 ? `-v${draft.version}` : ''}.md`;
     await this.storePlanQuietly(name, plan);
-    const header = `📋 <b>План${draft.version > 1 ? ` · v${draft.version}` : ''}</b>\n<i>💾 ${escapeHtml(WORKER_KEYS.PLANS_PREFIX + name)} · /plans</i>`;
+    const header = this.i18n.t('worker.planHeader', {
+      version: draft.version > 1 ? ` · v${draft.version}` : '',
+      file: escapeHtml(WORKER_KEYS.PLANS_PREFIX + name),
+    });
     const id = this.interactions.newPendingId();
     let last: { message_id: number } | undefined;
     for (const html of planMessages(plan, header)) last = await this.chat.sayHtml(html);
-    const question = '▶️ <b>Виконувати цей план?</b>';
-    const sent = await this.chat.sayHtml(question, planKeyboard(id));
+    const question = this.i18n.t('worker.planQuestion');
+    const sent = await this.chat.sayHtml(question, planKeyboard(this.i18n, id));
     const entry: PendingEntry = {
       id,
       kind: 'p',
@@ -158,7 +163,10 @@ export class ToolPermissions {
     }
     if (result.mode) {
       if (entry.messageId)
-        await this.chat.editHtml(entry.messageId, `${question}\n\n✅ <b>Так, ${result.mode}</b>`);
+        await this.chat.editHtml(
+          entry.messageId,
+          `${question}\n\n${this.i18n.t('worker.planApproved', { mode: result.mode })}`
+        );
       await decide(`approved, run in ${result.mode} mode`);
       this.planDraft = null;
       // Set once the tool has run: ExitPlanMode itself leaves plan mode for Claude Code's previous mode
@@ -168,7 +176,7 @@ export class ToolPermissions {
     if (entry.messageId)
       await this.chat.editHtml(
         entry.messageId,
-        `${question}\n\n✏️ <b>Доопрацювати:</b> ${escapeHtml(result.answer ?? '')}`
+        `${question}\n\n${this.i18n.t('worker.planRevise', { answer: escapeHtml(result.answer ?? '') })}`
       );
     await decide(`revise: ${result.answer}`);
     return {
@@ -186,7 +194,10 @@ export class ToolPermissions {
     if (value === 'revise') {
       this.interactions.setTextTarget(entry);
       if (entry.messageId)
-        await this.chat.editHtml(entry.messageId, `${entry.html}\n\n✏️ <i>Напиши, що змінити</i>`);
+        await this.chat.editHtml(
+          entry.messageId,
+          `${entry.html}\n\n${this.i18n.t('worker.planWhatToChange')}`
+        );
     }
   }
 }

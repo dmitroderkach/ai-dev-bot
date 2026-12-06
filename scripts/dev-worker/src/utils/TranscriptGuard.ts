@@ -48,27 +48,34 @@ export function transcriptTimeoutMs(audio: AudioLength = {}): number {
   );
 }
 
-/** English meta-text a transcript of the owner's speech never contains (the model talking about the audio). */
+/**
+ * English meta-text a transcript of the owner's speech never contains (the model talking about the audio or reasoning
+ * about it). Specific phrases only: the owner may speak English in any chat language, so English prose as such is
+ * speech (a rule that took 10+ English words in a row for a runaway threw correct English transcripts away).
+ */
 const META_TEXT = [
   /\bwait,\s*let'?s\b/i,
   /\blet'?s listen\b/i,
+  /\blet me (?:re-?listen|listen (?:to|again)|transcribe)\b/i,
   /\b(?:listen|listening) (?:to|again)\b.*\b(?:beginning|audio|recording)\b/i,
-  /\bthe (?:speaker|audio|recording) (?:says|said|is saying)\b/i,
+  /\bthe (?:speaker|audio|recording) (?:says|said|is saying|means|meant)\b/i,
+  /\bhmm+,?\s+(?:I need to|let me)\b/i,
+  /\bwhat (?:was|is) actually (?:meant|said)\b/i,
+  /\bhere(?: is|'s) the (?:transcript|transcription)\b/i,
+  /^\s*transcri(?:pt|ption)\s*:/i,
   /\bor "[^"]{1,80}"\?/i,
 ];
 
-/** Consecutive Latin-script words that make a run of English prose (terms such as "PR" stay short). */
-const LATIN_RUN = 10;
 /** n-gram size, how often one n-gram may repeat, and the share of the words repeated n-grams may cover. */
 const NGRAM = 3;
 const NGRAM_MAX_REPEATS = 12;
 const NGRAM_MAX_SHARE = 0.4;
-/** Below this many words repetition is left alone (a short "так, так, так" is real speech). */
+/** Below this many words repetition is left alone (a short "yes, yes, yes" is real speech). */
 const MIN_WORDS_FOR_REPEATS = 60;
 
 /**
  * Why a transcript looks degenerate (a short reason for the log), or null when it looks like speech. `finishReason` is
- * Gemini's (`MAX_TOKENS`: it ran into the bound, so the end is a loop or cut off).
+ * Gemini's (`MAX_TOKENS`: it ran into the bound, so the end is a loop or cut off). The same in every chat language.
  */
 export function degenerateTranscript(text: unknown, finishReason?: string): string | null {
   if (finishReason === 'MAX_TOKENS') return 'hit the output token bound';
@@ -77,11 +84,6 @@ export function degenerateTranscript(text: unknown, finishReason?: string): stri
     if (pattern.test(value)) return `meta-text (${pattern.source})`;
   }
   const words = value.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
-  let latinRun = 0;
-  for (const word of words) {
-    latinRun = /^[a-z'’-]+$/.test(word) ? latinRun + 1 : 0;
-    if (latinRun >= LATIN_RUN) return `a run of ${LATIN_RUN}+ English words`;
-  }
   if (words.length < MIN_WORDS_FOR_REPEATS) return null;
   const counts = new Map<string, number>();
   for (let i = 0; i + NGRAM <= words.length; i++) {

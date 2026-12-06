@@ -11,6 +11,8 @@ export const AWS = {
   /** AWS Transcribe: poll interval and the longest wait for a job. */
   TRANSCRIBE_POLL_MS: 2000,
   TRANSCRIBE_TIMEOUT_MS: 180_000,
+  /** Language identification (`IdentifyLanguage`) takes at least this many `LanguageOptions`. */
+  TRANSCRIBE_LANGUAGE_OPTIONS_MIN: 2,
   /** CloudWatch Logs filter: events asked for per wanted event, and the bounds of one query. */
   LOGS_FETCH_FACTOR: 3,
   LOGS_MIN_EVENTS: 300,

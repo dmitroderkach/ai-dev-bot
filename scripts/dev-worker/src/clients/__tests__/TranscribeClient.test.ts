@@ -19,7 +19,7 @@ const JOB = {
   name: 'proj-voice-1',
   mediaUri: 's3://b/inbox/a.ogg',
   format: 'ogg',
-  language: 'uk-UA',
+  languages: ['uk-UA', 'en-US'],
 };
 const status = (TranscriptionJobStatus: string, extra: Record<string, unknown> = {}) => ({
   TranscriptionJob: { TranscriptionJobStatus, ...extra },
@@ -69,6 +69,25 @@ describe('TranscribeClient', () => {
     );
     expect(clock.sleep).toHaveBeenCalledWith(AWS.TRANSCRIBE_POLL_MS);
     expect(sends.transcribe.mock.calls[3][0]).toBeInstanceOf(DeleteTranscriptionJobCommand);
+  });
+
+  it('identifies the language among the options (the speech may be in any supported language)', async () => {
+    sends.transcribe.mockResolvedValueOnce({}).mockResolvedValueOnce(status('FAILED'));
+    await expect(transcribe.transcribe(JOB)).rejects.toThrow(ExternalServiceError);
+    const input = (sends.transcribe.mock.calls[0][0] as StartTranscriptionJobCommand).input;
+    expect(input).toMatchObject({ IdentifyLanguage: true, LanguageOptions: JOB.languages });
+    expect(input.LanguageCode).toBeUndefined();
+  });
+
+  it('one language: its LanguageCode (language identification takes at least two options)', async () => {
+    sends.transcribe.mockResolvedValueOnce({}).mockResolvedValueOnce(status('FAILED'));
+    await expect(transcribe.transcribe({ ...JOB, languages: ['uk-UA'] })).rejects.toThrow(
+      ExternalServiceError
+    );
+    const input = (sends.transcribe.mock.calls[0][0] as StartTranscriptionJobCommand).input;
+    expect(input.LanguageCode).toBe('uk-UA');
+    expect(input.IdentifyLanguage).toBeUndefined();
+    expect(input.LanguageOptions).toBeUndefined();
   });
 
   it('throws when the job fails and still deletes it', async () => {

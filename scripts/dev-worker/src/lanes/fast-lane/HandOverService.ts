@@ -9,6 +9,7 @@ import { Config } from '../../core/Config';
 import { FailureReporter } from '../../core/FailureReporter';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { ChatLog } from '../../services/ChatLog';
 import { PinnedStatus } from '../../services/PinnedStatus';
@@ -60,6 +61,7 @@ export class HandOverService {
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
@@ -112,7 +114,7 @@ export class HandOverService {
         start: false,
         reason: String(reason ?? '').slice(0, REASON_MAX),
       },
-      'зупинити поточну задачу'
+      this.i18n.t('fastLane.stopReason')
     );
     return /failed/.test(result) ? result : 'Stop sent: the worker interrupts its turn now.';
   }
@@ -123,10 +125,13 @@ export class HandOverService {
     if (!this.state.turnActive) this.typing.stop();
     await this.bestEffort.run(
       { reason: 'fail-closed notice', service: 'Telegram', operation: 'sendMessage' },
-      () => this.chat.say('⚠️ Швидка смуга недоступна: передаю повідомлення робочому воркеру')
+      () => this.chat.say(this.i18n.t('fastLane.unavailable'))
     );
     if (message && !message.callback) {
-      await this.handOverRaw(message, taskText(message.text || 'повідомлення з вкладенням'));
+      await this.handOverRaw(
+        message,
+        taskText(message.text || this.i18n.t('fastLane.attachmentMessage'))
+      );
     }
   }
 
@@ -144,7 +149,7 @@ export class HandOverService {
     } catch (error) {
       // Critical: the owner's task did not reach the worker (the model also tells the owner)
       await this.failures.critical({
-        what: 'передати задачу робочому воркеру',
+        what: 'failure.handOver',
         service: 'dev-bot',
         operation: 'hand_over',
         error,

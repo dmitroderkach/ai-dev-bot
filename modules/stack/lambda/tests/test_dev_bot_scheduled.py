@@ -76,7 +76,7 @@ SERIES = {
 
 
 class MinuteTick(unittest.TestCase):
-    def tick(self, records, now, zone="Europe/Warsaw"):
+    def tick(self, records, now, zone="Europe/Warsaw", language=None):
         bot, clients = load_dev_bot()
         s3 = clients["s3"]
         s3.list_objects_v2.return_value = {
@@ -85,7 +85,8 @@ class MinuteTick(unittest.TestCase):
 
         def get_object(Bucket, Key):
             if Key == "state/settings.json":
-                return {"Body": io.BytesIO(json.dumps({"shared": {"timeZone": zone}}).encode())}
+                shared = {"timeZone": zone, **({"language": language} if language else {})}
+                return {"Body": io.BytesIO(json.dumps({"shared": shared}).encode())}
             name = Key.rsplit("/", 1)[-1][: -len(".json")]
             return {"Body": io.BytesIO(json.dumps(records[name]).encode()), "ETag": f'"etag-{name}"'}
 
@@ -107,7 +108,7 @@ class MinuteTick(unittest.TestCase):
         self.assertEqual(written["fired"], 1)
         s3.delete_object.assert_not_called()
         bot.say.assert_called_once()
-        self.assertIn("Регулярна задача", bot.say.call_args.args[0])
+        self.assertEqual(bot.say.call_args.args[0], "⏰ 🔁 Recurring task: check the open PRs")
         text = bot.forward.call_args.args[1]
         self.assertIn("recurring series 20261202T155500-123", text)
         self.assertTrue(text.endswith("check the open PRs"))
@@ -133,7 +134,7 @@ class MinuteTick(unittest.TestCase):
     def test_after_an_outage_one_catch_up_run_says_how_many_were_missed(self):
         bot, s3, fired = self.tick({"a": SERIES}, "2026-12-05T12:00:00Z")
         self.assertEqual(fired, 1)
-        self.assertIn("пропущено повторів: 2", bot.say.call_args.args[0])
+        self.assertEqual(bot.say.call_args.args[0], "⏰ 🔁 Recurring task (missed occurrences: 2): check the open PRs")
         self.assertIn("2 earlier occurrence(s)", bot.forward.call_args.args[1])
         self.assertEqual(json.loads(s3.put_object.call_args.kwargs["Body"])["dueAt"], "2026-12-06T08:00:00Z")
 
@@ -207,8 +208,14 @@ class MinuteTick(unittest.TestCase):
         bot, s3, fired = self.tick({"t": one_off}, "2026-12-03T08:00:20Z")
         self.assertEqual(fired, 1)
         s3.delete_object.assert_called_once_with(Bucket="bucket", Key="state/scheduled/t.json")
-        self.assertIn("Запланована задача: remind me", bot.say.call_args.args[0])
+        self.assertEqual(bot.say.call_args.args[0], "⏰ Scheduled task: remind me")
         self.assertEqual(bot.forward.call_args.args[0]["message_id"], "scheduled-20261202T155500-7")
+
+    def test_the_lines_in_the_chat_language_of_the_settings_file(self):
+        bot, _s3, _fired = self.tick({"a": SERIES}, "2026-12-05T12:00:00Z", language="uk")
+        self.assertEqual(bot.say.call_args.args[0], "⏰ 🔁 Регулярна задача (пропущено повторів: 2): check the open PRs")
+        # Claude's note stays English (instructions for the worker, not a chat line)
+        self.assertIn("2 earlier occurrence(s)", bot.forward.call_args.args[1])
 
     def test_owner_zone_falls_back_to_meta_and_then_the_default(self):
         bot, clients = load_dev_bot()

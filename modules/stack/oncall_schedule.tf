@@ -19,7 +19,7 @@ locals {
   module_version  = try(regex("[?&]ref=(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-rc\\.[0-9]+)?)$", local.module_source)[0], "")
 }
 
-# The handler and the gate Lambdas' shared module (lambda/gate_common.py)
+# The handler and the gate Lambdas' shared modules (lambda/gate_common.py, lambda/gate_messages.py: the chat phrases)
 data "archive_file" "oncall_schedule" {
   type             = "zip"
   output_path      = "${path.module}/lambda/oncall_schedule.zip"
@@ -33,6 +33,11 @@ data "archive_file" "oncall_schedule" {
   source {
     content  = file("${path.module}/lambda/gate_common.py")
     filename = "gate_common.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_messages.py")
+    filename = "gate_messages.py"
   }
 }
 
@@ -128,6 +133,12 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/template-update.json"
+      },
+      {
+        # Template update flow: the owner's chat language (/language: the worker's settings file), read only
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json"
       },
       {
         # Template update flow: whether dev-worker:latest was pushed after the merge (published)

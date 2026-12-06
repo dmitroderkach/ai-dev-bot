@@ -1,6 +1,6 @@
 """The gate Lambdas' shared clients (modules/stack/lambda/gate_common.py): the Telegram Bot API with its timeout, bounded
 retry and typed error (a stubbed urlopen), the S3 JSON records (a stubbed client) and the plain-words failure reason
-(the same categories as scripts/dev-worker/src/utils/OwnerErrorText.ts).
+(the same categories as scripts/dev-worker/src/utils/OwnerErrorText.ts) in English and Ukrainian.
 
 Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
@@ -19,12 +19,13 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import gate_common  # noqa: E402
 from gate_common import StateConflict, StateStore, TelegramApi, TelegramError, owner_reason  # noqa: E402
+from gate_messages import MESSAGES  # noqa: E402
 
 sys.path.pop(0)
 
-OWNER_ERROR_TEXT = os.path.join(
-    os.path.dirname(__file__), "..", "..", "..", "..", "scripts", "dev-worker", "src", "utils", "OwnerErrorText.ts"
-)
+WORKER_SRC = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "scripts", "dev-worker", "src")
+OWNER_ERROR_TEXT = os.path.join(WORKER_SRC, "utils", "OwnerErrorText.ts")
+CYRILLIC = re.compile(r"[а-яіїєґ]", re.I)
 TOKEN = "123456:secret-token"
 
 
@@ -108,7 +109,8 @@ class TelegramApiCalls(unittest.TestCase):
         self.assertEqual(len(self.requests), gate_common.TELEGRAM_ATTEMPTS)
         self.assertNotIn(TOKEN, str(error))
         self.assertIn("HTTP 503", str(error))
-        self.assertEqual(owner_reason(error), "сервіс тимчасово недоступний (деталі в логах)")
+        self.assertEqual(owner_reason(error), "the service is temporarily unavailable (details in the logs)")
+        self.assertEqual(owner_reason(error, "uk"), "сервіс тимчасово недоступний (деталі в логах)")
 
     def test_a_refusal_is_not_retried(self):
         api = self.api(http_error(400, "Bad Request: message text is empty"), ok(True))
@@ -125,7 +127,7 @@ class TelegramApiCalls(unittest.TestCase):
                 with self.assertRaises(TelegramError) as raised:
                     api.call("sendMessage", {})
                 self.assertEqual(len(self.requests), 1)
-                self.assertEqual(owner_reason(raised.exception), "не відповіло вчасно (деталі в логах)")
+                self.assertEqual(owner_reason(raised.exception), "did not answer in time (details in the logs)")
 
     def test_a_token_not_in_the_bot_api_format_is_refused_before_any_request(self):
         for token in ("", "123456", "abc:def", "123:abc/../getMe", "123:abc\n", "123:abc?x=1", None, 123):
@@ -271,35 +273,74 @@ class StateStoreRecords(unittest.TestCase):
 class OwnerReason(unittest.TestCase):
     def test_categories(self):
         cases = [
-            (TimeoutError("timed out"), "не відповіло вчасно"),
-            (Exception("Read timeout on endpoint URL"), "не відповіло вчасно"),
-            (urllib.error.URLError("[Errno -2] Name or service not known"), "обрив зв'язку"),
-            (Exception("Could not connect to the endpoint URL: https://ecs…"), "обрив зв'язку"),
-            (ClientError("ThrottlingException", 400), "забагато запитів, ліміт"),
-            ("HTTP 429 Too Many Requests", "забагато запитів, ліміт"),
-            ("529 overloaded_error", "сервіс перевантажений"),
-            ("HTTP 503 Service Unavailable", "сервіс тимчасово недоступний"),
-            (ClientError("AccessDeniedException", 400), "немає доступу"),
-            (ClientError("NoSuchKey", 404), "не знайдено"),
-            ("ENOSPC: no space left on device", "закінчилось місце на диску"),
-            ("prompt is too long", "контекст переповнений: стисни його через /compact"),
-            (["first", "socket hang up"], "обрив зв'язку"),
+            (TimeoutError("timed out"), "reason.timeout"),
+            (Exception("Read timeout on endpoint URL"), "reason.timeout"),
+            (urllib.error.URLError("[Errno -2] Name or service not known"), "reason.network"),
+            (Exception("Could not connect to the endpoint URL: https://ecs…"), "reason.network"),
+            (ClientError("ThrottlingException", 400), "reason.rate_limit"),
+            ("HTTP 429 Too Many Requests", "reason.rate_limit"),
+            ("529 overloaded_error", "reason.overloaded"),
+            ("HTTP 503 Service Unavailable", "reason.unavailable"),
+            (ClientError("AccessDeniedException", 400), "reason.access_denied"),
+            (ClientError("NoSuchKey", 404), "reason.not_found"),
+            ("ENOSPC: no space left on device", "reason.disk_full"),
+            ("prompt is too long", "reason.context_full"),
+            (["first", "socket hang up"], "reason.network"),
             ("[ede_diagnostic] result_type=user stop_reason=tool_use", gate_common.UNKNOWN_REASON),
             (ValueError("unknown kind x"), gate_common.UNKNOWN_REASON),
             (None, gate_common.UNKNOWN_REASON),
         ]
-        for error, reason in cases:
+        for error, key in cases:
             with self.subTest(error=error):
-                self.assertEqual(owner_reason(error), f"{reason} (деталі в логах)")
+                self.assertEqual(owner_reason(error), f"{MESSAGES['en'][key]} (details in the logs)")
+                self.assertEqual(owner_reason(error, "uk"), f"{MESSAGES['uk'][key]} (деталі в логах)")
+                # An unknown language is the default
+                self.assertEqual(owner_reason(error, "xx"), owner_reason(error))
+
+    def test_the_words_in_plain_english_and_ukrainian(self):
+        self.assertEqual(owner_reason("HTTP 429"), "too many requests, a limit (details in the logs)")
+        self.assertEqual(owner_reason("HTTP 429", "uk"), "забагато запитів, ліміт (деталі в логах)")
+        self.assertEqual(owner_reason(None), "internal error (details in the logs)")
+        self.assertEqual(owner_reason(None, "uk"), "внутрішня помилка (деталі в логах)")
 
     def test_the_same_reasons_as_the_worker(self):
+        """The categories in the order of OwnerErrorText.ts: its words while they are inline (Ukrainian), or, once they
+        are catalogue keys, the worker's catalogue entries of those keys in every language."""
         with open(OWNER_ERROR_TEXT, encoding="utf-8") as handle:
             source = handle.read()
-        table = source[source.index("const REASONS") : source.index("UNKNOWN_REASON =")]
-        reasons = [single or double for single, double in re.findall(r",\s*(?:'([^']*)'|\"([^\"]*)\"),?\s*\]", table)]
-        self.assertEqual([reason for _pattern, reason in gate_common.OWNER_REASONS], reasons)
-        self.assertIn(f"UNKNOWN_REASON = '{gate_common.UNKNOWN_REASON}'", source)
-        self.assertIn(gate_common.OWNER_REASON_SUFFIX.strip(), source)
+        start = source.index("const REASONS")
+        table = source[start : source.index("];", start)]
+        quoted = [single or double for single, double in re.findall(r",\s*(?:'([^']*)'|\"([^\"]*)\"),?\s*\]", table)]
+        keys = [key for _pattern, key in gate_common.OWNER_REASONS]
+        if any(CYRILLIC.search(text) for text in quoted):
+            self.assertEqual([MESSAGES["uk"][key] for key in keys], quoted)
+            self.assertIn(f"UNKNOWN_REASON = '{MESSAGES['uk'][gate_common.UNKNOWN_REASON]}'", source)
+            self.assertIn("(деталі в логах)", source)
+            return
+        self.assertEqual(len(quoted), len(keys))
+        # The default reason and the "(details in the logs)" frame, by the keys the worker's code names
+        unknown = re.search(r"'([\w.]+Unknown)'", source).group(1)
+        framed = re.search(r"'([\w.]+WithDetails)'", source).group(1)
+        for language in MESSAGES:
+            with self.subTest(language=language):
+                worker = worker_catalogue(language)
+                self.assertEqual([worker.get(key) for key in quoted], [MESSAGES[language][key] for key in keys])
+                self.assertEqual(worker.get(unknown), MESSAGES[language][gate_common.UNKNOWN_REASON])
+                self.assertEqual(worker.get(framed), MESSAGES[language]["reason.with_details"])
+
+
+def worker_catalogue(language):
+    """The worker's catalogue entries of one language (scripts/dev-worker/src/i18n/<language>/*.ts): single-line
+    'key': 'text' entries."""
+    entries = {}
+    folder = os.path.join(WORKER_SRC, "i18n", language)
+    for name in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            for key, single, double in re.findall(
+                r"'([\w.-]+)':\s*(?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")", handle.read()
+            ):
+                entries[key] = (single or double).replace("\\'", "'")
+    return entries
 
 
 if __name__ == "__main__":

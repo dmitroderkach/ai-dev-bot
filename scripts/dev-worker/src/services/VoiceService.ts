@@ -7,11 +7,13 @@ import { StateStore } from '../clients/StateStore';
 import { TranscribeClient } from '../clients/TranscribeClient';
 import { TtsClient } from '../clients/TtsClient';
 import { VOICE_MODELS } from '../constants/chat';
+import { LANGUAGE_PROFILES, languagesFrom, type Language } from '../constants/i18n';
 import { BestEffort } from '../core/BestEffort';
 import { Config } from '../core/Config';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { AppRuntimeError } from '../errors/AppRuntimeError';
+import { Translator } from '../i18n/Translator';
 import type { SpeechUsage } from '../types/progress';
 import { voiceKeyboard, voiceText } from '../utils/Keyboards';
 import { projectConfig } from '../utils/Project';
@@ -35,16 +37,20 @@ import { VoiceSettings } from './VoiceSettings';
 /** Voice / audio uploaded for AWS Transcribe (deleted after; the bucket lifecycle covers leftovers). */
 const INBOX_PREFIX = 'inbox/';
 const SPEECH_USAGE_KEY = 'state/voice-usage.json';
-const TTS_LANGUAGE = 'uk-UA';
-const TTS_VOICE_PREFIX = 'uk-UA-Chirp3-HD-';
-/** Gemini-TTS style instructions: Chirp 3 HD takes none, and its Ukrainian word stress was often off. */
-const TTS_STYLE_PROMPT =
-  'Read this Ukrainian text aloud the way a calm, friendly colleague talks: natural Ukrainian word stress and ' +
-  'intonation, clear sentence structure, an even pace, no dramatising.';
+/** A Chirp 3 HD voice of a language: `<language code>-Chirp3-HD-<name>` (e.g. uk-UA-Chirp3-HD-Aoede). */
+const TTS_VOICE_INFIX = '-Chirp3-HD-';
+/**
+ * Gemini-TTS style instructions in the chat language (`language`: its English name): Chirp 3 HD takes none, and its
+ * Ukrainian word stress was often off.
+ */
+export function ttsStylePrompt(language: string): string {
+  return (
+    `Read this ${language} text aloud the way a calm, friendly colleague talks: natural ${language} word stress and ` +
+    'intonation, clear sentence structure, an even pace, no dramatising.'
+  );
+}
 /** Female voices for `/voice samples` (Chirp 3 HD and Gemini-TTS share these names). */
 export const TTS_SAMPLE_VOICES = ['Aoede', 'Kore', 'Leda', 'Zephyr', 'Despina', 'Sulafat'];
-const TTS_SAMPLE_TEXT =
-  'Привіт! Це голос дев-воркера. PR змерджено, перевірки зелені, можна релізити.';
 /** Spoken text cap (a summary of 20–40 s; a fallback cut of a long answer stays short). */
 export const TTS_MAX_CHARS = 900;
 /** Voice reply modes: auto = only to the owner's voice messages, on = to every message, off = never. */
@@ -70,13 +76,26 @@ const TRANSCRIBE_FORMATS: Record<string, string> = {
  */
 const TRANSCRIBE_MODEL = 'gemini-3.5-flash';
 const TRANSCRIBE_ATTEMPTS = 2;
-const TRANSCRIBE_PROMPT =
-  'Transcribe this voice message word for word, exactly as spoken. It is mostly Ukrainian and may contain English ' +
-  'technical terms (PR, CI, merge, Terraform, Docker, Claude, Gemini, Telegram). Strict rules: never ' +
-  'add, drop, reorder, replace or "improve" words; never guess what the speaker meant; keep repetitions, slang, ' +
-  'surzhyk and unfinished sentences as they are; do not translate; write English terms in Latin script; when a ' +
-  'word is not clear, write [нерозбірливо] instead of guessing. Output only the transcript text: no comments, ' +
-  'quotes, labels or timestamps. If there is no speech, output nothing.';
+/**
+ * The Gemini transcription prompt for a chat language (`unclear`: the marker of a word that is not clear, in that
+ * language). The speech may be in any supported language whatever the chat language (the owner may speak English in a
+ * Ukrainian chat), or a mix: it is written down in the language spoken, never translated; English terms stay as they are.
+ */
+export function transcribePrompt(language: Language, unclear: string): string {
+  const { mixedSpeech } = LANGUAGE_PROFILES[language];
+  const spoken = languagesFrom(language)
+    .map((code) => LANGUAGE_PROFILES[code].englishName)
+    .join(' or ');
+  return (
+    `Transcribe this voice message word for word, exactly as spoken. It may be in ${spoken}, or a mix of them; ` +
+    'write it in the language spoken, never translate it into another language. It may contain ' +
+    'English technical terms (PR, CI, merge, Terraform, Docker, Claude, Gemini, Telegram). Strict rules: never ' +
+    'add, drop, reorder, replace or "improve" words; never guess what the speaker meant; keep repetitions, slang, ' +
+    `${mixedSpeech} and unfinished sentences as they are; do not translate; write English terms in Latin script; ` +
+    `when a word is not clear, write ${unclear} instead of guessing. Output only the transcript text: no comments, ` +
+    'quotes, labels or timestamps. If there is no speech, output nothing.'
+  );
+}
 const BUDGET_SUBSCRIPTION_ID = 'tts-budget-worker';
 /** Pull Google's budget figure this often (and before a Gemini reply when the last pull is older). */
 export const BUDGET_PULL_MS = 15 * 60 * 1000;
@@ -90,12 +109,18 @@ const HOUR_MS = 3_600_000;
 const ERROR_SHOWN_MAX = 300;
 const FALLBACK_ERROR_MAX = 200;
 const SPEAKABLE_MIN_CUT = 200;
-/** Note for Claude on a message that gets a voice reply: end the answer with a spoken summary. */
-export const VOICE_NOTE =
-  '[Voice reply: end your answer with <voice>…</voice>, a short spoken summary in Ukrainian for the owner to hear ' +
-  '(1–4 natural sentences, 20–40 s, no links, code, paths, ids or lists; short, simply built sentences, numbers ' +
-  'and abbreviations written out as words, so speech synthesis reads them naturally). The worker removes it from ' +
-  'the text and sends it as a voice message.]';
+/**
+ * Note for Claude on a message that gets a voice reply: end the answer with a spoken summary in the chat language
+ * (`language`: its English name).
+ */
+export function voiceNote(language: string): string {
+  return (
+    `[Voice reply: end your answer with <voice>…</voice>, a short spoken summary in the chat language (${language}) ` +
+    'for the owner to hear (1–4 natural sentences, 20–40 s, no links, code, paths, ids or lists; short, simply ' +
+    `built sentences, numbers and abbreviations written out as ${language} words, so speech synthesis reads them ` +
+    'naturally). The worker removes it from the text and sends it as a voice message.]'
+  );
+}
 
 /** The Gemini speech budget is spent (or Gemini speech is off): Chirp 3 HD speaks instead. */
 export class SpeechBudgetError extends AppRuntimeError {}
@@ -108,12 +133,17 @@ const message = (error: unknown): string => String((error as Error)?.message ?? 
  * the fallback), speech synthesis of replies (Chirp 3 HD or Gemini-TTS) with the Gemini budget from Google's own
  * figures (the Cloud Billing budget's Pub/Sub notifications), and the `/voice` settings menu.
  *
- * Env: TRANSCRIBE_LANGUAGE, TTS_VOICE, TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); GOOGLE_TTS_API_KEY (GoogleAuth).
+ * Speech out is in the chat language (Translator, `/language`): the TTS language code and the Chirp voice, the
+ * Gemini-TTS style prompt. Speech in may be in any supported language whatever the chat language: the transcription
+ * prompt names them all (the chat language first) and AWS Transcribe identifies the language among them.
+ *
+ * Env: TRANSCRIBE_LANGUAGE (a regional variant of a supported language for AWS Transcribe, e.g. en-GB; ignored when
+ * it is another language), TTS_VOICE, TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); GOOGLE_TTS_API_KEY (GoogleAuth).
  */
 @injectable()
 export class VoiceService {
   private readonly logger: Logger;
-  private readonly transcribeLanguage: string;
+  private readonly transcribeVariant: string;
   private readonly defaultVoice: string;
   private readonly geminiSpeechOff: boolean;
   private lastBudgetPull = 0;
@@ -132,11 +162,12 @@ export class VoiceService {
     @inject(TranscribeClient) private readonly transcribeClient: TranscribeClient,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('VoiceService');
-    this.transcribeLanguage = config.string('TRANSCRIBE_LANGUAGE', 'uk-UA');
+    this.transcribeVariant = config.string('TRANSCRIBE_LANGUAGE', '');
     this.defaultVoice = config.string('TTS_VOICE', 'Aoede');
     this.geminiSpeechOff = Number.parseFloat(config.string('TTS_MONTHLY_BUDGET_USD', '')) === 0;
   }
@@ -155,6 +186,21 @@ export class VoiceService {
   public voiceModel(): string {
     const model = this.settings.get()?.voiceModel;
     return model && VOICE_MODELS[model] ? model : 'chirp3';
+  }
+
+  /**
+   * The AWS Transcribe language codes the speech may be in, the chat language's first: one per supported language (the
+   * owner may speak English in a Ukrainian chat), each its profile's code or TRANSCRIBE_LANGUAGE when that is a
+   * regional variant of the same language (en-GB for English).
+   */
+  public transcribeLanguages(): string[] {
+    const base = (code: string) => code.split('-')[0].toLowerCase();
+    return languagesFrom(this.i18n.current).map((language) => {
+      const { transcribeLanguage } = LANGUAGE_PROFILES[language];
+      return this.transcribeVariant && base(this.transcribeVariant) === base(transcribeLanguage)
+        ? this.transcribeVariant
+        : transcribeLanguage;
+    });
   }
 
   /** A Google credential is configured (voice replies are possible). */
@@ -194,7 +240,7 @@ export class VoiceService {
       model: TRANSCRIBE_MODEL,
       parts: [
         { inlineData: { mimeType: mimeType || 'audio/ogg', data: audio.toString('base64') } },
-        { text: TRANSCRIBE_PROMPT },
+        { text: transcribePrompt(this.i18n.current, this.i18n.t('voice.unclear')) },
       ],
       generationConfig: {
         temperature: 0,
@@ -221,7 +267,7 @@ export class VoiceService {
         name: job,
         mediaUri: `s3://${this.store.bucketName}/${key}`,
         format,
-        language: this.transcribeLanguage,
+        languages: this.transcribeLanguages(),
       });
     } finally {
       await this.bestEffort.run(
@@ -335,7 +381,10 @@ export class VoiceService {
           { reason: 'speech budget warning', service: 'Telegram', operation: 'sendMessage' },
           () =>
             this.chat.say(
-              `🟡 Gemini-озвучка: за даними Google витрачено ${usd(usage.usd)} з ${usd(usage.budget)} цього місяця.`,
+              this.i18n.t('voice.budgetWarning', {
+                spent: usd(usage.usd),
+                budget: usd(usage.budget),
+              }),
               { silent: true }
             )
         );
@@ -363,30 +412,39 @@ export class VoiceService {
       { reason: 'speech budget note', service: 'Telegram', operation: 'sendMessage' },
       () =>
         this.chat.say(
-          `🟡 Google не надсилає суму бюджету ${SPEECH_BUDGET_NAME} понад 48 год` +
-            (usage.updatedAt
-              ? ` (остання: ${usd(usage.usd)}, ${this.zone.time(new Date(usage.updatedAt))})`
-              : '') +
-            `: перевір, що бюджет підключено до топіка tts-budget, підписку ${BUDGET_SUBSCRIPTION_ID} і роль Pub/Sub ` +
-            `Subscriber для сервісного акаунта.${this.lastBudgetError ? `\n${this.lastBudgetError}` : ''}`,
+          this.i18n.t('voice.budgetStale', {
+            budgetName: SPEECH_BUDGET_NAME,
+            last: usage.updatedAt
+              ? this.i18n.t('voice.budgetStaleLast', {
+                  spent: usd(usage.usd),
+                  time: this.zone.time(new Date(usage.updatedAt)),
+                })
+              : '',
+            subscription: BUDGET_SUBSCRIPTION_ID,
+            error: this.lastBudgetError ? `\n${this.lastBudgetError}` : '',
+          }),
           { silent: true }
         )
     );
   }
 
   public async speechUsageText(): Promise<string> {
-    if (this.geminiSpeechOff) return 'Gemini-озвучку вимкнено (TTS_MONTHLY_BUDGET_USD = 0)';
+    if (this.geminiSpeechOff) return this.i18n.t('voice.geminiOff');
     const usage = await this.bestEffort.run(
       { reason: 'speech budget read', service: 'S3', operation: 'getObject' },
       () => this.speechUsage()
     );
     if (budgetLevel(usage) === 'none')
-      return `Gemini: Google ще не надіслав суму бюджету ${SPEECH_BUDGET_NAME}`;
+      return this.i18n.t('voice.usageNone', { budgetName: SPEECH_BUDGET_NAME });
     const age = Math.max(
       0,
       Math.round((Date.now() - Date.parse(String(usage?.updatedAt))) / HOUR_MS)
     );
-    return `Gemini цього місяця: ${usd(usage?.usd)} з ${usd(usage?.budget)} (Google, ${age} год тому)`;
+    return this.i18n.t('voice.usage', {
+      spent: usd(usage?.usd),
+      budget: usd(usage?.budget),
+      hours: age,
+    });
   }
 
   /** A pull when the last one is older than BUDGET_PULL_MS (none yet in this process: at once). */
@@ -396,7 +454,7 @@ export class VoiceService {
 
   /** Throws SpeechBudgetError when Google's figure says the budget is spent (saying so once a period). */
   private async checkSpeechBudget(): Promise<void> {
-    if (this.geminiSpeechOff) throw new SpeechBudgetError('Gemini-озвучку вимкнено');
+    if (this.geminiSpeechOff) throw new SpeechBudgetError(this.i18n.t('voice.geminiOff'));
     if (Date.now() - this.lastBudgetPull > BUDGET_PULL_MS) await this.pullSpeechBudget();
     // Unreadable usage does not block speech (the next request checks again)
     const usage = await this.bestEffort.run(
@@ -407,11 +465,10 @@ export class VoiceService {
     if (usage.exhausted !== usage.period) {
       await this.saveSpeechUsage({ ...usage, exhausted: usage.period });
       await this.chat.say(
-        `🔇 Ліміт Gemini-озвучки вичерпано: за даними Google ${usd(usage.usd)} з ${usd(usage.budget)}. ` +
-          'До кінця місяця відповідаю голосом Chirp 3 HD.'
+        this.i18n.t('voice.budgetExhausted', { spent: usd(usage.usd), budget: usd(usage.budget) })
       );
     }
-    throw new SpeechBudgetError('ліміт Gemini-озвучки на цей місяць вичерпано');
+    throw new SpeechBudgetError(this.i18n.t('voice.budgetExhaustedReason'));
   }
 
   // ------------------------------------------------------------------------------------------ speech synthesis
@@ -423,20 +480,21 @@ export class VoiceService {
     model: string = this.voiceModel()
   ): Promise<Buffer> {
     const modelName = VOICE_MODELS[model]?.model;
+    const { ttsLanguage, englishName } = this.i18n.profile;
     if (modelName) {
       await this.checkSpeechBudget();
       return this.tts.synthesize({
         text,
-        prompt: TTS_STYLE_PROMPT,
-        languageCode: TTS_LANGUAGE,
+        prompt: ttsStylePrompt(englishName),
+        languageCode: ttsLanguage,
         voiceName: name,
         modelName,
       });
     }
     return this.tts.synthesize({
       text,
-      languageCode: TTS_LANGUAGE,
-      voiceName: `${TTS_VOICE_PREFIX}${name}`,
+      languageCode: ttsLanguage,
+      voiceName: `${ttsLanguage}${TTS_VOICE_INFIX}${name}`,
     });
   }
 
@@ -483,7 +541,10 @@ export class VoiceService {
         { reason: 'voice fallback note', service: 'Telegram', operation: 'sendMessage' },
         () =>
           this.chat.say(
-            `ℹ️ ${VOICE_MODELS[model].label} не озвучив (${message(error).slice(0, FALLBACK_ERROR_MAX)}), озвучено Chirp 3 HD`,
+            this.i18n.t('voice.fallback', {
+              model: VOICE_MODELS[model].label,
+              error: message(error).slice(0, FALLBACK_ERROR_MAX),
+            }),
             { silent: true }
           )
       );
@@ -496,12 +557,14 @@ export class VoiceService {
   /** The `/voice` message: settings and buttons (`messageId`: edit that message instead of sending one). */
   public async voiceMenu(messageId?: number): Promise<void> {
     const keyboard = voiceKeyboard(
+      this.i18n,
       TTS_SAMPLE_VOICES,
       this.voiceMode(),
       this.voiceName(),
       this.voiceModel()
     );
     const html = voiceText(
+      this.i18n,
       this.voiceMode(),
       this.voiceName(),
       this.voiceModel(),
@@ -515,11 +578,16 @@ export class VoiceService {
     for (const name of TTS_SAMPLE_VOICES) {
       try {
         await this.chat.sendVoice(
-          await this.synthesize(TTS_SAMPLE_TEXT, name),
+          await this.synthesize(this.i18n.t('voice.sampleText'), name),
           `${VOICE_MODELS[this.voiceModel()].label} · ${name} — /voice ${name}`
         );
       } catch (error) {
-        await this.chat.say(`⚠️ ${name}: ${message(error).slice(0, ERROR_SHOWN_MAX)}`);
+        await this.chat.say(
+          this.i18n.t('voice.sampleFailed', {
+            name,
+            error: message(error).slice(0, ERROR_SHOWN_MAX),
+          })
+        );
         return;
       }
     }
@@ -530,11 +598,16 @@ export class VoiceService {
     for (const [key, { label }] of Object.entries(VOICE_MODELS)) {
       try {
         await this.chat.sendVoice(
-          await this.synthesize(TTS_SAMPLE_TEXT, this.voiceName(), key),
+          await this.synthesize(this.i18n.t('voice.sampleText'), this.voiceName(), key),
           `${label} · ${this.voiceName()}`
         );
       } catch (error) {
-        await this.chat.say(`⚠️ ${label}: ${message(error).slice(0, ERROR_SHOWN_MAX)}`);
+        await this.chat.say(
+          this.i18n.t('voice.sampleFailed', {
+            name: label,
+            error: message(error).slice(0, ERROR_SHOWN_MAX),
+          })
+        );
       }
     }
   }
@@ -544,12 +617,12 @@ export class VoiceService {
     const { label } = VOICE_MODELS[key];
     try {
       await this.chat.sendVoice(
-        await this.synthesize(`Тепер я говорю моделлю ${label}.`, this.voiceName(), key),
+        await this.synthesize(this.i18n.t('voice.nowModel', { label }), this.voiceName(), key),
         label
       );
     } catch (error) {
       await this.chat.say(
-        `⚠️ Модель ${label} не працює: ${message(error).slice(0, ERROR_SHOWN_MAX)}`
+        this.i18n.t('voice.modelFailed', { label, error: message(error).slice(0, ERROR_SHOWN_MAX) })
       );
       return false;
     }
@@ -561,12 +634,12 @@ export class VoiceService {
   private async setVoice(name: string): Promise<boolean> {
     try {
       await this.chat.sendVoice(
-        await this.synthesize(`Тепер я говорю голосом ${name}.`, name),
+        await this.synthesize(this.i18n.t('voice.nowVoice', { name }), name),
         name
       );
     } catch (error) {
       await this.chat.say(
-        `⚠️ Голос ${name} не працює: ${message(error).slice(0, ERROR_SHOWN_MAX)}`
+        this.i18n.t('voice.voiceFailed', { name, error: message(error).slice(0, ERROR_SHOWN_MAX) })
       );
       return false;
     }
@@ -586,7 +659,7 @@ export class VoiceService {
     if (arg.toLowerCase() === 'compare') return this.voiceCompare();
     const name = arg.charAt(0).toUpperCase() + arg.slice(1).toLowerCase();
     if (!/^[A-Z][a-z]+$/.test(name)) {
-      await this.chat.say('ℹ️ /voice auto | on | off | samples | <імʼя голосу>');
+      await this.chat.say(this.i18n.t('voice.commandUsage'));
       return;
     }
     if (await this.setVoice(name)) await this.voiceMenu();

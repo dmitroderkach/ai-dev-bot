@@ -12,9 +12,11 @@ usage() {
 Usage:
   dev-ops plan                          terraform plan of main in CodeBuild (tf-plan), printed here; the owner gets it
                                         in Telegram with ✅ Apply, and tf-apply applies exactly that plan on ✅
+  (plan, publish, release, test, merge: refused until every check of the commit has finished green)
   dev-ops build <runner|dev-worker> [ref]
                                         build the image from a branch or commit (default main) into the candidates
-                                        repository (neither CI nor the worker runs it); waits, prints the image
+                                        repository (neither CI nor the worker runs it); waits, prints the image and
+                                        the commit it was built from (recorded for dev-ops test)
   dev-ops publish <runner|dev-worker>   ask the owner to publish :latest built from the current main commit (✅ in
                                         Telegram); the result comes to the chat
   dev-ops telegram                      ask the owner to set the bot up from the current main commit
@@ -110,7 +112,7 @@ case "${1:-}" in
     payload="$(jq -cn --arg image "$2" --arg ref "${3:-main}" '{action: "build", image: $image, ref: $ref}')"
     response="$(invoke "$payload")"
     id="$(jq -r .build_id <<<"$response")"
-    echo "image-build started: $id → $(jq -r .image_uri <<<"$response")"
+    echo "image-build started: $id → $(jq -r .image_uri <<<"$response") from $(jq -r '.sha[0:7]' <<<"$response")"
     if wait_build "$id"; then
       echo "Pushed: $(jq -r .image_uri <<<"$response")"
     else
@@ -152,7 +154,8 @@ case "${1:-}" in
     # The full candidate tag, or the image URI dev-ops build printed
     tag="${3##*:}"
     response="$(invoke "$(jq -cn --arg tag "$tag" '{action: "test", image: "dev-worker", tag: $tag}')")"
-    echo "Asked the owner in Telegram: test the candidate $tag ($(jq -r '.digest[0:19]' <<<"$response")…) on the" \
+    echo "Asked the owner in Telegram: test the candidate $tag ($(jq -r '.digest[0:19]' <<<"$response")…, commit" \
+      "$(jq -r '.sha[0:7]' <<<"$response"), checks $(jq -r .checks <<<"$response")) on the" \
       "worker and the fast lane. On ✅ dev-bot turns candidate mode on: /up runs it; /down ends it."
     ;;
   status)
@@ -172,7 +175,7 @@ case "${1:-}" in
       [ -z "${ids// /}" ] && continue
       # shellcheck disable=SC2086
       aws codebuild batch-get-builds --ids $ids \
-        --query 'builds[].[id, buildStatus, startTime, join(`,`, environment.environmentVariables[?name==`RUN_ID` || name==`IMAGE` || name==`REF` || name==`ACTION` || name==`PR` || name==`VERSION` || name==`SHA`].value)]' \
+        --query 'builds[].[id, buildStatus, startTime, join(`,`, environment.environmentVariables[?name==`RUN_ID` || name==`IMAGE` || name==`REF` || name==`ACTION` || name==`PR` || name==`VERSION` || name==`SHA` || name==`COMMIT`].value)]' \
         --output text
     done
     ;;

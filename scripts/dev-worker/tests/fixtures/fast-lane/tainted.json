@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -11,13 +11,13 @@
     },
     {
       "method": "sendMessage",
-      "text": "❓ <b>Підтвердження</b>\nЦей хід прочитав неперевірений текст (web). Виконати дію: memory_write: {\"name\":\"node.md\",\"content\":\"x\",\"index_line\":\"- node\"}?\n\n<b>1. Так</b>\nВиконати\n<b>2. Ні</b>\nНе виконувати\n\n<i>Натисни варіант або напиши свою відповідь.</i>",
+      "text": "❓ <b>Confirmation</b>\nThis turn read unverified text (web). Run the action: memory_write: {\"name\":\"node.md\",\"content\":\"x\",\"index_line\":\"- node\"}?\n\n<b>1. Yes</b>\nRun it\n<b>2. No</b>\nDo not run it\n\n<i>Press an option or write your own answer.</i>",
       "parse_mode": "HTML",
-      "buttons": [[["Так", "f|q:<id>:0.0"]], [["Ні", "f|q:<id>:0.1"]]]
+      "buttons": [[["Yes", "f|q:<id>:0.0"]], [["No", "f|q:<id>:0.1"]]]
     },
     {
       "method": "editMessageText",
-      "text": "❓ <b>Підтвердження</b>\nЦей хід прочитав неперевірений текст (web). Виконати дію: memory_write: {\"name\":\"node.md\",\"content\":\"x\",\"index_line\":\"- node\"}?\n\n<b>1. Так</b>\nВиконати\n<b>2. Ні</b>\nНе виконувати\n\n<i>Натисни варіант або напиши свою відповідь.</i>\n\n✅ <b>Ні</b>",
+      "text": "❓ <b>Confirmation</b>\nThis turn read unverified text (web). Run the action: memory_write: {\"name\":\"node.md\",\"content\":\"x\",\"index_line\":\"- node\"}?\n\n<b>1. Yes</b>\nRun it\n<b>2. No</b>\nDo not run it\n\n<i>Press an option or write your own answer.</i>\n\n✅ <b>No</b>",
       "parse_mode": "HTML",
       "buttons": []
     },
@@ -27,7 +27,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "💤🚀 opus · ⚡sonnet ctx 13% · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low · ctx 13% · відповідь <hh:mm>\n🗜 Автокомпакт: воркер 1M · лямбда авто (1M)\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+      "text": "💤🚀 opus · ⚡sonnet ctx 13% · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low · ctx 13% · answer <hh:mm>\n🗜 Auto-compact: worker 1M · fast lane auto (1M)\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [
@@ -75,7 +75,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nзнайди нову версію Node і запамʼятай"
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nзнайди нову версію Node і запамʼятай\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-query",

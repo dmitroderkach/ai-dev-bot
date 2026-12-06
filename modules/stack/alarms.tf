@@ -1,6 +1,7 @@
 # Alarms (docs/DEV_WORKER.md, "Failures"): CloudWatch alarms on the dev worker's failures and on the gate Lambdas'
-# crashes, delivered through an SNS topic to dev-bot, which says one plain-words line in the owner's chat
-# ("🚨 Аларм: <the alarm's description> (спрацював)", "✅ … (минув)").
+# crashes, delivered through an SNS topic to dev-bot, which says one plain-words line in the owner's chat language
+# ("🚨 Alarm: <what it watches> (triggered)", "✅ … (cleared)" after an ALARM only; the words per alarm name in
+# lambda/gate_messages.py, alarm.*, the descriptions below for any other alarm and for the AWS console).
 #
 # - DevWorker/Errors (error_metrics.tf, scripts/dev-worker/src/core/Metrics.ts): every final failure of an external
 #   call, dimensions Project (NAME_PREFIX) / Process (PROCESS_NAME) / Service. The Service values are open-ended, so the
@@ -34,22 +35,22 @@ locals {
 
   # Process → what the owner reads; the worker's metric exists only with its log metric filter
   process_error_alarms = var.alarms_enabled ? merge(
-    var.error_metric_filter_enabled ? { (local.worker_process_name) = "робочий воркер" } : {},
-    { (local.fast_lane_process_name) = "швидка лінія" },
+    var.error_metric_filter_enabled ? { (local.worker_process_name) = "the worker" } : {},
+    { (local.fast_lane_process_name) = "the fast lane" },
   ) : {}
 
   lambda_error_alarms = var.alarms_enabled ? {
     "dev-bot" = {
       function = aws_lambda_function.dev_bot.function_name
-      words    = "dev-bot (вебхук Telegram, кнопки гейта, розклад) падає або не вкладається в час"
+      words    = "dev-bot (the Telegram webhook, the gate's buttons, the schedule) fails or runs out of time"
     }
     "dev-ops" = {
       function = aws_lambda_function.dev_ops.function_name
-      words    = "dev-ops (запити гейта від воркера) падає або не вкладається в час"
+      words    = "dev-ops (the worker's gate requests) fails or runs out of time"
     }
     "fast-lane" = {
       function = local.fast_lane_function
-      words    = "швидка лінія падає або не вкладається в час"
+      words    = "the fast lane fails or runs out of time"
     }
   } : {}
 }
@@ -99,7 +100,7 @@ resource "aws_cloudwatch_metric_alarm" "process_errors" {
   for_each = local.process_error_alarms
 
   alarm_name          = "${local.alarm_name_prefix}${each.key}-errors"
-  alarm_description   = "${each.value}: щонайменше ${local.process_errors_threshold} збоїв зовнішніх викликів за ${local.alarm_period_minutes} хв"
+  alarm_description   = "${each.value}: at least ${local.process_errors_threshold} failed external calls in ${local.alarm_period_minutes} min"
   comparison_operator = "GreaterThanOrEqualToThreshold"
   evaluation_periods  = 1
   threshold           = local.process_errors_threshold

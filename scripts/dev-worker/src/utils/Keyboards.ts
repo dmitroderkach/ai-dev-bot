@@ -1,6 +1,7 @@
 /**
  * Inline keyboards and the HTML texts that go with them (questions, plan approval, permission prompts, /mode, /model,
- * /effort, /voice, /scheduled, series confirmations, /background, /timezone), without side effects.
+ * /effort, /voice, /scheduled, series confirmations, /background, /timezone), without side effects. The texts are
+ * in the chat language (the Translator given first).
  */
 import {
   BUTTON_TEXT_MAX,
@@ -11,6 +12,8 @@ import {
   VOICE_MODELS,
   type LaneCode,
 } from '../constants/chat';
+import type { PlainTextKey } from '../i18n/catalogues';
+import type { Translator } from '../i18n/Translator';
 import type { ScheduledRecord } from '../types/scheduled';
 import type { InlineButton, InlineKeyboard } from '../types/telegram';
 import type { AskQuestion, ModelChoice } from '../types/chat';
@@ -25,6 +28,13 @@ const TASK_TEXT_MAX = 300;
 const ROW_OF_TWO = 2;
 const ROW_OF_THREE = 3;
 
+/** `items` in rows of `size` (the last one shorter): a keyboard laid out whatever the number of buttons. */
+export function inRows<T>(items: readonly T[], size: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
+  return rows;
+}
+
 /** Telegram limits button text to 64 characters; keep labels short on a phone anyway. */
 const buttonText = (text: string): string =>
   text.length > BUTTON_TEXT_MAX ? `${text.slice(0, BUTTON_TEXT_MAX - 1)}…` : text;
@@ -34,6 +44,7 @@ const buttonText = (text: string): string =>
  * "Done" for a multi-select and "Own answer".
  */
 export function questionKeyboard(
+  i18n: Translator,
   id: string,
   index: number,
   question: AskQuestion,
@@ -48,18 +59,27 @@ export function questionKeyboard(
     },
   ]);
   if (question.multiSelect) {
-    rows.push([{ text: '✅ Готово', callback_data: callbackData('q', id, `${index}.done`) }]);
+    rows.push([
+      { text: i18n.t('keyboards.done'), callback_data: callbackData('q', id, `${index}.done`) },
+    ]);
   }
   // A buttons-only question (the fast lane's taint gate) has no "own answer": a text message stays a message
   if (!question.buttonsOnly)
-    rows.push([{ text: '✏️ Свій варіант', callback_data: callbackData('q', id, `${index}.own`) }]);
+    rows.push([
+      { text: i18n.t('keyboards.ownAnswer'), callback_data: callbackData('q', id, `${index}.own`) },
+    ]);
   return { inline_keyboard: rows };
 }
 
 /** The text of one AskUserQuestion question (HTML): header, question, options with their descriptions. */
-export function questionHtml(question: AskQuestion, index: number, total: number): string {
+export function questionHtml(
+  i18n: Translator,
+  question: AskQuestion,
+  index: number,
+  total: number
+): string {
   const lines = [
-    `❓ <b>${escapeHtml(question.header || 'Питання')}</b>${total > 1 ? ` (${index + 1}/${total})` : ''}`,
+    `❓ <b>${escapeHtml(question.header || i18n.t('keyboards.questionHeader'))}</b>${total > 1 ? ` (${index + 1}/${total})` : ''}`,
     escapeHtml(question.question),
     '',
   ];
@@ -72,27 +92,31 @@ export function questionHtml(question: AskQuestion, index: number, total: number
   lines.push(
     '',
     question.multiSelect
-      ? '<i>Можна кілька: познач і натисни «Готово», або напиши свою відповідь.</i>'
-      : '<i>Натисни варіант або напиши свою відповідь.</i>'
+      ? i18n.t('keyboards.questionHintMulti')
+      : i18n.t('keyboards.questionHintSingle')
   );
   return lines.join('\n');
 }
 
-export function planKeyboard(id: string): InlineKeyboard {
+export function planKeyboard(i18n: Translator, id: string): InlineKeyboard {
   return {
     inline_keyboard: [
-      [{ text: '✅ Так, auto', callback_data: callbackData('p', id, 'auto') }],
-      [{ text: '🚀 Так, bypass', callback_data: callbackData('p', id, 'bypass') }],
-      [{ text: '✋ Так, manual', callback_data: callbackData('p', id, 'manual') }],
-      [{ text: '✏️ Доопрацювати', callback_data: callbackData('p', id, 'revise') }],
+      [{ text: i18n.t('keyboards.planYesAuto'), callback_data: callbackData('p', id, 'auto') }],
+      [{ text: i18n.t('keyboards.planYesBypass'), callback_data: callbackData('p', id, 'bypass') }],
+      [{ text: i18n.t('keyboards.planYesManual'), callback_data: callbackData('p', id, 'manual') }],
+      [{ text: i18n.t('keyboards.planRevise'), callback_data: callbackData('p', id, 'revise') }],
     ],
   };
 }
 
-export function permissionKeyboard(id: string, canAlwaysAllow: boolean): InlineKeyboard {
+export function permissionKeyboard(
+  i18n: Translator,
+  id: string,
+  canAlwaysAllow: boolean
+): InlineKeyboard {
   const row = [
-    { text: '✅ Дозволити', callback_data: callbackData('perm', id, 'allow') },
-    { text: '❌ Відхилити', callback_data: callbackData('perm', id, 'deny') },
+    { text: i18n.t('keyboards.allow'), callback_data: callbackData('perm', id, 'allow') },
+    { text: i18n.t('keyboards.deny'), callback_data: callbackData('perm', id, 'deny') },
   ];
   return {
     inline_keyboard: canAlwaysAllow
@@ -100,7 +124,7 @@ export function permissionKeyboard(id: string, canAlwaysAllow: boolean): InlineK
           row,
           [
             {
-              text: '♾ Дозволяти до кінця сесії',
+              text: i18n.t('keyboards.allowAlways'),
               callback_data: callbackData('perm', id, 'always'),
             },
           ],
@@ -109,31 +133,32 @@ export function permissionKeyboard(id: string, canAlwaysAllow: boolean): InlineK
   };
 }
 
-export function modeKeyboard(current: string): InlineKeyboard {
+export function modeKeyboard(i18n: Translator, current: string): InlineKeyboard {
   return {
     inline_keyboard: Object.entries(MODES).map(([name, mode]) => [
       {
-        text: `${name === current ? '✓ ' : ''}${mode.emoji} ${mode.label}${name === DEFAULT_MODE ? ' (дефолт)' : ''}`,
+        text: `${name === current ? '✓ ' : ''}${mode.emoji} ${mode.label}${name === DEFAULT_MODE ? ` ${i18n.t('keyboards.modeDefault')}` : ''}`,
         callback_data: callbackData('mode', name),
       },
     ]),
   };
 }
 
-export function modeText(current: string): string {
+export function modeText(i18n: Translator, current: string): string {
   return [
-    `Режим: ${MODES[current].emoji} <b>${current}</b>`,
+    i18n.t('keyboards.modeCurrent', { emoji: MODES[current].emoji, mode: current }),
     '',
     ...Object.entries(MODES).map(
-      ([name, mode]) => `${mode.emoji} <b>${name}</b>: ${escapeHtml(mode.about)}`
+      ([name, mode]) => `${mode.emoji} <b>${name}</b>: ${escapeHtml(i18n.t(mode.about))}`
     ),
     '',
-    '<i>Або текстом: /mode bypass | auto | manual | plan</i>',
+    i18n.t('keyboards.modeHint'),
   ].join('\n');
 }
 
 /** `/voice` keyboard: the reply mode, the speech model, the voices (current ones marked), samples and comparison. */
 export function voiceKeyboard(
+  i18n: Translator,
   voices: readonly string[],
   mode: string,
   current: string,
@@ -146,36 +171,47 @@ export function voiceKeyboard(
       callback_data: callbackData('voice', 'mode', name),
     })),
   ];
-  const models = Object.entries(VOICE_MODELS);
-  for (let i = 0; i < models.length; i += ROW_OF_TWO)
-    rows.push(
-      models.slice(i, i + ROW_OF_TWO).map(([key, { label }]) => ({
+  rows.push(
+    ...inRows(
+      Object.entries(VOICE_MODELS).map(([key, { label }]) => ({
         text: `${mark(key === model)}${label}`,
         callback_data: callbackData('voice', 'model', key),
-      }))
-    );
-  for (let i = 0; i < voices.length; i += ROW_OF_THREE)
-    rows.push(
-      voices.slice(i, i + ROW_OF_THREE).map((name) => ({
+      })),
+      ROW_OF_TWO
+    ),
+    ...inRows(
+      voices.map((name) => ({
         text: `${mark(name === current)}${name}`,
         callback_data: callbackData('voice', 'name', name),
-      }))
-    );
+      })),
+      ROW_OF_THREE
+    )
+  );
   rows.push([
-    { text: '🔈 Зразки голосів', callback_data: callbackData('voice', 'samples') },
-    { text: '🎧 Порівняти моделі', callback_data: callbackData('voice', 'compare') },
+    { text: i18n.t('keyboards.voiceSamples'), callback_data: callbackData('voice', 'samples') },
+    { text: i18n.t('keyboards.voiceCompare'), callback_data: callbackData('voice', 'compare') },
   ]);
   return { inline_keyboard: rows };
 }
 
-export function voiceText(mode: string, current: string, model = 'chirp3', usage = ''): string {
+export function voiceText(
+  i18n: Translator,
+  mode: string,
+  current: string,
+  model = 'chirp3',
+  usage = ''
+): string {
   return [
-    `🔊 Голосові відповіді: <b>${escapeHtml(mode)}</b> · модель <b>${escapeHtml(VOICE_MODELS[model]?.label ?? model)}</b> · голос <b>${escapeHtml(current)}</b>`,
+    i18n.t('keyboards.voiceHeader', {
+      mode: escapeHtml(mode),
+      model: escapeHtml(VOICE_MODELS[model]?.label ?? model),
+      voice: escapeHtml(current),
+    }),
     ...(usage ? [escapeHtml(usage)] : []),
     '',
-    ...Object.entries(VOICE_MODE_ABOUT).map(([name, about]) => `<b>${name}</b>: ${about}`),
+    ...Object.entries(VOICE_MODE_ABOUT).map(([name, about]) => `<b>${name}</b>: ${i18n.t(about)}`),
     '',
-    '<i>Вибір моделі чи голосу надсилає зразок. «Порівняти моделі» — одне речення всіма моделями. Або текстом: /voice auto | on | off | samples | compare | &lt;імʼя&gt;</i>',
+    i18n.t('keyboards.voiceHint'),
   ].join('\n');
 }
 
@@ -189,13 +225,15 @@ export interface PermissionDetails {
 
 /** What a permission prompt asks for, in one HTML message: the action and its details (command, file, diff). */
 export function permissionHtml(
+  i18n: Translator,
   toolName: string,
   input: Record<string, unknown> = {},
   options: PermissionDetails = {}
 ): string {
-  const title = options.title || `Claude хоче використати ${toolName}`;
+  const title = options.title || i18n.t('keyboards.permissionTitle', { tool: toolName });
   const lines = [`🔐 <b>${escapeHtml(title)}</b>`];
-  if (options.agentID) lines.push(`<i>субагент ${escapeHtml(options.agentID)}</i>`);
+  if (options.agentID)
+    lines.push(i18n.t('keyboards.permissionSubagent', { agent: escapeHtml(options.agentID) }));
   if (options.description) lines.push(escapeHtml(options.description));
   if (typeof input.command === 'string') {
     lines.push(`<pre>${escapeHtml(input.command.slice(0, COMMAND_SHOWN_MAX))}</pre>`);
@@ -218,7 +256,7 @@ export function permissionHtml(
   }
   if (options.decisionReason)
     lines.push(`<i>${escapeHtml(String(options.decisionReason).slice(0, REASON_SHOWN_MAX))}</i>`);
-  lines.push('', '<i>Або напиши текстом, що зробити натомість (це відхилить дію).</i>');
+  lines.push('', i18n.t('keyboards.permissionHint'));
   return lines.join('\n');
 }
 
@@ -246,9 +284,10 @@ export function modelKeyboard(
 }
 
 export function modelText(
+  i18n: Translator,
   models: readonly ModelChoice[],
   current: string,
-  { header = 'Модель' }: { header?: string } = {}
+  { header = i18n.t('keyboards.modelHeader') }: { header?: string } = {}
 ): string {
   return [
     `${header}: <b>${escapeHtml(current)}</b>`,
@@ -258,7 +297,7 @@ export function modelText(
         `<b>${escapeHtml(model.displayName || model.value)}</b> <code>${escapeHtml(model.value)}</code>${model.description ? `\n${escapeHtml(model.description)}` : ''}`
     ),
     '',
-    '<i>Або текстом: /model &lt;назва&gt;</i>',
+    i18n.t('keyboards.modelHint'),
   ].join('\n');
 }
 
@@ -267,6 +306,7 @@ export function modelText(
  * as in modelKeyboard.
  */
 export function effortKeyboard(
+  i18n: Translator,
   levels: readonly string[],
   current: string | null,
   { lane }: { lane?: LaneCode } = {}
@@ -277,44 +317,62 @@ export function effortKeyboard(
   return {
     inline_keyboard: [
       levels.map((level) => ({ text: `${mark(level)}${level}`, callback_data: data(level) })),
-      [{ text: `${current ? '' : '✓ '}за замовчуванням моделі`, callback_data: data('default') }],
+      [
+        {
+          text: `${current ? '' : '✓ '}${i18n.t('settings.modelDefault')}`,
+          callback_data: data('default'),
+        },
+      ],
     ],
   };
 }
 
 /** The lane switch under the fast lane's `/model` and `/effort` buttons: shows the other lane's setting. */
-export function laneSwitchRow(kind: string, lane: LaneCode): InlineButton[] {
+export function laneSwitchRow(i18n: Translator, kind: string, lane: LaneCode): InlineButton[] {
   const other: LaneCode = lane === 'w' ? 'f' : 'w';
   return [
     {
-      text: `${LANES[other].emoji} Показати для: ${LANES[other].name}`,
+      text: i18n.t('keyboards.showFor', {
+        emoji: LANES[other].emoji,
+        lane: i18n.t(LANES[other].name),
+      }),
       callback_data: callbackData(kind, 'show', other),
     },
   ];
 }
 
 /** `/compact`'s lane switch (`cmp:<lane>[:<token>]`). */
-export function compactKeyboard(token: string | null = null): InlineKeyboard {
+export function compactKeyboard(i18n: Translator, token: string | null = null): InlineKeyboard {
   const button = (lane: LaneCode, label: string) => ({
     text: `${LANES[lane].emoji} ${label}`,
     callback_data: callbackData('cmp', lane, ...(token ? [token] : [])),
   });
-  return { inline_keyboard: [[button('f', 'Лямбда'), button('w', 'Робочий воркер')]] };
+  return {
+    inline_keyboard: [
+      [
+        button('f', i18n.t('keyboards.compactFastLane')),
+        button('w', i18n.t('settings.laneWorker')),
+      ],
+    ],
+  };
 }
 
 /**
  * `/scheduled`: the recurring series first (seriesLine: the rule, the task, the next run or the state), then the
  * one-off tasks by time. `tasks` in the order the keyboard numbers them (scheduledOrder).
  */
-export function scheduledHtml(tasks: ScheduledRecord[], timeZone: string): string {
-  if (!tasks.length)
-    return '⏰ Запланованих задач немає. Напиши, наприклад: «о 18:00 перевір CI» або «щопонеділка о 9 підсумуй PR».';
+export function scheduledHtml(
+  i18n: Translator,
+  tasks: ScheduledRecord[],
+  timeZone: string
+): string {
+  if (!tasks.length) return i18n.t('keyboards.scheduledNone');
   return [
-    `⏰ <b>Заплановані задачі</b> (${escapeHtml(timeZone)})`,
+    i18n.t('keyboards.scheduledHeader', { zone: escapeHtml(timeZone) }),
     '',
     ...tasks.map((task, i) => {
-      if (isSeries(task)) return `<b>${i + 1}.</b> ${escapeHtml(seriesLine(task, timeZone))}`;
-      const when = new Date(String(task.dueAt)).toLocaleString('uk-UA', {
+      if (isSeries(task)) return `<b>${i + 1}.</b> ${escapeHtml(seriesLine(i18n, task, timeZone))}`;
+      const when = new Date(String(task.dueAt)).toLocaleString(i18n.locale, {
         timeZone,
         weekday: 'short',
         day: '2-digit',
@@ -347,11 +405,12 @@ export function scheduledOrder(tasks: ScheduledRecord[]): ScheduledRecord[] {
 
 /**
  * The buttons of /scheduled: a cancel button per one-off task (`sch:<id>`); with `seriesButtons` (the fast lane, which
- * handles `series:` presses) rows per series: a draft ✅ / ✖️, a change waiting ✅ / ✖️, an active series "⏸ Пауза" /
- * "⏭ Пропустити" and, on its own row, "🗑 Скасувати серію", a paused one "▶️ Продовжити" and the same cancel row. The
+ * handles `series:` presses) rows per series: a draft ✅ / ✖️, a change waiting ✅ / ✖️, an active series "⏸ Pause" /
+ * "⏭ Skip" and, on its own row, "🗑 Cancel series", a paused one "▶️ Resume" and the same cancel row. The
  * worker (no series buttons) offers the cancel button for a series too (`sch:` deletes the record).
  */
 export function scheduledKeyboard(
+  i18n: Translator,
   tasks: ScheduledRecord[],
   {
     seriesButtons = false,
@@ -366,7 +425,9 @@ export function scheduledKeyboard(
         return [
           [
             {
-              text: isSeries(task) ? `🗑 Скасувати серію ${n}` : `🗑 Скасувати ${n}`,
+              text: i18n.t(isSeries(task) ? 'keyboards.cancelSeries' : 'keyboards.cancelTask', {
+                n,
+              }),
               callback_data: callbackData('sch', task.id),
             },
           ],
@@ -377,18 +438,31 @@ export function scheduledKeyboard(
       });
       // A draft or a change waiting: the confirm button sends the full confirmation (its own ✅ carries the version)
       if (task.state === 'draft')
-        return [[button(`🔎 Створити ${n}`, 'show'), button(`✖️ Скасувати ${n}`, 'no')]];
+        return [
+          [
+            button(i18n.t('keyboards.seriesCreate', { n }), 'show'),
+            button(i18n.t('keyboards.seriesDrop', { n }), 'no'),
+          ],
+        ];
       if (task.pending)
-        return [[button(`🔎 Змінити ${n}`, 'show'), button(`✖️ Не змінювати ${n}`, 'upd-no')]];
-      const cancel = [button(`🗑 Скасувати серію ${n}`, 'del')];
+        return [
+          [
+            button(i18n.t('keyboards.seriesChange', { n }), 'show'),
+            button(i18n.t('keyboards.seriesKeep', { n }), 'upd-no'),
+          ],
+        ];
+      const cancel = [button(i18n.t('keyboards.cancelSeries', { n }), 'del')];
       // A skipped occurrence still ahead can be brought back (the nearest one; the line lists them all)
       const unskip = skippedAhead(task, now, timeZone).length
-        ? [[button(`↩️ Повернути пропуск ${n}`, 'unskip')]]
+        ? [[button(i18n.t('keyboards.seriesUnskip', { n }), 'unskip')]]
         : [];
       if (task.state === 'paused')
-        return [[button(`▶️ Продовжити ${n}`, 'resume')], ...unskip, cancel];
+        return [[button(i18n.t('keyboards.seriesResume', { n }), 'resume')], ...unskip, cancel];
       return [
-        [button(`⏸ Пауза ${n}`, 'pause'), button(`⏭ Пропустити ${n}`, 'skip')],
+        [
+          button(i18n.t('keyboards.seriesPause', { n }), 'pause'),
+          button(i18n.t('keyboards.seriesSkip', { n }), 'skip'),
+        ],
         ...unskip,
         cancel,
       ];
@@ -401,6 +475,7 @@ export function scheduledKeyboard(
  * (seriesVersion): ✅ applies only that version.
  */
 export function seriesConfirmKeyboard(
+  i18n: Translator,
   id: string,
   { update = false, version }: { update?: boolean; version?: string } = {}
 ): InlineKeyboard {
@@ -408,11 +483,11 @@ export function seriesConfirmKeyboard(
     inline_keyboard: [
       [
         {
-          text: update ? '✅ Змінити' : '✅ Створити',
+          text: i18n.t(update ? 'keyboards.confirmChange' : 'keyboards.confirmCreate'),
           callback_data: callbackData('series', id, update ? 'upd-ok' : 'ok', version),
         },
         {
-          text: '✖️ Скасувати',
+          text: i18n.t('keyboards.confirmCancel'),
           callback_data: callbackData('series', id, update ? 'upd-no' : 'no', version),
         },
       ],
@@ -433,12 +508,18 @@ export interface BackgroundTaskView {
  * prefix leaves 62 bytes). A task whose id would not fit gets no button.
  */
 export function backgroundStopKeyboard(
+  i18n: Translator,
   tasks: BackgroundTaskView[] | null | undefined
 ): InlineKeyboard | undefined {
   const rows: InlineButton[][] = [];
   (tasks ?? []).forEach((task, i) => {
     if (!task?.id || Buffer.byteLength(`f|bgs:${task.id}`) > CALLBACK_DATA_MAX) return;
-    rows.push([{ text: `⏹ Зупинити ${i + 1}`, callback_data: callbackData('bgs', task.id) }]);
+    rows.push([
+      {
+        text: i18n.t('keyboards.backgroundStop', { n: i + 1 }),
+        callback_data: callbackData('bgs', task.id),
+      },
+    ]);
   });
   return rows.length ? { inline_keyboard: rows } : undefined;
 }
@@ -459,6 +540,7 @@ export interface BackgroundRecord {
 
 /** Background tasks of the previous run offered for restoring: what each was, why and when it started. */
 export function backgroundRestoreHtml(
+  i18n: Translator,
   records: BackgroundRecord[],
   {
     picked = new Set<number>(),
@@ -470,43 +552,47 @@ export function backgroundRestoreHtml(
     const value = String(text ?? '').trim();
     return value.length > max ? `${value.slice(0, max - 1)}…` : value;
   };
-  const heads: Record<string, string> = {
-    null: '⏸ <b>Фонові задачі попереднього запуску не завершились</b> (воркер або сесія зупинились):',
-    restore: '♻️ <b>Відновлюю фонові задачі</b> (позначені ✓):',
-    none: '🚫 <b>Фонові задачі не відновлюю:</b>',
+  const heads: Record<string, PlainTextKey> = {
+    null: 'keyboards.restoreHeadOffer',
+    restore: 'keyboards.restoreHeadRestore',
+    none: 'keyboards.restoreHeadNone',
   };
-  const head = heads[decision ?? 'null'];
+  const head = i18n.t(heads[decision ?? 'null']);
   const items = records.map((record, i) => {
     const agent = record.taskType === 'local_agent' || Boolean(record.prompt && !record.command);
     const mark = decision === 'restore' ? (picked.has(i) ? '✓ ' : '✗ ') : '';
     const kind = agent
-      ? `🤖 субагент${record.subagentType ? ` ${escapeHtml(record.subagentType)}` : ''}`
-      : `💻 ${escapeHtml(record.tool ?? 'команда')}`;
+      ? `${i18n.t('keyboards.restoreSubagent')}${record.subagentType ? ` ${escapeHtml(record.subagentType)}` : ''}`
+      : `💻 ${escapeHtml(record.tool ?? i18n.t('keyboards.restoreCommand'))}`;
     const lines = [
       `${mark}<b>${i + 1}.</b> ${kind} · ${escapeHtml(clip(record.description, 120))}`,
     ];
     if (record.command) lines.push(`<pre>${escapeHtml(clip(record.command, 400))}</pre>`);
-    else if (record.prompt) lines.push(`Завдання: <i>${escapeHtml(clip(record.prompt, 300))}</i>`);
+    else if (record.prompt)
+      lines.push(i18n.t('keyboards.restoreTask', { prompt: escapeHtml(clip(record.prompt, 300)) }));
     if (record.purpose)
-      lines.push(`Мета (твоє повідомлення): «${escapeHtml(clip(record.purpose, 300))}»`);
+      lines.push(
+        i18n.t('keyboards.restorePurpose', { purpose: escapeHtml(clip(record.purpose, 300)) })
+      );
     if (record.startedAt) {
-      const started = new Date(record.startedAt).toLocaleString('uk-UA', {
+      const started = new Date(record.startedAt).toLocaleString(i18n.locale, {
         ...(timeZone ? { timeZone } : {}),
         day: '2-digit',
         month: '2-digit',
         hour: '2-digit',
         minute: '2-digit',
       });
-      lines.push(`Запущено: ${started}`);
+      lines.push(i18n.t('keyboards.restoreStarted', { when: started }));
     }
     return lines.join('\n');
   });
-  const tail = decision ? '' : '\n\nВідновити? Позначай задачі кнопками або вибери все / нічого.';
+  const tail = decision ? '' : `\n\n${i18n.t('keyboards.restoreQuestion')}`;
   return `${head}\n\n${items.join('\n\n')}${tail}`;
 }
 
 /** Buttons of the restore offer: one toggle per task, then restore the picked ones, all, or none. */
 export function backgroundRestoreKeyboard(
+  i18n: Translator,
   id: string,
   records: BackgroundRecord[],
   picked: Set<number> = new Set()
@@ -514,20 +600,20 @@ export function backgroundRestoreKeyboard(
   const labelMax = 40;
   const rows: InlineButton[][] = records.map((record, i) => [
     {
-      text: `${picked.has(i) ? '☑️' : '⬜'} ${i + 1}. ${String(record.description || record.command || 'задача').slice(0, labelMax)}`,
+      text: `${picked.has(i) ? '☑️' : '⬜'} ${i + 1}. ${String(record.description || record.command || i18n.t('keyboards.restoreTaskLabel')).slice(0, labelMax)}`,
       callback_data: callbackData('bg', id, String(i)),
     },
   ]);
   if (picked.size)
     rows.push([
       {
-        text: `✅ Відновити вибрані (${picked.size})`,
+        text: i18n.t('keyboards.restorePicked', { count: picked.size }),
         callback_data: callbackData('bg', id, 'picked'),
       },
     ]);
   rows.push([
-    { text: '♻️ Відновити всі', callback_data: callbackData('bg', id, 'all') },
-    { text: '🚫 Жодної', callback_data: callbackData('bg', id, 'none') },
+    { text: i18n.t('keyboards.restoreAll'), callback_data: callbackData('bg', id, 'all') },
+    { text: i18n.t('keyboards.restoreNone'), callback_data: callbackData('bg', id, 'none') },
   ]);
   return { inline_keyboard: rows };
 }
@@ -569,12 +655,12 @@ export function timeZoneZoneKeyboard(choices: TimeZoneChoice[]): InlineKeyboard 
 }
 
 /** The button under a skip message: brings that date back (`series:<id>:unskip:YYYYMMDD`). */
-export function unskipKeyboard(id: string, date: string): InlineKeyboard {
+export function unskipKeyboard(i18n: Translator, id: string, date: string): InlineKeyboard {
   return {
     inline_keyboard: [
       [
         {
-          text: '↩️ Повернути',
+          text: i18n.t('keyboards.unskip'),
           callback_data: callbackData('series', id, 'unskip', date.replace(/-/g, '')),
         },
       ],

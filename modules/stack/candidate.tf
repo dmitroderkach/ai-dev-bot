@@ -265,6 +265,11 @@ resource "aws_codebuild_project" "image_candidate" {
       name  = "REQUEST_ID"
       value = ""
     }
+    # Set by dev-bot: the owner's chat language (the result line)
+    environment_variable {
+      name  = "GATE_LANGUAGE"
+      value = "en"
+    }
   }
 
   logs_config {
@@ -298,7 +303,8 @@ resource "aws_codebuild_project" "image_candidate" {
         }
         post_build = {
           commands = [
-            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"🧪 Тестовий режим: кандидат $TAG ($${DIGEST:7:12}…). Швидка лінія вже на ньому; /up підніме робочий воркер із нього, /down вимкне (або година без воркера).\"; else TEXT=\"🔴 Тестовий режим не ввімкнено (кандидат $TAG), лог: $CODEBUILD_BUILD_ID\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
+            local.gate_messages_script,
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} candidate.on tag=\"$TAG\" digest=\"$${DIGEST:7:12}\")\"; else TEXT=\"$(${local.gate_message} candidate.failed tag=\"$TAG\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
             "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then aws lambda invoke --function-name \"$FUNCTION\" --invocation-type Event --cli-binary-format raw-in-base64-out --payload '{\"action\":\"refresh_status\"}' /tmp/refresh.json >/dev/null || true; fi",
           ]
         }

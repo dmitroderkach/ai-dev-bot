@@ -1,6 +1,7 @@
 import { inject, injectable } from '../di/decorators';
 import { StateStore } from '../clients/StateStore';
 import { BestEffort } from '../core/BestEffort';
+import { Translator } from '../i18n/Translator';
 import type { MetaFile, SettingsFile } from '../types/settings';
 import type { ScheduledRecord, SeriesChange } from '../types/scheduled';
 import { seriesConfirmKeyboard } from '../utils/Keyboards';
@@ -30,7 +31,8 @@ export class SeriesConfirmations {
     @inject(Chat) private readonly chat: Chat,
     @inject(StateStore) private readonly store: StateStore,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
-    @inject(BestEffort) private readonly bestEffort: BestEffort
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator
   ) {}
 
   /** The owner's working time zone (settings.json, the old meta.json; unreadable ones count as none). */
@@ -62,8 +64,8 @@ export class SeriesConfirmations {
     const timeZone = await this.timeZone();
     const version = seriesVersion(record);
     await this.chat.sayHtml(
-      escapeHtml(confirmationText(record, { zone: timeZone, tainted })),
-      seriesConfirmKeyboard(taskId, { update: record.state !== 'draft', version })
+      escapeHtml(confirmationText(this.i18n, record, { zone: timeZone, tainted })),
+      seriesConfirmKeyboard(this.i18n, taskId, { update: record.state !== 'draft', version })
     );
     const stamp = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     const mark = <T extends { announcedAt?: string; untrusted?: boolean }>(part: T): T | null =>

@@ -2,15 +2,17 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { createTestContainer } from '../../test-utils';
 import type { AskQuestion } from '../../types/chat';
+import { Translator } from '../../i18n/Translator';
 import { Interactions } from '../Interactions';
 import { NOT_CONFIRMED, TaintGate } from '../TaintGate';
 
-const YES = 'Так';
-const NO = 'Ні';
+const YES = 'Yes';
+const NO = 'No';
 
 describe('TaintGate', () => {
   let interactions: MockProxy<Interactions>;
   let gate: TaintGate;
+  let translator: Translator;
   let runs: number;
   const act = async () => {
     runs++;
@@ -29,6 +31,7 @@ describe('TaintGate', () => {
     container.bind(Interactions).toInstance(interactions);
     container.bind(TaintGate).toSelf();
     gate = container.get(TaintGate);
+    translator = container.get(Translator);
     runs = 0;
   });
 
@@ -43,7 +46,7 @@ describe('TaintGate', () => {
     expect(await gate.guard('hand over y', act)).toBe(NOT_CONFIRMED);
     expect(runs).toBe(0);
     const question = (interactions.askQuestions.mock.calls[0][0].questions as AskQuestion[])[0];
-    expect(question.question).toMatch(/\(web\)\. Виконати дію: hand over y\?/);
+    expect(question.question).toMatch(/\(web\)\. Run the action: hand over y\?/);
     expect(question.buttonsOnly).toBe(true);
 
     answer(YES);
@@ -55,5 +58,18 @@ describe('TaintGate', () => {
     answer(NO);
     expect(await gate.guard('schedule', act)).toBe('done');
     expect(interactions.askQuestions).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks in the chat language and takes its yes', async () => {
+    translator.setLanguage('uk');
+    answer('Так');
+    gate.taint('web');
+    expect(await gate.guard('передати воркеру: x', act)).toBe('done');
+    const question = (interactions.askQuestions.mock.calls[0][0].questions as AskQuestion[])[0];
+    expect(question.question).toBe(
+      'Цей хід прочитав неперевірений текст (web). Виконати дію: передати воркеру: x?'
+    );
+    expect(question.header).toBe('Підтвердження');
+    expect(question.options.map((option) => option.label)).toEqual(['Так', 'Ні']);
   });
 });

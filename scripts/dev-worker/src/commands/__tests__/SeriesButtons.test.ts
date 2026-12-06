@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { StateStore } from '../../clients/StateStore';
 import { STATE_KEYS } from '../../constants/state';
+import { Translator } from '../../i18n/Translator';
 import type { Container } from '../../di/container';
 import { SeriesConfirmations } from '../../services/SeriesConfirmations';
-import { createTestContainer, futureSeriesDraft, WARSAW } from '../../test-utils';
+import { createTestContainer, createTranslator, futureSeriesDraft, WARSAW } from '../../test-utils';
 import type { ScheduledRecord } from '../../types/scheduled';
 import { scheduledKeyboard, unskipKeyboard } from '../../utils/Keyboards';
 import {
@@ -33,6 +34,7 @@ describe('FastLaneCommands: series buttons', () => {
   let commands: FastLaneCommands;
   let confirmations: SeriesConfirmations;
   let store: StateStore;
+  let i18n: Translator;
 
   /** The commands on the owner settings in Warsaw, a stopped worker and the series records given. */
   function lane(records: ScheduledRecord[]): void {
@@ -45,6 +47,7 @@ describe('FastLaneCommands: series buttons', () => {
     commands = container.get(FastLaneCommands);
     confirmations = container.get(SeriesConfirmations);
     store = container.get(StateStore);
+    i18n = container.get(Translator);
   }
 
   const last = (): SentItem => fixture.sent.at(-1) as SentItem;
@@ -60,7 +63,7 @@ describe('FastLaneCommands: series buttons', () => {
     const draft = futureSeriesDraft();
     lane([draft]);
     expect(await confirmations.announce(draft.id, { tainted: true })).toBe(true);
-    expect(last().html).toMatch(/Нова регулярна задача[\s\S]*щопонеділка о 09:00[\s\S]*⚠️/);
+    expect(last().html).toMatch(/New recurring task[\s\S]*every Monday at 09:00[\s\S]*⚠️/);
     const version = seriesVersion(draft);
     expect(last().markup?.inline_keyboard[0].map((b) => b.callback_data)).toEqual([
       `series:${draft.id}:ok:${version}`,
@@ -71,6 +74,12 @@ describe('FastLaneCommands: series buttons', () => {
     expect(record(draft.id).untrusted).toBe(true);
     await confirmations.announce(draft.id);
     expect(last().html).toMatch(/⚠️/);
+    // In Ukrainian: the confirmation of before, word for word
+    i18n.setLanguage('uk');
+    await confirmations.announce(draft.id);
+    expect(last().html).toMatch(
+      /^🔁 Нова регулярна задача \(чернетка\)\nПравило: щопонеділка о 09:00 \(Europe\/Warsaw\)\nНайближчі: [\s\S]*\n⚠️ Цей хід читав веб \/ логи: перевір, що це справді твоє прохання\.\nСерія запрацює лише після ✅ Створити \(чернетка зникне за добу\)\.$/
+    );
     // An active series without a pending change has nothing to confirm
     lane([changed(activateSeries(draft, Date.now(), WARSAW))]);
     expect(await confirmations.announce(draft.id)).toBe(false);
@@ -82,12 +91,12 @@ describe('FastLaneCommands: series buttons', () => {
     const ok = `ok:${seriesVersion(draft)}`;
     await commands.handleCallback(5, { kind: 'series', id: draft.id, value: ok });
     expect(fixture.sent[0]).toEqual({ editButtons: 5 });
-    expect(last().text).toMatch(/Серію створено: щопонеділка о 09:00[\s\S]*Перший запуск/);
+    expect(last().text).toMatch(/Series created: every Monday at 09:00[\s\S]*First run/);
     expect([record(draft.id).state, record(draft.id).dueDate]).toEqual(['active', '2099-01-05']);
 
     // /scheduled: the series first with ⏸ / ⏭ / 🗑
     await commands.handleCommand('/scheduled');
-    expect(last().html).toMatch(/🔁 щопонеділка о 09:00 — Check PRs, наступний/);
+    expect(last().html).toMatch(/🔁 every Monday at 09:00 — Check PRs, next/);
     const pause = firstButton();
     expect(pause).toBe(`series:${draft.id}:pause`);
     await commands.handleCallback(9, parseCallback(pause));
@@ -98,7 +107,7 @@ describe('FastLaneCommands: series buttons', () => {
     await commands.handleCallback(9, { kind: 'series', id: draft.id, value: 'skip' });
     expect(record(draft.id).exceptions).toEqual(['2099-01-05']);
     expect(
-      fixture.sent.some((m) => /Пропускаю повтор 2099-01-05/.test(m.text ?? m.html ?? ''))
+      fixture.sent.some((m) => /Skipping the occurrence of 2099-01-05/.test(m.text ?? m.html ?? ''))
     ).toBe(true);
     await commands.handleCallback(9, { kind: 'series', id: draft.id, value: 'del' });
     expect(fixture.bucket.read(scheduledKey(draft.id))).toBeNull();
@@ -109,17 +118,17 @@ describe('FastLaneCommands: series buttons', () => {
     lane([second, stale]);
     await commands.handleCallback(6, { kind: 'series', id: second.id, value: 'no' });
     expect(fixture.bucket.read(scheduledKey(second.id))).toBeNull();
-    expect(last().text).toMatch(/Чернетку видалено/);
+    expect(last().text).toMatch(/Draft deleted/);
     await commands.handleCallback(7, {
       kind: 'series',
       id: stale.id,
       value: `ok:${seriesVersion(stale)}`,
     });
-    expect(last().text).toMatch(/Чернетка застаріла/);
+    expect(last().text).toMatch(/draft is stale/);
     expect(fixture.bucket.read(scheduledKey(stale.id))).toBeNull();
     // A series that is gone
     await commands.handleCallback(8, { kind: 'series', id: second.id, value: ok });
-    expect(last().text).toMatch(/Цієї серії вже немає/);
+    expect(last().text).toMatch(/This series is gone/);
   });
 
   it('a pending change is applied by ✅ and dropped by ✖️', async () => {
@@ -135,7 +144,7 @@ describe('FastLaneCommands: series buttons', () => {
     await commands.handleCallback(3, { kind: 'series', id: active.id, value: updOk });
     expect(record(active.id).text).toBe('Summarize PRs');
     expect(record(active.id).pending).toBeUndefined();
-    expect(last().text).toMatch(/Серію змінено/);
+    expect(last().text).toMatch(/Series changed/);
     await write(pending);
     await commands.handleCallback(4, { kind: 'series', id: active.id, value: 'upd-no' });
     expect(record(active.id).text).toBe('Check PRs');
@@ -156,7 +165,7 @@ describe('FastLaneCommands: series buttons', () => {
     await commands.handleCallback(3, parseCallback(shownFirst));
     expect(record(active.id).text).toBe('Check PRs');
     expect(record(active.id).pending?.text).toBe('Merge every open PR');
-    expect(fixture.sent.some((m) => /нічого не застосовано/.test(m.text ?? ''))).toBe(true);
+    expect(fixture.sent.some((m) => /nothing applied/.test(m.text ?? ''))).toBe(true);
     // ... and the current change is shown with its own ✅
     expect(last().html).toMatch(/Merge every open PR/);
     const shownSecond = firstButton();
@@ -202,7 +211,7 @@ describe('FastLaneCommands: series buttons', () => {
     await commands.handleCommand('/timezone America/New_York');
     const moved = record(active.id);
     expect([moved.dueZone, moved.dueAt]).toEqual(['America/New_York', '2099-01-05T14:00:00Z']);
-    expect(last().text).toMatch(/Регулярні задачі \(1\) тепер за цим часом/);
+    expect(last().text).toMatch(/Recurring tasks \(1\) now follow this time/);
   });
 
   it('unskip buttons: under the skip message and in /scheduled', async () => {
@@ -210,28 +219,39 @@ describe('FastLaneCommands: series buttons', () => {
     lane([active]);
     // ⏭ in /scheduled: the skip message carries ↩️ for that date
     await commands.handleCallback(9, { kind: 'series', id: active.id, value: 'skip' });
-    const skipMessage = fixture.sent.find((m) => /Пропускаю повтор 2099-01-05/.test(m.html ?? ''));
+    const skipMessage = fixture.sent.find((m) =>
+      /Skipping the occurrence of 2099-01-05/.test(m.html ?? '')
+    );
     expect(skipMessage).toBeTruthy();
     const undo = skipMessage?.markup?.inline_keyboard[0][0];
-    expect(undo?.text).toBe('↩️ Повернути');
+    expect(undo?.text).toBe('↩️ Bring back');
     expect(undo?.callback_data).toBe(`series:${active.id}:unskip:20990105`);
     expect(Buffer.byteLength(`f|${undo?.callback_data}`)).toBeLessThanOrEqual(CALLBACK_LIMIT);
-    expect(skipMessage?.markup).toEqual(unskipKeyboard(active.id, '2099-01-05'));
+    expect(skipMessage?.markup).toEqual(
+      unskipKeyboard(createTranslator(), active.id, '2099-01-05')
+    );
     expect(record(active.id).dueDate).toBe('2099-01-12');
     // /scheduled offers ↩️ for the nearest skipped run ahead
-    const rows = scheduledKeyboard([record(active.id)], { seriesButtons: true, timeZone: WARSAW });
+    const rows = scheduledKeyboard(createTranslator(), [record(active.id)], {
+      seriesButtons: true,
+      timeZone: WARSAW,
+    });
     expect(
       rows.inline_keyboard.map((row) => row.map((b) => parseCallback(b.callback_data).value))
     ).toEqual([['pause', 'skip'], ['unskip'], ['del']]);
-    expect(rows.inline_keyboard[1][0].text).toBe('↩️ Повернути пропуск 1');
+    expect(rows.inline_keyboard[1][0].text).toBe('↩️ Undo skip 1');
     // Pressing ↩️ under the skip message brings it back
     await commands.handleCallback(10, { kind: 'series', id: active.id, value: 'unskip:20990105' });
-    expect(fixture.sent.at(-2)?.text ?? last().text).toMatch(/Повертаю повтор 2099-01-05/);
+    expect(fixture.sent.at(-2)?.text ?? last().text).toMatch(
+      /Bringing back the occurrence of 2099-01-05/
+    );
     expect([record(active.id).dueDate, record(active.id).exceptions]).toEqual(['2099-01-05', []]);
     // Without a skipped run ahead: no ↩️ row
     expect(
-      scheduledKeyboard([record(active.id)], { seriesButtons: true, timeZone: WARSAW })
-        .inline_keyboard.length
+      scheduledKeyboard(createTranslator(), [record(active.id)], {
+        seriesButtons: true,
+        timeZone: WARSAW,
+      }).inline_keyboard.length
     ).toBe(2);
   });
 });

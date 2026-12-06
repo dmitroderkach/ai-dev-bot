@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "⏳🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -11,43 +11,43 @@
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Робочий воркер готовий (opus). Нова сесія; гілка (detached)."
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Автокомпакт (Робочий воркер): <b>1M (з наступної сесії: 1M)</b>\nДіє зараз: вікно 1M, стиснення з ~900K\n<i>Нове значення застосується з наступного старту робочого воркера</i>\n<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>",
+      "text": "🛠 Auto-compact (Worker): <b>1M (from the next session: 1M)</b>\nIn force now: window 1M, compaction from ~900K\n<i>The new value applies from the worker's next start</i>\n<i>Or as text: /autocompact auto | 400k | 600k | 1m (from 100k to 1m)</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
-          ["Авто", "acw:auto:w"],
+          ["Auto", "acw:auto:w"],
           ["400K", "acw:400k:w"],
           ["600K", "acw:600k:w"],
           ["✅ 1M", "acw:1m:w"]
         ],
-        [["⚡ Показати для: Лямбда (швидка смуга)", "acw:show:f"]]
+        [["⚡ Show for: Fast lane (Lambda)", "acw:show:f"]]
       ]
     },
     {
       "method": "editMessageText",
-      "text": "🛠 Автокомпакт (Робочий воркер): <b>1M (з наступної сесії: 400K)</b>\nДіє зараз: вікно 1M, стиснення з ~900K\n<i>Нове значення застосується з наступного старту робочого воркера</i>\n<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>",
+      "text": "🛠 Auto-compact (Worker): <b>1M (from the next session: 400K)</b>\nIn force now: window 1M, compaction from ~900K\n<i>The new value applies from the worker's next start</i>\n<i>Or as text: /autocompact auto | 400k | 600k | 1m (from 100k to 1m)</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
-          ["Авто", "acw:auto:w"],
+          ["Auto", "acw:auto:w"],
           ["✅ 400K", "acw:400k:w"],
           ["600K", "acw:600k:w"],
           ["1M", "acw:1m:w"]
         ],
-        [["⚡ Показати для: Лямбда (швидка смуга)", "acw:show:f"]]
+        [["⚡ Show for: Fast lane (Lambda)", "acw:show:f"]]
       ]
     },
     {
       "method": "sendMessage",
-      "text": "😴 Робочий воркер засинає: контекст збережено"
+      "text": "😴 The worker is going to sleep: context saved"
     },
     {
       "method": "editMessageText",
-      "text": "💤🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 400K · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+      "text": "💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 400K · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [

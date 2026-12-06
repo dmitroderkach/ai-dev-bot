@@ -1,8 +1,10 @@
+import { languagesFrom } from '../../constants/i18n';
 import { inject, injectable } from '../../di/decorators';
 import { GeocodingClient } from '../../clients/GeocodingClient';
 import { BestEffort } from '../../core/BestEffort';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
@@ -34,13 +36,18 @@ export class WorkerTimeZone {
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(Chat) private readonly chat: Chat,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('WorkerTimeZone');
   }
 
   private localTime(timeZone: string): string {
-    return new Date().toLocaleString('uk-UA', { timeZone, hour: '2-digit', minute: '2-digit' });
+    return new Date().toLocaleString(this.i18n.locale, {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   }
 
   private async setTimeZone(
@@ -59,10 +66,12 @@ export class WorkerTimeZone {
         { reason: 'recurring series to the new zone', service: 'S3', operation: 'updateObject' },
         () => this.scheduled.retimeAll(timeZone)
       )) ?? 0;
-    const text =
-      `🕐 Таймзона: ${timeZone}${place ? ` (${place})` : ''}, зараз ${this.localTime(timeZone)}.\n` +
-      (moved ? `🔁 Регулярні задачі (${moved}) тепер за цим часом.\n` : '') +
-      'Щоденний онкол лишається за розкладом у terraform (18:00 Europe/Warsaw).';
+    const text = this.i18n.t('worker.timeZoneSet', {
+      timeZone,
+      place: place ? ` (${place})` : '',
+      time: this.localTime(timeZone),
+      moved: moved ? this.i18n.t('worker.timeZoneSeriesMoved', { count: moved }) : '',
+    });
     if (keyboard) await this.chat.call('sendMessage', { text, reply_markup: keyboard });
     else await this.chat.say(text);
   }
@@ -73,26 +82,25 @@ export class WorkerTimeZone {
     const current = this.zone.get();
     if (!query) {
       await this.chat.say(
-        `🕐 Робоча таймзона: ${current}, зараз ${this.localTime(current)}.\n/timezone <місто> або /timezone Europe/Kyiv — змінити`
+        this.i18n.t('worker.timeZoneCurrent', {
+          timeZone: current,
+          time: this.localTime(current),
+        })
       );
       return;
     }
     if (isTimeZone(query)) return this.setTimeZone(query, null);
     let results: GeocodedPlace[] = [];
     try {
-      results = await this.geocoding.searchPlaces(query);
+      results = await this.geocoding.searchPlaces(query, languagesFrom(this.i18n.current));
     } catch (error) {
       this.logger.warn('geocoding failed', { error });
-      await this.chat.say(
-        '⚠️ Не вдалося знайти місто (геокодер недоступний). Можна вказати таймзону напряму: /timezone Europe/Kyiv'
-      );
+      await this.chat.say(this.i18n.t('worker.geocoderDown'));
       return;
     }
     const { choices, auto, guessed } = timeZoneChoices(results, query);
     if (!choices.length) {
-      await this.chat.say(
-        `🔎 Не знайшов «${query}». Напиши інакше (наприклад англійською) або /timezone Europe/Kyiv`
-      );
+      await this.chat.say(this.i18n.t('worker.cityNotFound', { query }));
       return;
     }
     if (auto && guessed) {
@@ -101,7 +109,12 @@ export class WorkerTimeZone {
       this.offers.set(id, choices);
       return this.setTimeZone(auto, choices[0].label, {
         inline_keyboard: [
-          [{ text: '🔁 Не те місто?', callback_data: callbackData('tz', id, 'more') }],
+          [
+            {
+              text: this.i18n.t('worker.wrongCity'),
+              callback_data: callbackData('tz', id, 'more'),
+            },
+          ],
         ],
       });
     }
@@ -109,7 +122,7 @@ export class WorkerTimeZone {
     const id = this.interactions.newPendingId();
     this.offers.set(id, choices);
     await this.chat.sayHtml(
-      `🔎 Знайшов кілька «${escapeHtml(query)}». Яке місто?`,
+      this.i18n.t('worker.severalCities', { query: escapeHtml(query) }),
       timeZoneKeyboard(id, choices)
     );
   }
@@ -119,12 +132,12 @@ export class WorkerTimeZone {
     await this.chat.editButtons(messageId);
     const offered = this.offers.get(id);
     if (value === 'more' && offered) {
-      await this.chat.sayHtml('🔎 Яке місто?', timeZoneKeyboard(id, offered));
+      await this.chat.sayHtml(this.i18n.t('worker.whichCity'), timeZoneKeyboard(id, offered));
       return;
     }
     const choice = offered?.[Number(value)];
     if (!choice) {
-      await this.chat.say('ℹ️ Це питання вже неактуальне');
+      await this.chat.say(this.i18n.t('worker.questionStale'));
       return;
     }
     this.offers.delete(id);

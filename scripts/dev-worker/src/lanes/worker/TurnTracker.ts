@@ -1,4 +1,5 @@
 import { inject, injectable } from '../../di/decorators';
+import { Translator } from '../../i18n/Translator';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import { FailureReporter } from '../../core/FailureReporter';
@@ -35,7 +36,7 @@ export interface TurnResult {
 const MS_PER_SECOND = 1000;
 
 /**
- * The turns of the session in the chat: "⏳ Працюю…" when one starts, edited with its steps (at most every few
+ * The turns of the session in the chat: "⏳ Working…" when one starts, edited with its steps (at most every few
  * seconds), and at its end the final status, the answer (with the mode label outside the default mode, a retry button
  * for a transient API error, the limit message when the plan refused it), the voice reply, the outbox files and a
  * save of the session.
@@ -61,6 +62,7 @@ export class TurnTracker {
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('TurnTracker');
@@ -78,7 +80,9 @@ export class TurnTracker {
     // Kept as a promise: a fast turn can end before Telegram has returned the message to edit
     current.progressSent = this.bestEffort
       .run({ reason: 'turn progress message', service: 'Telegram', operation: 'sendMessage' }, () =>
-        this.chat.call<{ message_id: number }>('sendMessage', { text: '⏳ Працюю…' })
+        this.chat.call<{ message_id: number }>('sendMessage', {
+          text: this.i18n.t('worker.working'),
+        })
       )
       .then((progress) => {
         current.progress = progress ?? null;
@@ -103,12 +107,16 @@ export class TurnTracker {
       () =>
         this.chat.edit(
           messageId,
-          `⏳ Працюю… крок ${current.steps}\n${what}${count ? `\nУ фоні: ${count}` : ''}`
+          this.i18n.t('worker.workingStep', {
+            step: current.steps,
+            what,
+            background: count ? this.i18n.t('worker.workingBackground', { count }) : '',
+          })
         )
     );
   }
 
-  /** Edit "⏳ Працюю…" (best effort: the answer itself follows). */
+  /** Edit "⏳ Working…" (best effort: the answer itself follows). */
   private async editProgress(messageId: number, text: string): Promise<void> {
     await this.bestEffort.run(
       { reason: 'turn status', service: 'Telegram', operation: 'editMessageText' },
@@ -136,7 +144,7 @@ export class TurnTracker {
     state.turn = null;
     state.currentStep = null;
     this.activity.scheduleProgress();
-    // Wait for "⏳ Працюю…" to exist, so it is edited to the final status instead of being left behind the answer
+    // Wait for "⏳ Working…" to exist, so it is edited to the final status instead of being left behind the answer
     if (!current.progress && current.progressSent) await current.progressSent;
     state.foregroundToolIds.clear();
     const failed = result.subtype !== 'success' || Boolean(result.is_error);
@@ -145,7 +153,7 @@ export class TurnTracker {
     const superseded = failed && !answer && state.deliveredMidTurn;
     state.deliveredMidTurn = false;
     // A turn the owner stopped ends with the SDK's internal error (e.g. "[ede_diagnostic] result_type=user …"):
-    // "⏹ Поточну задачу зупинено" already said it, so neither the error nor its text is shown (the owner, 2026-12-05)
+    // "⏹ The current task is stopped" already said it, so neither the error nor its text is shown (the owner, 2026-12-05)
     const stopped = failed && !answer && state.stoppedByOwner;
     state.stoppedByOwner = false;
     const seconds = Math.round((Date.now() - current.started) / MS_PER_SECOND);
@@ -155,19 +163,27 @@ export class TurnTracker {
         LIMIT_TEXT_RE.test(`${answer} ${(result.errors ?? []).join(' ')}`));
     const background = state.backgroundTasks.size;
     if (current.progress) {
-      const status = superseded
-        ? '↪️ Перервано новим повідомленням'
-        : stopped
-          ? '⏹ Зупинено'
-          : limited
-            ? '⛔ Ліміт Claude вичерпано'
-            : failed
-              ? '⚠️ Завершено з помилкою'
-              : '✅ Готово';
+      const status = this.i18n.t(
+        superseded
+          ? 'worker.turnSuperseded'
+          : stopped
+            ? 'worker.turnStoppedStatus'
+            : limited
+              ? 'worker.turnLimited'
+              : failed
+                ? 'worker.turnFailed'
+                : 'worker.turnDone'
+      );
       await this.editProgress(
         current.progress.message_id,
-        `${status} за ${seconds} с, кроків: ${current.steps}` +
-          (background ? `; у фоні: ${background}` : '')
+        this.i18n.t('worker.turnSummary', {
+          status,
+          seconds,
+          steps: current.steps,
+          background: background
+            ? this.i18n.t('worker.turnSummaryBackground', { count: background })
+            : '',
+        })
       );
     }
     if (superseded) {
@@ -204,7 +220,7 @@ export class TurnTracker {
     if (state.viewing && text && !failed) {
       // A subagent is shown: the main agent's answer waits for the switch back (like Claude Code's agent view)
       state.heldAnswers.push(text);
-      await this.chat.say('💬 Основний агент відповів: /agents → 🧠 Основний агент');
+      await this.chat.say(this.i18n.t('worker.mainAgentAnswered'));
       this.answered();
       state.voiceTrigger = null;
       await this.chat.flushOutbox();
@@ -219,14 +235,16 @@ export class TurnTracker {
     const raw = text || errors.join('\n');
     // A Claude API failure Claude Code gave up on: plain words and a retry button if transient. The SDK's error text
     // itself (e.g. "[ede_diagnostic] …") stays in the log, never in the chat (the owner, 2026-12-05)
-    const apiError = failed && !limited ? apiErrorKind(raw) : null;
+    const apiError = failed && !limited ? apiErrorKind(this.i18n, raw) : null;
     const message = limited
       ? this.limits.limitMessage()
       : apiError
         ? apiError.text
         : text ||
           (failed
-            ? `⚠️ Claude не зміг завершити хід: ${ownerReason(errors.length ? errors : result.subtype)}`
+            ? this.i18n.t('worker.turnIncomplete', {
+                reason: ownerReason(this.i18n, errors.length ? errors : result.subtype),
+              })
             : '');
     if (limited)
       this.logger.warn(`turn refused by the plan limit: ${answer.slice(0, WORKER.ERROR_SHORT)}`);
@@ -242,7 +260,9 @@ export class TurnTracker {
       await this.chat.call('sendMessage', {
         text: `${label}${message}`,
         reply_markup: {
-          inline_keyboard: [[{ text: '🔁 Повторити', callback_data: callbackData('retry', id) }]],
+          inline_keyboard: [
+            [{ text: this.i18n.t('worker.retryButton'), callback_data: callbackData('retry', id) }],
+          ],
         },
       });
     } else if (message)
@@ -258,12 +278,12 @@ export class TurnTracker {
     } catch (error) {
       this.logger.error('save failed', { error });
       this.failures.reported({
-        what: 'зберегти контекст у S3',
+        what: 'failure.saveContext',
         service: 'S3',
         operation: 'save',
         error,
       });
-      await this.chat.say('⚠️ Не вдалося зберегти контекст у S3 (див. логи воркера).');
+      await this.chat.say(this.i18n.t('worker.contextNotSaved'));
     }
   }
 
@@ -274,7 +294,12 @@ export class TurnTracker {
     const after = await this.settings.contextUsage();
     if (result.subtype !== 'success' || result.is_error)
       this.logger.warn(`compact failed: ${result.subtype}`, { errors: result.errors ?? [] });
-    return compactResultText(result as CompactResult, before as ContextUsage | null, after);
+    return compactResultText(
+      this.i18n,
+      result as CompactResult,
+      before as ContextUsage | null,
+      after
+    );
   }
 
   /**

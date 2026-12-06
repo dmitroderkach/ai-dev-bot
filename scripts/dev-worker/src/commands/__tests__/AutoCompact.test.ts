@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { STATE_KEYS } from '../../constants/state';
-import { createTestContainer } from '../../test-utils';
+import { createTestContainer, createTranslator } from '../../test-utils';
 import type { ContextUsage } from '../../types/settings';
 import type { InlineButton, InlineKeyboard } from '../../types/telegram';
 import {
@@ -44,6 +44,9 @@ const usage = (window: number, source: string, threshold = window - 33000): Cont
   autoCompactThreshold: threshold,
   percentage: 9,
 });
+
+const en = createTranslator();
+const uk = createTranslator('uk');
 
 const buttons = (markup: InlineKeyboard | undefined): InlineButton[] =>
   (markup?.inline_keyboard ?? []).flat();
@@ -112,44 +115,48 @@ describe('auto-compact window', () => {
       });
       expect(contextWindow(null)).toBeNull();
       expect(contextWindow({ percentage: 3 })).toBeNull();
-      expect(autoCompactState(ONE_M, { inForce: ONE_M, source: 'settings' })).toEqual({
+      expect(autoCompactState(en, ONE_M, { inForce: ONE_M, source: 'settings' })).toEqual({
         text: '1M',
         pending: false,
       });
-      expect(autoCompactState(null, { inForce: K400, source: 'model-default' })).toEqual({
-        text: 'авто (400K)',
+      expect(autoCompactState(en, null, { inForce: K400, source: 'model-default' })).toEqual({
+        text: 'auto (400K)',
         pending: false,
       });
-      expect(autoCompactState(K400, { inForce: ONE_M, source: 'settings' })).toEqual({
-        text: '1M (з наступної сесії: 400K)',
+      expect(autoCompactState(en, K400, { inForce: ONE_M, source: 'settings' })).toEqual({
+        text: '1M (from the next session: 400K)',
         pending: true,
       });
-      expect(autoCompactState(null, { inForce: ONE_M, source: 'settings' })).toEqual({
+      expect(autoCompactState(en, null, { inForce: ONE_M, source: 'settings' })).toEqual({
+        text: '1M (from the next session: auto)',
+        pending: true,
+      });
+      expect(autoCompactState(en, K600)).toEqual({ text: '600K', pending: false });
+      expect(autoCompactState(en, null)).toEqual({ text: 'auto', pending: false });
+      expect(autoCompactState(uk, null, { inForce: ONE_M, source: 'settings' })).toEqual({
         text: '1M (з наступної сесії: авто)',
         pending: true,
       });
-      expect(autoCompactState(K600)).toEqual({ text: '600K', pending: false });
-      expect(autoCompactState(null)).toEqual({ text: 'авто', pending: false });
     });
 
     it('in force with min(model window, set): a smaller model window under the value set is applied', () => {
-      expect(autoCompactState(K400, { inForce: 200000, source: 'settings' })).toEqual({
-        text: '400K (діє 200K)',
+      expect(autoCompactState(en, K400, { inForce: 200000, source: 'settings' })).toEqual({
+        text: '400K (200K in force)',
         pending: false,
       });
-      expect(autoCompactState(ONE_M, { inForce: 200000, source: 'settings' })).toEqual({
+      expect(autoCompactState(uk, ONE_M, { inForce: 200000, source: 'settings' })).toEqual({
         text: '1M (діє 200K)',
         pending: false,
       });
-      expect(autoCompactState(K400, { inForce: K600, source: 'settings' }).pending).toBe(true);
-      expect(autoCompactState(K400, { inForce: 200000, source: 'model-default' }).pending).toBe(
+      expect(autoCompactState(en, K400, { inForce: K600, source: 'settings' }).pending).toBe(true);
+      expect(autoCompactState(en, K400, { inForce: 200000, source: 'model-default' }).pending).toBe(
         true
       );
-      expect(autoCompactState(null, { inForce: 200000, source: 'model-default' }).pending).toBe(
+      expect(autoCompactState(en, null, { inForce: 200000, source: 'model-default' }).pending).toBe(
         false
       );
-      expect(autoCompactState(K400, { inForce: K400 }).pending).toBe(false);
-      expect(autoCompactState(K400, { inForce: 200000 }).pending).toBe(true);
+      expect(autoCompactState(en, K400, { inForce: K400 }).pending).toBe(false);
+      expect(autoCompactState(en, K400, { inForce: 200000 }).pending).toBe(true);
     });
 
     it("the worker's settings section: only an explicit window, never the default", () => {
@@ -163,8 +170,11 @@ describe('auto-compact window', () => {
     it('as a setting line: the command text and the description; no control message key (dev-bot gate)', () => {
       expect(controlText({ autoCompactWindow: ONE_M })).toBe('/autocompact 1m');
       expect(controlText({ autoCompactWindow: null })).toBe('/autocompact auto');
-      expect(describeControl({ autoCompactWindow: K400 })).toBe('автокомпакт 400K');
-      expect(describeControl({ autoCompactWindow: null })).toMatch(/автокомпакт авто/);
+      expect(describeControl(en, { autoCompactWindow: K400 })).toBe('auto-compact 400K');
+      expect(describeControl(en, { autoCompactWindow: null })).toBe(
+        'auto-compact auto (Claude Code default)'
+      );
+      expect(describeControl(uk, { autoCompactWindow: null })).toMatch(/автокомпакт авто/);
       expect(validControl({ autoCompactWindow: K400 })).toBeNull();
     });
   });
@@ -193,29 +203,29 @@ describe('auto-compact window', () => {
       build({}, usage(K400, 'model-default', 367000));
       await commands.handleCommand('/autocompact');
       const view = fixture.sent.at(-1) as SentItem;
-      expect(view.html).toMatch(/Автокомпакт \(Лямбда.*<b>авто \(400K\)<\/b>/);
-      expect(view.html).toMatch(/Діє зараз: вікно 400K, стиснення з ~367K/);
+      expect(view.html).toMatch(/Auto-compact \(Fast lane.*<b>auto \(400K\)<\/b>/);
+      expect(view.html).toMatch(/In force now: window 400K, compaction from ~367K/);
       expect(buttons(view.markup).map((b) => [b.text, b.callback_data])).toEqual([
-        ['✅ Авто', 'acw:auto:f'],
+        ['✅ Auto', 'acw:auto:f'],
         ['400K', 'acw:400k:f'],
         ['600K', 'acw:600k:f'],
         ['1M', 'acw:1m:f'],
-        ['🛠 Показати для: Робочий воркер', 'acw:show:w'],
+        ['🛠 Show for: Worker', 'acw:show:w'],
       ]);
       await press('1M');
       expect(fixture.json(STATE_KEYS.SETTINGS)?.fastLane).toEqual({ autoCompactWindow: ONE_M });
       expect(fixture.applied.at(-1)?.autoCompactWindow).toBe(ONE_M);
       const edited = fixture.sent.at(-1) as SentItem;
       expect(edited.edit).toBe(MESSAGE_ID);
-      expect(edited.html).toMatch(/<b>400K \(з наступної сесії: 1M\)<\/b>/);
-      expect(edited.html).toMatch(/застосується з наступної сесії Лямбди/);
+      expect(edited.html).toMatch(/<b>400K \(from the next session: 1M\)<\/b>/);
+      expect(edited.html).toMatch(/applies from the fast lane's next session/);
       expect(buttons(edited.markup)[3].text).toBe('✅ 1M');
       await commands.handleCommand('/autocompact 600k');
       expect(
         (fixture.json(STATE_KEYS.SETTINGS)?.fastLane as Record<string, unknown>).autoCompactWindow
       ).toBe(K600);
       expect(fixture.sent.at(-1)?.text).toMatch(
-        /⚡ Лямбда.*автокомпакт 600K.*застосується з наступної сесії Лямбди/
+        /⚡ Fast lane.*auto-compact 600K.*applies from the fast lane's next session/
       );
       await commands.handleCommand('/autocompact 5m');
       expect(fixture.sent.at(-1)?.text).toMatch(/\/autocompact auto \| 400k/);
@@ -230,18 +240,18 @@ describe('auto-compact window', () => {
         },
       });
       await commands.handleCommand('/autocompact');
-      await press('Робочий воркер');
+      await press('Worker');
       const view = fixture.sent.at(-1) as SentItem;
-      expect(view.html).toMatch(/Автокомпакт \(Робочий воркер\): <b>1M<\/b>/);
-      expect(view.html).toMatch(/Діє зараз: вікно 1M, стиснення з ~967K/);
+      expect(view.html).toMatch(/Auto-compact \(Worker\): <b>1M<\/b>/);
+      expect(view.html).toMatch(/In force now: window 1M, compaction from ~967K/);
       await press('400K');
       expect(fixture.json(STATE_KEYS.SETTINGS)?.worker).toEqual({ autoCompactWindow: K400 });
       expect(fixture.toWorker).toHaveLength(0);
       // The notice once: the view says it, so the other lane's note is not added
       const notice = String(fixture.sent.at(-1)?.html);
-      expect(notice.match(/застосується з наступного старту робочого воркера/g)).toHaveLength(1);
+      expect(notice.match(/applies from the worker's next start/g)).toHaveLength(1);
       expect(notice).not.toMatch(/робочий воркер застосує з наступного старту/);
-      expect(notice).toMatch(/1M \(з наступної сесії: 400K\)/);
+      expect(notice).toMatch(/1M \(from the next session: 400K\)/);
     });
 
     it('/context: each lane window and where compaction starts', async () => {
@@ -263,10 +273,10 @@ describe('auto-compact window', () => {
       });
       await commands.handleCommand('/context');
       const text = String(fixture.sent.at(-1)?.text);
+      expect(text).toMatch(/Worker: ctx 41% \(at 10:00 UTC\) · window 1M, compaction from ~967K/);
       expect(text).toMatch(
-        /Робочий воркер: ctx 41% \(на 10:00 UTC\) · вікно 1M, стиснення з ~967K/
+        /Fast lane: ctx 9% \(at 10:00 UTC\) · window 400K, compaction from ~367K/
       );
-      expect(text).toMatch(/Лямбда: ctx 9% \(на 10:00 UTC\) · вікно 400K, стиснення з ~367K/);
     });
   });
 
@@ -293,12 +303,12 @@ describe('auto-compact window', () => {
     const settings = () =>
       JSON.parse(String(bucket.read(STATE_KEYS.SETTINGS))) as Record<string, unknown>;
     expect(await commands.handleCommand('autocompact', '')).toBe(true);
-    expect(sent.at(-1)?.html).toMatch(/Робочий воркер\): <b>1M<\/b>/);
+    expect(sent.at(-1)?.html).toMatch(/Worker\): <b>1M<\/b>/);
     await commands.handleCommand('autocompact', 'auto');
     expect(live).toEqual([{ lane: 'w', autoCompactWindow: null }]);
     expect(settings().worker).toEqual({ autoCompactWindow: null });
     expect(sent.at(-1)?.text).toMatch(
-      /Робочий воркер: автокомпакт авто.*застосується з наступного старту робочого воркера/
+      /Worker: auto-compact auto.*applies from the worker's next start/
     );
     await commands.handleCallback(9, { kind: 'acw', id: '400k', value: 'f' });
     expect(live).toHaveLength(1);
@@ -328,28 +338,35 @@ describe('auto-compact window', () => {
     };
 
     it('the auto-compact line: set from settings.json, in force from each lane', () => {
-      expect(renderStatus(record, { modes: {} })).toMatch(
-        /🗜 Автокомпакт: воркер 1M · лямбда авто \(400K\)/
+      expect(renderStatus(en, record, { modes: {} })).toMatch(
+        /🗜 Auto-compact: worker 1M · fast lane auto \(400K\)/
       );
       // The fast lane changed the worker's window: settings.json says 400K while the worker's figures still say 1M
       expect(
-        renderStatus(record, { modes: {}, autoCompactSet: { worker: K400, fastLane: null } })
-      ).toMatch(/🗜 Автокомпакт: воркер 1M \(з наступної сесії: 400K\) · лямбда авто \(400K\)/);
+        renderStatus(en, record, { modes: {}, autoCompactSet: { worker: K400, fastLane: null } })
+      ).toMatch(
+        /🗜 Auto-compact: worker 1M \(from the next session: 400K\) · fast lane auto \(400K\)/
+      );
       expect(
-        renderStatus({ worker: { state: 'stopped', autoCompactWindow: ONE_M }, fastLane: {} })
-      ).toMatch(/🗜 Автокомпакт: воркер 1M · лямбда авто/);
-      expect(renderStatus({ worker: {}, fastLane: {} })).not.toMatch(/Автокомпакт/);
+        renderStatus(en, { worker: { state: 'stopped', autoCompactWindow: ONE_M }, fastLane: {} })
+      ).toMatch(/🗜 Auto-compact: worker 1M · fast lane auto/);
+      expect(renderStatus(en, { worker: {}, fastLane: {} })).not.toMatch(/Auto-compact/);
       expect(
         renderStatus(
+          en,
           { worker: {}, fastLane: {} },
           { autoCompactSet: { worker: ONE_M, fastLane: null } }
         )
-      ).toMatch(/🗜 Автокомпакт: воркер 1M · лямбда авто/);
+      ).toMatch(/🗜 Auto-compact: worker 1M · fast lane auto/);
+      expect(renderStatus(uk, record, { modes: {} })).toMatch(
+        /🗜 Автокомпакт: воркер 1M · лямбда авто \(400K\)/
+      );
     });
 
     it('the documented first line is as before (the pinned bar shows ~60 characters)', () => {
-      const documented = '🔵🚀 opus · ctx 41% · ⚡sonnet ctx 9% · 5г 12% · тж 30% · 🔊$0.93/10';
+      const documented = '🔵🚀 opus · ctx 41% · ⚡sonnet ctx 9% · 5h 12% · wk 30% · 🔊$0.93/10';
       const [first] = renderStatus(
+        en,
         {
           worker: { ...record.worker, state: 'busy' },
           fastLane: { model: 'sonnet', ctx: 9, ctxWindow: K400, ctxWindowSource: 'model-default' },

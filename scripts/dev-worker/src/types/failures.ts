@@ -1,7 +1,15 @@
+import type { TextKey } from '../i18n/catalogues';
+
+/** What did not happen: a phrase of the `failure` catalogue section (the chat line "⚠️ Failed: <what> (<service>)"). */
+export type FailureWhat = Exclude<
+  Extract<TextKey, `failure.${string}`>,
+  'failure.critical' | 'failure.degraded'
+>;
+
 /** A call whose failure means the owner loses something (an answer, a gate request, a save, a voice message…). */
 export interface CriticalFailure {
-  /** What did not happen, in the owner's language (the chat line: "⚠️ Не вдалося: <what> (<service>)"). */
-  what: string;
+  /** What did not happen (its key: the chat line says it in the chat language, the log line names the key). */
+  what: FailureWhat;
   /** The external service (Telegram, S3, SQS, Lambda, Google, GitHub, Claude…). */
   service: string;
   /** The operation, for the logs and the metric (e.g. sendMessage, putObject). */

@@ -7,6 +7,7 @@ import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { DEFAULT_MODE, MODES } from '../../constants/chat';
 import { WORKER } from '../../constants/worker';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { PendingWork } from '../../services/PendingWork';
@@ -75,6 +76,7 @@ export class WorkerLane {
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('WorkerLane');
@@ -100,14 +102,14 @@ export class WorkerLane {
     };
     this.voice.onUsageChanged = () => this.pinned.scheduleUpdate();
     // Something waits for the owner: the progress record says so (the fast lane leaves the text answer to the
-    // worker) and "⏳ Працюю…" points at the question
+    // worker) and "⏳ Working…" points at the question
     this.interactions.onWaiting = () => {
       this.activity.scheduleProgress();
       const progress = this.state.turn?.progress;
       if (progress)
         void this.bestEffort.run(
           { reason: 'turn progress: waiting', service: 'Telegram', operation: 'editMessageText' },
-          () => this.chat.edit(progress.message_id, '⏳ Чекаю на твою відповідь (вище)…')
+          () => this.chat.edit(progress.message_id, this.i18n.t('worker.waitingForAnswer'))
         );
     };
   }
@@ -125,6 +127,8 @@ export class WorkerLane {
       if (!state.stopping)
         void this.activity.uploadProgress(this.activity.currentProgress(), { force: true });
     }, PROGRESS_HEARTBEAT_MS).unref();
+    // The chat language before the first line in the chat (the other settings are read after the restore)
+    await this.settings.loadLanguage();
     void this.pinned.update();
     let restored: { workspace: boolean };
     try {
@@ -135,7 +139,10 @@ export class WorkerLane {
       this.logger.error('startup failed', { error });
       await this.bestEffort.run(
         { reason: 'start failure notice', service: 'Telegram', operation: 'sendMessage' },
-        () => this.chat.say(`🔴 Не вдалося підготувати воркера: ${ownerReason(error)}`)
+        () =>
+          this.chat.say(
+            this.i18n.t('worker.startFailed', { reason: ownerReason(this.i18n, error) })
+          )
       );
       process.exit(WORKER.REPORTED_EXIT_CODE);
     }
@@ -184,7 +191,7 @@ export class WorkerLane {
     );
   }
 
-  /** "🛠 Робочий воркер готовий" with the session, the branch and the mode. */
+  /** "🛠 The worker is ready" with the session, the branch and the mode. */
   private async sayReady(workspace: boolean): Promise<void> {
     const { state, settings } = this;
     const branch = (
@@ -192,14 +199,22 @@ export class WorkerLane {
     ).trim();
     const mode = settings.currentMode();
     const modeNote =
-      (mode === DEFAULT_MODE ? '' : ` Режим: ${MODES[mode].emoji} ${mode} (/mode).`) +
-      (state.meta?.effort ? ` Effort: ${state.meta.effort}.` : '');
+      (mode === DEFAULT_MODE
+        ? ''
+        : this.i18n.t('worker.readyMode', { emoji: MODES[mode].emoji, mode })) +
+      (state.meta?.effort ? this.i18n.t('worker.readyEffort', { effort: state.meta.effort }) : '');
     const model = settings.modelName();
     await this.chat.say(
       (state.meta?.sessionId
-        ? `🛠 Робочий воркер готовий (${model}). Контекст відновлено з сесії від ${new Date(String(state.meta.savedAt)).toLocaleString('uk-UA', { timeZone: settings.ownerTimeZone() })}; гілка ${branch || '(detached)'}${workspace ? '' : ', робоча копія свіжа'}.`
-        : `🛠 Робочий воркер готовий (${model}). Нова сесія; гілка ${branch || '(detached)'}.`) +
-        modeNote
+        ? this.i18n.t('worker.readyRestored', {
+            model,
+            savedAt: new Date(String(state.meta.savedAt)).toLocaleString(this.i18n.locale, {
+              timeZone: settings.ownerTimeZone(),
+            }),
+            branch: branch || '(detached)',
+            fresh: workspace ? '' : this.i18n.t('worker.readyFreshCopy'),
+          })
+        : this.i18n.t('worker.readyNew', { model, branch: branch || '(detached)' })) + modeNote
     );
   }
 
@@ -232,7 +247,7 @@ export class WorkerLane {
         }
         try {
           if (skipped) {
-            await this.chat.say(`ℹ️ Пропустив повідомлень, надісланих до /up: ${skipped}`);
+            await this.chat.say(this.i18n.t('worker.skippedBeforeUp', { count: skipped }));
             skipped = 0;
           }
           // The dev-bot's idle watchdog, not the owner: no activity of its own
@@ -246,10 +261,13 @@ export class WorkerLane {
           this.logger.error('deliver failed', { error });
           await this.bestEffort.run(
             { reason: 'worker error notice', service: 'Telegram', operation: 'sendMessage' },
-            () => this.chat.say(`⚠️ Помилка воркера: ${ownerReason(error)}`)
+            () =>
+              this.chat.say(
+                this.i18n.t('worker.workerError', { reason: ownerReason(this.i18n, error) })
+              )
           );
           this.failures.reported({
-            what: 'обробити повідомлення',
+            what: 'failure.handleMessage',
             service: 'Worker',
             operation: 'deliver',
             error,
@@ -311,13 +329,15 @@ export class WorkerLane {
     state.workerState = 'stopped';
     state.turn = null;
     await within(WORKER.STOP_WRITE_WAIT_MS, this.activity.writeProgressNow());
-    const context = saved ? 'контекст збережено' : 'контекст НЕ вдалося зберегти (див. логи)';
+    const context = this.i18n.t(saved ? 'worker.contextSaved' : 'worker.contextSaveFailed');
     const minutes = Math.round(this.idleMs / MS_PER_MINUTE);
-    // Sent as the process ends; "⚪ Воркер зупинено" comes from the bot on the task's STOPPED event
-    const shuttingDown = `😴 Робочий воркер засинає: ${context}`;
+    // Sent as the process ends; "⚪ Worker stopped" comes from the bot on the task's STOPPED event
+    const shuttingDown = this.i18n.t('worker.fallingAsleep', { context });
     const text = {
-      idle: `${shuttingDown} (${minutes} хв без активності)`,
-      sigterm: `${shuttingDown}${interrupted ? '. Поточну задачу перервано' : ''}`,
+      idle: this.i18n.t('worker.fallingAsleepIdle', { text: shuttingDown, minutes }),
+      sigterm: interrupted
+        ? this.i18n.t('worker.fallingAsleepInterrupted', { text: shuttingDown })
+        : shuttingDown,
       crash: shuttingDown,
     }[reason ?? 'sigterm'];
     await this.bestEffort.run(

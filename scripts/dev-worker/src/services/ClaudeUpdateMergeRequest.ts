@@ -7,6 +7,7 @@ import { Clock } from '../core/Clock';
 import { Config } from '../core/Config';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import { Translator } from '../i18n/Translator';
 
 /** The PR head's check runs, summarized. */
 interface CheckSummary {
@@ -32,7 +33,8 @@ interface CheckRuns {
  * sent is logged (the step stays green); a GitHub failure fails the step.
  *
  * Env: PR_URL, GITHUB_REPOSITORY, GITHUB_TOKEN (read-only), NAME_PREFIX, TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID;
- * optional CHECKS_TIMEOUT_MS, CHECKS_POLL_MS.
+ * optional CHECKS_TIMEOUT_MS, CHECKS_POLL_MS. The notes are in the Translator's language (the CLI sets it from
+ * CHAT_LANGUAGE).
  */
 @injectable()
 export class ClaudeUpdateMergeRequest {
@@ -44,6 +46,7 @@ export class ClaudeUpdateMergeRequest {
     @inject(TelegramClient) private readonly telegram: TelegramClient,
     @inject(Config) private readonly config: Config,
     @inject(Clock) private readonly clock: Clock,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('ClaudeUpdateMergeRequest');
@@ -85,13 +88,18 @@ export class ClaudeUpdateMergeRequest {
 
     if (last.failed.length > 0) {
       await this.note(
-        `🔴 Оновлення Claude Code: перевірки PR #${number} впали (${last.failed.join(', ')}), запиту на мердж нема. Можна віддати воркеру: «розбери PR #${number}».\n${prUrl}`
+        this.i18n.t('ci.checksFailed', { number, failed: last.failed.join(', '), url: prUrl })
       );
       return;
     }
     if (last.total === 0 || last.pending.length > 0) {
       await this.note(
-        `⏳ Оновлення Claude Code: перевірки PR #${number} не закінчились за ${Math.round(timeoutMs / CLAUDE_UPDATE.MS_PER_MINUTE)} хв (${last.pending.join(', ') || 'перевірок нема'}), запиту на мердж нема. Можна віддати воркеру: «запит на мердж PR #${number}».\n${prUrl}`
+        this.i18n.t('ci.checksTimedOut', {
+          number,
+          minutes: Math.round(timeoutMs / CLAUDE_UPDATE.MS_PER_MINUTE),
+          pending: last.pending.join(', ') || this.i18n.t('ci.noChecks'),
+          url: prUrl,
+        })
       );
       return;
     }
@@ -102,7 +110,7 @@ export class ClaudeUpdateMergeRequest {
     console.log(JSON.stringify(answer));
     if (answer?.error) {
       await this.note(
-        `⚠️ Оновлення Claude Code: dev-ops не надіслав запит на мердж PR #${number}: ${answer.error}\n${prUrl}`
+        this.i18n.t('ci.mergeRequestFailed', { number, error: answer.error, url: prUrl })
       );
     }
   }

@@ -6,6 +6,7 @@ import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { HttpError } from '../errors/HttpError';
 import { TelegramApiError } from '../errors/TelegramApiError';
+import { Translator } from '../i18n/Translator';
 import type {
   CallOptions,
   DownloadedFile,
@@ -36,6 +37,7 @@ export class TelegramClient {
   constructor(
     @inject(HttpClient) private readonly http: HttpClient,
     @inject(Config) config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('TelegramClient');
@@ -74,7 +76,7 @@ export class TelegramClient {
   /** Send a text, split to Telegram's limit; returns the last message sent. */
   public async send(text: string, options: SendOptions = {}): Promise<TelegramMessage> {
     let last: TelegramMessage | undefined;
-    const chunks = splitMessage(text || TELEGRAM.EMPTY_TEXT);
+    const chunks = splitMessage(text || this.i18n.t('chat.emptyAnswer'));
     for (const [index, chunk] of chunks.entries()) {
       last = await this.call<TelegramMessage>('sendMessage', {
         text: chunk,

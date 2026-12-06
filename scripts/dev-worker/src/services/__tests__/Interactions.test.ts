@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { createTestContainer } from '../../test-utils';
+import { createTestContainer, createTranslator } from '../../test-utils';
 import type { TelegramMessage } from '../../types/telegram';
 import { questionKeyboard } from '../../utils/Keyboards';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../Chat';
 import { Interactions, type PendingEntry } from '../Interactions';
 
@@ -16,6 +17,7 @@ const tick = () => new Promise((resolveTick) => setImmediate(resolveTick));
 describe('Interactions', () => {
   let chat: MockProxy<Chat>;
   let interactions: Interactions;
+  let translator: Translator;
 
   beforeEach(() => {
     chat = mock<Chat>();
@@ -24,6 +26,18 @@ describe('Interactions', () => {
     container.bind(Chat).toInstance(chat);
     container.bind(Interactions).toSelf();
     interactions = container.get(Interactions);
+    translator = container.get(Translator);
+  });
+
+  it('gives up and marks a stale button in the chat language', async () => {
+    expect(interactions.giveUpText({ aborted: true })).toBe('⌛ Cancelled');
+    expect(interactions.giveUpText({ timeout: true })).toBe('⌛ No answer for 60 min');
+    expect(await interactions.pendingForButton(MESSAGE_ID, 'q', 'gone')).toBeNull();
+    expect(chat.say).toHaveBeenLastCalledWith('ℹ️ This question is no longer relevant');
+    translator.setLanguage('uk');
+    expect(interactions.giveUpText({ timeout: true })).toBe('⌛ Без відповіді 60 хв');
+    await interactions.pendingForButton(MESSAGE_ID, 'q', 'gone');
+    expect(chat.say).toHaveBeenLastCalledWith('ℹ️ Це питання вже неактуальне');
   });
 
   it('a buttons-only question has no own answer; the next text message stays a message', async () => {
@@ -32,9 +46,12 @@ describe('Interactions', () => {
       options: [{ label: YES }, { label: NO }],
       buttonsOnly: true,
     };
-    expect(questionKeyboard('id', 0, buttonsOnly).inline_keyboard).toHaveLength(2);
+    expect(questionKeyboard(createTranslator(), 'id', 0, buttonsOnly).inline_keyboard).toHaveLength(
+      2
+    );
     expect(
-      questionKeyboard('id', 0, { question: 'q', options: [{ label: YES }] }).inline_keyboard
+      questionKeyboard(createTranslator(), 'id', 0, { question: 'q', options: [{ label: YES }] })
+        .inline_keyboard
     ).toHaveLength(2);
     const controller = new AbortController();
     const waiting = interactions.askQuestions(

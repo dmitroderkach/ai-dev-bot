@@ -4,6 +4,8 @@ import { EFFORT_LEVELS, LANES, MODES, type LaneCode } from '../constants/chat';
 import { BestEffort } from '../core/BestEffort';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import type { PlainTextKey } from '../i18n/catalogues';
+import { Translator } from '../i18n/Translator';
 import { Chat } from '../services/Chat';
 import type { InlineKeyboard } from '../types/telegram';
 import type { ContextWindow, MetaFile, ResolvedSettings, SettingsFile } from '../types/settings';
@@ -23,6 +25,7 @@ import {
   autoCompactState,
   describeControl,
   formatWindow,
+  modelChoices,
   parseAutoCompactWindow,
   resolveSettings,
   settingsUpdate,
@@ -31,13 +34,10 @@ import {
 import { callbackData, escapeHtml, type ParsedCallback } from '../utils/TelegramFormat';
 
 /** When a lane's new auto-compact window takes effect (Claude Code reads it at session start). */
-export const NEXT_SESSION: Record<LaneCode, string> = {
-  f: 'з наступної сесії Лямбди',
-  w: 'з наступного старту робочого воркера',
+export const NEXT_SESSION: Record<LaneCode, PlainTextKey> = {
+  f: 'settings.nextSessionFastLane',
+  w: 'settings.nextSessionWorker',
 };
-
-export const MODE_HEADER =
-  '⚡ Лямбда: завжди лише читає (режимів не має).\n🛠 Режим робочого воркера:\n\n';
 const ERROR_SHOWN_MAX = 200;
 
 /** What the hosting lane does for these commands. */
@@ -63,7 +63,7 @@ interface View {
 
 /**
  * `/model`, `/effort`, `/autocompact` and `/mode` for both lanes: the same buttons in the fast lane and in the worker,
- * with a lane switch (⚡ Лямбда / 🛠 Воркер). A change is written to the lane's section of `state/settings.json`; the
+ * with a lane switch (⚡ Fast lane / 🛠 Worker). A change is written to the lane's section of `state/settings.json`; the
  * host applies a change of its own lane to its live session and tells the other lane about a change of its lane.
  * `/mode` is the worker's only: the fast lane always just reads. The host sets `host` before the first command.
  */
@@ -82,9 +82,15 @@ export class SettingsCommands {
     @inject(Chat) private readonly chat: Chat,
     @inject(StateStore) private readonly store: StateStore,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('SettingsCommands');
+  }
+
+  /** The emoji and the name of a lane in the chat language. */
+  private laneName(lane: LaneCode): { emoji: string; lane: string } {
+    return { emoji: LANES[lane].emoji, lane: this.i18n.t(LANES[lane].name) };
   }
 
   /** Every setting resolved (settings.json, the old meta.json, the defaults); an unreadable file counts as none. */
@@ -110,19 +116,24 @@ export class SettingsCommands {
 
   private async modelView(lane: LaneCode): Promise<View> {
     const { model } = await this.laneSettings(lane);
-    const keyboard = modelKeyboard(MODEL_CHOICES, String(model), { lane });
-    keyboard.inline_keyboard.push(laneSwitchRow('model', lane));
-    const header = `${LANES[lane].emoji} Модель (${LANES[lane].name})`;
-    return { html: modelText(MODEL_CHOICES, String(model), { header }), keyboard };
+    const choices = modelChoices(this.i18n);
+    const keyboard = modelKeyboard(choices, String(model), { lane });
+    keyboard.inline_keyboard.push(laneSwitchRow(this.i18n, 'model', lane));
+    const header = this.i18n.t('settings.modelHeader', this.laneName(lane));
+    return { html: modelText(this.i18n, choices, String(model), { header }), keyboard };
   }
 
   private async effortView(lane: LaneCode): Promise<View> {
     const { model, effort } = await this.laneSettings(lane);
-    const html =
-      `${LANES[lane].emoji} Effort (${LANES[lane].name}): <b>${escapeHtml(effort ?? 'за замовчуванням моделі')}</b> · модель ${escapeHtml(model)}\n` +
-      '<i>Або текстом: /effort low | medium | high | xhigh | max | default</i>';
-    const keyboard = effortKeyboard(EFFORT_LEVELS, (effort as string | null) ?? null, { lane });
-    keyboard.inline_keyboard.push(laneSwitchRow('effort', lane));
+    const html = this.i18n.t('settings.effortView', {
+      ...this.laneName(lane),
+      effort: escapeHtml(effort ?? this.i18n.t('settings.modelDefault')),
+      model: escapeHtml(model),
+    });
+    const keyboard = effortKeyboard(this.i18n, EFFORT_LEVELS, (effort as string | null) ?? null, {
+      lane,
+    });
+    keyboard.inline_keyboard.push(laneSwitchRow(this.i18n, 'effort', lane));
     return { html, keyboard };
   }
 
@@ -133,26 +144,34 @@ export class SettingsCommands {
       { reason: 'auto-compact window in force', service: 'Claude', operation: 'getContextUsage' },
       () => this.host.windowInForce(lane)
     );
-    const state = autoCompactState(set, { inForce: live?.window, source: live?.source });
+    const state = autoCompactState(this.i18n, set, { inForce: live?.window, source: live?.source });
     const lines = [
-      `${LANES[lane].emoji} Автокомпакт (${LANES[lane].name}): <b>${escapeHtml(state.text)}</b>`,
+      this.i18n.t('settings.autoCompactHeader', {
+        ...this.laneName(lane),
+        state: escapeHtml(state.text),
+      }),
     ];
     if (typeof live?.window === 'number')
       lines.push(
-        `Діє зараз: вікно ${formatWindow(live.window)}` +
+        this.i18n.t('settings.autoCompactInForce', { window: formatWindow(live.window) }) +
           (typeof live.threshold === 'number'
-            ? `, стиснення з ~${formatWindow(live.threshold)}`
+            ? this.i18n.t('settings.autoCompactThreshold', {
+                threshold: formatWindow(live.threshold),
+              })
             : '')
       );
-    if (state.pending) lines.push(`<i>Нове значення застосується ${NEXT_SESSION[lane]}</i>`);
-    lines.push('<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>');
+    if (state.pending)
+      lines.push(
+        this.i18n.t('settings.autoCompactNewValue', { when: this.i18n.t(NEXT_SESSION[lane]) })
+      );
+    lines.push(this.i18n.t('settings.autoCompactHint'));
     const row = AUTO_COMPACT_CHOICES.map((choice) => ({
-      text: `${choice.value === set ? '✅ ' : ''}${choice.value === null ? 'Авто' : formatWindow(choice.value)}`,
+      text: `${choice.value === set ? '✅ ' : ''}${choice.value === null ? this.i18n.t('settings.autoCompactButtonAuto') : formatWindow(choice.value)}`,
       callback_data: callbackData('acw', choice.id, lane),
     }));
     return {
       html: lines.join('\n'),
-      keyboard: { inline_keyboard: [row, laneSwitchRow('acw', lane)] },
+      keyboard: { inline_keyboard: [row, laneSwitchRow(this.i18n, 'acw', lane)] },
       pending: state.pending,
     };
   }
@@ -160,8 +179,8 @@ export class SettingsCommands {
   private async modeView(): Promise<View> {
     const { mode } = await this.laneSettings('w');
     return {
-      html: `${MODE_HEADER}${modeText(String(mode))}`,
-      keyboard: modeKeyboard(String(mode)),
+      html: `${this.i18n.t('settings.modeHeader')}${modeText(this.i18n, String(mode))}`,
+      keyboard: modeKeyboard(this.i18n, String(mode)),
     };
   }
 
@@ -180,7 +199,9 @@ export class SettingsCommands {
     } catch (error) {
       this.logger.warn('settings write failed', { error });
       await this.chat.say(
-        `⚠️ Налаштування не збереглося: ${String((error as Error).message ?? error).slice(0, ERROR_SHOWN_MAX)}`
+        this.i18n.t('settings.notSaved', {
+          error: String((error as Error).message ?? error).slice(0, ERROR_SHOWN_MAX),
+        })
       );
       return { ok: false, note: '' };
     }
@@ -194,7 +215,7 @@ export class SettingsCommands {
     note: string
   ): Promise<void> {
     await this.chat.say(
-      `${LANES[lane].emoji} ${LANES[lane].name}: ${describeControl(patch)}${note ? ` (${note})` : ''}`
+      `${LANES[lane].emoji} ${this.i18n.t(LANES[lane].name)}: ${describeControl(this.i18n, patch)}${note ? ` (${note})` : ''}`
     );
   }
 
@@ -207,7 +228,7 @@ export class SettingsCommands {
     }
     const model = validModel(argument);
     if (!model) {
-      await this.chat.say('ℹ️ /model <назва>, наприклад /model haiku');
+      await this.chat.say(this.i18n.t('settings.modelUsage'));
       return;
     }
     const { ok, note } = await this.change(lane, { model });
@@ -240,7 +261,7 @@ export class SettingsCommands {
     }
     const parsed = parseAutoCompactWindow(argument);
     if (parsed.error !== undefined) {
-      await this.chat.say('ℹ️ /autocompact auto | 400k | 600k | 1m (вікно від 100k до 1m токенів)');
+      await this.chat.say(this.i18n.t('settings.autoCompactUsage'));
       return;
     }
     const patch = { autoCompactWindow: parsed.value };
@@ -251,12 +272,14 @@ export class SettingsCommands {
       { reason: 'auto-compact window in force', service: 'Claude', operation: 'getContextUsage' },
       () => this.host.windowInForce(lane)
     );
-    const state = autoCompactState(parsed.value, { inForce: live?.window, source: live?.source });
-    await this.confirm(
-      lane,
-      patch,
-      [note, state.pending ? `застосується ${NEXT_SESSION[lane]}` : ''].filter(Boolean).join('; ')
-    );
+    const state = autoCompactState(this.i18n, parsed.value, {
+      inForce: live?.window,
+      source: live?.source,
+    });
+    const applies = state.pending
+      ? this.i18n.t('settings.appliesWhen', { when: this.i18n.t(NEXT_SESSION[lane]) })
+      : '';
+    await this.confirm(lane, patch, [note, applies].filter(Boolean).join('; '));
   }
 
   private async modeCommand(argument: string): Promise<void> {

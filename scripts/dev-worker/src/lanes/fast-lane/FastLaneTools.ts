@@ -5,6 +5,7 @@ import { inject, injectable } from '../../di/decorators';
 import { ClaudeSdk } from '../../clients/ClaudeSdk';
 import { FAST_LANE } from '../../constants/fastLane';
 import { Config } from '../../core/Config';
+import { Translator } from '../../i18n/Translator';
 import { TaintGate } from '../../services/TaintGate';
 import { FREQUENCIES, WEEKDAYS } from '../../utils/Recurrence';
 import { OUTSIDE_TITLES_NOTE } from '../../utils/ToolGuards';
@@ -108,6 +109,7 @@ export class FastLaneTools {
     @inject(IsolatedSessions) private readonly isolated: IsolatedSessions,
     @inject(HandOverService) private readonly handOver: HandOverService,
     @inject(FastLaneState) private readonly state: FastLaneState,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config
   ) {
     this.inboxDir = config.string('CHAT_INBOX_DIR', join(FAST_LANE.HOME, 'inbox'));
@@ -344,7 +346,7 @@ export class FastLaneTools {
       ),
       tool(
         'schedule_add',
-        'Schedule a task / reminder. One-off: when = "YYYY-MM-DD HH:MM" in the owner\'s time zone. Recurring: repeat (no `when`): freq daily | weekly | monthly | yearly (daily at most often), interval N, byWeekday for weekly, byMonthDay (1-31, -1 = last day) for monthly, time "HH:MM" (the owner\'s wall clock in the current working zone), start (default today), until / count. A recurring task is created as a draft: the owner gets the rule and the next dates with ✅ Створити, and it runs only after that press.',
+        'Schedule a task / reminder. One-off: when = "YYYY-MM-DD HH:MM" in the owner\'s time zone. Recurring: repeat (no `when`): freq daily | weekly | monthly | yearly (daily at most often), interval N, byWeekday for weekly, byMonthDay (1-31, -1 = last day) for monthly, time "HH:MM" (the owner\'s wall clock in the current working zone), start (default today), until / count. A recurring task is created as a draft: the owner gets the rule and the next dates with a ✅ button, and it runs only after that press.',
         {
           when: z.string().optional(),
           text: z.string(),
@@ -355,7 +357,13 @@ export class FastLaneTools {
         wrap((a) =>
           a.repeat
             ? t.scheduleAdd(a)
-            : this.taint.guard(`нагадування ${a.when}: ${a.text}`, () => t.scheduleAdd(a))
+            : this.taint.guard(
+                this.i18n.t('fastLane.reminderAction', {
+                  when: String(a.when),
+                  text: String(a.text),
+                }),
+                () => t.scheduleAdd(a)
+              )
         )
       ),
       tool(
@@ -411,7 +419,7 @@ export class FastLaneTools {
         "Stop the working worker's current turn at once (the owner said stop / cancel about what it is doing). Only when the worker note says it is running and busy.",
         { reason: z.string() },
         wrap(({ reason }) =>
-          this.gatedHandover(`зупинити поточну задачу воркера (${reason})`, () =>
+          this.gatedHandover(this.i18n.t('fastLane.stopAction', { reason: String(reason) }), () =>
             this.handOver.stopWorker(String(reason))
           )
         )
@@ -421,7 +429,7 @@ export class FastLaneTools {
         "Give a task to the long-running worker (code, tests, PRs, terraform, browser, long work, merges / releases). Starts it if it sleeps. The owner's screenshots / files of this turn always go along.",
         { task: z.string(), context: z.string().optional() },
         wrap(({ task, context }) =>
-          this.gatedHandover(`передати воркеру: ${task}`, () =>
+          this.gatedHandover(this.i18n.t('fastLane.handOverAction', { task: String(task) }), () =>
             this.handOver.handOver(String(task), context as string | undefined)
           )
         )

@@ -23,7 +23,8 @@ Candidate mode (candidate.tf, docs/DEV_WORKER.md "Candidate test"): ✅ under a 
 which copies the approved digests into the protected candidate repository, moves the candidate fast lane and writes the
 record into the ops bucket (gate/candidate.json); while it is on, worker starts use the candidate task definition (its
 protected tag checked against the record first) and the fast lane's messages go to the candidate function. Off on /down
-once a candidate worker has started (a /down before that keeps it), or an hour without a worker.
+once a candidate worker has started (the record's `started` mark, or a running / stopping task of the candidate task
+definition family; a /down before that keeps it), or an hour without a worker.
 
 - SNS (alarms.tf): a CloudWatch alarm of the project changed its state; one plain-words line goes to the chat, checked
   against the alarm itself and said once per state change (alarm_line).
@@ -33,8 +34,9 @@ through the Function URL (dev_worker.tf), and those are served only with the web
 still checked as if anyone could invoke it with any event: an event only names something (an S3 object, an ECS task,
 an alarm) that is read from its source, and its own text never reaches the chat.
 
-Statuses go to the chat through the Bot API (gate_common.TelegramApi). Always answers Telegram with 200, so it never
-retries an update.
+Statuses go to the chat through the Bot API (gate_common.TelegramApi), in the owner's language (/language: `shared.language`
+of the worker's state/settings.json, English by default; the phrases in gate_messages.py), which also goes to
+the gate builds started here (GATE_LANGUAGE). Always answers Telegram with 200, so it never retries an update.
 """
 
 import hashlib
@@ -49,6 +51,7 @@ from zoneinfo import ZoneInfo
 import boto3
 
 from gate_common import StateConflict, StateStore, TelegramApi, TelegramError, owner_reason
+from gate_messages import LANGUAGE_ENV, is_language, settings_language, t
 
 ecs = boto3.client("ecs")
 sqs = boto3.client("sqs")
@@ -120,10 +123,12 @@ FAST_LANE_COMMANDS = {
     "/background",
     "/context",
     "/compact",
+    "/language",
 }
 # A settings change for a running worker (hand_over "control"; scripts/dev-worker/src/utils/Settings.ts validControl,
-# which the worker applies after its own check): these keys only, short string values; effort may be null (the default)
-CONTROL_KEYS = {"model", "effort", "mode", "timeZone", "voiceMode", "voiceName", "voiceModel", "stopTask"}
+# which the worker applies after its own check): these keys only, short string values; effort may be null (the default);
+# language (/language) only a chat language of gate_messages.MESSAGES
+CONTROL_KEYS = {"model", "effort", "mode", "timeZone", "voiceMode", "voiceName", "voiceModel", "stopTask", "language"}
 # stopTask: the id of the worker's background task to stop (/background in the fast lane)
 CONTROL_TASK_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CONTROL_VALUE_MAX = 100
@@ -131,11 +136,12 @@ CONTROL_VALUE_MAX = 100
 # text, createdAt}, or a series with `repeat` (scripts/dev-worker/src/utils/Recurrence.ts; state draft / active /
 # paused)
 SCHEDULED_PREFIX = "state/scheduled/"
-# The owner's working time zone (both lanes' /timezone): a series runs at its wall-clock time in the current one
+# The owner's working time zone (both lanes' /timezone): a series runs at its wall-clock time in the current one; the
+# chat language (/language, shared.language): the language of every line said here
 SETTINGS_KEY = "state/settings.json"
 META_KEY = "state/meta.json"
 DEFAULT_TIME_ZONE = "Europe/Warsaw"
-# A series the owner did not confirm (✅ Створити) within a day is dropped
+# A series the owner did not confirm (its ✅ button) within a day is dropped
 DRAFT_TTL_SECONDS = 24 * 3600
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 # Most occurrences looked at for one answer (Recurrence.ts MAX_STEPS)
@@ -187,8 +193,17 @@ ALARM_MAX_AGE_SECONDS = 3600
 ALARM_DESCRIPTION_MAX = 300
 # One marker per alarm state change said in the chat (state/alarms/<name>@<UTC time of the change>, written once)
 ALARM_MARKER_PREFIX = "state/alarms/"
-# The states the owner hears about (alarms.tf sends no INSUFFICIENT_DATA)
-ALARM_STATES = {"ALARM": ("🚨", "спрацював"), "OK": ("✅", "минув")}
+# The states the owner hears about (alarms.tf sends no INSUFFICIENT_DATA): icon and catalogue key. An OK is news only
+# after an ALARM (a new alarm goes INSUFFICIENT_DATA → OK once its metric has data)
+ALARM_STATES = {"ALARM": ("🚨", "alarm.state.alarm"), "OK": ("✅", "alarm.state.ok")}
+# What the owner reads for the alarms of alarms.tf, by the alarm's name after the prefix (in the chat language); any other
+# alarm of the project: its own description
+ALARM_PROCESS_ERRORS = {"worker-errors": "alarm.process.worker", "fast-lane-errors": "alarm.process.fast-lane"}
+ALARM_LAMBDA_ERRORS = {
+    "dev-bot-lambda-errors": "alarm.lambda.dev-bot",
+    "dev-ops-lambda-errors": "alarm.lambda.dev-ops",
+    "fast-lane-lambda-errors": "alarm.lambda.fast-lane",
+}
 
 # dev-bot may not list the buckets: a missing record reads as AccessDenied there
 state_store = StateStore(s3, STATE_BUCKET, access_denied_is_missing=True)
@@ -198,6 +213,25 @@ gate_decisions = StateStore(s3_once, OPS_BUCKET)
 
 _config = None
 _telegram = None
+_language_cache = {}
+
+
+def language():
+    """The owner's chat language (/language: `shared.language` of state/settings.json), read once per
+    invocation; English when the file is missing, unreadable or names no known language."""
+    if "value" not in _language_cache:
+        _language_cache["value"] = settings_language(state_store.get(SETTINGS_KEY))
+    return _language_cache["value"]
+
+
+def msg(key, **params):
+    """The catalogue phrase `key` (gate_messages.py) in the chat language."""
+    return t(language(), key, **params)
+
+
+def reason_of(error):
+    """gate_common.owner_reason in the chat language."""
+    return owner_reason(error, language())
 
 
 def config():
@@ -255,7 +289,8 @@ def say_task(head, task, context=None):
     parts = [html.escape(head), f"<blockquote expandable>{html.escape(clip(task, HANDOVER_TASK_MAX))}</blockquote>"]
     if context:
         parts.append(
-            f"Контекст:<blockquote expandable>{html.escape(clip(context, HANDOVER_CONTEXT_MAX))}</blockquote>"
+            f"{html.escape(msg('handover.context'))}<blockquote expandable>"
+            f"{html.escape(clip(context, HANDOVER_CONTEXT_MAX))}</blockquote>"
         )
     bot_api("sendMessage", TelegramApi.html(config()["chat_id"], "\n".join(parts)))
 
@@ -271,27 +306,47 @@ def handover_task_and_context(reason, text):
     if body.startswith("Task:"):
         body = body[len("Task:") :].strip()
     task = body if len(body) > len(reason) else reason
-    return (task or "без назви"), context
+    return (task or msg("handover.untitled")), context
+
+
+def task_view(task):
+    """What dev-bot uses of an ECS task: {arn, lastStatus, startedAt, taskDefinitionArn}."""
+    return {
+        "arn": task.get("taskArn"),
+        "lastStatus": task.get("lastStatus", ""),
+        "startedAt": task.get("startedAt"),
+        "taskDefinitionArn": task.get("taskDefinitionArn", ""),
+    }
 
 
 def worker_tasks():
-    """Tasks of the worker that are starting or running: [{arn, lastStatus}]."""
+    """Tasks of the worker that are starting or running: [task_view]."""
     arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="RUNNING").get("taskArns", [])
     if not arns:
         return []
     tasks = ecs.describe_tasks(cluster=CLUSTER_ARN, tasks=arns).get("tasks", [])
-    return [
-        {"arn": t["taskArn"], "lastStatus": t.get("lastStatus", ""), "startedAt": t.get("startedAt")} for t in tasks
-    ]
+    return [task_view(t) for t in tasks]
+
+
+def stopping_tasks():
+    """Tasks of the worker that were stopped and are still shutting down (saving the session to S3): [task_view]."""
+    arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="STOPPED").get("taskArns", [])
+    if not arns:
+        return []
+    tasks = ecs.describe_tasks(cluster=CLUSTER_ARN, tasks=arns).get("tasks", [])
+    return [task_view(t) for t in tasks if t.get("lastStatus") != "STOPPED"]
 
 
 def worker_stopping():
     """True while a stopped worker task is still shutting down (saving its session to S3)."""
-    arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="STOPPED").get("taskArns", [])
-    if not arns:
-        return False
-    tasks = ecs.describe_tasks(cluster=CLUSTER_ARN, tasks=arns).get("tasks", [])
-    return any(t.get("lastStatus") != "STOPPED" for t in tasks)
+    return bool(stopping_tasks())
+
+
+def task_family(arn):
+    """The family of a task definition ARN (…:task-definition/<family>:<revision>, or without the revision)."""
+    name = str(arn or "").rsplit("/", 1)[-1]
+    family, _, revision = name.rpartition(":")
+    return family if family and revision.isdigit() else name
 
 
 _candidate_cache = {}
@@ -371,22 +426,14 @@ def candidate_reply(record):
     running = any(t["lastStatus"] in ("RUNNING", "PROVISIONING", "PENDING") for t in worker_tasks())
     # A worker already running stays on :latest; the next start is the candidate one (a /down before any candidate
     # worker ran keeps candidate mode, see down)
-    return (
-        f"▶️ Копіюю кандидат {record.get('tag')} у захищений репозиторій і вмикаю тестовий режим… Результат прийде сюди"
-        + (
-            ". Робочий воркер зараз працює з :latest: з кандидата підніметься наступний старт "
-            "(щоб одразу: /down, потім /up)."
-            if running
-            else "."
-        )
-    )
+    return msg("candidate.copying_while_running" if running else "candidate.copying", tag=record.get("tag"))
 
 
 def candidate_tick():
     """Minute tick: candidate mode ends an hour after the last candidate worker stopped (none running)."""
     record = candidate()
     if record and time.time() > record.get("until", 0) and not worker_tasks():
-        candidate_off(f"🧪 Тестовий режим вимкнено (година без воркера): знову :latest, кандидат {record.get('tag')}")
+        candidate_off(msg("candidate.off_idle", tag=record.get("tag")))
 
 
 def start_worker(up_at):
@@ -400,12 +447,15 @@ def start_worker(up_at):
             current = candidate_image_digest()
         except Exception as error:
             print(f"candidate image check failed: {error!r}")
-            say(f"🔴 Не вдалося перевірити образ кандидата: {owner_reason(error)}")
+            say(msg("candidate.check_failed", reason=reason_of(error)))
             return False
         if current != record["digest"]:
             candidate_off(
-                f"🔴 Образ кандидата змінився після ✅ ({(current or 'немає')[:19]} замість {record['digest'][:19]}): "
-                "тестовий режим вимкнено, воркер не піднімаю. Попроси новий запит dev-ops test."
+                msg(
+                    "candidate.image_changed",
+                    current=(current or msg("candidate.image_missing"))[:19],
+                    approved=record["digest"][:19],
+                )
             )
             return False
         task_definition = CANDIDATE_TASK_DEFINITION_ARN
@@ -442,16 +492,16 @@ def start_worker(up_at):
         if failures or not response.get("tasks"):
             reason = "; ".join(f"{f.get('reason')} {f.get('detail') or ''}".strip() for f in failures)
             print(f"worker start failed: {reason or 'no task and no failure'}: {json.dumps(failures, default=str)}")
-            say(f"🔴 Не вдалося підняти робочий воркер: {ecs_reason(reason)}")
+            say(msg("worker.start_failed", reason=ecs_reason(reason)))
             return False
     except Exception as error:
         print(f"worker start failed: {error!r}")
-        say(f"🔴 Не вдалося підняти робочий воркер: {owner_reason(error)}")
+        say(msg("worker.start_failed", reason=reason_of(error)))
         return False
     mark_starting()
     if record:
         candidate_started(record)
-        say(f"🧪 Робочий воркер піднімається з кандидата {record.get('tag')}")
+        say(msg("candidate.starting", tag=record.get("tag")))
     return True
 
 
@@ -467,40 +517,28 @@ def candidate_started(record):
 
 
 # What ECS says about a failed start or an unexpected stop (RunTask failures, stoppedReason, stopCode, a container's
-# reason), in plain words for the chat; the first match wins, the raw text goes to the log
+# reason), in plain words for the chat (catalogue keys); the first match wins, the raw text goes to the log
 ECS_REASONS = [
-    (
-        re.compile(r"RESOURCE:|capacity is unavailable|insufficient capacity|no container instances", re.I),
-        "в AWS зараз немає вільних потужностей, спробуй трохи пізніше",
-    ),
-    (re.compile(r"\bspot\b|SpotInterruption|TerminationNotice", re.I), "AWS забрав потужність, на якій працював воркер"),
-    (re.compile(r"pull secrets|secretsmanager|ssm parameter", re.I), "воркер не зміг прочитати свої секрети"),
-    (
-        re.compile(r"CannotPullContainer|pull image|pull registry auth|ImagePull|manifest unknown", re.I),
-        "не вдалося завантажити образ воркера",
-    ),
-    (re.compile(r"OutOfMemory|out of memory|\bOOM|memory usage", re.I), "воркеру забракло пам'яті"),
-    (
-        re.compile(r"network interface|(?-i:\bENI\b)|ResourceInitializationError", re.I),
-        "AWS не зміг підготувати таск до старту",
-    ),
-    (re.compile(r"/down from Telegram", re.I), "після /down воркер не встиг завершитися сам і був зупинений"),
-    (re.compile(r"stopped by user|UserInitiated", re.I), "таск зупинили вручну поза ботом"),
-    (
-        re.compile(r"scaling activity|deployment|ServiceSchedulerInitiated|scheduler", re.I),
-        "таск зупинив планувальник ECS",
-    ),
-    (re.compile(r"maintenance|retire", re.I), "AWS зупинив таск на технічне обслуговування"),
-    (re.compile(r"CannotStartContainer|TaskFailedToStart|failed to start", re.I), "таск не зміг стартувати"),
-    (re.compile(r"Essential container .*exited|EssentialContainerExited", re.I), "процес воркера завершився з помилкою"),
+    (re.compile(r"RESOURCE:|capacity is unavailable|insufficient capacity|no container instances", re.I), "ecs.no_capacity"),
+    (re.compile(r"\bspot\b|SpotInterruption|TerminationNotice", re.I), "ecs.spot"),
+    (re.compile(r"pull secrets|secretsmanager|ssm parameter", re.I), "ecs.secrets"),
+    (re.compile(r"CannotPullContainer|pull image|pull registry auth|ImagePull|manifest unknown", re.I), "ecs.image_pull"),
+    (re.compile(r"OutOfMemory|out of memory|\bOOM|memory usage", re.I), "ecs.out_of_memory"),
+    (re.compile(r"network interface|(?-i:\bENI\b)|ResourceInitializationError", re.I), "ecs.task_setup"),
+    (re.compile(r"/down from Telegram", re.I), "ecs.down_timeout"),
+    (re.compile(r"stopped by user|UserInitiated", re.I), "ecs.stopped_by_user"),
+    (re.compile(r"scaling activity|deployment|ServiceSchedulerInitiated|scheduler", re.I), "ecs.scheduler"),
+    (re.compile(r"maintenance|retire", re.I), "ecs.maintenance"),
+    (re.compile(r"CannotStartContainer|TaskFailedToStart|failed to start", re.I), "ecs.start_failed"),
+    (re.compile(r"Essential container .*exited|EssentialContainerExited", re.I), "ecs.process_failed"),
 ]
 
 
 def ecs_reason(text):
     """A plain-words reason for an ECS failure text (owner_reason when no ECS pattern matches); never the raw text."""
     text = str(text or "")
-    found = next((reason for pattern, reason in ECS_REASONS if pattern.search(text)), None)
-    return f"{found} (деталі в логах)" if found else owner_reason(text)
+    found = next((key for pattern, key in ECS_REASONS if pattern.search(text)), None)
+    return msg("reason.with_details", reason=msg(found)) if found else reason_of(text)
 
 
 def update_progress_worker(state, *, unless_fresh_running=False, only_if=None):
@@ -572,16 +610,16 @@ def request_start_after_stop(up_at):
     # It may have stopped between the check and the write: then its event saw no request, so start now (its STOPPED
     # event may still come after this start: task_stopped then names it the previous worker)
     if not worker_stopping() and not worker_tasks():
-        start_pending("🛠 Попередній робочий воркер уже зупинився: піднімаю новий…")
+        start_pending(msg("worker.previous_stopped_starting"))
 
 
-def start_pending(announcement="🛠 Піднімаю новий робочий воркер…"):
+def start_pending(announcement=None):
     """Start the worker for a pending request, if there is one (exactly once: the request is deleted first)."""
     pending = state_store.get(PENDING_START_KEY)
     if pending is None:
         return False
     state_store.delete(PENDING_START_KEY)
-    say(announcement)
+    say(announcement or msg("worker.starting_new"))
     return start_worker(int(pending.get("up_at", time.time())))
 
 
@@ -589,32 +627,48 @@ def up(message):
     tasks = worker_tasks()
     if tasks:
         running = any(t["lastStatus"] == "RUNNING" for t in tasks)
-        say("🛠 Робочий воркер уже працює" if running else "🛠 Робочий воркер уже піднімається")
+        say(msg("up.running" if running else "up.starting_already"))
         return
     if worker_stopping():
         # A new task would restore the state before the stopping one has saved it: start after it stops
-        say("🛠 Попередній робочий воркер ще вимикається: підніму новий, щойно він зупиниться")
+        say(msg("up.previous_stopping"))
         request_start_after_stop(message.get("date", int(time.time())))
         return
-    say("🛠 Піднімаю робочий воркер…")
+    say(msg("up.starting"))
     start_worker(message.get("date", int(time.time())))
+
+
+def candidate_ran(record, tasks):
+    """A candidate worker ran in this candidate mode: the record says so (`started`), or a worker task that runs or is
+    still stopping has the candidate task definition's family (a record written before `started` existed, or a lost
+    mark: the owner's /down of 2026-12-06 01:11 kept the mode while a candidate worker ran). `tasks`: the running ones,
+    as listed before they were stopped."""
+    if record.get("started"):
+        return True
+    family = task_family(CANDIDATE_TASK_DEFINITION_ARN)
+    try:
+        seen = list(tasks) + stopping_tasks()
+    except Exception as error:
+        print(f"stopping tasks: {error!r}")
+        seen = list(tasks)
+    return any(task_family(task.get("taskDefinitionArn")) == family for task in seen)
 
 
 def down():
     tasks = worker_tasks()
     if not tasks:
-        say("😴 Робочий воркер і так не запущений")
+        say(msg("down.not_running"))
     else:
-        say("😴 Зупиняю робочий воркер, зберігаю контекст…")
+        say(msg("down.stopping"))
         for task in tasks:
             # SIGTERM: the worker saves the session to S3, reports and exits (stopTimeout 120 s)
             ecs.stop_task(cluster=CLUSTER_ARN, task=task["arn"], reason="/down from Telegram")
     record = candidate()
-    if record and record.get("started"):
-        candidate_off(f"🧪 Тестовий режим вимкнено: наступний /up знову з :latest (кандидат {record.get('tag')})")
+    if record and candidate_ran(record, tasks):
+        candidate_off(msg("candidate.off_down", tag=record.get("tag")))
     elif record:
         # No candidate worker ran yet (✅ while a worker ran with :latest, then /down to switch): the mode stays
-        say(f"🧪 Тестовий режим лишається: наступний /up — з кандидата {record.get('tag')}")
+        say(msg("candidate.stays", tag=record.get("tag")))
 
 
 def attachments_of(message):
@@ -807,10 +861,10 @@ def forward(message, text, attachments):
         # Not running: start it for this message (it is delivered once the worker is ready)
         if worker_stopping():
             # Queue it and start a new worker once the stopping one has saved its session
-            say("🛠 Попередній робочий воркер ще вимикається: підніму новий і передам повідомлення")
+            say(msg("forward.previous_stopping"))
             request_start_after_stop(message.get("date", int(time.time())))
         else:
-            say("🛠 Робочий воркер не був запущений: піднімаю, передам повідомлення, щойно підніметься")
+            say(msg("forward.starting"))
             if not start_worker(message.get("date", int(time.time()))):
                 return
         tasks = [{"lastStatus": "PROVISIONING"}]
@@ -824,7 +878,7 @@ def forward(message, text, attachments):
         MessageDeduplicationId=str(message["message_id"]),
     )
     if not announced and not any(t["lastStatus"] == "RUNNING" for t in tasks):
-        say("📥 Отримав, передам, щойно підніметься")
+        say(msg("forward.queued"))
 
 
 def agents_command(message, text, attachments):
@@ -840,13 +894,13 @@ def agents_command(message, text, attachments):
             MessageDeduplicationId=str(message["message_id"]),
         )
         return
-    say("🤖 Робочий воркер не запущений: субагентів немає")
+    say(msg("agents.no_worker"))
 
 
 def gate_problem(record, message):
     """Why the pressed message must not start anything (None when it is the recorded request, as it was sent)."""
     if not record:
-        return "Запит не знайдено"
+        return msg("gate.not_found")
     same = (
         record.get("message_id") == message.get("message_id")
         and not message.get("edit_date")
@@ -854,9 +908,9 @@ def gate_problem(record, message):
         and (message.get("reply_markup") or {}) == (record.get("reply_markup") or {})
     )
     if not same:
-        return "Повідомлення не збігається із запитом: нічого не запускаю"
+        return msg("gate.mismatch")
     if time.time() - record.get("created_at", 0) > GATE_TTL_SECONDS:
-        return "Запит застарів (понад годину): попроси воркера зробити новий"
+        return msg("gate.expired")
     return None
 
 
@@ -882,6 +936,8 @@ def start_gated_build(record):
         }
     else:
         raise ValueError(f"unknown kind {record['kind']}")
+    # The build's chat lines in the owner's language (gate_messages.environment_language)
+    env[LANGUAGE_ENV] = language()
     build = codebuild.start_build(
         projectName=project,
         environmentVariablesOverride=[{"name": k, "value": v, "type": "PLAINTEXT"} for k, v in env.items()],
@@ -921,33 +977,28 @@ def gate(query, request_id, decision):
         )
     except StateConflict:
         # 412: already written; 409: written at the same moment by a parallel press
-        answer("Вже вирішено")
+        answer(msg("gate.decided"))
         return {"statusCode": 200, "body": "decided"}
     # The buttons go; the message stays as the record of the request
     bot_api("editMessageReplyMarkup", TelegramApi.no_buttons(chat_id, message["message_id"]))
     if decision == "no":
-        answer("Відхилено")
-        reply("🚫 Відхилено")
+        answer(msg("gate.rejected"))
+        reply(msg("gate.rejected_reply"))
         return {"statusCode": 200, "body": "rejected"}
     try:
         build_id = start_gated_build(record)
     except Exception as error:
         print(f"gate {request_id}: start failed: {error!r}")
-        answer("Не вдалося запустити")
-        reply(f"🔴 Не вдалося запустити: {owner_reason(error)}")
+        answer(msg("gate.start_failed"))
+        reply(msg("gate.start_failed_reply", reason=reason_of(error)))
         return {"statusCode": 200, "body": "start failed"}
-    answer("Запущено")
+    answer(msg("gate.started"))
     if record["kind"] == "test":
         reply(candidate_reply(record))
         return {"statusCode": 200, "body": "started"}
-    what = {
-        "tf": "Застосовую план",
-        "image": f"Збираю і публікую {record.get('image')}:latest",
-        "telegram": "Налаштовую бота",
-        "merge": f"Мерджу PR #{record.get('pr')}",
-        "release": f"Створюю тег v{record.get('version')} і публікую реліз",
-    }.get(record["kind"], "Запускаю")
-    reply(f"▶️ {what}… Результат прийде сюди (CodeBuild {build_id.split(':')[-1][:8]})")
+    kind = record["kind"] if record["kind"] in ("tf", "image", "telegram", "merge", "release") else "other"
+    what = msg(f"gate.what.{kind}", image=record.get("image"), pr=record.get("pr"), version=record.get("version"))
+    reply(msg("gate.running", what=what, build=build_id.split(":")[-1][:8]))
     return {"statusCode": 200, "body": "started"}
 
 
@@ -973,7 +1024,7 @@ def callback(query):
         return {"statusCode": 200, "body": "fast lane"}
     running = any(t["lastStatus"] == "RUNNING" for t in worker_tasks())
     # The question it answers went away with the worker's run
-    notice = None if running else "Робочий воркер не запущений: /up"
+    notice = None if running else msg("callback.no_worker")
     bot_api("answerCallbackQuery", TelegramApi.callback_answer(query["id"], notice))
     if not running:
         return {"statusCode": 200, "body": "no worker"}
@@ -1016,10 +1067,7 @@ def telegram_update(event):
     if not text and not attachments:
         # Only the message's keys (no content): the next unknown type shows in the logs
         print(f"unsupported message: keys {sorted(message.keys())}")
-        say(
-            "Такий тип повідомлень не підтримую: текст, фото, голосові, аудіо, файли, чеклісти, опитування, "
-            "локації або контакти"
-        )
+        say(msg("update.unsupported"))
         return {"statusCode": 200, "body": "ok"}
     # A command only from the message's own text (never from a checklist title or a poll question)
     own_text = (message.get("text") or "").strip()
@@ -1029,13 +1077,7 @@ def telegram_update(event):
     elif command == "/down":
         down()
     elif command == "/start":
-        say(
-            "Пиши сюди: на звичайні питання відповідає швидкий помічник, довгі задачі він передає робочому воркеру. "
-            "/up — підняти робочий воркер, /down — зупинити його; "
-            "/mode — режим (bypass, auto, manual, plan), /model, /effort, /agents — субагенти, /plans — збережені плани, "
-            "/compact — стиснути контекст, /context — ліміти, /background — фонові задачі, /voice — голос, "
-            "/timezone — таймзона, /scheduled — заплановані задачі, /status — закріпити статус."
-        )
+        say(msg("start.help"))
     elif command == "/agents":
         agents_command(message, text, attachments)
     elif command in FAST_LANE_COMMANDS and FAST_LANE_FUNCTION:
@@ -1055,7 +1097,7 @@ def last_save_time():
         saved = s3.head_object(Bucket=STATE_BUCKET, Key=META_KEY)["LastModified"]
         return saved.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     except Exception:
-        return "немає"
+        return msg("stopped.never_saved")
 
 
 def stopped_task(event):
@@ -1087,7 +1129,7 @@ def task_stopped(event):
     else:
         # The worker said why it stops and that the context is saved; only now is the task really stopped. A new worker
         # may already be starting (a message while this one was stopping): then this is the previous one
-        say("😴 Попередній робочий воркер зупинено" if worker_tasks() else "😴 Робочий воркер зупинено")
+        say(msg("stopped.previous" if worker_tasks() else "stopped.worker"))
     # Candidate mode lasts an hour after its last worker stopped
     if candidate():
         write_candidate({"until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
@@ -1108,9 +1150,10 @@ def report_unexpected_stop(task, containers, exit_code):
     # The container's reason first: it is the more specific one (e.g. OutOfMemoryError under "Essential container …")
     raw = "; ".join(str(part) for part in [container_reason, task.get("stoppedReason"), task.get("stopCode")] if part)
     print(f"unexpected stop of {task.get('taskArn')}: {raw or 'no reason'}; exit code {exit_code!r}")
-    reason = ecs_reason(raw) if raw else "причину ECS не назвав"
-    code = f" (код виходу {exit_code})" if isinstance(exit_code, int) and not isinstance(exit_code, bool) else ""
-    say(f"🔴 Робочий воркер несподівано зупинився{code}: {reason}. Контекст останнього збереження: {last_save_time()}")
+    reason = ecs_reason(raw) if raw else msg("stopped.no_reason")
+    numeric = isinstance(exit_code, int) and not isinstance(exit_code, bool)
+    code = msg("stopped.exit_code", code=exit_code) if numeric else ""
+    say(msg("stopped.unexpected", code=code, reason=reason, saved=last_save_time()))
 
 
 def read_json(key):
@@ -1146,11 +1189,7 @@ def idle_watch():
     # Marked before the message: a failed mark (and EventBridge's retry of the invocation) never warns twice
     now = int(time.time())
     state_store.put(IDLE_ALERT_KEY, {"lastAnswerAt": last, "at": now})
-    say(
-        f"🟡 Робочий воркер працює вже {int(minutes)} хв після останньої відповіді, а задачі в роботі немає: "
-        "можливо, висить фонова задача, що не дає йому заснути. Передав воркеру: осиротілі фонові задачі він "
-        "зупинить сам і засне. /background — подивитись, /down — зупинити"
-    )
+    say(msg("idle.warning", minutes=int(minutes)))
     # The worker gets it too: Claude stops the orphaned background tasks, then the idle timer stops the worker
     sqs.send_message(
         QueueUrl=QUEUE_URL,
@@ -1335,8 +1374,8 @@ def due_series(key, stored, task, now, zone):
     after = result["record"]
     missed = result["missed"]
     text = str(task.get("text", ""))
-    extra = f" (пропущено повторів: {missed})" if missed else ""
-    say(f"⏰ 🔁 Регулярна задача{extra}: {text[:300]}")
+    extra = msg("scheduled.missed", count=missed) if missed else ""
+    say(msg("scheduled.series", missed=extra, text=text[:300]))
     missed_note = (
         f" {missed} earlier occurrence(s) came due while the scheduler was down and were skipped: this is one catch-up run."
         if missed
@@ -1386,7 +1425,7 @@ def due_tasks():
         state_store.delete(item["Key"])
         text = str(task.get("text", ""))[:4000]
         task_zone = task.get("timeZone") or "UTC"
-        say(f"⏰ Запланована задача: {text[:300]}")
+        say(msg("scheduled.task", text=text[:300]))
         note = (
             f"[Scheduled task: the owner set it at {task.get('createdAt', '?')} for {task['dueAt']} "
             f"({task_zone}); it is due now. Do it as if the owner had just written it.]"
@@ -1463,13 +1502,13 @@ def hand_over(event):
     reason = str(request.get("reason") or "").strip()
     task, context = handover_task_and_context(reason, message.get("text"))
     if tasks or only_running:
-        say_task("🛠 Передано робочому воркеру:", task, context)
+        say_task(msg("handover.to_worker"), task, context)
         return {"handed_over": True, "running": True}
     if worker_stopping():
-        say_task("🛠 Довга задача: підніму робочий воркер, щойно попередній зупиниться", task, context)
+        say_task(msg("handover.after_stop"), task, context)
         request_start_after_stop(since)
         return {"handed_over": True, "pending": True}
-    say_task("🛠 Довга задача: піднімаю робочий воркер…", task, context)
+    say_task(msg("handover.starting"), task, context)
     return {"handed_over": True, "started": start_worker(since)}
 
 
@@ -1484,12 +1523,14 @@ def valid_control(control):
             return None
         if key == "stopTask" and not CONTROL_TASK_ID.match(value):
             return None
+        if key == "language" and not is_language(value):
+            return None
     return dict(control)
 
 
 def hand_over_control(request):
     """A settings change the owner made in the fast lane for the worker (/model, /effort, /mode with the lane switch,
-    /timezone, /voice): the fast lane already wrote it to state/settings.json, which a worker reads at start, so it is
+    /timezone, /voice, /language): the fast lane already wrote it to state/settings.json, which a worker reads at start, so it is
     queued only for a worker that runs now (applied to its live session) and never starts one. Nothing is said in the
     chat: the fast lane confirms the change itself."""
     control = valid_control(request.get("control"))
@@ -1569,6 +1610,10 @@ def alarm_line(sns):
     if not name.startswith(ALARM_NAME_PREFIX) or new_state not in ALARM_STATES:
         print(f"alarm {name[:100]!r} ({new_state[:20]!r}): not ours or not a state to report: ignored")
         return None
+    if new_state == "OK" and message.get("OldStateValue") != "ALARM":
+        # Back to OK from INSUFFICIENT_DATA (a new alarm getting its first data): nothing fired, nothing to say
+        print(f"alarm {name}: OK after {str(message.get('OldStateValue'))[:20]!r}, not after ALARM: ignored")
+        return None
     alarms = cloudwatch.describe_alarms(AlarmNames=[name], AlarmTypes=["MetricAlarm"]).get("MetricAlarms") or []
     alarm = alarms[0] if alarms else None
     if not alarm or alarm.get("AlarmName") != name or alarm.get("StateValue") != new_state:
@@ -1590,14 +1635,41 @@ def alarm_line(sns):
     except StateConflict:
         print(f"alarm {name}: the state change of {stamp} was already said: ignored")
         return None
-    icon, words = ALARM_STATES[new_state]
-    description = clip(alarm.get("AlarmDescription") or name[len(ALARM_NAME_PREFIX) :], ALARM_DESCRIPTION_MAX)
-    return f"{icon} Аларм: {description} ({words})"
+    icon, state = ALARM_STATES[new_state]
+    return msg("alarm.line", icon=icon, description=alarm_words(alarm, name), state=msg(state))
+
+
+def alarm_period_seconds(alarm):
+    """The evaluation period of an alarm as DescribeAlarms gives it: its own, or its metric query's."""
+    if isinstance(alarm.get("Period"), (int, float)) and alarm["Period"] > 0:
+        return alarm["Period"]
+    for metric in alarm.get("Metrics") or []:
+        if isinstance(metric, dict) and isinstance(metric.get("Period"), (int, float)) and metric["Period"] > 0:
+            return metric["Period"]
+    return None
+
+
+def alarm_words(alarm, name):
+    """What the alarm watches, in the chat language for the alarms of alarms.tf (by its name; the threshold and period
+    of the alarm itself); any other alarm of the project: its own description."""
+    suffix = name[len(ALARM_NAME_PREFIX) :]
+    if suffix in ALARM_LAMBDA_ERRORS:
+        return msg(ALARM_LAMBDA_ERRORS[suffix])
+    threshold, period = alarm.get("Threshold"), alarm_period_seconds(alarm)
+    if suffix in ALARM_PROCESS_ERRORS and isinstance(threshold, (int, float)) and period:
+        return msg(
+            "alarm.process_errors",
+            process=msg(ALARM_PROCESS_ERRORS[suffix]),
+            threshold=f"{threshold:g}",
+            minutes=f"{period / 60:g}",
+        )
+    return clip(alarm.get("AlarmDescription") or suffix, ALARM_DESCRIPTION_MAX)
 
 
 def handler(event, _context):
-    # The candidate record is read at most once per invocation
+    # The candidate record and the chat language are read at most once per invocation
     _candidate_cache.clear()
+    _language_cache.clear()
     # Direct invocation by the fast lane (hand_over trusts only the S3 object the event names); a webhook event never
     # has a top-level "action"
     if event.get("action") == "hand_over" and "requestContext" not in event:

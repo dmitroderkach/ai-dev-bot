@@ -13,7 +13,7 @@ type WorkerProcessState = NonNullable<Parameters<typeof progressRecord>[0]['work
 
 /**
  * What the worker tells the others about itself, all best effort: the activity record for dev-bot's idle watchdog
- * (last answer, turn running, stopping), the progress record for the fast lane ("як там", routing by the worker's
+ * (last answer, turn running, stopping), the progress record for the fast lane ("how is it going", routing by the worker's
  * state), and the fast lane's exchanges since the previous turn (a note for Claude). Writes of each record run one
  * after another, so an older state never lands after a newer one.
  */

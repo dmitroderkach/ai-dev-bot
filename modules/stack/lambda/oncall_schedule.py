@@ -15,6 +15,9 @@ TEMPLATE_UPDATE_PRERELEASES ("true": release candidates too); for the template u
 ONCALL_SECRET_ARN (telegram_bot_token, telegram_chat_id, github_read_token), DEV_OPS_FUNCTION,
 DEV_WORKER_REPO, MODULE_VERSION (the template version this Lambda was applied from; empty when unknown),
 TERRAFORM_DIR and LAYER_SCRIPT (the owner's local apply commands).
+
+The flow's chat messages are in the owner's chat language (/language: `shared.language` of state/settings.json in
+STATE_BUCKET; English by default; the phrases in gate_messages.py).
 """
 
 import base64
@@ -31,6 +34,7 @@ import boto3
 import jwt
 
 from gate_common import StateStore, TelegramApi, owner_reason
+from gate_messages import SETTINGS_KEY, settings_language, t
 
 _secrets_client = boto3.client("secretsmanager")
 _s3_client = boto3.client("s3")
@@ -117,6 +121,7 @@ GATE_PATHS = (
     "modules/stack/lambda/dev_bot.py",
     "modules/stack/lambda/dev_ops.py",
     "modules/stack/lambda/gate_common.py",
+    "modules/stack/lambda/gate_messages.py",
     "modules/stack/alarms.tf",
     # The schema of dev-bot's Function URL statement (dev_worker.tf, aws_cloudcontrolapi_resource)
     "modules/stack/schemas/",
@@ -652,6 +657,8 @@ RESEND_SECONDS = 24 * 3600
 CHECK_OK = {"success", "neutral", "skipped"}
 # At most this many failed check names in the chat
 CHECK_NAMES_SHOWN = 5
+# dev-ops' refusals that waiting ends (dev_ops.py, green_checks: the commit's checks have not all finished yet)
+CHECKS_WAIT = {"none", "pending"}
 
 
 def checks_verdict(runs):
@@ -666,6 +673,22 @@ def checks_verdict(runs):
 def _state_store():
     # No s3:ListBucket (oncall_schedule.tf): a missing record reads as AccessDenied
     return StateStore(_s3_client, os.environ["STATE_BUCKET"], access_denied_is_missing=True)
+
+
+_language_cache = {}
+
+
+def _language():
+    """The owner's chat language (state/settings.json `shared.language`), read once per invocation; English when the file is
+    missing, unreadable or names no known language."""
+    if "value" not in _language_cache:
+        _language_cache["value"] = settings_language(_state_store().get(SETTINGS_KEY))
+    return _language_cache["value"]
+
+
+def msg(key, **params):
+    """The catalogue phrase `key` (gate_messages.py) in the chat language."""
+    return t(_language(), key, **params)
 
 
 def _oncall():
@@ -752,102 +775,76 @@ def announce_text(template, state):
     """Step 1: the new release and its PR (once per version)."""
     gate, image = state.get("gate"), state.get("image")
     if gate is None:
-        gate_line = "Зміна гейта: невідомо (не вдалося порівняти версії), скаже звіт плану."
+        gate_line = msg("update.gate.unknown")
     elif gate:
-        gate_line = f"Зміна гейта: так (файлів гейта: {len(gate)}), після мерджу потрібен твій локальний apply."
+        gate_line = msg("update.gate.yes", count=len(gate))
     else:
-        gate_line = "Зміна гейта: ні, після мерджу apply кнопкою."
+        gate_line = msg("update.gate.no")
     if image is None:
-        image_line = "Новий образ: мабуть (не вдалося порівняти), після apply попрошу опублікувати."
+        image_line = msg("update.image.unknown")
     elif image:
-        image_line = "Новий образ: так, після apply попрошу опублікувати dev-worker."
+        image_line = msg("update.image.yes")
     else:
-        image_line = "Новий образ: ні."
-    return "\n".join(
-        [
-            f"🧩 Шаблон {template.split('/')[-1]} {state['version']} (зараз {state.get('from', '?')}) → "
-            f"{_pr_ref(state)}: {state.get('pr_url', '')}",
-            gate_line,
-            image_line,
-            "Чекаю CI, далі запит на мердж. Протермінований запит повторю раз на добу; одразу — попроси воркера.",
-        ]
+        image_line = msg("update.image.no")
+    return msg(
+        "update.announce",
+        template=template.split("/")[-1],
+        version=state["version"],
+        current=state.get("from", "?"),
+        pr=_pr_ref(state),
+        url=state.get("pr_url", ""),
+        gate=gate_line,
+        image=image_line,
     )
 
 
 def red_text(state, sha, failed):
     """Step 2, red checks (once per head commit)."""
     names = ", ".join(failed[:CHECK_NAMES_SHOWN]) + (" …" if len(failed) > CHECK_NAMES_SHOWN else "")
-    return (
-        f"🔴 Шаблон {state['version']}, {_pr_ref(state)}: перевірки впали на {sha[:7]} ({names}). "
-        f"Мердж не прошу, доки не позеленіють: {state.get('pr_url', '')}/checks"
+    return msg(
+        "update.red", version=state["version"], pr=_pr_ref(state), sha=sha[:7], names=names, url=state.get("pr_url", "")
     )
 
 
 def merged_text(state, apply_seen=True):
     """Step 3: merged, the plan requested; a gate change spells out the owner's local apply."""
     gate, image = state.get("gate"), state.get("image")
-    lines = [f"✅ Шаблон {state['version']} у main ({_pr_ref(state)}). Запросив terraform plan, звіт прийде окремо."]
+    lines = [msg("update.merged", version=state["version"], pr=_pr_ref(state))]
     if gate:
-        lines += [
-            "🔒 Зміна гейта: кнопки Apply не буде, потрібен твій локальний apply з кореня репозиторію проєкту:",
-            local_apply_commands(),
-        ]
+        lines += [msg("update.merged.gate"), local_apply_commands()]
     elif gate is None:
-        lines += [
-            "Якщо звіт скаже про захищені ресурси (🔒), застосуй локально з кореня репозиторію проєкту:",
-            local_apply_commands(),
-        ]
+        lines += [msg("update.merged.gate_unknown"), local_apply_commands()]
     else:
-        lines.append("Гейт не змінюється: застосуй кнопкою ✅ Apply під звітом.")
+        lines.append(msg("update.merged.no_gate"))
     if not apply_seen:
-        publish = "; після apply опублікуй образ: попроси воркера dev-ops publish dev-worker."
-        lines.append(
-            "Застосування я не бачу (версія модуля невідома), тож далі цей реліз не веду"
-            + (publish if image or image is None else ".")
-        )
+        lines.append(msg("update.merged.untracked_publish" if image or image is None else "update.merged.untracked"))
     elif image or image is None:
-        lines.append("Після apply я сам це побачу й попрошу опублікувати образ dev-worker.")
+        lines.append(msg("update.merged.image"))
     else:
-        lines.append("Образ не змінився, публікувати не треба. Після apply я сам це побачу.")
+        lines.append(msg("update.merged.no_image"))
     return "\n".join(lines)
 
 
 def done_text(state, published):
     """Step 5: the closing message."""
-    parts = [f"🏁 Шаблон {state['version']} готовий: {_pr_ref(state)} змерджено, інфраструктуру застосовано"]
-    if published:
-        return (
-            parts[0]
-            + ", образ dev-worker опубліковано. Після публікації прийшов ще один план (fast lane на новому образі): "
-            "застосуй його кнопкою, якщо ще ні."
-        )
-    return parts[0] + ". Образ не змінювався."
+    return msg("update.done.published" if published else "update.done", version=state["version"], pr=_pr_ref(state))
 
 
 def rc_stopped_text(version, problem, recorded, sha, merged):
     """A pre-release whose tag moved or left the template's main: the flow stops (once per version, problem and
     commit)."""
     if problem == "moved":
-        what = (
-            f"тег пре-релізу {version} у шаблоні перенесли на інший коміт ({(recorded or '?')[:7]} → "
-            f"{(sha or '?')[:7]}) уже після перевірок"
-        )
+        what = msg("update.rc.moved", version=version, recorded=(recorded or "?")[:7], sha=(sha or "?")[:7])
     else:
-        what = f"тег пре-релізу {version} вказує на коміт {(sha or '?')[:7]}, якого немає в main шаблону"
-    restore = f" Якщо тег повернуть на {recorded[:7]}, продовжу сам." if recorded else ""
-    if merged:
-        todo = (
-            "Не запускай plan / apply цієї версії: шаблон з цим тегом уже не той, що пройшов перевірки. Можна "
-            "закріпити в проєкті іншу версію шаблону." + restore
-        )
-    else:
-        todo = "Можна закрити PR без мерджу: оновлення продовжиться з наступним релізом." + restore
-    return f"⛔ Шаблон {version}: {what}. Оновлення зупинив, запитів більше не надсилаю. {todo}"
+        what = msg("update.rc.off_main", version=version, sha=(sha or "?")[:7])
+    restore = msg("update.rc.restore", recorded=recorded[:7]) if recorded else ""
+    todo = msg("update.rc.merged" if merged else "update.rc.open", restore=restore)
+    return msg("update.rc.stopped", version=version, what=what, todo=todo)
 
 
 def failed_text(state, label, error):
-    reason = owner_reason(error)
-    return f"⚠️ Шаблон {state['version']}: не вдалося надіслати {label}: {reason}. Спробую знову за годину."
+    reason = owner_reason(error, _language())
+    return msg("update.failed", version=state["version"], label=label, reason=reason)
 
 
 class UpdateFlow:
@@ -955,7 +952,9 @@ class UpdateFlow:
 
     def _request(self, step, key, event, label):
         """Ask dev-ops for `event` once per `key`; again only after RESEND_SECONDS (the request expired unanswered).
-        sent | resent | waiting | failed (the owner hears of a failure once per key; the next run tries again)."""
+        sent | resent | waiting | checks | failed (the owner hears of a failure once per key; the next run tries again).
+        checks: dev-ops waits for the commit's checks to finish (it asks only once all are green); no message, the next
+        run asks again."""
         requests = self.state.setdefault("requests", {})
         sent = requests.get(step) or {}
         same = sent.get("key") == key
@@ -963,6 +962,9 @@ class UpdateFlow:
             return "waiting"
         try:
             answer = _invoke_dev_ops(event)
+            if answer.get("error") and answer.get("checks") in CHECKS_WAIT:
+                print(f"dev-ops {event.get('action')} for {key}: {answer['error']}; asked again on the next run")
+                return "checks"
             if answer.get("error"):
                 raise DevOpsRefused(answer["error"])
         except Exception as error:
@@ -1013,7 +1015,8 @@ class UpdateFlow:
         if verdict == "failed":
             self._say_once("red", head, red_text(self.state, head, failed))
             return {**result, "step": "ci-red"}
-        outcome = self._request("merge", head, {"action": "merge", "pr": number}, f"запит на мердж PR #{number}")
+        label = msg("update.label.merge", number=number)
+        outcome = self._request("merge", head, {"action": "merge", "pr": number}, label)
         return {**result, "step": f"merge-{outcome}"}
 
     def merged(self, current, applied):
@@ -1027,8 +1030,8 @@ class UpdateFlow:
         if not self.state.get("merged_at"):
             self.state["merged_at"] = self.now
             self._save()
-        outcome = self._request("plan", current, {"action": "plan"}, "запит на terraform plan")
-        if outcome != "failed":
+        outcome = self._request("plan", current, {"action": "plan"}, msg("update.label.plan"))
+        if outcome not in ("failed", "checks"):
             self._say_once("merged", current, merged_text(self.state))
         return {"status": "merged", "version": current, "applied": applied, "step": f"plan-{outcome}"}
 
@@ -1041,9 +1044,9 @@ class UpdateFlow:
         if stopped:
             return {"status": "applied" if semver(applied) else "merged", "version": version, "step": stopped}
         if not semver(applied):
-            outcome = self._request("plan", version, {"action": "plan"}, "запит на terraform plan")
-            if outcome == "failed":
-                return {"status": "merged", "version": version, "step": "plan-failed"}
+            outcome = self._request("plan", version, {"action": "plan"}, msg("update.label.plan"))
+            if outcome in ("failed", "checks"):
+                return {"status": "merged", "version": version, "step": f"plan-{outcome}"}
             self._say_once("merged", version, merged_text(self.state, apply_seen=False))
             self._drop("the applied module version is unknown")
             return {"status": "merged", "version": version, "step": f"plan-{outcome}-untracked"}
@@ -1057,7 +1060,7 @@ class UpdateFlow:
             pushed = _latest_image_pushed_at()
             if pushed is None or pushed < self.state["merged_at"]:
                 outcome = self._request(
-                    "publish", version, {"action": "publish", "image": "dev-worker"}, "запит на публікацію образу"
+                    "publish", version, {"action": "publish", "image": "dev-worker"}, msg("update.label.publish")
                 )
                 return {"status": "applied", "version": version, "step": f"publish-{outcome}"}
             published = True
@@ -1069,6 +1072,8 @@ class UpdateFlow:
 def schedule_handler(event, _context):
     """EventBridge Scheduler: start the scheduled workflow with workflow_dispatch (GitHub's own `schedule` trigger runs
     hours late and is disabled after 60 days without activity in a public repository; a dispatch runs at once)."""
+    # The chat language is read at most once per invocation
+    _language_cache.clear()
     if (event or {}).get("action") == "app_token":
         # For the weekly Claude Code update job: valid for an hour; workflows: the bump edits a workflow file
         token = _github_installation_token({"contents": "write", "pull_requests": "write", "workflows": "write"})

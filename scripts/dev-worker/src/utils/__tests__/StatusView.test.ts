@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from '../../test-utils';
 import type { ProgressRecord } from '../../types/progress';
 import {
   mergeStatus,
@@ -9,6 +10,8 @@ import {
   workerView,
   type LaneFigures,
 } from '../StatusView';
+
+const i18n = createTranslator();
 
 const NOW = Date.parse('2026-11-16T22:00:00Z');
 const LONG_TASK = 'x'.repeat(60);
@@ -43,8 +46,8 @@ describe('StatusView', () => {
       }
     );
     expect(busy.task).toBe('Розбери логи Лямбди');
-    expect(renderStatus({ worker: busy }, { modes: {} })).toMatch(
-      /працює над «Розбери логи Лямбди»/
+    expect(renderStatus(i18n, { worker: busy }, { modes: {} })).toMatch(
+      /working on “Розбери логи Лямбди”/
     );
   });
 
@@ -54,7 +57,7 @@ describe('StatusView', () => {
       { progress: { worker: 'stopping', updatedAt: ago(TEN_SECONDS_MS) }, stored: {}, now: NOW }
     );
     expect(worker.state).toBe('stopping');
-    expect(renderStatus({ worker }, { modes: {} }).split('\n')[0]).toMatch(/^😴/);
+    expect(renderStatus(i18n, { worker }, { modes: {} }).split('\n')[0]).toMatch(/^😴/);
   });
 
   it('pinned status of both lanes: each lane writes its section, the message shows both and the shared lines once', () => {
@@ -88,29 +91,44 @@ describe('StatusView', () => {
     expect(record.worker?.model).toBe('opus');
     expect(record.shared?.speech).toBe('$1.20/10');
     expect(Object.keys(record.shared?.windows ?? {})).toEqual(['five_hour', 'seven_day']);
-    const text = renderStatus(record, {
+    const text = renderStatus(i18n, record, {
       timeZone: 'Europe/Warsaw',
       modes: { bypass: { emoji: '🚀' } },
       voiceModels: { chirp3: { label: 'Chirp 3 HD' } },
     });
     expect(text.split('\n')[0]).toBe(
-      '🔵🚀 opus · ctx 42% · ⚡sonnet ctx 8% · 5г 12% · тж 30% · 🔊$1.20/10'
+      '🔵🚀 opus · ctx 42% · ⚡sonnet ctx 8% · 5h 12% · wk 30% · 🔊$1.20/10'
     );
     expect(text).toMatch(
-      /🛠 Воркер: 🔵 працює над задачею · режим bypass · opus · effort default · ctx 42%/
+      /🛠 Worker: 🔵 working on a task · mode bypass · opus · effort default · ctx 42%/
     );
-    expect(text).toMatch(/⚡ Лямбда: sonnet · effort low · ctx 8% · відповідь 19:05/);
+    expect(text).toMatch(/⚡ Fast lane: sonnet · effort low · ctx 8% · answer 19:05/);
     expect(text).toMatch(/🔊 auto · Chirp 3 HD · Aoede/);
     expect(text).toMatch(/🕐 Europe\/Warsaw · ⏰ 1/);
-    expect(text.match(/5 год/g)).toHaveLength(1);
+    expect(text.match(/5 h /g)).toHaveLength(1);
+    // The same status in Ukrainian: the words of before
+    const ukrainian = renderStatus(createTranslator('uk'), record, {
+      timeZone: 'Europe/Warsaw',
+      modes: { bypass: { emoji: '🚀' } },
+      voiceModels: { chirp3: { label: 'Chirp 3 HD' } },
+    });
+    expect(ukrainian.split('\n')[0]).toBe(
+      '🔵🚀 opus · ctx 42% · ⚡sonnet ctx 8% · 5г 12% · тж 30% · 🔊$1.20/10'
+    );
+    expect(ukrainian).toMatch(
+      /🛠 Воркер: 🔵 працює над задачею · режим bypass · opus · effort default · ctx 42%/
+    );
+    expect(ukrainian).toMatch(/⚡ Лямбда: sonnet · effort low · ctx 8% · відповідь 19:05/);
+    expect(ukrainian.match(/5 год/g)).toHaveLength(1);
 
     const stopped = mergeStatus(record, {
       lane: 'worker',
       figures: { state: 'stopped', since: '2026-11-16T18:30:00Z', mode: 'bypass', model: 'opus' },
       now,
     });
-    expect(renderStatus(stopped)).toMatch(/💤 спить з 19:30/);
-    expect(renderStatus(stopped)).toMatch(/⚡ Лямбда: sonnet/);
+    expect(renderStatus(i18n, stopped)).toMatch(/💤 asleep since 19:30/);
+    expect(renderStatus(i18n, stopped)).toMatch(/⚡ Fast lane: sonnet/);
+    expect(renderStatus(createTranslator('uk'), stopped)).toMatch(/💤 спить з 19:30/);
     expect(
       rateWindows({ unifiedWindows: { five_hour: { utilization: 0.5, resetsAt: 1 } } })
     ).toEqual({
@@ -123,7 +141,7 @@ describe('StatusView', () => {
 
   it('the first line shows the fast lane context only when known', () => {
     const first = (fastLane: LaneFigures) =>
-      renderStatus({ fastLane }, { modes: {} }).split('\n')[0];
+      renderStatus(i18n, { fastLane }, { modes: {} }).split('\n')[0];
     expect(first({ model: 'sonnet', ctx: 3.6 })).toMatch(/⚡sonnet ctx 4% · /);
     expect(first({ model: 'sonnet' })).toMatch(/⚡sonnet · /);
     expect(first({ model: 'sonnet' })).not.toMatch(/ctx/);
@@ -147,8 +165,8 @@ describe('StatusView', () => {
     });
     expect(legacy.state).toBe('stopped');
     expect([legacy.mode, legacy.model, legacy.effort]).toEqual(['bypass', 'opus', 'high']);
-    expect(renderStatus({ worker: legacy }, { modes: {} })).toMatch(
-      /Воркер: 💤 спить з .* режим bypass · opus · effort high/
+    expect(renderStatus(i18n, { worker: legacy }, { modes: {} })).toMatch(
+      /Worker: 💤 asleep since .* mode bypass · opus · effort high/
     );
     const stopped = workerView(live, {
       progress: { worker: 'stopped', updatedAt: '2026-11-16T19:20:00Z' },
@@ -191,9 +209,9 @@ describe('StatusView', () => {
       '2026-11-16T20:29:40Z',
       'opus',
     ]);
-    const text = renderStatus({ worker: starting }, { modes: {} });
+    const text = renderStatus(i18n, { worker: starting }, { modes: {} });
     expect(text.split('\n')[0]).toMatch(/^⏳/);
-    expect(text).toMatch(/Воркер: ⏳ піднімається з /);
+    expect(text).toMatch(/Worker: ⏳ starting since /);
     // A start that never finished: asleep after 15 minutes (three missed heartbeats)
     expect(
       workerView(undefined, {
