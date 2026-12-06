@@ -659,6 +659,8 @@ CHECK_OK = {"success", "neutral", "skipped"}
 CHECK_NAMES_SHOWN = 5
 # dev-ops' refusals that waiting ends (dev_ops.py, green_checks: the commit's checks have not all finished yet)
 CHECKS_WAIT = {"none", "pending"}
+# The module input ci_checks_required: only "false" (a project without CI) offers an update PR without check runs
+CI_CHECKS_REQUIRED = os.environ.get("CI_CHECKS_REQUIRED", "true") != "false"
 
 
 def checks_verdict(runs):
@@ -1002,8 +1004,9 @@ class UpdateFlow:
             return {**result, "step": "ci"}
         head = result["head"]
         runs = _check_runs(self.project, head, self.token)
-        # No check runs at all (a project without CI): dev-ops decides (it passes once they had time to start)
-        verdict, failed = checks_verdict(runs) if runs else ("green", [])
+        # No check runs at all: with ci_checks_required off (a project without CI) the merge request goes on (dev-ops
+        # applies the same rule); required, it waits for them
+        verdict, failed = checks_verdict(runs) if runs or CI_CHECKS_REQUIRED else ("green", [])
         if verdict == "pending":
             return {**result, "step": "ci"}
         if verdict == "failed":

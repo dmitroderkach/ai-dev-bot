@@ -271,6 +271,12 @@ variable "claude_code_update_schedule" {
   default     = "cron(0 21 ? * MON *)"
 }
 
+variable "ci_checks_required" {
+  description = "Gate requests (dev-ops merge, publish, plan, telegram, release, test) and the gate's merge need at least one CI check run, all finished green, on the commit (or on the PR merged as it, with the same tree). false: for a project without CI, a commit with no check runs anywhere passes and each request says there were no CI checks; checks that ran and failed or still run still block. With it off, a PR whose head skips CI ([skip ci] in the message) is offered for merge without any test: read the diff before the ✅. A gate change: applied locally."
+  type        = bool
+  default     = true
+}
+
 variable "merge_sensitive_paths" {
   description = "The project's own paths that a merge request (dev-ops merge) marks ⚠️, in addition to the template's (.github/, modules/, terraform/, scripts/dev-worker/, scripts/oncall/, scripts/claude-update/, .cursor/, CLAUDE.md, package*.json): e.g. the build config of what users get. A trailing / marks a directory. A gate change: applied locally."
   type        = list(string)

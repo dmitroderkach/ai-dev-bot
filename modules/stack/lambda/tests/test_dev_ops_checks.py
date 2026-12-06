@@ -1,5 +1,5 @@
-"""dev-ops asks the owner only once every check of the exact commit finished green (or it has none at all, a project
-without CI): publish, release, plan, telegram (main's head) and test (the commit the candidate was built from, as `build` recorded it in the ops bucket). image-build
+"""dev-ops asks the owner only once every check of the exact commit finished green (or it has none at all and
+ci_checks_required is off: a project without CI): publish, release, plan, telegram (main's head) and test (the commit the candidate was built from, as `build` recorded it in the ops bucket). image-build
 runs one build at a time: a refused StartBuild is answered in plain words.
 
 Run: python3 -m unittest discover -s modules/stack/lambda/tests
@@ -53,8 +53,8 @@ class FakeGitHub:
         # Pull requests associated with a commit, and each commit's tree (its own sha unless set)
         self.pulls = {}
         self.trees = {}
-        # Each commit's committer date: just now unless set (its CI may not have started yet)
-        self.dates = {}
+        # Open pull requests by number (merge)
+        self.prs = {}
         self.paths = []
 
     def __call__(self, path):
@@ -65,12 +65,10 @@ class FakeGitHub:
             return self.pulls.get(path.split("/")[2], [])
         if path.startswith("/git/commits/"):
             sha = path.split("/")[3]
-            now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            return {
-                "sha": sha,
-                "tree": {"sha": self.trees.get(sha, "tree-of-" + sha)},
-                "committer": {"date": self.dates.get(sha, now)},
-            }
+            return {"sha": sha, "tree": {"sha": self.trees.get(sha, "tree-of-" + sha)}}
+        if path.startswith("/pulls/"):
+            number = int(path.split("/")[2].split("?")[0])
+            return [] if "/files" in path else self.prs[number]
         if path.startswith("/actions/runs?head_sha="):
             sha = path.split("=")[1].split("&")[0]
             return {"workflow_runs": self.workflow_runs.get(sha, [])}
@@ -185,7 +183,7 @@ class MainWithoutChecksOfItsOwn(Case):
                 self.assertEqual(result["checks"], "green (3) on PR #17", result)
                 self.assertNotIn("error", result)
 
-    def test_pushed_without_a_pr_it_waits_for_its_checks_to_start(self):
+    def test_pushed_without_a_pr_it_is_refused(self):
         with mock.patch("builtins.print"):
             result = self.call(action="plan")
         self.assertEqual(result["checks"], "none")
@@ -222,11 +220,12 @@ class MainWithoutChecksOfItsOwn(Case):
         self.assertIn("PR #17 was merged behind main", result["error"])
         self.ops.ask_owner.assert_not_called()
 
-    def test_a_pr_merged_behind_main_without_checks_counts_as_no_ci(self):
+    def test_a_pr_merged_behind_main_without_checks_has_none(self):
         self.github.pulls[MAIN] = [merged()]
         self.github.trees[HEAD] = "older-tree"
         self.github.checks[HEAD] = []
-        self.github.dates[MAIN] = OLD
+        self.assertEqual(self.ops.checks_of(MAIN)[0], "none")
+        self.ops.CI_CHECKS_REQUIRED = False
         self.assertEqual(self.ops.checks_of(MAIN)[0], "absent")
 
     def test_checks_of_its_own_win_over_the_pr(self):
@@ -236,17 +235,57 @@ class MainWithoutChecksOfItsOwn(Case):
         self.assertNotIn(f"/commits/{MAIN}/pulls?per_page=100", self.github.paths)
 
 
-OLD = "2026-12-06T10:00:00Z"
+def open_pr(number=7, head=HEAD):
+    return {
+        "number": number,
+        "state": "open",
+        "merged": False,
+        "title": "Feature",
+        "changed_files": 1,
+        "base": {"ref": "main"},
+        "head": {"sha": head, "repo": {"full_name": "example-owner/example-project"}},
+    }
 
 
-class NoCIAtAll(Case):
-    """A project without CI: a commit with no check runs anywhere (not its own, not its PR's) passes once its CI had
-    CHECKS_START_SECONDS to register runs; checks that exist still have to be green."""
+class ChecksRequired(Case):
+    """ci_checks_required = true (the default): a commit without any check run, its own or its PR's, is refused at
+    once."""
 
     def setUp(self):
         super().setUp()
         self.github.checks[MAIN] = []
-        self.github.dates[MAIN] = OLD
+        self.github.checks[HEAD] = []
+        self.github.prs[7] = open_pr()
+
+    def test_the_default(self):
+        self.assertIs(self.ops.CI_CHECKS_REQUIRED, True)
+
+    def test_a_pr_without_checks_is_not_offered_for_merge(self):
+        with mock.patch("builtins.print"):
+            result = self.call(action="merge", pr=7)
+        self.assertEqual(result["checks"], "none")
+        self.ops.ask_owner.assert_not_called()
+
+    def test_main_without_checks_is_refused(self):
+        for event in MainRequests.REQUESTS.values():
+            with self.subTest(action=event["action"]):
+                with mock.patch("builtins.print"):
+                    result = self.call(**event)
+                self.assertEqual(result["checks"], "none")
+        self.ops.ask_owner.assert_not_called()
+        self.clients["codebuild"].start_build.assert_not_called()
+
+
+class NoCIAtAll(Case):
+    """ci_checks_required = false (a project without CI): a commit with no check runs anywhere (not its own, not its
+    PR's) passes at once and the request says so; checks that exist still have to be green."""
+
+    def setUp(self):
+        super().setUp()
+        self.ops.CI_CHECKS_REQUIRED = False
+        self.github.checks[MAIN] = []
+        self.github.checks[HEAD] = []
+        self.github.prs[7] = open_pr()
 
     def test_main_requests_go_on_and_say_there_were_no_checks(self):
         for event in MainRequests.REQUESTS.values():
@@ -257,32 +296,23 @@ class NoCIAtAll(Case):
         text = self.ops.ask_owner.call_args.args[2]
         self.assertIn("Checks: no CI checks (none ran on this commit or its PR).", text)
 
+    def test_a_pr_without_checks_is_offered_for_merge(self):
+        result = self.call(action="merge", pr=7)
+        self.assertEqual((result["sha"], result["checks"]), (HEAD, "no CI checks (none ran on this commit or its PR)"))
+
     def test_a_merged_pr_without_checks_too(self):
         self.github.pulls[MAIN] = [merged()]
-        self.github.checks[HEAD] = []
         self.github.trees[HEAD] = self.github.trees[MAIN] = "same-tree"
         self.assertEqual(self.ops.checks_of(MAIN)[0], "absent")
-
-    def test_a_fresh_commit_waits_for_its_checks_to_start(self):
-        self.github.dates[MAIN] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        with mock.patch("builtins.print"):
-            result = self.call(action="plan")
-        self.assertEqual(result["checks"], "none")
-        self.clients["codebuild"].start_build.assert_not_called()
-
-    def test_a_pr_updated_just_now_waits_too(self):
-        self.github.pulls[MAIN] = []
-        fresh = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        self.assertEqual(self.ops.checks_of(MAIN, since=fresh)[0], "none")
-        self.assertEqual(self.ops.checks_of(MAIN, since=OLD)[0], "absent")
 
     def test_checks_that_ran_and_failed_or_still_run_still_block(self):
         for state, runs in (("failed", FAILED), ("pending", PENDING)):
             with self.subTest(state=state):
                 self.github.checks[MAIN] = runs
+                self.github.checks[HEAD] = runs
                 with mock.patch("builtins.print"):
-                    result = self.call(action="publish", image="dev-worker")
-                self.assertEqual(result["checks"], state)
+                    self.assertEqual(self.call(action="publish", image="dev-worker")["checks"], state)
+                    self.assertEqual(self.call(action="merge", pr=7)["checks"], state)
                 self.ops.ask_owner.assert_not_called()
 
 

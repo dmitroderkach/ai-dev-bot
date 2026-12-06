@@ -753,10 +753,13 @@ class BeforeMerge(FlowCase):
         self.assertEqual(self.run_with(self.open_pr(check_runs=green))["step"], "merge-waiting")
         self.assertEqual(len(self.dev_ops.events), 1)
 
-    def test_a_pr_without_any_checks_goes_to_dev_ops(self):
-        # A project without CI: dev-ops decides (it passes once the checks had time to start, else asked again)
+    def test_a_pr_without_any_checks_waits_unless_ci_checks_are_not_required(self):
         self.put_record()
-        result = self.run_with(self.open_pr(check_runs=[]))
+        self.assertEqual(self.run_with(self.open_pr(check_runs=[]))["step"], "ci")
+        self.assertEqual(self.dev_ops.events, [])
+        # ci_checks_required = false: a project without CI; dev-ops' request says there were no checks
+        with mock.patch.object(self.mod, "CI_CHECKS_REQUIRED", False):
+            result = self.run_with(self.open_pr(check_runs=[]))
         self.assertEqual(result["step"], "merge-sent")
         self.assertEqual(self.dev_ops.events, [{"action": "merge", "pr": 5}])
 

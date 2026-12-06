@@ -15,12 +15,12 @@ Env:
   RELEASE_BRANCH                    optional: the protected branch that serves RELEASE_ASSET (default release)
   GATE_APP_ID, GATE_APP_INSTALLATION_ID, GATE_APP_PRIVATE_KEY   from the gate App secret (<project>-gate-github-app)
   GATE_LANGUAGE                     the owner's chat language, set by dev-bot (English by default)
+  CI_CHECKS_REQUIRED                false: a PR head without any check run may be merged (the module's ci_checks_required)
 Prints one line for the chat (the phrases in gate_messages.py, next to this script in the gate bundle);
 exits 1 when nothing was done.
 """
 
 import base64
-import datetime
 import json
 import os
 import re
@@ -36,9 +36,8 @@ from gate_messages import environment_language, t
 API = "https://api.github.com"
 REPO = os.environ["GITHUB_REPO"]
 CHECK_OK = {"success", "neutral", "skipped"}
-# A PR head with no check runs at all (a project without CI) is merged only once its checks had this long to start
-# (dev_ops.py, the same rule)
-CHECKS_START_SECONDS = 180
+# The module input ci_checks_required: only "false" lets a PR head without any check run be merged
+CI_CHECKS_REQUIRED = os.environ.get("CI_CHECKS_REQUIRED", "true") != "false"
 
 
 def msg(key, **params):
@@ -106,26 +105,15 @@ def installation_token():
     return body["token"]
 
 
-def epoch(timestamp):
-    """Seconds of a GitHub ISO 8601 time, 0 for none."""
-    if not timestamp:
-        return 0
-    return datetime.datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp()
-
-
-def checks_green(token, sha, since=None):
-    """(ok, the names of the runs not green). No check runs at all passes (a project without CI) once the commit and
-    `since` (the PR's last update) are older than CHECKS_START_SECONDS; an unreadable answer never passes."""
+def checks_green(token, sha):
+    """(ok, the names of the runs not green). No check runs at all passes only with ci_checks_required off (a project
+    without CI); an unreadable answer never passes."""
     status, body = call("GET", f"/repos/{REPO}/commits/{sha}/check-runs?per_page=100", token)
     if status != 200:
         return False, []
     runs = body.get("check_runs", [])
     if not runs:
-        status, commit = call("GET", f"/repos/{REPO}/git/commits/{sha}", token)
-        if status != 200:
-            return False, []
-        latest = max(epoch((commit.get("committer") or {}).get("date")), epoch(since))
-        return time.time() - latest >= CHECKS_START_SECONDS, []
+        return not CI_CHECKS_REQUIRED, []
     bad = [r["name"] for r in runs if r.get("status") != "completed" or r.get("conclusion") not in CHECK_OK]
     return not bad, bad
 
@@ -139,7 +127,7 @@ def merge(token):
         sys.exit(msg("github.pr_not_main", number=number))
     if pr["head"]["sha"] != sha:
         sys.exit(msg("github.pr_moved", number=number, head=pr["head"]["sha"][:7], sha=sha[:7]))
-    ok, bad = checks_green(token, sha, pr.get("updated_at"))
+    ok, bad = checks_green(token, sha)
     if not ok:
         sys.exit(msg("github.pr_checks", number=number, names=", ".join(bad) or msg("github.checks_none")))
     # sha: GitHub refuses if the head moved in the meantime
