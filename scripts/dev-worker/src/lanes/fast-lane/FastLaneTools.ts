@@ -416,7 +416,7 @@ export class FastLaneTools {
       ),
       tool(
         'stop_worker',
-        "Stop the working worker's current turn at once (the owner said stop / cancel about what it is doing). Only when the worker note says it is running and busy.",
+        "Stop the working worker's current turn at once (the owner said stop / cancel about what it is doing). Only when the worker note says it is running and busy. The reason is shown to the owner: write it in the chat language.",
         { reason: z.string() },
         wrap(({ reason }) =>
           this.gatedHandover(this.i18n.t('fastLane.stopAction', { reason: String(reason) }), () =>
@@ -426,7 +426,7 @@ export class FastLaneTools {
       ),
       tool(
         'hand_over',
-        "Give a task to the long-running worker (code, tests, PRs, terraform, browser, long work, merges / releases). Starts it if it sleeps. The owner's screenshots / files of this turn always go along.",
+        "Give a task to the long-running worker (code, tests, PRs, terraform, browser, long work, merges / releases). Starts it if it sleeps. The owner's screenshots / files of this turn always go along. The task and context are shown to the owner in the chat: write them in the chat language, whatever language the owner wrote in (the owner's own words verbatim only inside quotes).",
         { task: z.string(), context: z.string().optional() },
         wrap(({ task, context }) =>
           this.gatedHandover(this.i18n.t('fastLane.handOverAction', { task: String(task) }), () =>

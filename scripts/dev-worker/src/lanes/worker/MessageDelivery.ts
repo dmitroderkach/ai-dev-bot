@@ -25,6 +25,8 @@ import { elapsedText } from './WorkerText';
 /** Longest reason of a /stop shown in the chat. */
 const STOP_REASON_MAX = 200;
 const MS_PER_SECOND = 1000;
+/** Ends a note that starts a quiet turn: its reply never reaches the owner. */
+const QUIET_NOTE = '[Worker note: nothing to answer now; this reply is not shown to the owner.]';
 
 /** A message of the worker's queue (dev-bot or the fast lane wrote it). */
 export interface QueuedMessage extends IncomingMessage {
@@ -122,8 +124,12 @@ export class MessageDelivery {
     // writes in or earlier turns of a resumed session used
     text = `${text}\n\n${chatLanguageNote(this.i18n.current)}`;
     this.activity.scheduleProgress();
-    if (state.notesForClaude.length)
-      text = `${state.notesForClaude.splice(0).join('\n')}\n\n${text}`;
+    const notes = [
+      ...(state.languageNote ? [state.languageNote] : []),
+      ...state.notesForClaude.splice(0),
+    ];
+    state.languageNote = null;
+    if (notes.length) text = `${notes.join('\n')}\n\n${text}`;
     // What the owner and the fast lane said since the previous turn (two-way sync)
     const laneNote = await this.bestEffort.run(
       { reason: 'fast lane note', service: 'S3', operation: 'getObject' },
@@ -140,7 +146,14 @@ export class MessageDelivery {
     if (this.voiceKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
       text = `${text}\n\n${voiceNote(this.i18n.profile.englishName)}`;
     }
-    if (state.turn && state.session) {
+    if (state.turn?.quiet && state.session) {
+      // Claude is only taking note of a worker note: this message joins that turn, which from now on answers it
+      state.lastPrompt = text;
+      state.deliveredMidTurn = true;
+      this.logTiming(message, receivedAt, 'turn');
+      this.input.send(text, 'next');
+      this.turns.claimQuietTurn();
+    } else if (state.turn && state.session) {
       // Blocking commands in the foreground go to the background (Ctrl+B), so the turn reaches its next step at once
       let moved = false;
       if (state.foregroundToolIds.size) {
@@ -175,6 +188,28 @@ export class MessageDelivery {
       this.input.send(text);
       this.turns.ensureTurn();
     }
+  }
+
+  /**
+   * The chat language changed in the running session (a control message, the worker's own /language): Claude is told
+   * at once, not with the next owner message, so a turn no owner message starts (the rest of a running turn, a
+   * background task's or a subagent's notification) answers in the new language too. During a turn it is read at the
+   * next step; otherwise it is a quiet turn (its reply is not posted). Before the session starts, the first owner
+   * message carries it.
+   */
+  public deliverLanguageNote(): void {
+    const { state } = this;
+    const note = state.languageNote;
+    if (!note || !state.session) return;
+    state.languageNote = null;
+    if (state.turn) {
+      // A turn cut off by it ends like one cut off by an owner message: not an error to report
+      state.deliveredMidTurn = true;
+      this.input.send(note, 'next');
+      return;
+    }
+    this.input.send(`${note}\n\n${QUIET_NOTE}`);
+    this.turns.ensureTurn({ quiet: true });
   }
 
   /** A text (or voice) message from the owner while a question / plan / prompt waits: it is the answer. */

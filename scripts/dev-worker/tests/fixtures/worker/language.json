@@ -118,6 +118,10 @@
       }
     },
     {
+      "kind": "claude-prompt",
+      "text": "[The owner switched the chat language to Ukrainian: from now on your chat answers (and <voice> blocks) are in Ukrainian.]\n\n[Worker note: nothing to answer now; this reply is not shown to the owner.]"
+    },
+    {
       "kind": "claude-control",
       "call": "interrupt"
     },
@@ -148,7 +152,7 @@
       "stopping": true
     },
     "state/meta.json": {
-      "sessionId": null,
+      "sessionId": "golden-session-1",
       "model": "opus",
       "mode": "bypass",
       "timeZone": "Europe/Warsaw",

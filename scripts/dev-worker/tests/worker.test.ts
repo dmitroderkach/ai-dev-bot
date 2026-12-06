@@ -44,6 +44,19 @@ const message = (text: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+/** Claude was told of a chat language change at once, in a quiet turn (its reply is not posted), and it ended. */
+async function languageNoteTaken(world: IntegrationWorld, worker: ChildProcess): Promise<void> {
+  await world.waitFor(
+    'the language note',
+    (events) =>
+      events.some(
+        (e) => e.kind === 'claude-prompt' && /switched the chat language/.test(String(e.text))
+      ),
+    { process: worker }
+  );
+  await world.settle();
+}
+
 const SCENARIO_MESSAGE: WorkerScenario = {
   claude: { turns: [{ match: 'привіт', steps: [{ text: 'Привіт! Я тут.' }] }] },
   drive: async (world, worker) => {
@@ -605,7 +618,7 @@ describe('integration: worker', () => {
   );
 
   it(
-    'a control message from the fast lane: the chat language switched live, Claude told once',
+    'a control message from the fast lane: the chat language switched live, Claude told at once in a quiet turn',
     () =>
       run('language-control', {
         claude: { turns: [{ match: 'привіт', steps: [{ text: 'Привіт! Я тут.' }] }] },
@@ -614,6 +627,8 @@ describe('integration: worker', () => {
             message('/language uk', { control: { language: 'uk' }, handover: true })
           );
           await world.waitForTelegram('sendMessage', /змінено в Лямбді/, { process: worker });
+          // The owner's message waits for the end of the note's quiet turn
+          await languageNoteTaken(world, worker);
           world.enqueueWorker(message('привіт'));
           await world.waitForTelegram('sendMessage', /Привіт! Я тут/, { process: worker });
         },
@@ -629,6 +644,7 @@ describe('integration: worker', () => {
           world.enqueueWorker(message('/language uk'));
           // The menu is set before the line that the language changed
           await world.waitForTelegram('sendMessage', /Мова чату: Українська/, { process: worker });
+          await languageNoteTaken(world, worker);
         },
       }),
     SCENARIO_TIMEOUT_MS

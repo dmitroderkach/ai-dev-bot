@@ -54,7 +54,11 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "[The owner switched the chat language to Ukrainian: from now on your chat answers (and <voice> blocks) are in Ukrainian.]\n\nпривіт\n\n[Chat language: Ukrainian. Answer in Ukrainian, whatever language this message or earlier turns are in.]"
+      "text": "[The owner switched the chat language to Ukrainian: from now on your chat answers (and <voice> blocks) are in Ukrainian.]\n\n[Worker note: nothing to answer now; this reply is not shown to the owner.]"
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "привіт\n\n[Chat language: Ukrainian. Answer in Ukrainian, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-control",
