@@ -159,6 +159,8 @@ resource "aws_lambda_function_event_invoke_config" "fast_lane_candidate" {
 resource "aws_iam_role" "image_candidate" {
   name               = "${local.name_prefix}-image-candidate-role"
   assume_role_policy = local.codebuild_trust
+  # The gate's boundary (dev_worker_ops.tf): this project's resources only
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy" "image_candidate" {

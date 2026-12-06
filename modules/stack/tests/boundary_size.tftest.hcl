@@ -1,7 +1,9 @@
 # IAM takes a managed policy of at most 6144 characters (whitespace not counted; jsonencode writes none): a longer
-# permissions boundary fails the owner's local apply. The boundary repeats the project name (every pattern is
-# <project>-…), so it is checked with a 30-character project name and the ARNs as long as the real ones. Offline: the
-# AWS provider is mocked. Run: terraform -chdir=modules/stack init -backend=false && terraform -chdir=modules/stack test
+# permissions boundary fails the owner's local apply. Both boundaries (the project's and the gate's, dev_worker_ops.tf)
+# repeat the project name (every pattern is <project>-…), so they are checked with a 30-character project name and the
+# ARNs as long as the real ones, in their longest form: every secret and the runner repository named by inputs outside
+# the project's names (gate-boundary names each exactly). Offline: the AWS provider is mocked.
+# Run: terraform -chdir=modules/stack init -backend=false && terraform -chdir=modules/stack test
 
 mock_provider "aws" {
   override_data {
@@ -12,14 +14,26 @@ mock_provider "aws" {
     target = data.aws_caller_identity.current
     values = { account_id = "123456789012" }
   }
-  # Secret ARNs end in a random 6-character suffix
+  # Secret ARNs end in a random 6-character suffix; names from inputs, none of them <project_name>-…
   override_data {
     target = data.aws_secretsmanager_secret.dev_worker
-    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:example-project-with-long-name-dev-worker-AbCdEf" }
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:custom/dev-worker-of-the-example-project-AbCdEf" }
   }
   override_data {
     target = data.aws_secretsmanager_secret.gate_github_app
-    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:example-project-with-long-name-gate-github-app-AbCdEf" }
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:custom/gate-github-app-of-the-example-project-AbCdEf" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret.oncall
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:shared/telegram-oncall-of-several-projects-AbCdEf" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret.project_budget_alert_email
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:shared/budget-alert-email-of-the-team-AbCdEf" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret.github_app_private_key
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:shared/automation-github-app-private-key-AbCdEf" }
   }
   override_resource {
     target          = aws_sqs_queue.dev_worker_inbox
@@ -38,19 +52,27 @@ variables {
   dev_worker_git_user_name  = "Example Owner"
   dev_worker_git_user_email = "12345+example-owner@users.noreply.github.com"
   oncall_enabled            = false
+  # A runner repository outside the project's names (shared): gate-boundary names it exactly
+  runner_ecr_repository_name = "shared-self-hosted-runner-images"
+  runner_ecr_repository_arn  = "arn:aws:ecr:eu-central-1:123456789012:repository/shared-self-hosted-runner-images"
 }
 
 run "boundary_fits_iam" {
   command = plan
-  # Only the boundary (and what it reads): other names of the module have limits of their own (an S3 bucket name takes
-  # at most 63 characters)
+  # Only the boundaries (and what they read): other names of the module have limits of their own (an S3 bucket name
+  # takes at most 63 characters)
   plan_options {
-    target = [aws_iam_policy.project_boundary]
+    target = [aws_iam_policy.project_boundary, aws_iam_policy.gate_boundary]
   }
 
   assert {
     condition     = length(aws_iam_policy.project_boundary.policy) < 6144
     error_message = "The permissions boundary is ${length(aws_iam_policy.project_boundary.policy)} characters with a 30-character project name (IAM's limit: 6144)"
+  }
+
+  assert {
+    condition     = length(aws_iam_policy.gate_boundary.policy) < 6144
+    error_message = "The gate's boundary is ${length(aws_iam_policy.gate_boundary.policy)} characters with a 30-character project name (IAM's limit: 6144)"
   }
 
   # IAM users, groups, their keys and identity providers have no deny of their own (dev_worker_ops.tf,

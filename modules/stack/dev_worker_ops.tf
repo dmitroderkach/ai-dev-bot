@@ -21,10 +21,10 @@
 #   reads the App's key. Started only by dev-bot on the owner's ✅ under the request the dev-ops Lambda posted.
 # - template-apply (CodeBuild, only with template_update_enabled; docs/TEMPLATE_UPDATES.md): a template update in one
 #   ✅. Checks the update PR again (a pure pin bump to a tag on the template's main, on top of a fully applied main),
-#   merges it through github-gate, applies the merge commit (the gate included: its role is outside the permissions
-#   boundary, limited to this project's resources), publishes the images and sets the bot up through image-publish and
-#   telegram-setup when the template changed them, and sends one message. Started only by dev-bot on the owner's ✅
-#   under the dev-ops template update request; the boundary denies starting it to every bounded role.
+#   merges it through github-gate, applies the merge commit (the gate included: its role is under the gate's boundary,
+#   not the project's), publishes the images and sets the bot up through image-publish and telegram-setup when the
+#   template changed them, and sends one message. Started only by dev-bot on the owner's ✅ under the dev-ops template
+#   update request; the project's boundary denies starting it to every role under it.
 #
 # The gate's own files (gate/, codebuild/github_gate.py, lambda/gate_messages.py, lambda/template_pins.py) reach these
 # builds as the gate bundle: a zip in the ops bucket under its sha256, which each buildspec checks
@@ -33,8 +33,14 @@
 # The worker never holds write credentials: it cannot start tf-apply / image-publish / telegram-setup / github-gate /
 # template-apply nor write the ops bucket, and
 # only main is ever applied. The gate itself (this file, the worker's and dev-bot's roles, the dev-bot Lambda) is out
-# of reach of the apply role and of every role it may create (the permissions boundary below): changes to it are
-# applied by the owner locally, and tf-plan offers no ✅ for a plan that touches it (output dev_worker_gate_addresses).
+# of reach of the apply role and of every role it may create (the project's permissions boundary below): changes to it
+# are applied by the owner locally, and tf-plan offers no ✅ for a plan that touches it (output dev_worker_gate_addresses).
+#
+# Two permissions boundaries, and every role of the module carries one: the project's (aws_iam_policy.project_boundary:
+# tf-apply, the fast lane, the scheduler, the CI role and whatever a gated apply creates) and the gate's
+# (aws_iam_policy.gate_boundary: every other gate role, template-apply's included). Both allow this project's resources
+# only; a template release applied by template-apply changes anything within them, the boundaries themselves (and which
+# role is under which) only the owner's local apply.
 #
 # Extending what the gated apply may manage: add a statement to aws_iam_policy.project_apply (and the reads a plan of
 # it needs to aws_iam_policy.project_read), then apply locally.
@@ -77,6 +83,9 @@ locals {
   # Secret of the gate GitHub App (filled by hand): app_id, installation_id, private_key
   gate_github_app_secret_name = var.gate_github_app_secret_name != "" ? var.gate_github_app_secret_name : "${var.project_name}-gate-github-app"
   boundary_policy_arn         = "arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-permissions-boundary"
+  # The two permissions boundaries: every role of the module carries one of them (modules/stack/tests/gate_boundary.tftest.hcl)
+  gate_boundary_arn = "arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-gate-boundary"
+  boundary_arns     = [local.boundary_policy_arn, local.gate_boundary_arn]
 
   # Roles of the gate, by name prefix where every role of the prefix belongs to the gate (a new gate role takes one of
   # them): every dev-* role (dev-bot, dev-ops, the worker's task and execution roles; gate_deny_statements) and these
@@ -86,17 +95,57 @@ locals {
     [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-", "template-apply-"] : "arn:aws:iam::*:role/${local.name_prefix}-${prefix}*"],
     [for name in ["dev-ops-lambda-role", "dev-bot-role"] : "arn:aws:iam::*:role/${local.name_prefix}-${name}"],
   )
-  # The gate's roles as this account's ARNs (the roles without the permissions boundary: dev-* is dev-bot, dev-ops and
-  # the worker's task and execution roles; tf-apply has the boundary and keeps it): the only roles template-apply may
-  # create or give rights without the boundary
-  gate_role_arns = [
-    for prefix in ["dev-", "tf-", "image-", "telegram-setup-", "github-gate-", "template-apply-"] :
-    "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${prefix}*"
-  ]
+  # The gate's roles by exact name (<prefix>-<name>-role), grouped by the one service each is passed to (template-apply's
+  # policy). Every one of them but tf-apply's is under gate-boundary; tf-apply keeps the project's boundary
+  gate_role_names = {
+    "codebuild.amazonaws.com" = ["tf-plan", "tf-apply", "image-build", "image-publish", "image-candidate", "telegram-setup", "github-gate", "template-apply"]
+    "lambda.amazonaws.com"    = ["dev-bot", "dev-ops-lambda"]
+    "ecs-tasks.amazonaws.com" = ["dev-worker-task", "dev-worker-execution"]
+  }
+  gate_role_arns = {
+    for service, names in local.gate_role_names : service => [for name in names : "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${name}-role"]
+  }
+  # The only roles under gate-boundary: template-apply may create or give rights to a role with it only by these names
+  gate_bounded_role_arns = [for arn in flatten(values(local.gate_role_arns)) : arn if arn != "arn:aws:iam::${local.account_id}:role/${local.tf_apply_project}-role"]
   gate_policy_arns = [
-    for name in ["permissions-boundary", "project-read", "project-apply"] :
+    for name in ["permissions-boundary", "gate-boundary", "project-read", "project-apply"] :
     "arn:aws:iam::*:policy/${local.name_prefix}-${name}"
   ]
+  # This project's resources by name (<project_name>-…; the account holds other projects): what either boundary allows
+  # everything on
+  project_resource_arns = [
+    "arn:aws:lambda:*:*:*:${local.project_glob}",
+    "arn:aws:s3:::${local.project_glob}",
+    "arn:aws:sqs:*:*:${local.project_glob}",
+    "arn:aws:sns:*:*:${local.project_glob}",
+    "arn:aws:states:*:*:*:${local.project_glob}",
+    "arn:aws:dynamodb:*:*:table/${local.project_glob}",
+    "arn:aws:ecr:*:*:repository/${local.project_glob}",
+    "arn:aws:ecs:*:*:*/${local.project_glob}",
+    "arn:aws:logs:*:*:log-group:/*/${local.project_glob}",
+    "arn:aws:events:*:*:rule/${local.project_glob}",
+    "arn:aws:scheduler:*:*:schedule/*/${local.project_glob}",
+    "arn:aws:secretsmanager:*:*:secret:${local.project_glob}",
+    "arn:aws:iam::*:role/${local.project_glob}",
+    "arn:aws:iam::*:policy/${local.project_glob}",
+    "arn:aws:budgets::*:budget/${local.project_glob}",
+    "arn:aws:codebuild:*:*:project/${local.project_glob}",
+    # Speech to text of voice messages (the fast lane's fallback after Gemini): jobs named <project_name>-*
+    "arn:aws:transcribe:*:*:transcription-job/${local.project_glob}",
+  ]
+  # Secrets the module reads under names from its inputs, which need not be <project_name>-…: gate-boundary names those
+  # by their exact ARNs (reads only; a shared secret stays the other projects' too)
+  named_secret_arns = [
+    for arn in distinct([
+      data.aws_secretsmanager_secret.oncall.arn,
+      data.aws_secretsmanager_secret.dev_worker.arn,
+      data.aws_secretsmanager_secret.gate_github_app.arn,
+      data.aws_secretsmanager_secret.project_budget_alert_email.arn,
+      data.aws_secretsmanager_secret.github_app_private_key.arn,
+    ]) : arn if !strcontains(arn, ":secret:${var.project_name}-")
+  ]
+  # The runner image repository (runner_ecr_repository_arn), when not <project_name>-…: image-publish pushes there
+  named_repository_arns = [for arn in compact([var.runner_ecr_repository_arn]) : arn if !strcontains(arn, ":repository/${var.project_name}-")]
   gate_function_arns = flatten([
     for name in [local.dev_ops_lambda_name, "${local.name_prefix}-dev-bot"] : [
       "arn:aws:lambda:*:*:function:${name}",
@@ -168,19 +217,131 @@ locals {
         data.aws_secretsmanager_secret.gate_github_app.arn,
       ]
     },
-    {
-      # Alarm actions (alarm, OK, insufficient data; metric and composite alarms) only notify this project's topics
-      # (project_apply ProjectAlarms); any region of the account, to keep the boundary short
-      Effect    = "Deny"
-      Action    = "cloudwatch:Put*Alarm"
-      Resource  = "*"
-      Condition = { "ForAnyValue:StringNotLike" = { "cloudwatch:AlarmActions" = "arn:aws:sns:*:${local.account_id}:${local.name_prefix}-*" } }
-    },
+    local.alarm_actions_deny,
   ]
+  # Alarm actions (alarm, OK, insufficient data; metric and composite alarms) only notify this project's topics
+  # (project_apply ProjectAlarms): no EC2, Systems Manager or Lambda action on anyone's resources. Any region of the
+  # account, to keep the boundaries short. Both boundaries
+  alarm_actions_deny = {
+    Effect    = "Deny"
+    Action    = "cloudwatch:Put*Alarm"
+    Resource  = "*"
+    Condition = { "ForAnyValue:StringNotLike" = { "cloudwatch:AlarmActions" = "arn:aws:sns:*:${local.account_id}:${local.name_prefix}-*" } }
+  }
+
+  # The boundary of the gate's roles (aws_iam_policy.gate_boundary; gate_bounded_role_arns): the project's resources only,
+  # and nothing that changes either boundary or which boundary a role is under (only the owner's local apply does). Its
+  # Allows: everything on the project's resources (project_resource_arns, the project's alarms, the secrets and the
+  # runner repository named by inputs), the global read-only actions, and the few actions without resource-level
+  # permissions the gate uses (ECR login, ECS task definitions, Cloud Control); EC2 by the Project tag, as the project's
+  # boundary. Unlike the project's boundary no cloudwatch:* or servicecatalog:* anywhere (reads only), and no Lambda
+  # tagging outside the project
+  gate_boundary_statements = concat(
+    [
+      {
+        Effect   = "Allow"
+        Action   = "*"
+        Resource = concat(local.project_resource_arns, ["arn:aws:cloudwatch:*:*:alarm:${local.project_glob}"])
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ec2:Describe*", "ecs:Describe*", "ecs:List*", "ecs:RegisterTaskDefinition", "ecs:DeregisterTaskDefinition",
+          "ecr:GetAuthorizationToken", "ecr:Describe*", "lambda:ListLayer*", "lambda:ListEventSourceMappings",
+          "lambda:GetAccountSettings", "iam:Get*", "iam:List*", "sqs:ListQueues", "events:List*", "events:Describe*",
+          "scheduler:List*", "logs:Describe*", "secretsmanager:ListSecrets", "budgets:ViewBudget", "servicecatalog:Get*",
+          "servicecatalog:List*", "resource-groups:Get*", "resource-groups:List*", "tag:Get*", "codebuild:List*",
+          "cloudwatch:Describe*", "cloudwatch:Get*", "cloudwatch:List*", "s3:ListAllMyBuckets", "states:List*",
+          "sns:List*", "dynamodb:List*", "sts:GetCallerIdentity",
+          # dev-bot's Function URL statement (dev_worker.tf, aws_cloudcontrolapi_resource): Cloud Control acts with the
+          # caller's own Lambda rights (this project's functions)
+          "cloudformation:CreateResource", "cloudformation:GetResource", "cloudformation:UpdateResource",
+          "cloudformation:DeleteResource", "cloudformation:GetResourceRequestStatus",
+        ]
+        Resource = "*"
+      },
+      {
+        Effect    = "Allow"
+        Action    = "lambda:*EventSourceMapping"
+        Resource  = "*"
+        Condition = { ArnLikeIfExists = { "lambda:FunctionArn" = "arn:aws:lambda:*:*:function:${local.project_glob}" } }
+      },
+      {
+        Effect    = "Allow"
+        Action    = "ec2:*"
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:ResourceTag/Project" = var.project_name } }
+      },
+      {
+        Effect    = "Allow"
+        Action    = ["ec2:Create*", "ec2:RunInstances", "ec2:AllocateAddress"]
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:RequestTag/Project" = var.project_name } }
+      },
+      {
+        Effect    = "Allow"
+        Action    = "ec2:CreateTags"
+        Resource  = "*"
+        Condition = { Null = { "ec2:CreateAction" = "false" } }
+      },
+      {
+        Effect    = "Allow"
+        Action    = "iam:CreateServiceLinkedRole"
+        Resource  = "*"
+        Condition = { StringEquals = { "iam:AWSServiceName" = ["ecs.amazonaws.com", "appregistry.servicecatalog.amazonaws.com"] } }
+      },
+    ],
+    length(local.named_secret_arns) == 0 ? [] : [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:Get*", "secretsmanager:Describe*", "secretsmanager:List*"]
+      Resource = local.named_secret_arns
+    }],
+    # telegram-setup stores the webhook secret in the worker's secret
+    contains(local.named_secret_arns, data.aws_secretsmanager_secret.dev_worker.arn) ? [{
+      Effect   = "Allow"
+      Action   = "secretsmanager:PutSecretValue"
+      Resource = data.aws_secretsmanager_secret.dev_worker.arn
+    }] : [],
+    length(local.named_repository_arns) == 0 ? [] : [{
+      Effect   = "Allow"
+      Action   = ["ecr:*Layer*", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeImages"]
+      Resource = local.named_repository_arns
+    }],
+    [
+      {
+        # Both boundaries stay as the owner's apply left them: read only, for every role under either
+        Effect    = "Deny"
+        NotAction = ["iam:Get*", "iam:List*"]
+        Resource  = local.boundary_arns
+      },
+      {
+        # Which boundary a role is under changes only by the owner's local apply
+        Effect   = "Deny"
+        Action   = ["iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary"]
+        Resource = "*"
+      },
+      {
+        # A role created or given rights by a role under this boundary has one of the two
+        Effect    = "Deny"
+        Action    = ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:DeleteRolePolicy", "iam:DetachRolePolicy"]
+        Resource  = "*"
+        Condition = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_arns } }
+      },
+      {
+        # This one only on the gate's own role names (any account: shorter, CreateRole is this account's anyway)
+        Effect      = "Deny"
+        Action      = "iam:CreateRole"
+        NotResource = [for arn in local.gate_bounded_role_arns : replace(arn, ":${local.account_id}:", ":*:")]
+        Condition   = { StringEquals = { "iam:PermissionsBoundary" = local.gate_boundary_arn } }
+      },
+      local.alarm_actions_deny,
+    ],
+  )
 
   # Resources a gated apply never touches (IAM denies it): tf-plan offers no ✅ for a plan that changes one of them
   gate_addresses = [
     "aws_iam_policy.project_boundary",
+    "aws_iam_policy.gate_boundary",
     "aws_iam_policy.project_read",
     "aws_iam_policy.project_apply",
     "aws_s3_bucket.dev_ops",
@@ -327,28 +488,9 @@ resource "aws_iam_policy" "project_boundary" {
     Statement = concat(
       [
         {
-          Effect = "Allow"
-          Action = "*"
-          Resource = [
-            "arn:aws:lambda:*:*:*:${local.project_glob}",
-            "arn:aws:s3:::${local.project_glob}",
-            "arn:aws:sqs:*:*:${local.project_glob}",
-            "arn:aws:sns:*:*:${local.project_glob}",
-            "arn:aws:states:*:*:*:${local.project_glob}",
-            "arn:aws:dynamodb:*:*:table/${local.project_glob}",
-            "arn:aws:ecr:*:*:repository/${local.project_glob}",
-            "arn:aws:ecs:*:*:*/${local.project_glob}",
-            "arn:aws:logs:*:*:log-group:/*/${local.project_glob}",
-            "arn:aws:events:*:*:rule/${local.project_glob}",
-            "arn:aws:scheduler:*:*:schedule/*/${local.project_glob}",
-            "arn:aws:secretsmanager:*:*:secret:${local.project_glob}",
-            "arn:aws:iam::*:role/${local.project_glob}",
-            "arn:aws:iam::*:policy/${local.project_glob}",
-            "arn:aws:budgets::*:budget/${local.project_glob}",
-            "arn:aws:codebuild:*:*:project/${local.project_glob}",
-            # Speech to text of voice messages (the fast lane's fallback after Gemini): jobs named <project_name>-*
-            "arn:aws:transcribe:*:*:transcription-job/${local.project_glob}",
-          ]
+          Effect   = "Allow"
+          Action   = "*"
+          Resource = local.project_resource_arns
         },
         {
           # Actions without resource-level permissions (reads, ECS task definitions, ECR login, AppRegistry)
@@ -397,6 +539,23 @@ resource "aws_iam_policy" "project_boundary" {
       ],
       local.gate_deny_statements
     )
+  })
+}
+
+# The boundary of the gate's roles (local.gate_bounded_role_arns: dev-bot, dev-ops, the worker's task and execution roles,
+# tf-plan, image-build, image-publish, image-candidate, telegram-setup, github-gate, template-apply): the most any of
+# them can ever do, whatever its own policies say (template-apply rewrites those when it applies a template update).
+# This project's resources only, so even a bad template release reaches nothing of the account's other projects; the
+# gate itself is inside (template-apply applies it). Neither boundary, nor which role is under which, can be changed by
+# a role under either of them: only by the owner's local apply (template-apply refuses a plan that would, before it
+# applies anything). Compact like the project's boundary: modules/stack/tests/gate_boundary.tftest.hcl checks its size,
+# its reach and that it covers what the gate's roles are given.
+resource "aws_iam_policy" "gate_boundary" {
+  name        = "${local.name_prefix}-gate-boundary"
+  description = "Boundary of the dev worker's gate roles: ${var.project_name} resources only (dev_worker_ops.tf)."
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = local.gate_boundary_statements
   })
 }
 
@@ -820,6 +979,8 @@ resource "aws_cloudwatch_log_group" "dev_ops" {
 
 resource "aws_iam_role" "dev_ops_lambda" {
   name = "${local.name_prefix}-dev-ops-lambda-role"
+  # The gate's boundary (aws_iam_policy.gate_boundary): this project's resources only
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -952,8 +1113,9 @@ resource "aws_lambda_function" "dev_ops" {
 # ------------------------------------------------------------------------------------------------ tf-plan
 
 resource "aws_iam_role" "tf_plan" {
-  name               = "${local.name_prefix}-tf-plan-role"
-  assume_role_policy = local.codebuild_trust
+  name                 = "${local.name_prefix}-tf-plan-role"
+  assume_role_policy   = local.codebuild_trust
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy_attachment" "tf_plan_read" {
@@ -1160,8 +1322,9 @@ resource "aws_codebuild_project" "tf_apply" {
 # ------------------------------------------------------------------------------------------------ images
 
 resource "aws_iam_role" "image_build" {
-  name               = "${local.name_prefix}-image-build-role"
-  assume_role_policy = local.codebuild_trust
+  name                 = "${local.name_prefix}-image-build-role"
+  assume_role_policy   = local.codebuild_trust
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy" "image_build" {
@@ -1257,8 +1420,9 @@ resource "aws_codebuild_project" "image_build" {
 }
 
 resource "aws_iam_role" "image_publish" {
-  name               = "${local.name_prefix}-image-publish-role"
-  assume_role_policy = local.codebuild_trust
+  name                 = "${local.name_prefix}-image-publish-role"
+  assume_role_policy   = local.codebuild_trust
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy" "image_publish" {
@@ -1396,8 +1560,9 @@ resource "aws_codebuild_project" "image_publish" {
 # ------------------------------------------------------------------------------------------------ Telegram setup
 
 resource "aws_iam_role" "telegram_setup" {
-  name               = "${local.name_prefix}-telegram-setup-role"
-  assume_role_policy = local.codebuild_trust
+  name                 = "${local.name_prefix}-telegram-setup-role"
+  assume_role_policy   = local.codebuild_trust
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy" "telegram_setup" {
@@ -1512,8 +1677,9 @@ data "aws_secretsmanager_secret" "gate_github_app" {
 }
 
 resource "aws_iam_role" "github_gate" {
-  name               = "${local.name_prefix}-github-gate-role"
-  assume_role_policy = local.codebuild_trust
+  name                 = "${local.name_prefix}-github-gate-role"
+  assume_role_policy   = local.codebuild_trust
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy" "github_gate" {
@@ -1645,16 +1811,20 @@ resource "aws_codebuild_project" "github_gate" {
 
 # A template update in one ✅ (docs/TEMPLATE_UPDATES.md; gate/template_apply.py from the gate bundle): checks the update
 # PR again, merges it through github-gate, applies the merge commit, publishes the images and sets the bot up through
-# image-publish and telegram-setup, and sends one message. It applies the gate too, so its role has no permissions
-# boundary: what it may do is its policies, this project's resources only (project_read and project_apply, as tf-apply,
-# and below what only the gate's resources need). Nothing but dev-bot starts it: dev-bot's policy is the only Allow of
-# codebuild:StartBuild on it, and the boundary denies every bounded role anything but reads on the project's CodeBuild
-# projects (modules/stack/tests/boundary_size.tftest.hcl asserts it for template-apply).
+# image-publish and telegram-setup, and sends one message. It applies the gate too, so its role is under gate-boundary,
+# not the project's boundary (which denies the gate): its policies (project_read and project_apply, as tf-apply, and
+# below what only the gate's resources need) can never reach beyond this project's resources, whatever a template
+# release writes into them, and neither boundary nor which role is under which can change but by the owner's local
+# apply (template_apply.py also refuses such a plan before applying anything). Nothing but dev-bot starts it: dev-bot's
+# policy is the only Allow of codebuild:StartBuild on it, and the project's boundary denies every role under it anything
+# but reads on the project's CodeBuild projects (modules/stack/tests/boundary_size.tftest.hcl asserts it for
+# template-apply).
 
 resource "aws_iam_role" "template_apply" {
-  count              = local.template_apply_enabled ? 1 : 0
-  name               = "${local.name_prefix}-template-apply-role"
-  assume_role_policy = local.codebuild_trust
+  count                = local.template_apply_enabled ? 1 : 0
+  name                 = "${local.name_prefix}-template-apply-role"
+  assume_role_policy   = local.codebuild_trust
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy_attachment" "template_apply_read" {
@@ -1696,30 +1866,34 @@ resource "aws_iam_role_policy" "template_apply" {
         Resource = data.aws_secretsmanager_secret.oncall.arn
       },
       {
-        # The gate's roles carry no boundary (project_apply allows role rights only with it): only the gate's role names
-        # (local.gate_role_arns); every other role of the project only with the boundary (project_apply, and the deny
-        # below)
-        Sid      = "GateRoleRights"
-        Effect   = "Allow"
-        Action   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy"]
-        Resource = local.gate_role_arns
+        # The gate's roles are under gate-boundary (project_apply allows role rights only with the project's boundary):
+        # with it, and only by the gate's role names (local.gate_bounded_role_arns); every other role of the project only
+        # with the project's boundary (project_apply)
+        Sid       = "GateRoleRights"
+        Effect    = "Allow"
+        Action    = ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy"]
+        Resource  = local.gate_bounded_role_arns
+        Condition = { StringEquals = { "iam:PermissionsBoundary" = local.gate_boundary_arn } }
       },
       {
         # Managed policies on the gate's roles: this stack's own and the two AWS managed ones it attaches
-        Sid       = "GateRolePolicies"
-        Effect    = "Allow"
-        Action    = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
-        Resource  = local.gate_role_arns
-        Condition = { ArnLike = { "iam:PolicyARN" = ["arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-*", "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole", "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"] } }
+        Sid      = "GateRolePolicies"
+        Effect   = "Allow"
+        Action   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+        Resource = local.gate_bounded_role_arns
+        Condition = {
+          StringEquals = { "iam:PermissionsBoundary" = local.gate_boundary_arn }
+          ArnLike      = { "iam:PolicyARN" = ["arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-*", "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole", "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"] }
+        }
       },
       {
-        # Any other role: created or given rights only with the project's boundary, whatever another policy allows (so
-        # no role outside the gate's names exists without it, and none template-apply can pass to a service)
-        Sid         = "OtherRolesBounded"
-        Effect      = "Deny"
-        Action      = ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary"]
-        NotResource = local.gate_role_arns
-        Condition   = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_policy_arn } }
+        # Every role: created, given rights or a boundary only with one of the two boundaries, whatever another policy
+        # allows (gate-boundary denies the same, and any change of a role's boundary at all)
+        Sid       = "RolesBounded"
+        Effect    = "Deny"
+        Action    = ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary"]
+        Resource  = "*"
+        Condition = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_arns } }
       },
       {
         # A gate role only to the service it is for (project_apply allows passing the project's roles): the builds' to
@@ -1727,36 +1901,29 @@ resource "aws_iam_role_policy" "template_apply" {
         Sid       = "GateBuildRolesToCodeBuild"
         Effect    = "Deny"
         Action    = "iam:PassRole"
-        Resource  = [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-", "template-apply-"] : "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${prefix}*"]
+        Resource  = local.gate_role_arns["codebuild.amazonaws.com"]
         Condition = { StringNotEquals = { "iam:PassedToService" = "codebuild.amazonaws.com" } }
       },
       {
         Sid       = "GateLambdaRolesToLambda"
         Effect    = "Deny"
         Action    = "iam:PassRole"
-        Resource  = [for name in ["dev-bot-role", "dev-ops-lambda-role"] : "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${name}"]
+        Resource  = local.gate_role_arns["lambda.amazonaws.com"]
         Condition = { StringNotEquals = { "iam:PassedToService" = "lambda.amazonaws.com" } }
       },
       {
         Sid       = "WorkerRolesToEcs"
         Effect    = "Deny"
         Action    = "iam:PassRole"
-        Resource  = "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-dev-worker-*"
+        Resource  = local.gate_role_arns["ecs-tasks.amazonaws.com"]
         Condition = { StringNotEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
       },
       {
-        # A boundary is never removed, nor replaced by another policy
+        # A boundary is never removed
         Sid      = "BoundaryNotRemoved"
         Effect   = "Deny"
         Action   = "iam:DeleteRolePermissionsBoundary"
         Resource = "*"
-      },
-      {
-        Sid       = "BoundaryNotReplaced"
-        Effect    = "Deny"
-        Action    = "iam:PutRolePermissionsBoundary"
-        Resource  = "*"
-        Condition = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_policy_arn } }
       },
       {
         # The gate's CodeBuild projects by name (this one included): no other project can be made to run with a gate
