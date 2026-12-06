@@ -7,7 +7,8 @@ import { GoogleAuth } from './GoogleAuth';
 
 /**
  * Google Cloud Text-to-Speech: OGG/Opus audio of a text, in a Chirp 3 HD voice (API key or service account) or a
- * Gemini-TTS voice (`modelName` and a style `prompt`; service account only). Failures throw GoogleApiError.
+ * Gemini-TTS voice (`modelName` and a style `prompt`; service account only). Gemini-TTS's timeout grows with the
+ * text (geminiTimeoutMs); a timeout is not retried. Failures throw GoogleApiError.
  */
 @injectable()
 export class TtsClient {
@@ -34,7 +35,9 @@ export class TtsClient {
           },
           audioConfig: { audioEncoding: 'OGG_OPUS' },
         }),
-        timeoutMs: GOOGLE.TIMEOUT_MS,
+        timeoutMs: gemini ? geminiTimeoutMs(request) : GOOGLE.TIMEOUT_MS,
+        // A timed-out synthesis would be as slow again: the caller's fallback comes sooner (429 / 5xx still retry)
+        retryOnTimeout: false,
         service: 'Google',
         operation: 'synthesize',
       });
@@ -45,4 +48,18 @@ export class TtsClient {
     if (!audio) throw new GoogleApiError('Google synthesize: no audio', 'synthesize', 1);
     return Buffer.from(audio, 'base64');
   }
+}
+
+/**
+ * Gemini-TTS generates about real time: a base plus an allowance per character, capped, and within the lane's limit
+ * (`maxTimeoutMs`), yet never below Chirp's timeout (GOOGLE.TIMEOUT_MS).
+ */
+function geminiTimeoutMs(request: TtsRequest): number {
+  const scaled =
+    GOOGLE.TTS_GEMINI_TIMEOUT_BASE_MS + request.text.length * GOOGLE.TTS_GEMINI_MS_PER_CHAR;
+  const limit = Math.min(
+    GOOGLE.TTS_GEMINI_TIMEOUT_MAX_MS,
+    request.maxTimeoutMs ?? GOOGLE.TTS_GEMINI_TIMEOUT_MAX_MS
+  );
+  return Math.max(GOOGLE.TIMEOUT_MS, Math.min(scaled, limit));
 }

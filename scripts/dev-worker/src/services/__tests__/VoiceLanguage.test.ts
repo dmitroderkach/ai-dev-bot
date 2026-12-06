@@ -10,8 +10,17 @@ import { TtsClient } from '../../clients/TtsClient';
 import { LANGUAGE_PROFILES, LANGUAGES, type Language } from '../../constants/i18n';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
+import type { Logger } from '../../core/Logger';
+import { LoggerFactory } from '../../core/LoggerFactory';
+import { GOOGLE } from '../../constants/google';
 import { Translator } from '../../i18n/Translator';
-import { createTestContainer, registerTestLanguage, TEST_LANGUAGE } from '../../test-utils';
+import {
+  createMockLogger,
+  createMockLoggerFactory,
+  createTestContainer,
+  registerTestLanguage,
+  TEST_LANGUAGE,
+} from '../../test-utils';
 import { Chat } from '../Chat';
 import { OwnerTimeZone } from '../OwnerTimeZone';
 import { voiceNote, VoiceService } from '../VoiceService';
@@ -19,6 +28,8 @@ import { VoiceSettings } from '../VoiceSettings';
 import { voiceFile } from './__mocks__/VoiceService.mock';
 
 const AUDIO = Buffer.from('OggS');
+const LANE_ROOM_MS = 100_000;
+const CLOCK_SLACK_MS = 1_000;
 /** Voice messages in each supported language (long enough for the old runaway rule: 10+ English words in a row). */
 const SPEECH = {
   ENGLISH:
@@ -48,6 +59,7 @@ interface World {
   gemini: MockProxy<GeminiSpeechClient>;
   transcribe: MockProxy<TranscribeClient>;
   google: MockProxy<GoogleAuth>;
+  logger: MockProxy<Logger>;
 }
 
 /** VoiceService in a chat language, the voice model `voiceModel`, the env given. */
@@ -56,6 +68,8 @@ function world(
   { voiceModel = 'chirp3', env = {} }: { voiceModel?: string; env?: Record<string, string> } = {}
 ): World {
   const container = createTestContainer();
+  const logger = createMockLogger();
+  container.bind(LoggerFactory).toInstance(createMockLoggerFactory(logger));
   container.get<Translator>(Translator).setLanguage(language);
   const tts = mock<TtsClient>();
   tts.synthesize.mockResolvedValue(AUDIO);
@@ -82,7 +96,14 @@ function world(
   container.bind(Chat).toInstance(mock<Chat>());
   container.bind(OwnerTimeZone).toInstance(mock<OwnerTimeZone>());
   container.bind(VoiceService).toSelf();
-  return { voice: container.get<VoiceService>(VoiceService), tts, gemini, transcribe, google };
+  return {
+    voice: container.get<VoiceService>(VoiceService),
+    tts,
+    gemini,
+    transcribe,
+    google,
+    logger,
+  };
 }
 
 describe('voice in the chat language', () => {
@@ -197,6 +218,33 @@ describe('voice in the chat language', () => {
     expect(transcribe.transcribe).toHaveBeenCalledWith(
       expect.objectContaining({ languages: transcribeCodes('uk') })
     );
+  });
+
+  it('a synthesis is logged with its model, characters and ms', async () => {
+    const { voice, logger } = world('pl', { voiceModel: 'flash31' });
+    await voice.synthesize('Dzień dobry', 'Kore', 'flash31');
+    expect(logger.info).toHaveBeenCalledWith('voice-synthesize', {
+      timing: 'voice-synthesize',
+      model: 'flash31',
+      chars: 'Dzień dobry'.length,
+      ms: expect.any(Number),
+    });
+  });
+
+  it('Gemini-TTS gets no limit in the worker, the room before the lane deadline in the fast lane', async () => {
+    const { voice, tts } = world('pl', { voiceModel: 'flash31' });
+    await voice.synthesize('tekst', 'Kore', 'flash31');
+    expect(tts.synthesize.mock.calls[0]?.[0].maxTimeoutMs).toBeUndefined();
+    const deadline = Date.now() + LANE_ROOM_MS;
+    voice.setSpeechDeadline(deadline);
+    await voice.synthesize('tekst', 'Kore', 'flash31');
+    const maxTimeoutMs = tts.synthesize.mock.calls[1]?.[0].maxTimeoutMs ?? 0;
+    // The room for the Chirp fallback is kept before the deadline
+    expect(maxTimeoutMs).toBeLessThanOrEqual(LANE_ROOM_MS - GOOGLE.TIMEOUT_MS);
+    expect(maxTimeoutMs).toBeGreaterThan(LANE_ROOM_MS - GOOGLE.TIMEOUT_MS - CLOCK_SLACK_MS);
+    // Chirp keeps its own fixed timeout
+    await voice.synthesize('tekst', 'Kore', 'chirp3');
+    expect(tts.synthesize.mock.calls[2]?.[0].maxTimeoutMs).toBeUndefined();
   });
 
   it('the <voice> note asks for the summary in the chat language', () => {
