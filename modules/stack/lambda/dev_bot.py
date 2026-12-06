@@ -1134,6 +1134,29 @@ def start_gated_build(record):
     return build["build"]["id"]
 
 
+# A gate build runs one at a time (concurrent_build_limit 1): a ✅ while another build of the same project runs (two
+# merges approved in a row) waits this many times, this many seconds apart, then gives the button back
+GATE_BUSY_RETRIES = 2
+GATE_BUSY_WAIT_SECONDS = 4
+
+
+def gate_busy(error):
+    """CodeBuild refused a start because a build of the same project runs (the one-at-a-time limit)."""
+    return "AccountLimitExceededException" in repr(error) or "Concurrent build limit" in str(error)
+
+
+def start_gated_build_waiting(record):
+    """start_gated_build, retried a little while another build of the same project runs."""
+    for attempt in range(GATE_BUSY_RETRIES + 1):
+        try:
+            return start_gated_build(record)
+        except Exception as error:
+            if not gate_busy(error) or attempt == GATE_BUSY_RETRIES:
+                raise
+            print(f"gate {record.get('id')}: {record.get('kind')} build busy, waiting ({attempt + 1})")
+            time.sleep(GATE_BUSY_WAIT_SECONDS)
+
+
 def gate(query, request_id, decision):
     """✅ / 🚫 under a gated request (a plan of tf-plan, an image to publish): checked here, never by the worker."""
     message = query.get("message") or {}
@@ -1175,9 +1198,22 @@ def gate(query, request_id, decision):
         reply(msg("gate.rejected_reply"))
         return {"statusCode": 200, "body": "rejected"}
     try:
-        build_id = start_gated_build(record)
+        build_id = start_gated_build_waiting(record)
     except Exception as error:
         print(f"gate {request_id}: start failed: {error!r}")
+        if gate_busy(error):
+            # Nothing started: the decision is undone and the buttons come back, so the owner presses ✅ again later
+            try:
+                gate_decisions.delete(f"gate/{request_id}.decision.json")
+                bot_api(
+                    "editMessageReplyMarkup",
+                    {"chat_id": chat_id, "message_id": message["message_id"], "reply_markup": message.get("reply_markup")},
+                )
+            except Exception as undo_error:
+                print(f"gate {request_id}: could not give the button back: {undo_error!r}")
+            answer(msg("gate.busy"))
+            reply(msg("gate.busy_reply"))
+            return {"statusCode": 200, "body": "busy"}
         answer(msg("gate.start_failed"))
         reply(msg("gate.start_failed_reply", reason=reason_of(error)))
         return {"statusCode": 200, "body": "start failed"}
