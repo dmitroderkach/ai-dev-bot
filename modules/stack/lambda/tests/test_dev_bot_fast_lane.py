@@ -687,10 +687,14 @@ class MarkStoppedAndRefresh(unittest.TestCase):
         self.assertEqual(self.refreshes(clients), [])
 
     def test_task_stopped_marks_stopped_only_when_no_worker_runs(self):
-        event = {"detail": {"lastStatus": "STOPPED", "containers": [{"name": "x", "exitCode": 0}]}}
+        arn = "arn:aws:ecs:eu-central-1:123456789012:task/p-prod-dev-worker/0123456789abcdef0123456789abcdef"
+        event = {"detail": {"lastStatus": "STOPPED", "taskArn": arn}}
         for tasks, marked in (([], True), (RUNNING, False)):
             with self.subTest(tasks=tasks):
                 bot, clients = load_dev_bot()
+                clients["ecs"].describe_tasks.return_value = {
+                    "tasks": [{"taskArn": arn, "lastStatus": "STOPPED", "containers": [{"name": "x", "exitCode": 0}]}]
+                }
                 bot.worker_tasks = mock.MagicMock(return_value=tasks)
                 bot.report_unexpected_stop = mock.MagicMock()
                 bot.mark_stopped = mock.MagicMock()

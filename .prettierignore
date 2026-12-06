@@ -4,3 +4,4 @@ package-lock.json
 modules/stack/lambda/layer/
 **/.terraform/
 scripts/dev-worker/dist/
+scripts/dev-worker/release/

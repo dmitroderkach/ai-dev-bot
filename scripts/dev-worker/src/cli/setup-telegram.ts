@@ -3,10 +3,11 @@
  * webhook secret in `<project>-dev-worker` (generated when missing, never printed), the on-call bot's webhook to the
  * dev-bot Lambda URL with that secret, and the bot's command menu (constants/botCommands). Safe to re-run.
  *
- * Usage: from the dev worker, `dev-ops telegram` (the owner approves; CodeBuild telegram-setup builds and runs this of a
- * main commit, modules/stack/dev_worker_ops.tf), or locally with AWS credentials of the account, from the repository
- * root after `npm ci --prefix scripts/dev-worker && npm --prefix scripts/dev-worker run build`:
- *   node scripts/dev-worker/dist/cli/setup-telegram.js "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"
+ * Usage: from the dev worker, `dev-ops telegram` (the owner approves; CodeBuild telegram-setup runs the committed bundle
+ * of this CLI of a main commit, modules/stack/dev_worker_ops.tf), or locally with AWS credentials of the account, from
+ * the repository root (the bundle needs no npm install; after a change here, `npm --prefix scripts/dev-worker run
+ * build:setup` and commit release/setup-telegram.mjs: CI fails when it is not the build of src/):
+ *   node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"
  * Env: ONCALL_SECRET_NAME / DEV_WORKER_SECRET_NAME (default <project>-oncall / <project>-dev-worker, the project from
  * PROJECT_NAME or the repository's name: utils/Project), AWS_REGION (default AWS.DEFAULT_REGION).
  */

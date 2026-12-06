@@ -484,6 +484,12 @@ resource "aws_iam_role_policy" "dev_bot" {
         Resource = "arn:aws:cloudwatch:${var.aws_region}:${data.aws_caller_identity.current.account_id}:alarm:${local.alarm_name_prefix}*"
       },
       {
+        # Alarms: one marker per state change said in the chat, written once (If-None-Match), so a replay says nothing
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/alarms/*"
+      },
+      {
         # Only on the owner's ✅
         Effect   = "Allow"
         Action   = "codebuild:StartBuild"
@@ -573,11 +579,22 @@ resource "aws_lambda_permission" "dev_bot_function_url_invoke" {
   function_url_auth_type = "NONE"
 }
 
-resource "aws_lambda_permission" "dev_bot_function_invoke_via_url" {
-  statement_id  = "AllowPublicInvokeFunctionForFunctionUrl"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.dev_bot.function_name
-  principal     = "*"
+# A public Function URL also needs lambda:InvokeFunction for "*" (AWS, since October 2025): granted only for calls
+# through the URL (condition lambda:InvokedViaFunctionUrl), so no other account can invoke dev-bot directly. The AWS
+# provider 5.x (the module's constraint) cannot set that condition on aws_lambda_permission, so the statement is the
+# CloudFormation resource type through Cloud Control (InvokedViaFunctionUrl). Its schema is the published one
+# (schemas/), so a plan needs no cloudformation:DescribeType; a refresh reads it with cloudformation:GetResource
+# (project_read), which reads with the caller's own lambda:GetPolicy. In-account callers (the fast lane's hand-over)
+# invoke through their identity policies; the alarm topic and EventBridge have their own statements below.
+resource "aws_cloudcontrolapi_resource" "dev_bot_function_invoke_via_url" {
+  type_name = "AWS::Lambda::Permission"
+  schema    = file("${path.module}/schemas/aws-lambda-permission.json")
+  desired_state = jsonencode({
+    FunctionName          = aws_lambda_function.dev_bot.arn
+    Action                = "lambda:InvokeFunction"
+    Principal             = "*"
+    InvokedViaFunctionUrl = true
+  })
 }
 
 # Stops of the worker task → dev-bot reports the ones the worker did not report itself (crash, failed start).

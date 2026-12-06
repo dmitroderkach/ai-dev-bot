@@ -21,6 +21,8 @@ TELEGRAM_RETRY_BASE_SECONDS = 0.5
 # A longer retry_after than this is not waited for (the Lambda would time out): the call fails at once
 TELEGRAM_RETRY_AFTER_MAX_SECONDS = 5
 TELEGRAM_API = "https://api.telegram.org"
+# A bot token as BotFather gives it (<bot id>:<secret>): nothing else ever goes into the request URL
+TELEGRAM_TOKEN = re.compile(r"^\d+:[\w-]+$")
 
 
 class TelegramError(Exception):
@@ -51,6 +53,10 @@ class TelegramApi:
         urlopen=None,
         sleep=None,
     ):
+        # Checked before it ever reaches a URL (a character that is not part of a token could change the request);
+        # the error never holds the token
+        if not isinstance(token, str) or not TELEGRAM_TOKEN.fullmatch(token):
+            raise TelegramError("init", "the bot token is not in the Bot API format (<bot id>:<secret>)")
         self.token = token
         self.chat_id = str(chat_id)
         self.timeout = timeout
@@ -83,6 +89,10 @@ class TelegramApi:
             print(f"telegram {method} failed: {error!r}")
         return None
 
+    def _scrub(self, text):
+        """`text` without the bot token (an error's own words may quote the request)."""
+        return str(text).replace(self.token, "<token>")
+
     def _pause(self, error, attempt):
         """Seconds to wait before the next attempt, or None when the failure is final."""
         if not error.retryable or attempt >= self.attempts:
@@ -109,9 +119,13 @@ class TelegramApi:
             reason = error.reason
             if isinstance(reason, (TimeoutError, socket.timeout)):
                 raise TelegramError(method, f"timed out after {self.timeout} s") from None
-            raise TelegramError(method, f"network error: {reason}", retryable=True) from None
+            raise TelegramError(method, self._scrub(f"network error: {reason}"), retryable=True) from None
         except OSError as error:
-            raise TelegramError(method, f"network error: {type(error).__name__} {error}", retryable=True) from None
+            description = self._scrub(f"network error: {type(error).__name__} {error}")
+            raise TelegramError(method, description, retryable=True) from None
+        except Exception as error:
+            # Anything else urllib raises (e.g. http.client's errors) may name the URL, so the token: its type only
+            raise TelegramError(method, f"request failed ({type(error).__name__})") from None
         try:
             answer = json.loads(body or b"{}")
         except ValueError:

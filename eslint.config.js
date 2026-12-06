@@ -43,6 +43,8 @@ export default [
       '**/.terraform/**',
       'modules/stack/lambda/layer/**',
       'scripts/dev-worker/dist/**',
+      // The committed bundle of the setup-telegram CLI (generated: npm run build:setup)
+      'scripts/dev-worker/release/**',
     ],
   },
   js.configs.recommended,

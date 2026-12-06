@@ -127,6 +127,32 @@ class TelegramApiCalls(unittest.TestCase):
                 self.assertEqual(len(self.requests), 1)
                 self.assertEqual(owner_reason(raised.exception), "не відповіло вчасно (деталі в логах)")
 
+    def test_a_token_not_in_the_bot_api_format_is_refused_before_any_request(self):
+        for token in ("", "123456", "abc:def", "123:abc/../getMe", "123:abc\n", "123:abc?x=1", None, 123):
+            with self.subTest(token=token):
+                calls = []
+                with self.assertRaises(TelegramError) as raised:
+                    TelegramApi(token, 42, urlopen=lambda *args, **_: calls.append(args))
+                self.assertEqual(calls, [])
+                if token:
+                    self.assertNotIn(str(token), str(raised.exception))
+
+    def test_any_failure_of_the_request_is_a_typed_error_without_the_url(self):
+        url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+        failures = (
+            ValueError(f"unknown url type: {url}"),
+            RuntimeError(url),
+            urllib.error.URLError(f"cannot reach {url}"),
+            ConnectionResetError(f"reset by peer at {url}"),
+        )
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__):
+                api = self.api(*([failure] * gate_common.TELEGRAM_ATTEMPTS))
+                with self.assertRaises(TelegramError) as raised:
+                    api.call("sendMessage", {})
+                self.assertNotIn(TOKEN, str(raised.exception))
+                self.assertIsNone(raised.exception.__cause__)
+
     def test_an_answer_that_is_not_ok_is_an_error(self):
         api = self.api(Answer(b'{"ok": false, "description": "chat not found"}'))
         with self.assertRaises(TelegramError) as raised:

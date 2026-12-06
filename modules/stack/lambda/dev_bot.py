@@ -11,7 +11,8 @@ Two entry points:
 - EventBridge schedule (every minute): scheduled tasks of the owner that are due (state/scheduled/, written by the
   worker's `schedule` command) go to the worker as messages, starting it when needed; then the idle watchdog.
 - EventBridge "ECS Task State Change" (STOPPED) of the dev-worker cluster: a stop the worker did not report itself
-  (exit code other than 0 / REPORTED_EXIT_CODE, failed start, killed task) is reported in the chat.
+  (exit code other than 0 / REPORTED_EXIT_CODE, failed start, killed task) is reported in the chat. The event only
+  names the task: what is said comes from ECS's own description of it (stopped_task).
 
 The gate of the dev worker's infrastructure changes (terraform/dev_worker_ops.tf): ✅ / 🚫 under a message of tf-plan
 (a plan of main) or of the dev-ops Lambda (publishing an image as :latest, setting the bot up) is handled here, not by the worker. The
@@ -25,7 +26,12 @@ protected tag checked against the record first) and the fast lane's messages go 
 once a candidate worker has started (a /down before that keeps it), or an hour without a worker.
 
 - SNS (alarms.tf): a CloudWatch alarm of the project changed its state; one plain-words line goes to the chat, checked
-  against the alarm itself (anyone can invoke this function directly, so the event's own text is never shown).
+  against the alarm itself and said once per state change (alarm_line).
+
+Only the Telegram webhook comes from outside the account: the public lambda:InvokeFunction grant holds only for calls
+through the Function URL (dev_worker.tf), and those are served only with the webhook secret. Every other entry point is
+still checked as if anyone could invoke it with any event: an event only names something (an S3 object, an ECS task,
+an alarm) that is read from its source, and its own text never reaches the chat.
 
 Statuses go to the chat through the Bot API (gate_common.TelegramApi). Always answers Telegram with 200, so it never
 retries an update.
@@ -42,7 +48,7 @@ from zoneinfo import ZoneInfo
 
 import boto3
 
-from gate_common import StateConflict, StateStore, TelegramApi, owner_reason
+from gate_common import StateConflict, StateStore, TelegramApi, TelegramError, owner_reason
 
 ecs = boto3.client("ecs")
 sqs = boto3.client("sqs")
@@ -85,6 +91,8 @@ PENDING_START_KEY = "state/pending-start.json"
 # Hand-overs of the fast lane (hand_over): one object per task, written by the fast lane, read once by dev-bot
 HANDOVER_KEY = re.compile(r"fast-lane/handover/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json")
 HANDOVER_MAX_AGE_SECONDS = 600
+# A task of the worker's cluster, as a STOPPED event names it (the rest of the event is read from ECS)
+TASK_ARN = re.compile(r"arn:aws[a-z-]*:ecs:[a-z0-9-]+:\d{12}:task/[A-Za-z0-9_-]+/[0-9a-f]{32}")
 # The worker's progress record (scripts/dev-worker/src/utils/SessionState.ts progressRecord): while it is in a turn,
 # the fast lane answers
 PROGRESS_KEY = "state/progress.json"
@@ -154,6 +162,8 @@ IMAGE_CANDIDATE_PROJECT = os.environ.get("IMAGE_CANDIDATE_PROJECT", "")
 CANDIDATE_KEY = os.environ.get("CANDIDATE_RECORD_KEY", "gate/candidate.json")
 # Candidate mode ends this long after the last candidate worker stopped (or after ✅, when none started)
 CANDIDATE_IDLE_SECONDS = 3600
+# A conditional write of the candidate record that lost is retried once over the record read again
+CANDIDATE_WRITE_ATTEMPTS = 2
 # Buttons the fast lane sent: their callback_data starts with this, the rest are the worker's
 FAST_LANE_CALLBACK_PREFIX = "f|"
 # Service messages of a private chat with the bot: never forwarded, never answered
@@ -175,6 +185,8 @@ ALARM_NAME_PREFIX = os.environ.get("ALARM_NAME_PREFIX", "")
 # An alarm whose state changed longer ago than this is no news (a replayed or forged event): nothing is said
 ALARM_MAX_AGE_SECONDS = 3600
 ALARM_DESCRIPTION_MAX = 300
+# One marker per alarm state change said in the chat (state/alarms/<name>@<UTC time of the change>, written once)
+ALARM_MARKER_PREFIX = "state/alarms/"
 # The states the owner hears about (alarms.tf sends no INSUFFICIENT_DATA)
 ALARM_STATES = {"ALARM": ("🚨", "спрацював"), "OK": ("✅", "минув")}
 
@@ -212,8 +224,14 @@ def telegram():
 
 
 def bot_api(method, payload):
-    """Call the Bot API; never raises (a status that does not arrive must not fail the command)."""
-    telegram().call_quietly(method, payload)
+    """Call the Bot API; never raises for the call itself (a status that does not arrive must not fail the command),
+    nor for a token not in the Bot API format (logged without it)."""
+    try:
+        api = telegram()
+    except TelegramError as error:
+        print(error)
+        return
+    api.call_quietly(method, payload)
 
 
 def say(text):
@@ -294,9 +312,28 @@ def candidate():
     return _candidate_cache["record"]
 
 
-def write_candidate(record):
-    ops_store.put(CANDIDATE_KEY, record)
-    _candidate_cache["record"] = record
+def write_candidate(changes):
+    """Merge `changes` into the candidate record, conditionally on the version read (image-candidate or a parallel
+    invocation may rewrite or remove it meanwhile): on a conflict the record is read again and the merge retried once,
+    then StateConflict. A record that is gone stays gone (candidate mode ended meanwhile). Returns the record written,
+    or None."""
+    for attempt in range(1, CANDIDATE_WRITE_ATTEMPTS + 1):
+        stored = ops_store.read(CANDIDATE_KEY)
+        record = stored.value if stored else None
+        if not isinstance(record, dict) or not record.get("digest"):
+            _candidate_cache["record"] = None
+            return None
+        updated = {**record, **changes}
+        try:
+            ops_store.put(CANDIDATE_KEY, updated, if_match=stored.etag)
+        except StateConflict:
+            if attempt == CANDIDATE_WRITE_ATTEMPTS:
+                raise
+            print(f"candidate record changed meanwhile: read again (attempt {attempt} of {CANDIDATE_WRITE_ATTEMPTS})")
+            continue
+        _candidate_cache["record"] = updated
+        return updated
+    return None
 
 
 def candidate_off(note):
@@ -373,7 +410,7 @@ def start_worker(up_at):
             return False
         task_definition = CANDIDATE_TASK_DEFINITION_ARN
         environment.append({"name": "CANDIDATE_TAG", "value": record.get("tag", "")})
-        write_candidate({**record, "until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
+        write_candidate({"until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
     try:
         response = ecs.run_task(
             cluster=CLUSTER_ARN,
@@ -424,7 +461,7 @@ def candidate_started(record):
     if record.get("started"):
         return
     try:
-        write_candidate({**record, "started": int(time.time())})
+        write_candidate({"started": int(time.time())})
     except Exception as error:
         print(f"candidate started mark: {error!r}")
 
@@ -1021,22 +1058,39 @@ def last_save_time():
         return "немає"
 
 
+def stopped_task(event):
+    """The task a STOPPED event names, as ECS describes it now (only a task of the worker's cluster that has stopped),
+    or None. Nothing else of the event is used: what is said comes from ECS."""
+    detail = event.get("detail")
+    arn = detail.get("taskArn") if isinstance(detail, dict) else None
+    if not isinstance(arn, str) or not TASK_ARN.fullmatch(arn):
+        print("stopped task: no task ARN in the event: ignored")
+        return None
+    tasks = ecs.describe_tasks(cluster=CLUSTER_ARN, tasks=[arn]).get("tasks") or []
+    task = next((t for t in tasks if isinstance(t, dict) and t.get("taskArn") == arn), None)
+    if not task or task.get("lastStatus") != "STOPPED":
+        print(f"stopped task {arn}: ECS has it as {task.get('lastStatus') if task else 'missing'}: ignored")
+        return None
+    return task
+
+
 def task_stopped(event):
-    detail = event.get("detail") or {}
-    if detail.get("lastStatus") != "STOPPED":
+    task = stopped_task(event)
+    if task is None:
         return {"statusCode": 200, "body": "not stopped"}
-    containers = detail.get("containers") or []
+    containers = [c for c in task.get("containers") or [] if isinstance(c, dict)]
     exit_code = next((c.get("exitCode") for c in containers if c.get("name") == CONTAINER_NAME), None)
+    if not isinstance(exit_code, int) or isinstance(exit_code, bool):
+        exit_code = None
     if exit_code not in REPORTED_EXIT_CODES:
-        report_unexpected_stop(detail, containers, exit_code)
+        report_unexpected_stop(task, containers, exit_code)
     else:
         # The worker said why it stops and that the context is saved; only now is the task really stopped. A new worker
         # may already be starting (a message while this one was stopping): then this is the previous one
         say("😴 Попередній робочий воркер зупинено" if worker_tasks() else "😴 Робочий воркер зупинено")
     # Candidate mode lasts an hour after its last worker stopped
-    record = candidate()
-    if record:
-        write_candidate({**record, "until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
+    if candidate():
+        write_candidate({"until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
     # No worker runs any more: a record that still says running or starting (the worker did not write `stopped`
     # itself) says stopped, and the pinned status shows it
     if not worker_tasks():
@@ -1047,14 +1101,15 @@ def task_stopped(event):
     return {"statusCode": 200, "body": "handled"}
 
 
-def report_unexpected_stop(detail, containers, exit_code):
-    """One plain-words line for a stop the worker did not report itself; ECS's own text goes to the log only."""
+def report_unexpected_stop(task, containers, exit_code):
+    """One plain-words line for a stop the worker did not report itself; ECS's own text goes to the log only, and the
+    exit code only when it is a number."""
     container_reason = next((c.get("reason") for c in containers if c.get("reason")), "")
     # The container's reason first: it is the more specific one (e.g. OutOfMemoryError under "Essential container …")
-    raw = "; ".join(filter(None, [container_reason, detail.get("stoppedReason"), detail.get("stopCode")]))
-    print(f"unexpected stop of {detail.get('taskArn')}: {raw or 'no reason'}; exit code {exit_code}")
+    raw = "; ".join(str(part) for part in [container_reason, task.get("stoppedReason"), task.get("stopCode")] if part)
+    print(f"unexpected stop of {task.get('taskArn')}: {raw or 'no reason'}; exit code {exit_code!r}")
     reason = ecs_reason(raw) if raw else "причину ECS не назвав"
-    code = f" (код виходу {exit_code})" if exit_code is not None else ""
+    code = f" (код виходу {exit_code})" if isinstance(exit_code, int) and not isinstance(exit_code, bool) else ""
     say(f"🔴 Робочий воркер несподівано зупинився{code}: {reason}. Контекст останнього збереження: {last_save_time()}")
 
 
@@ -1346,10 +1401,9 @@ def hand_over(event):
     boundary keeps it ours, a message there is the owner's word), marked as handed over, and start the worker with
     UP_AT no later than the task's date, so the worker delivers it.
 
-    The task is not in the event: anyone can invoke this function directly (the Function URL needs a public
-    lambda:InvokeFunction grant, and the provider cannot add its InvokedViaFunctionUrl condition), so the event only
-    names an object under fast-lane/handover/ that the fast lane wrote (only its role and the worker task's can write
-    there). The object is deleted as soon as it is read, and taken only while fresh."""
+    The task is not in the event, which only names an object under fast-lane/handover/ that the fast lane wrote (only
+    its role and the worker task's can write there): the event is never trusted, even though only in-account callers
+    may invoke this function directly. The object is deleted as soon as it is read, and taken only while fresh."""
     key = str(event.get("key") or "")
     if not HANDOVER_KEY.fullmatch(key):
         return {"handed_over": False, "error": "bad key"}
@@ -1467,10 +1521,9 @@ def is_alarm_event(event):
 
 
 def alarm_events(event):
-    """The alarm topic's deliveries: one plain-words line per alarm state change. Anyone can invoke this function
-    directly, so the event only names an alarm: the line is said only for this project's alarm (ALARM_NAME_PREFIX) from
-    the alarm topic, when the alarm itself (DescribeAlarms) is in that state now and changed to it recently; its words
-    are the alarm's description (alarms.tf), never text from the event."""
+    """The alarm topic's deliveries: one plain-words line per alarm state change. The event only names an alarm and
+    its state change (alarm_line checks both against the alarm itself); the words are the alarm's description
+    (alarms.tf), never text from the event."""
     said = 0
     for record in event.get("Records") or []:
         try:
@@ -1484,8 +1537,24 @@ def alarm_events(event):
     return {"alarms": said}
 
 
+def alarm_time_ms(value):
+    """Milliseconds since the epoch of an alarm's state change: the notification's StateChangeTime
+    ("2026-12-05T20:00:00.123+0000") or DescribeAlarms' StateUpdatedTimestamp (a datetime); None when it is neither."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        return None
+    return round(value.timestamp() * 1000)
+
+
 def alarm_line(sns):
-    """The chat line of one SNS alarm notification, or None when it is not one to tell the owner about."""
+    """The chat line of one SNS alarm notification, or None when it is not one to tell the owner about: the alarm must
+    be this project's, in that state now, changed to it at the very moment the notification names (StateChangeTime ==
+    StateUpdatedTimestamp) by an evaluation of its metric (StateReasonData), recently; and the line is said once per
+    state change (a marker written first, If-None-Match), so a replayed notification says nothing."""
     if not ALARM_TOPIC_ARN or not ALARM_NAME_PREFIX or sns.get("TopicArn") != ALARM_TOPIC_ARN:
         print("alarm: not from the alarm topic: ignored")
         return None
@@ -1502,12 +1571,24 @@ def alarm_line(sns):
         return None
     alarms = cloudwatch.describe_alarms(AlarmNames=[name], AlarmTypes=["MetricAlarm"]).get("MetricAlarms") or []
     alarm = alarms[0] if alarms else None
-    if not alarm or alarm.get("StateValue") != new_state:
+    if not alarm or alarm.get("AlarmName") != name or alarm.get("StateValue") != new_state:
         print(f"alarm {name}: is {alarm.get('StateValue') if alarm else 'missing'}, not {new_state}: ignored")
         return None
-    changed = alarm.get("StateUpdatedTimestamp")
-    if not hasattr(changed, "timestamp") or time.time() - changed.timestamp() > ALARM_MAX_AGE_SECONDS:
-        print(f"alarm {name}: state changed at {changed}, too long ago: ignored")
+    changed = alarm_time_ms(alarm.get("StateUpdatedTimestamp"))
+    if changed is None or alarm_time_ms(message.get("StateChangeTime")) != changed:
+        print(f"alarm {name}: the notification is not of its current state change ({changed}): ignored")
+        return None
+    if not alarm.get("StateReasonData"):
+        print(f"alarm {name}: its state was not set by an evaluation of its metric (no StateReasonData): ignored")
+        return None
+    if time.time() * 1000 - changed > ALARM_MAX_AGE_SECONDS * 1000:
+        print(f"alarm {name}: state changed at {alarm.get('StateUpdatedTimestamp')}, too long ago: ignored")
+        return None
+    stamp = datetime.fromtimestamp(changed / 1000, timezone.utc).isoformat(timespec="milliseconds")
+    try:
+        state_store.put(f"{ALARM_MARKER_PREFIX}{name}@{stamp}", {"state": new_state}, if_none_match=True)
+    except StateConflict:
+        print(f"alarm {name}: the state change of {stamp} was already said: ignored")
         return None
     icon, words = ALARM_STATES[new_state]
     description = clip(alarm.get("AlarmDescription") or name[len(ALARM_NAME_PREFIX) :], ALARM_DESCRIPTION_MAX)
@@ -1517,8 +1598,8 @@ def alarm_line(sns):
 def handler(event, _context):
     # The candidate record is read at most once per invocation
     _candidate_cache.clear()
-    # Direct invocation by the fast lane (anyone can invoke this function directly: hand_over trusts only the S3 object
-    # the event names); a webhook event never has a top-level "action"
+    # Direct invocation by the fast lane (hand_over trusts only the S3 object the event names); a webhook event never
+    # has a top-level "action"
     if event.get("action") == "hand_over" and "requestContext" not in event:
         return hand_over(event)
     if is_alarm_event(event):

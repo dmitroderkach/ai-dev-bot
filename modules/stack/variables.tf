@@ -376,7 +376,7 @@ variable "alarms_enabled" {
 }
 
 variable "github_oidc_subject_prefix" {
-  description = "The repository's GitHub OIDC subject prefix when its OIDC customization uses the immutable subject (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`, field sub_claim_prefix, e.g. `repo:<owner>@<owner id>/<repo>@<repo id>`). The CI role trusts exactly this prefix and the legacy `repo:<owner>/<repo>` (each with `:ref:refs/heads/<oncall_branch>`). Empty: the legacy subject only. The CI role may invoke dev-ops: a change here is applied by the owner locally."
+  description = "The repository's GitHub OIDC subject prefix when its OIDC customization uses the immutable subject (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`, field sub_claim_prefix, e.g. `repo:<owner>@<owner id>/<repo>@<repo id>`). When set, the CI role trusts exactly this prefix with `:ref:refs/heads/<oncall_branch>` and no longer the legacy `repo:<owner>/<repo>` subject. Empty: the legacy subject only. The CI role and its policy are part of the gate (tf-plan offers no Apply for a plan that changes them): a change here is applied by the owner locally."
   type        = string
   default     = ""
 

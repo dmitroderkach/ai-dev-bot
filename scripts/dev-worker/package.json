@@ -23,6 +23,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
+    "build:setup": "node build.mjs --setup",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run src/",

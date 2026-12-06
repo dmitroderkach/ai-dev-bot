@@ -9,21 +9,35 @@ import json
 import os
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from test_dev_bot_candidate import BOT_ENV, DIGEST, LAMBDA_DIGEST, RECORD, TAG, StateBucket, candidate_record, load
+from test_dev_bot_candidate import (
+    BOT_ENV,
+    DIGEST,
+    LAMBDA_DIGEST,
+    RECORD,
+    TAG,
+    PreconditionFailed,
+    StateBucket,
+    candidate_record,
+    load,
+)
 from test_dev_bot_fast_lane import load_dev_bot
 
 TOPIC = "arn:aws:sns:eu-central-1:123456789012:p-prod-alarms"
 ALARM_ENV = {"ALARM_TOPIC_ARN": TOPIC, "ALARM_NAME_PREFIX": "p-prod-"}
+TASK_ARN = "arn:aws:ecs:eu-central-1:123456789012:task/p-prod-dev-worker/0123456789abcdef0123456789abcdef"
 DESCRIPTION = "робочий воркер: щонайменше 5 збоїв зовнішніх викликів за 10 хв"
 # What a forged or raw notification may carry: never shown in the chat
 RAW = "Threshold Crossed: 1 datapoint [7.0 (05/12/26 20:00:00)] was greater than the threshold (5.0) <b>x</b>"
 
 
-def notification(name="p-prod-dev-worker-errors", new_state="ALARM", topic=TOPIC):
+def notification(name="p-prod-dev-worker-errors", new_state="ALARM", topic=TOPIC, changed=None):
     message = {"AlarmName": name, "NewStateValue": new_state, "NewStateReason": RAW, "AlarmDescription": RAW}
+    if changed is not None:
+        # CloudWatch's spelling: milliseconds, "+0000"
+        message["StateChangeTime"] = changed.strftime("%Y-%m-%dT%H:%M:%S.") + f"{changed.microsecond // 1000:03d}+0000"
     return {"Records": [{"EventSource": "aws:sns", "Sns": {"TopicArn": topic, "Message": json.dumps(message)}}]}
 
 
@@ -34,53 +48,89 @@ class AlarmLines(unittest.TestCase):
         self.bot.config = mock.MagicMock(return_value={"chat_id": "42"})
         self.bot.telegram_update = mock.MagicMock(name="telegram_update")
         self.describe = self.clients["cloudwatch"].describe_alarms
+        self.markers = {}
+        self.clients["s3"].put_object.side_effect = self.put_marker
 
-    def alarm(self, state="ALARM", age=60, description=DESCRIPTION):
-        self.describe.return_value = {
-            "MetricAlarms": [
-                {
-                    "AlarmName": "p-prod-dev-worker-errors",
-                    "AlarmDescription": description,
-                    "StateValue": state,
-                    "StateUpdatedTimestamp": datetime.fromtimestamp(time.time() - age, timezone.utc),
-                }
-            ]
+    def put_marker(self, Bucket, Key, Body, **conditions):
+        if conditions.get("IfNoneMatch") == "*" and Key in self.markers:
+            raise PreconditionFailed("An error occurred (PreconditionFailed) when calling the PutObject operation")
+        self.markers[Key] = json.loads(Body)
+        return {"ETag": '"m"'}
+
+    def alarm(self, state="ALARM", age=60, description=DESCRIPTION, reason_data='{"version":"1.0"}'):
+        """The alarm as DescribeAlarms gives it; returns the time of its state change (for the notification)."""
+        changed = datetime.fromtimestamp(round(time.time() - age, 3), timezone.utc)
+        alarm = {
+            "AlarmName": "p-prod-dev-worker-errors",
+            "AlarmDescription": description,
+            "StateValue": state,
+            "StateUpdatedTimestamp": changed,
         }
+        if reason_data is not None:
+            alarm["StateReasonData"] = reason_data
+        self.describe.return_value = {"MetricAlarms": [alarm]}
+        return changed
 
     def test_an_alarm_is_one_plain_line_with_its_own_description(self):
-        self.alarm()
-        result = self.bot.handler(notification(), None)
+        changed = self.alarm()
+        result = self.bot.handler(notification(changed=changed), None)
         self.assertEqual(result, {"alarms": 1})
         self.bot.telegram_update.assert_not_called()
         self.describe.assert_called_once_with(AlarmNames=["p-prod-dev-worker-errors"], AlarmTypes=["MetricAlarm"])
         self.bot.say.assert_called_once_with(f"🚨 Аларм: {DESCRIPTION} (спрацював)")
         self.assertNotIn("Threshold", self.bot.say.call_args.args[0])
+        stamp = changed.isoformat(timespec="milliseconds")
+        self.assertEqual(self.markers, {f"state/alarms/p-prod-dev-worker-errors@{stamp}": {"state": "ALARM"}})
 
     def test_back_to_ok(self):
-        self.alarm(state="OK")
-        self.bot.handler(notification(new_state="OK"), None)
+        changed = self.alarm(state="OK")
+        self.bot.handler(notification(new_state="OK", changed=changed), None)
         self.bot.say.assert_called_once_with(f"✅ Аларм: {DESCRIPTION} (минув)")
+
+    def test_a_replayed_notification_says_nothing(self):
+        changed = self.alarm()
+        self.assertEqual(self.bot.handler(notification(changed=changed), None), {"alarms": 1})
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.bot.handler(notification(changed=changed), None), {"alarms": 0})
+        self.bot.say.assert_called_once()
+
+    def test_the_marker_is_written_before_the_line_and_a_failed_marker_says_nothing(self):
+        changed = self.alarm()
+        self.clients["s3"].put_object.side_effect = Exception("An error occurred (InternalError)")
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.bot.handler(notification(changed=changed), None), {"alarms": 0})
+        self.bot.say.assert_not_called()
 
     def test_what_is_not_this_projects_current_alarm_is_never_said(self):
         cases = {
-            "another topic": (notification(topic="arn:aws:sns:eu-central-1:1:other-alarms"), {}),
-            "another project's alarm": (notification(name="other-prod-dev-worker-errors"), {}),
-            "insufficient data": (notification(new_state="INSUFFICIENT_DATA"), {}),
-            "the alarm is in another state now": (notification(), {"state": "OK"}),
-            "an old state change": (notification(), {"age": 2 * 3600}),
+            "another topic": ({"topic": "arn:aws:sns:eu-central-1:1:other-alarms"}, {}, 0),
+            "another project's alarm": ({"name": "other-prod-dev-worker-errors"}, {}, 0),
+            "insufficient data": ({"new_state": "INSUFFICIENT_DATA"}, {}, 0),
+            "the alarm is in another state now": ({}, {"state": "OK"}, 0),
+            "an old state change": ({}, {"age": 2 * 3600}, 0),
+            "no StateChangeTime": ({}, {}, None),
+            "an earlier state change": ({}, {}, -1),
+            "a later state change": ({}, {}, 0.001),
+            "set without an evaluation (no StateReasonData)": ({}, {"reason_data": None}, 0),
+            "an empty StateReasonData": ({}, {"reason_data": ""}, 0),
         }
-        for name, (event, alarm) in cases.items():
+        for name, (event, alarm, shift) in cases.items():
             with self.subTest(name):
                 self.bot.say.reset_mock()
-                self.alarm(**alarm)
-                self.assertEqual(self.bot.handler(event, None), {"alarms": 0})
+                self.markers.clear()
+                changed = self.alarm(**alarm)
+                at = None if shift is None else changed + timedelta(seconds=shift)
+                with mock.patch("builtins.print"):
+                    self.assertEqual(self.bot.handler(notification(changed=at, **event), None), {"alarms": 0})
                 self.bot.say.assert_not_called()
+                self.assertEqual(self.markers, {})
 
     def test_an_unknown_alarm_or_a_failed_check_says_nothing_and_does_not_raise(self):
         self.describe.return_value = {"MetricAlarms": []}
-        self.assertEqual(self.bot.handler(notification(), None), {"alarms": 0})
+        changed = datetime.now(timezone.utc)
+        self.assertEqual(self.bot.handler(notification(changed=changed), None), {"alarms": 0})
         self.describe.side_effect = Exception("An error occurred (AccessDenied) when calling DescribeAlarms")
-        self.assertEqual(self.bot.handler(notification(), None), {"alarms": 0})
+        self.assertEqual(self.bot.handler(notification(changed=changed), None), {"alarms": 0})
         self.bot.say.assert_not_called()
 
     def test_without_the_alarm_topic_configured_nothing_is_said(self):
@@ -203,17 +253,23 @@ class EcsLines(unittest.TestCase):
             self.bot.say.call_args.args[0], "🔴 Не вдалося підняти робочий воркер: внутрішня помилка (деталі в логах)"
         )
 
-    def stopped(self, exit_code=1, **detail):
+    def stopped(self, exit_code=1, event_detail=None, **detail):
+        """The task as ECS describes it (detail); the event names it only (plus whatever event_detail forges)."""
         container = {"name": "dev-worker", "exitCode": exit_code}
         if "container_reason" in detail:
             container["reason"] = detail.pop("container_reason")
+        self.clients["ecs"].describe_tasks.return_value = {
+            "tasks": [{"taskArn": TASK_ARN, "lastStatus": "STOPPED", "containers": [container], **detail}]
+        }
         self.bot.worker_tasks = mock.MagicMock(return_value=[])
         self.bot.mark_stopped = mock.MagicMock()
         self.bot.start_pending = mock.MagicMock()
         self.bot.last_save_time = mock.MagicMock(return_value="2026-12-05 20:00 UTC")
+        event = {"source": "aws.ecs", "detail": {"taskArn": TASK_ARN, "lastStatus": "STOPPED", **(event_detail or {})}}
         with mock.patch("builtins.print") as printed:
-            self.bot.task_stopped({"detail": {"lastStatus": "STOPPED", "containers": [container], **detail}})
-        return self.bot.say.call_args.args[0], " ".join(str(call.args[0]) for call in printed.call_args_list)
+            self.bot.task_stopped(event)
+        said = self.bot.say.call_args.args[0] if self.bot.say.called else None
+        return said, " ".join(str(call.args[0]) for call in printed.call_args_list)
 
     def test_unexpected_stops(self):
         cases = [
@@ -268,6 +324,53 @@ class EcsLines(unittest.TestCase):
     def test_a_reported_exit_is_not_an_unexpected_stop(self):
         said, _ = self.stopped(exit_code=10, stoppedReason="Essential container in task exited")
         self.assertEqual(said, "😴 Робочий воркер зупинено")
+        self.clients["ecs"].describe_tasks.assert_called_once_with(cluster=BOT_ENV["CLUSTER_ARN"], tasks=[TASK_ARN])
+
+    def test_only_a_numeric_exit_code_is_said(self):
+        for code in ("<b>137</b> https://evil.example", 1.5, True, None, {"x": 1}):
+            with self.subTest(code=code):
+                self.bot.say.reset_mock()
+                said, _ = self.stopped(exit_code=code, stoppedReason="Essential container in task exited")
+                self.assertTrue(said.startswith("🔴 Робочий воркер несподівано зупинився: "), said)
+                self.assertNotIn("код виходу", said)
+                self.assertNotIn("evil", said)
+
+    def test_the_event_only_names_the_task_what_is_said_comes_from_ecs(self):
+        forged = {
+            "containers": [{"name": "dev-worker", "exitCode": "<a href='https://evil.example'>1</a>", "reason": RAW}],
+            "stoppedReason": RAW,
+        }
+        said, _ = self.stopped(exit_code=137, event_detail=forged, stoppedReason="Task stopped by user")
+        self.assertEqual(
+            said,
+            "🔴 Робочий воркер несподівано зупинився (код виходу 137): таск зупинили вручну поза ботом (деталі в логах). "
+            "Контекст останнього збереження: 2026-12-05 20:00 UTC",
+        )
+
+    def test_an_event_that_names_no_stopped_task_of_the_cluster_does_nothing(self):
+        cases = {
+            "no task ARN": ({"lastStatus": "STOPPED"}, None),
+            "not a task ARN": ({"lastStatus": "STOPPED", "taskArn": "https://evil.example"}, None),
+            "ECS does not know it": ({"lastStatus": "STOPPED", "taskArn": TASK_ARN}, {"tasks": []}),
+            "still running": (
+                {"lastStatus": "STOPPED", "taskArn": TASK_ARN},
+                {"tasks": [{"taskArn": TASK_ARN, "lastStatus": "RUNNING"}]},
+            ),
+        }
+        for name, (detail, described) in cases.items():
+            with self.subTest(name):
+                self.clients["ecs"].describe_tasks.reset_mock()
+                self.clients["ecs"].describe_tasks.return_value = described
+                self.bot.mark_stopped = mock.MagicMock()
+                self.bot.start_pending = mock.MagicMock()
+                with mock.patch("builtins.print"):
+                    result = self.bot.handler({"source": "aws.ecs", "detail": detail}, None)
+                self.assertEqual(result["body"], "not stopped")
+                self.bot.say.assert_not_called()
+                self.bot.mark_stopped.assert_not_called()
+                self.bot.start_pending.assert_not_called()
+                if described is None:
+                    self.clients["ecs"].describe_tasks.assert_not_called()
 
 
 class GateDecisionOnce(unittest.TestCase):
