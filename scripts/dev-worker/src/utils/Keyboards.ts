@@ -239,7 +239,10 @@ export function permissionHtml(
     lines.push(`<pre>${escapeHtml(input.command.slice(0, COMMAND_SHOWN_MAX))}</pre>`);
     if (input.description) lines.push(`<i>${escapeHtml(input.description)}</i>`);
   } else if (typeof input.file_path === 'string') {
-    lines.push(`<code>${escapeHtml(input.file_path)}</code>`);
+    const file = input.file_path;
+    // Shown once: Claude Code's title or description of the prompt often names the file already
+    if (![options.title, options.description].some((text) => text?.includes(file)))
+      lines.push(`<code>${escapeHtml(file)}</code>`);
     if (typeof input.old_string === 'string' && typeof input.new_string === 'string') {
       const diff = [
         ...input.old_string.split('\n').map((line) => `- ${line}`),

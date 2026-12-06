@@ -1,5 +1,6 @@
-"""dev-ops asks the owner only once every check of the exact commit finished green: publish, release, plan (main's
-head) and test (the commit the candidate was built from, as `build` recorded it in the ops bucket).
+"""dev-ops asks the owner only once every check of the exact commit finished green: publish, release, plan, telegram
+(main's head) and test (the commit the candidate was built from, as `build` recorded it in the ops bucket). image-build
+runs one build at a time: a refused StartBuild is answered in plain words.
 
 Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
@@ -65,6 +66,8 @@ class FakeGitHub:
             return {"sha": self.commits[ref], "commit": {"message": f"Subject of {ref}\n\nbody"}}
         if path.startswith("/contents/package.json"):
             return {"content": base64.b64encode(b'{"version": "1.2.3"}').decode()}
+        if path.startswith("/contents/scripts/dev-worker/src/constants/botCommands.ts"):
+            return {"content": base64.b64encode(b"{ command: 'up', description: 'Start the worker' },").decode()}
         if path.startswith("/contents/CHANGELOG.md"):
             return {"content": base64.b64encode(b"## [1.2.3] - 2026-12-06\n\n- X\n").decode()}
         if path.startswith("/git/ref/tags/"):
@@ -132,12 +135,13 @@ class ChecksOfACommit(Case):
 
 
 class MainRequests(Case):
-    """publish, release and plan judge main's head commit."""
+    """publish, release, plan and telegram judge main's head commit."""
 
     REQUESTS = {
         "publish": {"action": "publish", "image": "dev-worker"},
         "release": {"action": "release"},
         "plan": {"action": "plan"},
+        "telegram": {"action": "telegram"},
     }
 
     def assert_nothing_sent(self):
@@ -170,6 +174,14 @@ class MainRequests(Case):
         kind, sha, text, _button, extra = self.ops.ask_owner.call_args.args
         self.assertEqual((kind, sha, extra), ("release", MAIN, {"version": "1.2.3"}))
         self.assertIn("🚀 Release v1.2.3 from main@ccccccc?\n«Subject of main»\nChecks: green (3).\n", text)
+
+    def test_telegram_on_green_shows_the_checks_and_the_menu(self):
+        result = self.call(**self.REQUESTS["telegram"])
+        self.assertEqual(result, {"request_id": "request-id", "sha": MAIN, "checks": "green (3)", "commands": 1})
+        kind, sha, text, _button, extra = self.ops.ask_owner.call_args.args
+        self.assertEqual((kind, sha, extra), ("telegram", MAIN, {}))
+        self.assertIn("main@ccccccc?\n«Subject of main»\nChecks: green (3).\n", text)
+        self.assertIn("/up — Start the worker", text)
 
     def test_plan_on_green_plans_exactly_that_commit(self):
         result = self.call(**self.REQUESTS["plan"])
@@ -206,6 +218,39 @@ class CandidateBuildRecord(Case):
                 "build_id": BUILD_ID,
             },
         )
+
+    def test_a_build_refused_while_one_runs_is_answered_in_plain_words(self):
+        self.github.commits["feature/x"] = BRANCH
+        refused = Exception("An error occurred (AccountLimitExceededException) when calling the StartBuild operation")
+        refused.response = {"Error": {"Code": "AccountLimitExceededException", "Message": "concurrent build limit"}}
+        self.clients["codebuild"].start_build.side_effect = refused
+        with mock.patch("builtins.print"):
+            result = self.call(action="build", image="dev-worker", ref="feature/x")
+        self.assertEqual(
+            result,
+            {"error": "An image build is already running (one at a time): try again in a few minutes.", "busy": True},
+        )
+        # Nothing recorded: no candidate of a build that did not start
+        self.assertEqual(self.records, {})
+
+    def test_a_refused_build_in_the_chat_language(self):
+        self.github.commits["feature/x"] = BRANCH
+        refused = Exception("limit")
+        refused.response = {"Error": {"Code": "AccountLimitExceededException"}}
+        self.clients["codebuild"].start_build.side_effect = refused
+        with mock.patch.object(self.ops, "language", return_value="uk"), mock.patch("builtins.print"):
+            result = self.call(action="build", image="dev-worker", ref="feature/x")
+        self.assertEqual(result["error"], "Збірка образу вже йде (по одній за раз): спробуй ще раз за кілька хвилин.")
+
+    def test_other_start_build_errors_stay_errors(self):
+        self.github.commits["feature/x"] = BRANCH
+        failed = Exception("An error occurred (InvalidInputException) when calling the StartBuild operation: bad")
+        failed.response = {"Error": {"Code": "InvalidInputException"}}
+        self.clients["codebuild"].start_build.side_effect = failed
+        with mock.patch("builtins.print"):
+            result = self.call(action="build", image="dev-worker", ref="feature/x")
+        self.assertEqual(result, {"error": str(failed)})
+        self.assertEqual(self.records, {})
 
     def test_a_ref_that_names_no_commit_starts_nothing(self):
         result = self.call(action="build", image="dev-worker", ref="no-such-branch")

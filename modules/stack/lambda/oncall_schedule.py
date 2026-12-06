@@ -34,7 +34,7 @@ import boto3
 import jwt
 
 from gate_common import StateStore, TelegramApi, owner_reason
-from gate_messages import SETTINGS_KEY, settings_language, t
+from gate_messages import SETTINGS_KEY, local_apply_commands as apply_commands, settings_language, t
 
 _secrets_client = boto3.client("secretsmanager")
 _s3_client = boto3.client("s3")
@@ -756,15 +756,7 @@ def local_apply_commands():
     layer = os.environ.get("LAYER_SCRIPT") or (
         f"{terraform_dir}/.terraform/modules/stack/modules/stack/lambda/build-layer.sh"
     )
-    return "\n".join(
-        [
-            "git checkout main && git pull",
-            f"terraform -chdir={terraform_dir} init",
-            f"bash {layer}",
-            f"terraform -chdir={terraform_dir} plan -out=tfplan",
-            f"terraform -chdir={terraform_dir} apply tfplan",
-        ]
-    )
+    return apply_commands(terraform_dir, layer)
 
 
 def _pr_ref(state):

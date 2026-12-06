@@ -477,6 +477,70 @@ class CodeBuildScripts(unittest.TestCase):
         self.assertTrue(text.endswith("Повний план — у файлі вище. Кнопка діє годину."), text)
         self.assertEqual([b["text"] for b in markup["inline_keyboard"][0]], ["✅ Apply", "🚫 Відхилити"])
 
+    def test_a_gate_plan_names_the_local_apply_commands(self):
+        report = self.load("gate", "report", {})
+        address = "module.stack.aws_iam_policy.project_boundary"
+        plan = {
+            "planned_values": {"outputs": {"dev_worker_gate_addresses": {"value": [address]}}},
+            "resource_changes": [
+                {"mode": "managed", "type": "aws_iam_policy", "address": address, "change": {"actions": ["update"]}}
+            ],
+        }
+        folder = self.tmp()
+        with open(os.path.join(folder, "plan.json"), "w") as handle:
+            json.dump(plan, handle)
+        with open(os.path.join(folder, "plan.txt"), "w") as handle:
+            handle.write("plan")
+        # A project pinning the module from git (MODULE_DIR is path.module as the root configuration sees it), and this
+        # repository's own root configuration (../modules/stack)
+        layers = {
+            ".terraform/modules/stack/modules/stack": "terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh",
+            "../modules/stack": "modules/stack/lambda/build-layer.sh",
+        }
+        expected = {
+            "en": "No Apply button: your local apply is needed from the root of the project repository:\n",
+            "uk": "Кнопки Apply не буде: потрібен твій локальний apply з кореня репозиторію проєкту:\n",
+            "pl": "Przycisku Apply nie będzie: potrzebny twój lokalny apply z katalogu głównego repozytorium projektu:\n",
+        }
+        for language, phrase in expected.items():
+            for module_dir, layer in layers.items():
+                with self.subTest(language=language, module_dir=module_dir):
+                    env = {
+                        "SHA": "abcdef1234",
+                        "SUBJECT": "Subject",
+                        "RUN_ID": "run",
+                        "TELEGRAM_CHAT_ID": "1",
+                        "GATE_LANGUAGE": language,
+                        "TERRAFORM_DIR": "terraform",
+                        "MODULE_DIR": module_dir,
+                    }
+                    cwd = os.getcwd()
+                    try:
+                        os.chdir(folder)
+                        with mock.patch.dict(os.environ, env), mock.patch.object(report, "telegram"), mock.patch.object(
+                            report, "say", return_value={"message_id": 1}
+                        ) as say, mock.patch.object(report, "s3_put_json") as put:
+                            report.plan_report("plan.json")
+                    finally:
+                        os.chdir(cwd)
+                    text = say.call_args.args[0]
+                    # No button and no gate record: only the owner's local apply
+                    self.assertNotIn("reply_markup", say.call_args.kwargs)
+                    put.assert_not_called()
+                    self.assertIn("🔒 ", text)
+                    self.assertIn(address, text)
+                    self.assertTrue(
+                        text.endswith(
+                            phrase
+                            + "git checkout main && git pull\n"
+                            + "terraform -chdir=terraform init\n"
+                            + f"bash {layer}\n"
+                            + "terraform -chdir=terraform plan -out=tfplan\n"
+                            + "terraform -chdir=terraform apply tfplan"
+                        ),
+                        text,
+                    )
+
     def test_the_github_gate_lines(self):
         gate = self.load("codebuild", "github_gate", {"GITHUB_REPO": "example-owner/example-project"})
         pr = {"state": "closed"}
