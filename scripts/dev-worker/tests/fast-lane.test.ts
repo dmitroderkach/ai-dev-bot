@@ -299,6 +299,22 @@ describe('integration: fast lane', () => {
       }),
     SCENARIO_TIMEOUT_MS
   );
+
+  it(
+    '/language pl with a kept session: the next message tells Claude of the switch and the chat language',
+    () =>
+      run('language-switch', {
+        claude: {
+          turns: [
+            { match: 'how are you', steps: [{ text: 'All good.' }] },
+            { match: 'and CI', steps: [{ text: 'CI jest zielony.' }] },
+          ],
+        },
+        messages: [message('how are you?')],
+        then: { messages: [message('/language pl'), message('and CI?')] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
 });
 
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */

@@ -337,6 +337,9 @@ export class FastLane {
       await this.chatLog.append('owner', command, { kind: 'text', lane: 'fast-lane' });
       await this.commands.handleCommand(command);
       await this.state.settingWrites;
+      // /language while a turn runs: the rest of that turn is told at its next step, not only the next message
+      const languageNote = this.state.turnActive ? this.session.languageNote() : null;
+      if (languageNote) this.session.send(languageNote, 'next');
       this.timing('fast-lane-command', {
         name: command.split(/\s/)[0],
         ms: Date.now() - receivedAt,

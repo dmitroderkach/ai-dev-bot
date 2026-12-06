@@ -26,6 +26,8 @@ export interface TurnState {
   started: number;
   steps: number;
   lastEdit: number;
+  /** Claude only takes note of a worker note (e.g. a new chat language): no progress line, its reply is not posted. */
+  quiet?: boolean;
 }
 
 /** A live background task of the session as `/background` shows it. */
@@ -118,6 +120,8 @@ export class WorkerState {
   public voiceTrigger: 'voice' | 'text' | null = null;
   /** Notes for Claude added to the next message delivered to it (e.g. a new time zone). */
   public readonly notesForClaude: string[] = [];
+  /** The chat language changed in the running session: told to Claude at once, or with the next owner message. */
+  public languageNote: string | null = null;
   /** The last owner message sent to Claude as a new turn (what `🔁 Retry` sends again). */
   public lastPrompt: string | null = null;
   /** Retry buttons: id → the prompt to send again (once). */
