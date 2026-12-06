@@ -16,6 +16,7 @@ import { BUDGET_PULL_MS, VoiceService } from '../../services/VoiceService';
 import { VoiceSettings } from '../../services/VoiceSettings';
 import { claudeUser } from '../../utils/Isolation';
 import { PROGRESS_HEARTBEAT_MS } from '../../utils/SessionState';
+import { AgentsView } from './AgentsView';
 import { BackgroundTasks } from './BackgroundTasks';
 import { ClaudeSessionRunner } from './ClaudeSessionRunner';
 import { GitHubBroker } from './GitHubBroker';
@@ -69,6 +70,7 @@ export class WorkerLane {
     @inject(SessionPersistence) private readonly persistence: SessionPersistence,
     @inject(ClaudeSessionRunner) private readonly session: ClaudeSessionRunner,
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
+    @inject(AgentsView) private readonly agents: AgentsView,
     @inject(GitHubBroker) private readonly broker: GitHubBroker,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -106,6 +108,10 @@ export class WorkerLane {
       );
     };
     this.voice.onUsageChanged = () => this.pinned.scheduleUpdate();
+    // The owner opened or left a subagent's view: the progress record says so at once (the fast lane reads it before
+    // it answers: while a subagent is shown it hands the owner's message to the worker as it came)
+    this.agents.onViewChanged = () =>
+      void this.activity.uploadProgress(this.activity.currentProgress());
     // Something waits for the owner: the progress record says so (the fast lane leaves the text answer to the
     // worker) and "⏳ Working…" points at the question
     this.interactions.onWaiting = () => {

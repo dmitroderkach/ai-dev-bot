@@ -6,6 +6,7 @@ export const fastLane: SectionOf<typeof en> = {
   'fastLane.transcribeFailed':
     '🎙 Nie udało się rozpoznać nagrania tutaj: przekazuję wiadomość workerowi',
   'fastLane.voiceMessageReason': 'wiadomość głosowa',
+  'fastLane.forViewedSubagent': 'dla subagenta «{name}», którego ogląda właściciel',
   'fastLane.workerStartFailed': '⚠️ Nie udało się uruchomić workera: wyślij /up',
   'fastLane.answerFailed': '⚠️ Szybka ścieżka nie zdołała odpowiedzieć (zob. logi)',
   'fastLane.compactNoSession':

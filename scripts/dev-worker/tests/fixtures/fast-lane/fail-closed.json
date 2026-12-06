@@ -6,12 +6,12 @@
       "disable_notification": true
     },
     {
-      "method": "sendMessage",
-      "text": "⚠️ The fast lane is unavailable: passing the message to the worker"
-    },
-    {
       "method": "pinChatMessage",
       "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "⚠️ The fast lane is unavailable: passing the message to the worker"
     },
     {
       "method": "editMessageText",

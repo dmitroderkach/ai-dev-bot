@@ -240,6 +240,23 @@ describe.concurrent('integration: fast lane', () => {
   );
 
   it(
+    'the owner views a subagent of the running worker: the message goes to the worker as it came, no answer here',
+    () =>
+      run('subagent-view', {
+        seed: {
+          'state/progress.json': {
+            updatedAt: new Date().toISOString(),
+            worker: 'running',
+            turnActive: true,
+            viewing: { id: 'a1b2c3d4e5f60718', description: 'Gate boundary for all gate roles' },
+          },
+        },
+        messages: [message('also check the scheduler role')],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
     'a tainted turn: after web research a memory write is refused',
     () =>
       run('tainted', {

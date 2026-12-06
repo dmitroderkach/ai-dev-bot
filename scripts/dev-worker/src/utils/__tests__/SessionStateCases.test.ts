@@ -320,6 +320,14 @@ test('progressRecord: request, step and tasks while a turn runs, clipped', () =>
   assert.ok(JSON.stringify(record).length < 4096);
 });
 
+test('progressRecord: the viewed subagent only while the owner views one', () => {
+  const viewing = { id: 'a1b2c3d4e5f60718', description: 'Gate boundary for all gate roles' };
+  assert.deepEqual(progressRecord({ turnActive: true, viewing }).viewing, viewing);
+  // None: no key at all (the record's shape is as before)
+  assert.equal('viewing' in progressRecord({ turnActive: true, viewing: null }), false);
+  assert.equal('viewing' in progressRecord({ turnActive: true }), false);
+});
+
 test('progressRecord: between turns only the background tasks and the last answer', () => {
   const record = progressRecord({
     purpose: 'old request',

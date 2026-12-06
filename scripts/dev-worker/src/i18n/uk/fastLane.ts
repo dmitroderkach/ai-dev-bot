@@ -5,6 +5,7 @@ import type { SectionOf } from '../types';
 export const fastLane: SectionOf<typeof en> = {
   'fastLane.transcribeFailed': '🎙 Не вдалося розпізнати тут: передаю повідомлення робочому воркеру',
   'fastLane.voiceMessageReason': 'голосове повідомлення',
+  'fastLane.forViewedSubagent': 'для субагента «{name}», якого переглядає власник',
   'fastLane.workerStartFailed': '⚠️ Не вдалося підняти воркер: надішли /up',
   'fastLane.answerFailed': '⚠️ Швидка смуга не змогла відповісти (див. логи)',
   'fastLane.compactNoSession':

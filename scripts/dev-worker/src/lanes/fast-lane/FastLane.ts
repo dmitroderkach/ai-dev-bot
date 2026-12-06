@@ -351,6 +351,17 @@ export class FastLane {
       this.interactions.answerText(await this.incoming.spokenText(message));
       return;
     }
+    // The owner is viewing a subagent (/agents): the message is for it, so it goes to the worker as it came (the
+    // worker relays it to the subagent); the fast lane neither answers nor summarises it
+    const viewed = await this.handOver.viewedSubagent();
+    if (viewed) {
+      const result = await this.handOver.handOverRaw(
+        message,
+        this.i18n.t('fastLane.forViewedSubagent', { name: viewed.description ?? viewed.id })
+      );
+      if (/failed/.test(result)) await this.chat.say(this.i18n.t('fastLane.workerStartFailed'));
+      return;
+    }
     let status: TelegramMessage | null = null;
     const setStatus = async (line: string) => {
       if (status) await this.chat.edit(status.message_id, line);

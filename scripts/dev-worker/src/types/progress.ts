@@ -25,6 +25,8 @@ export interface ProgressRecord {
   waitingOn?: WaitingOn[];
   agents?: { description?: string; since?: string }[];
   lastAnswerAt?: string | null;
+  /** The subagent the owner is viewing in the chat (/agents): every owner message is for it (the fast lane hands it over as it came). Absent when none. */
+  viewing?: { id: string; description?: string };
 }
 
 /** A chat log line (state/chat-log.jsonl). */

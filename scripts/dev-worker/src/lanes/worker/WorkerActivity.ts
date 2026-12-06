@@ -72,6 +72,12 @@ export class WorkerActivity {
       worker: state.workerState as WorkerProcessState,
       awaitingAnswer: Boolean(this.interactions.getTextTarget()),
       agents: state.runningAgents().map(([, agent]) => agent),
+      viewing: state.viewing
+        ? {
+            id: state.viewing.taskId,
+            description: state.agents.get(state.viewing.taskId)?.description,
+          }
+        : null,
     });
   }
 

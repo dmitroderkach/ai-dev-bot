@@ -6,12 +6,12 @@
       "disable_notification": true
     },
     {
-      "method": "sendMessage",
-      "text": "All good."
-    },
-    {
       "method": "pinChatMessage",
       "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "All good."
     },
     {
       "method": "setMyCommands",

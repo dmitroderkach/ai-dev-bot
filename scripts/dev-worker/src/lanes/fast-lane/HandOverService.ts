@@ -96,6 +96,19 @@ export class HandOverService {
   }
 
   /**
+   * The subagent the owner is viewing in the chat (the worker's progress record, only while the worker runs), or null:
+   * then every owner message is for it, handed over as it came (the worker relays it), never answered here.
+   */
+  public async viewedSubagent(): Promise<{ id: string; description?: string } | null> {
+    const progress = await this.bestEffort.run(
+      { reason: 'progress record read', service: 'S3', operation: 'getObject' },
+      () => this.store.getJson<ProgressRecord>(STATE_KEYS.PROGRESS)
+    );
+    if (!progress?.viewing?.id) return null;
+    return ['running', 'busy'].includes(workerLiveness(progress)) ? progress.viewing : null;
+  }
+
+  /**
    * The owner wants the worker's running turn stopped: "/stop" with `interrupt` to its queue through dev-bot. Never
    * sent to a worker that is not running (dev-bot would start one for it).
    */

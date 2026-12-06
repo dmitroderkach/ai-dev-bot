@@ -2,6 +2,7 @@
 export const fastLane = {
   'fastLane.transcribeFailed': '🎙 Could not transcribe it here: passing the message to the worker',
   'fastLane.voiceMessageReason': 'voice message',
+  'fastLane.forViewedSubagent': 'for the subagent «{name}» the owner is viewing',
   'fastLane.workerStartFailed': '⚠️ Could not start the worker: send /up',
   'fastLane.answerFailed': '⚠️ The fast lane could not answer (see the logs)',
   'fastLane.compactNoSession':

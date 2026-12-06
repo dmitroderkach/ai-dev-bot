@@ -514,6 +514,7 @@ export interface ProgressInput {
   worker?: WorkerState;
   awaitingAnswer?: boolean;
   agents?: { description?: string; since: number | string }[];
+  viewing?: { id: string; description?: string } | null;
   now?: Date;
 }
 
@@ -532,6 +533,7 @@ export function progressRecord({
   worker = 'running',
   awaitingAnswer = false,
   agents = [],
+  viewing = null,
   now = new Date(),
 }: ProgressInput): ProgressRecord {
   const running = [...(backgroundTasks ?? [])];
@@ -557,6 +559,10 @@ export function progressRecord({
       since: new Date(agent.since).toISOString(),
     })),
     lastAnswerAt: lastAnswerAt ?? null,
+    // Only while the owner views a subagent (the fast lane hands every message to the worker then)
+    ...(viewing?.id
+      ? { viewing: { id: viewing.id, description: clip(viewing.description, PROGRESS_STEP_MAX) } }
+      : {}),
   };
 }
 

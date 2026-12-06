@@ -1,0 +1,108 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🔵🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 🔵 working on a task · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    }
+  ],
+  "claude": [],
+  "lambda": [
+    {
+      "kind": "lambda",
+      "function": "example-project-prod-dev-bot",
+      "invocationType": "Event",
+      "payload": {
+        "action": "hand_over",
+        "key": "fast-lane/handover/<uuid>.json"
+      }
+    }
+  ],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "fast-lane/handover/<uuid>.json": {
+      "reason": "for the subagent «Gate boundary for all gate roles» the owner is viewing",
+      "since": "<epoch>",
+      "message": {
+        "text": "also check the scheduler role",
+        "attachments": [],
+        "date": "<epoch>",
+        "message_id": 200,
+        "handover": true
+      }
+    },
+    "state/chat-log.jsonl": {
+      "at": "<time>",
+      "role": "fast-lane",
+      "text": "Handed over to the worker: for the subagent «Gate boundary for all gate roles» the owner is viewing"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "running",
+      "turnActive": true,
+      "viewing": {
+        "id": "a1b2c3d4e5f60718",
+        "description": "Gate boundary for all gate roles"
+      }
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "handoverAt": "<time>",
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/handover/<uuid>.json",
+    "put state/chat-log.jsonl",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 1,
+      "wake": true
+    }
+  ]
+}

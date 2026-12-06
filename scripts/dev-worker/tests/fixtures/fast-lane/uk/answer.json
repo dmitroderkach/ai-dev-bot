@@ -6,12 +6,12 @@
       "disable_notification": true
     },
     {
-      "method": "sendMessage",
-      "text": "Усе добре."
-    },
-    {
       "method": "pinChatMessage",
       "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "Усе добре."
     },
     {
       "method": "sendMessage",

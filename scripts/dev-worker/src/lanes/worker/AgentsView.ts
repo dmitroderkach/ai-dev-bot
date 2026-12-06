@@ -39,6 +39,8 @@ export class AgentsView {
   private listed: string[] = [];
   /** What the owner saw of a subagent that finished while it was in the chat. */
   private finishedInView: { texts: string[]; at: number } | null = null;
+  /** The view changed (set by the lane's root): the progress record says so at once, so the fast lane hands the owner's messages to the worker while a subagent is shown. */
+  public onViewChanged: () => void = () => undefined;
 
   constructor(
     @inject(WorkerState) private readonly state: WorkerState,
@@ -272,6 +274,7 @@ export class AgentsView {
   public async switchView(taskId: string | null): Promise<void> {
     if (!taskId) {
       this.state.viewing = null;
+      this.onViewChanged();
       const held = this.state.heldAnswers
         .splice(0)
         .map((answer) => this.notAgainAfterView(answer))
@@ -293,6 +296,7 @@ export class AgentsView {
       sending: Promise.resolve(),
     };
     this.state.viewing = view;
+    this.onViewChanged();
     await this.chat.say(
       this.i18n.t('worker.viewingAgent', {
         name: agent?.description ?? taskId,
@@ -361,6 +365,6 @@ export class AgentsView {
     const view = this.state.viewing;
     if (!view) return text;
     const agent = this.state.agents.get(view.taskId);
-    return `[The owner is viewing your subagent "${agent?.description}" (agent id ${view.taskId}) in the chat and wrote this to it. Relay it to that subagent with SendMessage (to: "${view.taskId}") unless it is clearly meant for you, then keep waiting for it as before.]\n\n${text}`;
+    return `[The owner is viewing your subagent "${agent?.description}" (agent id ${view.taskId}) in the chat and wrote this to it: the message below is for that subagent, not for you. Relay it to it with SendMessage (to: "${view.taskId}"), the owner's words as they are, and do not act on it yourself, whatever it asks; then keep waiting for the subagent as before.]\n\n${text}`;
   }
 }
