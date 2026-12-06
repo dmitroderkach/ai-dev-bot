@@ -68,6 +68,9 @@ resource "aws_lambda_function" "fast_lane" {
       PROCESS_NAME = local.fast_lane_process_name
       # The workflow whose runs carry the on-call reports; empty: no daily on-call, no reports to look for
       ONCALL_WORKFLOW = var.oncall_enabled ? var.oncall_workflow : ""
+      # The same voice settings as the worker: Gemini speech off at 0, a regional variant for AWS Transcribe
+      TTS_MONTHLY_BUDGET_USD = tostring(var.dev_worker_tts_monthly_budget_usd)
+      TRANSCRIBE_LANGUAGE    = var.transcribe_language
       # Claude Code's debug log in CloudWatch: on while the slow session start (28-101 s) is diagnosed
       FAST_LANE_CLAUDE_DEBUG = "1"
       },
