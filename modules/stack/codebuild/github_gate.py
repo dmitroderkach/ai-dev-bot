@@ -105,13 +105,32 @@ def installation_token():
     return body["token"]
 
 
+# GitHub's check runs list has answered an error or an empty list for a commit whose checks dev-ops had just seen
+# green (2026-12-06, PR #40): read again this many times, this many seconds apart, before refusing
+CHECKS_READS = 4
+CHECKS_READ_PAUSE_SECONDS = 5
+
+
+def check_runs(token, sha):
+    """(status, runs) of the commit's check runs: read again while GitHub answers an error or (when checks are
+    required) an empty list; the last answer's status and runs."""
+    for attempt in range(1, CHECKS_READS + 1):
+        status, body = call("GET", f"/repos/{REPO}/commits/{sha}/check-runs?per_page=100", token)
+        runs = body.get("check_runs", []) if status == 200 else []
+        if status == 200 and (runs or not CI_CHECKS_REQUIRED):
+            return status, runs
+        print(f"check runs of {sha[:7]}: HTTP {status}, {len(runs)} runs (read {attempt} of {CHECKS_READS})")
+        if attempt < CHECKS_READS:
+            time.sleep(CHECKS_READ_PAUSE_SECONDS * attempt)
+    return status, runs
+
+
 def checks_green(token, sha):
     """(ok, the names of the runs not green). No check runs at all passes only with ci_checks_required off (a project
-    without CI); an unreadable answer never passes."""
-    status, body = call("GET", f"/repos/{REPO}/commits/{sha}/check-runs?per_page=100", token)
+    without CI); an answer GitHub keeps refusing never passes (its HTTP status is the name)."""
+    status, runs = check_runs(token, sha)
     if status != 200:
-        return False, []
-    runs = body.get("check_runs", [])
+        return False, [f"HTTP {status}"]
     if not runs:
         return not CI_CHECKS_REQUIRED, []
     bad = [r["name"] for r in runs if r.get("status") != "completed" or r.get("conclusion") not in CHECK_OK]
