@@ -21,7 +21,7 @@ describe('StatusView in candidate mode', () => {
       worker: { state: 'running', model: 'opus', candidate: TAG },
       fastLane: { model: 'sonnet' },
     });
-    expect(summary.startsWith('🧪🟢')).toBe(true);
+    expect(summary.startsWith('🇬🇧🧪🟢')).toBe(true);
     expect(workerLine.endsWith(`· 🧪 ${TAG}`)).toBe(true);
     expect(fastLine).not.toContain('🧪');
   });
@@ -31,7 +31,7 @@ describe('StatusView in candidate mode', () => {
       worker: { state: 'stopped', model: 'opus' },
       fastLane: { model: 'sonnet', candidate: true },
     });
-    expect(summary.startsWith('🧪💤')).toBe(true);
+    expect(summary.startsWith('🇬🇧🧪💤')).toBe(true);
     expect(fastLine.endsWith('· 🧪 candidate')).toBe(true);
     expect(workerLine).not.toContain('🧪');
   });
@@ -41,7 +41,7 @@ describe('StatusView in candidate mode', () => {
       worker: { state: 'stopped', model: 'opus', candidate: TAG },
       fastLane: { model: 'sonnet' },
     });
-    expect(summary.startsWith('💤')).toBe(true);
+    expect(summary.startsWith('🇬🇧💤')).toBe(true);
     expect(workerLine).not.toContain('🧪');
   });
 
@@ -52,6 +52,6 @@ describe('StatusView in candidate mode', () => {
       { modes: MODES }
     );
     expect(text).not.toContain('🧪');
-    expect(text.startsWith('🔵')).toBe(true);
+    expect(text.startsWith('🇬🇧🔵')).toBe(true);
   });
 });

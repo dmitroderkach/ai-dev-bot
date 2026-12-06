@@ -16,7 +16,8 @@ SCHEDULED_WORKFLOW, SCHEDULED_REF, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES (c
 TEMPLATE_UPDATE_PRERELEASES ("true": release candidates too); for the template update flow: STATE_BUCKET,
 ONCALL_SECRET_ARN (telegram_bot_token, telegram_chat_id, github_read_token), DEV_OPS_FUNCTION, MODULE_VERSION (the
 template version this Lambda was applied from; empty when unknown), CI_CHECKS_REQUIRED, OPS_BUCKET (what the worker
-image and the bot last ran from: the update PR says whether the update runs those steps).
+image and the bot last ran from: the update PR says whether the update runs those steps). FAST_LANE_FUNCTION: the
+fast lane, asked to redraw the pinned status when it does not show MODULE_VERSION yet (an apply happened).
 
 The flow's chat messages are in the owner's chat language (/language: `shared.language` of state/settings.json in
 STATE_BUCKET; English by default; the phrases in gate_messages.py).
@@ -940,6 +941,45 @@ class UpdateFlow:
         return {"status": "done", "version": version}
 
 
+# ---- The pinned status's platform version (docs/DEV_WORKER.md, "Pinned status") ----
+
+# The pinned status's record in the worker's state bucket: `shared.platform` is the platform version the fast lane last
+# wrote (its PLATFORM_VERSION, set by the same apply as this Lambda's MODULE_VERSION)
+STATUS_KEY = "state/status.json"
+# Applied versions this container has dealt with (asked the fast lane to show, or found shown): the environment, and so
+# MODULE_VERSION, is fixed for a container's life (an apply that changes it starts new containers)
+_status_versions_done = set()
+
+
+def refresh_status_versions():
+    """After an apply (template-apply's or the owner's local one) nothing else runs the fast lane, so the pinned status
+    would show the new platform version only with the next message: when MODULE_VERSION differs from the version the
+    status record shows, the fast lane is asked to redraw the status (its refresh_status invocation, asynchronous: it
+    writes its versions to the record and redraws the whole message), at most once per version per container. Runs
+    with every scheduled invocation (every minute where template updates are on). Best effort: a failure is logged.
+    Returns the version asked for, or None."""
+    applied = os.environ.get("MODULE_VERSION", "").strip()
+    function = os.environ.get("FAST_LANE_FUNCTION", "").strip()
+    if not applied or not function or applied in _status_versions_done:
+        return None
+    try:
+        record = _state_store().get(STATUS_KEY)
+        shared = record.get("shared") if isinstance(record, dict) else None
+        shown = shared.get("platform") if isinstance(shared, dict) else None
+        if shown != applied:
+            _lambda_client.invoke(
+                FunctionName=function,
+                InvocationType="Event",
+                Payload=json.dumps({"action": "refresh_status"}).encode(),
+            )
+            print(f"pinned status: platform {shown or 'unknown'} -> {applied}, the fast lane redraws it")
+        _status_versions_done.add(applied)
+        return applied if shown != applied else None
+    except Exception as error:
+        print(f"pinned status refresh: {error!r}")
+        return None
+
+
 def schedule_handler(event, _context):
     """EventBridge Scheduler: start the scheduled workflow with workflow_dispatch (GitHub's own `schedule` trigger runs
     hours late and is disabled after 60 days without activity in a public repository; a dispatch runs at once)."""
@@ -949,6 +989,7 @@ def schedule_handler(event, _context):
         # For the weekly Claude Code update job: valid for an hour; workflows: the bump edits a workflow file
         token = _github_installation_token({"contents": "write", "pull_requests": "write", "workflows": "write"})
         return {"token": token}
+    refresh_status_versions()
     if (event or {}).get("action") == "template_update":
         return template_update()
     workflow = (event or {}).get("workflow") or os.environ["SCHEDULED_WORKFLOW"]

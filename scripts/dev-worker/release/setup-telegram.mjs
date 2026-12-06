@@ -44468,6 +44468,11 @@ var status = {
   "status.candidate": " \xB7 \u{1F9EA} candidate",
   "status.autoCompactLine": "\u{1F5DC} Auto-compact: worker {worker} \xB7 fast lane {fastLane}",
   "status.limitsLine": "\u{1F4CA} 5 h \u21BB{five} \xB7 week \u21BB{week}",
+  // The bottom line (its first part capitalized): the template version the stack was applied from, the version of the
+  // worker's image (while it runs: the one it runs, and the one its next start runs when it differs)
+  "status.versionPlatform": "platform {version}",
+  "status.versionWorker": "worker {version}",
+  "status.versionNext": " \u2192 next start {version}",
   "status.updated": "updated {time}"
 };
 
@@ -45201,6 +45206,9 @@ var status2 = {
   "status.candidate": " \xB7 \u{1F9EA} kandydat",
   "status.autoCompactLine": "\u{1F5DC} Autokompakt: worker {worker} \xB7 lambda {fastLane}",
   "status.limitsLine": "\u{1F4CA} 5 godz. \u21BB{five} \xB7 tydzie\u0144 \u21BB{week}",
+  "status.versionPlatform": "platforma {version}",
+  "status.versionWorker": "worker {version}",
+  "status.versionNext": " \u2192 od nast\u0119pnego startu {version}",
   "status.updated": "zaktualizowano {time}"
 };
 
@@ -45771,6 +45779,9 @@ var status3 = {
   "status.candidate": " \xB7 \u{1F9EA} \u043A\u0430\u043D\u0434\u0438\u0434\u0430\u0442",
   "status.autoCompactLine": "\u{1F5DC} \u0410\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442: \u0432\u043E\u0440\u043A\u0435\u0440 {worker} \xB7 \u043B\u044F\u043C\u0431\u0434\u0430 {fastLane}",
   "status.limitsLine": "\u{1F4CA} 5 \u0433\u043E\u0434 \u21BB{five} \xB7 \u0442\u0438\u0436\u0434\u0435\u043D\u044C \u21BB{week}",
+  "status.versionPlatform": "\u043F\u043B\u0430\u0442\u0444\u043E\u0440\u043C\u0430 {version}",
+  "status.versionWorker": "\u0432\u043E\u0440\u043A\u0435\u0440 {version}",
+  "status.versionNext": " \u2192 \u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0441\u0442\u0430\u0440\u0442\u0443 {version}",
   "status.updated": "\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043E {time}"
 };
 

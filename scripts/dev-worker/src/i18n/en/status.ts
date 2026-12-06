@@ -15,5 +15,10 @@ export const status = {
   'status.candidate': ' · 🧪 candidate',
   'status.autoCompactLine': '🗜 Auto-compact: worker {worker} · fast lane {fastLane}',
   'status.limitsLine': '📊 5 h ↻{five} · week ↻{week}',
+  // The bottom line (its first part capitalized): the template version the stack was applied from, the version of the
+  // worker's image (while it runs: the one it runs, and the one its next start runs when it differs)
+  'status.versionPlatform': 'platform {version}',
+  'status.versionWorker': 'worker {version}',
+  'status.versionNext': ' → next start {version}',
   'status.updated': 'updated {time}',
 } as const;

@@ -1233,6 +1233,67 @@ class InUkrainian(FlowCase):
         self.assertIn("🔴 Template v1.3.0, PR #5: checks failed on aaaaaaa (tests)", self.chat.texts[0])
 
 
+class StatusVersions(FlowCase):
+    """After an apply the scheduler asks the fast lane to redraw the pinned status once (its refresh_status event):
+    MODULE_VERSION and the fast lane's PLATFORM_VERSION come from the same apply, `shared.platform` of the status
+    record is what the fast lane last wrote."""
+
+    FAST_LANE = "example-prod-fast-lane"
+
+    def setUp(self):
+        super().setUp()
+        mock.patch.dict(os.environ, {"FAST_LANE_FUNCTION": self.FAST_LANE}).start()
+        self.lambdas = mock.MagicMock()
+        mock.patch.object(self.mod, "_lambda_client", self.lambdas).start()
+        mock.patch("builtins.print").start()
+
+    def put_status(self, platform):
+        record = {"worker": {"state": "stopped"}, "shared": {"timeZone": "Europe/Warsaw", "platform": platform}}
+        self.s3.put_object(Bucket="state-bucket", Key="state/status.json", Body=json.dumps(record).encode())
+
+    def test_a_status_with_an_older_platform_is_redrawn_once(self):
+        self.put_status("v1.1.0")
+        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
+        self.lambdas.invoke.assert_called_once_with(
+            FunctionName=self.FAST_LANE,
+            InvocationType="Event",
+            Payload=json.dumps({"action": "refresh_status"}).encode(),
+        )
+        # The next runs of this container do not ask again, even before the fast lane wrote the record
+        self.assertIsNone(self.mod.refresh_status_versions())
+        self.lambdas.invoke.assert_called_once()
+
+    def test_a_status_showing_the_applied_version_is_left_alone(self):
+        self.put_status("v1.2.0")
+        self.assertIsNone(self.mod.refresh_status_versions())
+        self.lambdas.invoke.assert_not_called()
+
+    def test_no_status_record_yet_is_redrawn(self):
+        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
+        self.lambdas.invoke.assert_called_once()
+
+    def test_without_an_applied_version_or_the_fast_lane_nothing_happens(self):
+        self.put_status("v1.1.0")
+        with mock.patch.dict(os.environ, {"MODULE_VERSION": ""}):
+            self.assertIsNone(self.mod.refresh_status_versions())
+        with mock.patch.dict(os.environ, {"FAST_LANE_FUNCTION": ""}):
+            self.assertIsNone(self.mod.refresh_status_versions())
+        self.lambdas.invoke.assert_not_called()
+
+    def test_a_failed_invoke_is_logged_and_tried_again_by_the_next_run(self):
+        self.put_status("v1.1.0")
+        self.lambdas.invoke.side_effect = [RuntimeError("throttled"), {"StatusCode": 202}]
+        self.assertIsNone(self.mod.refresh_status_versions())
+        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
+        self.assertEqual(self.lambdas.invoke.call_count, 2)
+
+    def test_the_template_update_run_asks_for_it_first(self):
+        self.put_status("v1.1.0")
+        github = FakeGitHub(self.mod, [release("v1.2.0")])
+        self.assertEqual(self.run_with(github)["status"], "up-to-date")
+        self.lambdas.invoke.assert_called_once()
+
+
 class Dispatch(unittest.TestCase):
     def test_a_workflow_event_still_dispatches(self):
         mod = load_scheduler()

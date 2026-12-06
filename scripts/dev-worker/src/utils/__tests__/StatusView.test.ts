@@ -57,7 +57,7 @@ describe('StatusView', () => {
       { progress: { worker: 'stopping', updatedAt: ago(TEN_SECONDS_MS) }, stored: {}, now: NOW }
     );
     expect(worker.state).toBe('stopping');
-    expect(renderStatus(i18n, { worker }, { modes: {} }).split('\n')[0]).toMatch(/^😴/);
+    expect(renderStatus(i18n, { worker }, { modes: {} }).split('\n')[0]).toMatch(/^🇬🇧😴/);
   });
 
   it('pinned status of both lanes: each lane writes its section, the message shows both and the shared lines once', () => {
@@ -97,7 +97,7 @@ describe('StatusView', () => {
       voiceModels: { chirp3: { label: 'Chirp 3 HD' } },
     });
     expect(text.split('\n')[0]).toBe(
-      '🔵🚀 opus · ctx 42% · ⚡sonnet ctx 8% · 5h 12% · wk 30% · 🔊$1.20/10'
+      '🇬🇧🔵🚀 opus · ctx 42% · ⚡sonnet ctx 8% · 5h 12% · wk 30% · 🔊$1.20/10'
     );
     expect(text).toMatch(
       /🛠 Worker: 🔵 working on a task · mode bypass · opus · effort default · ctx 42%/
@@ -113,7 +113,7 @@ describe('StatusView', () => {
       voiceModels: { chirp3: { label: 'Chirp 3 HD' } },
     });
     expect(ukrainian.split('\n')[0]).toBe(
-      '🔵🚀 opus · ctx 42% · ⚡sonnet ctx 8% · 5г 12% · тж 30% · 🔊$1.20/10'
+      '🇺🇦🔵🚀 opus · ctx 42% · ⚡sonnet ctx 8% · 5г 12% · тж 30% · 🔊$1.20/10'
     );
     expect(ukrainian).toMatch(
       /🛠 Воркер: 🔵 працює над задачею · режим bypass · opus · effort default · ctx 42%/
@@ -210,7 +210,7 @@ describe('StatusView', () => {
       'opus',
     ]);
     const text = renderStatus(i18n, { worker: starting }, { modes: {} });
-    expect(text.split('\n')[0]).toMatch(/^⏳/);
+    expect(text.split('\n')[0]).toMatch(/^🇬🇧⏳/);
     expect(text).toMatch(/Worker: ⏳ starting since /);
     // A start that never finished: asleep after 15 minutes (three missed heartbeats)
     expect(

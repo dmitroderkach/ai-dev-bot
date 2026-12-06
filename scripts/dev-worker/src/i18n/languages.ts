@@ -6,9 +6,14 @@ export function languageName(language: Language): string {
   return catalogueOf(language)['language.ownName'] as string;
 }
 
+/** A language's flag (its catalogue's `language.flag`): the /language buttons, the pinned status's first character. */
+export function languageFlag(language: Language): string {
+  return catalogueOf(language)['language.flag'] as string;
+}
+
 /** The /language button of a language: its flag and own name (both from its catalogue). */
 export function languageLabel(language: Language): string {
-  return `${catalogueOf(language)['language.flag'] as string} ${languageName(language)}`;
+  return `${languageFlag(language)} ${languageName(language)}`;
 }
 
 /** The codes as `/language` takes them ("en | uk | pl"): every registered language. */

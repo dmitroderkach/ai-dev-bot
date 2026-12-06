@@ -15,7 +15,9 @@ import type { MetaFile, SettingsFile } from '../../types/settings';
 import { countScheduled } from '../../utils/ScheduledTasks';
 import { contextWindow, resolveSettings, SETTINGS_KEY } from '../../utils/Settings';
 import {
+  IMAGE_VERSION_ENV,
   mergeStatus,
+  PLATFORM_VERSION_ENV,
   renderStatus,
   STATUS_KEY,
   workerView,
@@ -111,6 +113,11 @@ export class FastLaneStatus implements PinnedStatusSource {
       timeZone: settings.timeZone,
       scheduled,
       series,
+      // The versions of the status's bottom line: this function's environment follows every apply at once (a running
+      // worker's does not), and its image is the same build as the worker image published last (what the worker's next
+      // start runs; the apply after a publish moves this function to it)
+      platform: this.config.string(PLATFORM_VERSION_ENV),
+      nextWorkerVersion: this.config.string(IMAGE_VERSION_ENV),
     };
     let record: StatusRecord;
     try {

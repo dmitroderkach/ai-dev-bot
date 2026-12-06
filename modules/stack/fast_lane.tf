@@ -73,6 +73,9 @@ resource "aws_lambda_function" "fast_lane" {
       TRANSCRIBE_LANGUAGE    = var.transcribe_language
       # Claude Code's debug log in CloudWatch: on while the slow session start (28-101 s) is diagnosed
       FAST_LANE_CLAUDE_DEBUG = "1"
+      # The platform version of the pinned status (the template version this stack is applied from; empty for a module
+      # from a local path): this function writes it to the status record, its environment follows every apply at once
+      PLATFORM_VERSION = local.module_version
       },
       # Whose GitHub text is the project's own (variables.tf trusted_github_logins); unset: the code's default
       length(var.trusted_github_logins) > 0 ? { TRUSTED_GITHUB_LOGINS = join(",", var.trusted_github_logins) } : {}

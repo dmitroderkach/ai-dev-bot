@@ -11,6 +11,10 @@ import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
 const SERIES_ID = '20261205T100000-1234';
+/** The versions of the status's bottom line: the applied stack, the image published last, an older running worker. */
+const APPLIED_PLATFORM = 'v1.0.0-rc.11';
+const PUBLISHED_IMAGE = 'v1.0.0-rc.11';
+const RUNNING_WORKER = 'v1.0.0-rc.9';
 /**
  * A day and month in the English (en-GB) format of the chat texts and the on-call note (07/12), not one of normalize()'s
  * placeholders: it follows the day the scenario runs (a series' next runs, a run's time).
@@ -32,6 +36,8 @@ interface FastLaneScenario {
   messages?: Record<string, unknown>[];
   /** The Lambda event (default { wake: true }). */
   event?: Record<string, unknown>;
+  /** More of the function's environment (e.g. the versions the apply and the image set). */
+  env?: Record<string, string>;
   /** While the invocation runs (button presses, a message during a turn). */
   during?: (world: IntegrationWorld) => Promise<void>;
   /** A second invocation after the first (the kept session, a later message). */
@@ -123,9 +129,10 @@ const SCENARIO_CONFIRM_SERIES: FastLaneScenario = {
 async function invoke(
   world: IntegrationWorld,
   event: Record<string, unknown>,
-  during?: (world: IntegrationWorld) => Promise<void>
+  during?: (world: IntegrationWorld) => Promise<void>,
+  env: Record<string, string> = {}
 ): Promise<unknown> {
-  const { process: lane, result } = world.invokeFastLane(event);
+  const { process: lane, result } = world.invokeFastLane(event, env);
   try {
     if (during) await during(world);
     return await result;
@@ -158,11 +165,13 @@ async function runIn(
   for (const [id, content] of Object.entries(scenario.files ?? {}))
     world.seedTelegramFile(id, content);
   for (const queued of scenario.messages ?? []) world.enqueueFastLane(queued);
-  const results = [await invoke(world, scenario.event ?? { wake: true }, scenario.during)];
+  const results = [
+    await invoke(world, scenario.event ?? { wake: true }, scenario.during, scenario.env),
+  ];
   if (scenario.then) {
     for (const queued of scenario.then.messages ?? []) world.enqueueFastLane(queued);
     if (scenario.then.press) world.pressButton(scenario.then.press, 'fast-lane');
-    results.push(await invoke(world, { wake: true }, scenario.then.during));
+    results.push(await invoke(world, { wake: true }, scenario.then.during, scenario.env));
   }
   const record = { ...world.record(scenario.record), results };
   expect(record).toEqual(fixture('fast-lane', name, record));
@@ -324,6 +333,25 @@ describe.concurrent('integration: fast lane', () => {
     'refresh_status from dev-bot: only the pinned status',
     () =>
       run('refresh-status', {
+        event: { action: 'refresh_status' },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'refresh_status after an apply (the scheduler asks for it): the versions line from the record and this function',
+    () =>
+      run('refresh-status-versions', {
+        // The worker runs an older image than the one published last (this function's, as the apply set it); the
+        // whole status is redrawn in the chat language of the moment (its flag first)
+        seed: {
+          ...UK_SETTINGS,
+          'state/progress.json': { worker: 'running', updatedAt: new Date().toISOString() },
+          'state/status.json': {
+            worker: { state: 'running', mode: 'bypass', model: 'opus', version: RUNNING_WORKER },
+          },
+        },
+        env: { PLATFORM_VERSION: APPLIED_PLATFORM, DEV_WORKER_VERSION: PUBLISHED_IMAGE },
         event: { action: 'refresh_status' },
       }),
     SCENARIO_TIMEOUT_MS
