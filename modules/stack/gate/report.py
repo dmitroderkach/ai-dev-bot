@@ -11,7 +11,7 @@ Runs in CodeBuild (stdlib only, S3 through the aws CLI):
 
 Environment: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, OPS_BUCKET; SHA, SUBJECT, RUN_ID for the plan modes; GATE_LANGUAGE (the
 owner's chat language, set by whoever started the build: dev-ops for tf-plan, dev-bot for tf-apply; English by default).
-The phrases are in gate_messages.py, embedded next to this script (/tmp/gate) from modules/stack/lambda/.
+The phrases are in gate_messages.py, next to this script in the gate bundle (/tmp/gate, dev_worker_ops.tf).
 """
 
 import json

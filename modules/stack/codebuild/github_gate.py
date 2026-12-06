@@ -1,8 +1,9 @@
 """github-gate (modules/stack/dev_worker_ops.tf): merges a PR or tags a release with the gate GitHub App, after the owner's ✅.
 
 Started only by dev-bot, for a request the dev-ops Lambda recorded (modules/stack/lambda/dev_ops.py, actions merge /
-release). Embedded into the CodeBuild buildspec by Terraform (part of the gate: changed only by the owner's local
-apply), so the code that holds the App's key never comes from the repository at run time.
+release). Comes from the gate bundle (dev_worker_ops.tf: a zip in the ops bucket, its sha256 checked by the buildspec;
+part of the gate: changed only by the owner's local apply), so the code that holds the App's key never comes from the
+repository at run time.
 
 Env:
   ACTION   merge | release
@@ -14,7 +15,7 @@ Env:
   RELEASE_BRANCH                    optional: the protected branch that serves RELEASE_ASSET (default release)
   GATE_APP_ID, GATE_APP_INSTALLATION_ID, GATE_APP_PRIVATE_KEY   from the gate App secret (<project>-gate-github-app)
   GATE_LANGUAGE                     the owner's chat language, set by dev-bot (English by default)
-Prints one line for the chat (the phrases in gate_messages.py, embedded next to this script from modules/stack/lambda/);
+Prints one line for the chat (the phrases in gate_messages.py, next to this script in the gate bundle);
 exits 1 when nothing was done.
 """
 

@@ -90,6 +90,11 @@ resource "aws_ecs_task_definition" "dev_worker_candidate" {
   container_definitions = jsonencode([merge(local.dev_worker_container_definition, {
     image = "${aws_ecr_repository.dev_worker_candidate.repository_url}:${local.candidate_image_tag}"
   })])
+
+  # As the worker's (dev_worker.tf): the family never loses its last revision to a failed apply
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # The fast lane's own queue in candidate mode: the regular fast lane keeps reading its queue until a minute of silence,
@@ -162,6 +167,12 @@ resource "aws_iam_role_policy" "image_candidate" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      {
+        # The gate bundle (local.gate_bundle_fetch)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
+      },
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -303,7 +314,7 @@ resource "aws_codebuild_project" "image_candidate" {
         }
         post_build = {
           commands = [
-            local.gate_messages_script,
+            local.gate_bundle_fetch,
             "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} candidate.on tag=\"$TAG\" digest=\"$${DIGEST:7:12}\")\"; else TEXT=\"$(${local.gate_message} candidate.failed tag=\"$TAG\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true",
             "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then aws lambda invoke --function-name \"$FUNCTION\" --invocation-type Event --cli-binary-format raw-in-base64-out --payload '{\"action\":\"refresh_status\"}' /tmp/refresh.json >/dev/null || true; fi",
           ]
