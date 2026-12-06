@@ -8,6 +8,7 @@ Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
 
 import base64
+import io
 import json
 import os
 import re
@@ -91,20 +92,34 @@ class Repo:
             if self.template_files is None:
                 raise http_error(path, 500)
             return {"files": [{"filename": name} for name in self.template_files]}
+        if path == f"/repos/{TEMPLATE}/compare/{OLD}...{TAG}":
+            return {"status": "ahead", "files": [{"filename": name} for name in self.span_files]}
         raise AssertionError(f"unexpected GitHub call {path}")
+
+
+# The template commit the worker image and the bot were last published / set up from (published/*.json)
+OLD = "9" * 40
 
 
 class DevOpsRequest(unittest.TestCase):
     def setUp(self):
         self.ops, self.clients = load("dev_ops", OPS_ENV)
         self.repo = Repo()
+        self.repo.span_files = []
         self.ops.github_api = self.repo
         self.api = mock.MagicMock(chat_id="42")
         self.api.call.return_value = {"message_id": 9, "text": "t", "reply_markup": {"inline_keyboard": []}}
         self.ops.telegram = mock.MagicMock(return_value=self.api)
         self.records = {}
+        # The ops bucket's published/*.json (none: a missing object reads as AccessDenied)
+        self.published = {}
         self.clients["s3"].put_object.side_effect = lambda Bucket, Key, Body, **_: self.records.update({Key: json.loads(Body)}) or {}
-        self.clients["s3"].get_object.side_effect = Exception("An error occurred (AccessDenied)")
+        self.clients["s3"].get_object.side_effect = self.get_object
+
+    def get_object(self, Bucket, Key):
+        if Bucket == "ops" and Key in self.published:
+            return {"Body": io.BytesIO(json.dumps(self.published[Key]).encode()), "ETag": '"e"'}
+        raise Exception("An error occurred (AccessDenied)")
 
     def ask(self, **extra):
         with mock.patch("builtins.print"):
@@ -120,9 +135,12 @@ class DevOpsRequest(unittest.TestCase):
         self.assertEqual(
             payload["text"],
             "🧩 Update the platform: ai-dev-bot v1.2.0 → v1.3.0?\nPR #5: https://github.com/example-owner/example-project/pull/5\n"
-            "What changes: the infrastructure, the gate, the worker image.\nChecks: green (1).\n\n"
-            "On ✅ template-apply checks the PR again, merges it and does the rest by itself (the apply, the image, the "
-            "menu); then one message with the result. The button is valid for an hour.",
+            "What changes: the infrastructure, the gate.\n"
+            "New worker image: yes, no record of an earlier run\n"
+            "Bot setup (webhook, menu): yes, no record of an earlier run\n"
+            "Checks: green (1).\n\n"
+            "On ✅ template-apply checks the PR again, merges it and does the rest by itself (the apply, then the steps "
+            "above that run); then one message with the result. The button is valid for an hour.",
         )
         self.assertEqual([b["text"] for b in payload["reply_markup"]["inline_keyboard"][0]], ["✅ Update", "🚫 Reject"])
         record = self.records[f"gate/{answer['request_id']}.json"]
@@ -134,21 +152,40 @@ class DevOpsRequest(unittest.TestCase):
     def test_the_changes_it_names(self):
         self.repo.template_files = None
         self.ask()
-        self.assertIn("What changes: unknown (the versions could not be compared): every step runs.", self.api.call.call_args.args[1]["text"])
+        self.assertIn("What changes: the infrastructure, perhaps the gate (the versions could not be compared).", self.api.call.call_args.args[1]["text"])
         self.repo.template_files = ["docs/SETUP.md", "scripts/dev-worker/release/setup-telegram.mjs"]
         self.ask()
-        # The setup bundle is in the image too
-        self.assertIn("What changes: the infrastructure, the worker image, the bot menu.", self.api.call.call_args.args[1]["text"])
-        self.repo.template_files = ["docs/SETUP.md"]
-        self.ask()
         self.assertIn("What changes: the infrastructure.", self.api.call.call_args.args[1]["text"])
+
+    def text(self):
+        return self.api.call.call_args.args[1]["text"]
+
+    def test_the_steps_by_one_compare_since_their_records(self):
+        """Several versions without a publish (the image and the bot from rc.3), then an update whose own versions change
+        nothing of them: the compare rc.3's commit...the tag's commit holds an image file, not the bot's inputs."""
+        self.repo.template_files = ["docs/SETUP.md"]
+        self.repo.span_files = ["scripts/dev-worker/src/lanes/worker/Worker.ts"]
+        for key in ("published/dev-worker.json", "published/telegram.json"):
+            self.published[key] = {"template": TEMPLATE, "tag": "v1.0.0-rc.3", "commit": OLD}
+        self.ask()
+        self.assertIn(
+            "What changes: the infrastructure.\n"
+            "New worker image: yes, changed since it was last published from v1.0.0-rc.3\n"
+            "Bot setup (webhook, menu): no, unchanged since v1.0.0-rc.3\n",
+            self.text(),
+        )
+        # Records of the tag's own commit: neither runs
+        for key in self.published:
+            self.published[key] = {"template": TEMPLATE, "tag": "v1.3.0", "commit": TAG}
+        self.ask()
+        self.assertIn("New worker image: no, unchanged since v1.3.0\nBot setup (webhook, menu): no, unchanged since v1.3.0\n", self.text())
 
     def test_in_ukrainian(self):
         self.ops.language = mock.MagicMock(return_value="uk")
         self.ask()
         text = self.api.call.call_args.args[1]["text"]
         self.assertTrue(text.startswith("🧩 Оновити платформу: ai-dev-bot v1.2.0 → v1.3.0?"), text)
-        self.assertIn("Що змінюється: інфраструктура, гейт, образ воркера.", text)
+        self.assertIn("Що змінюється: інфраструктура, гейт.\nНовий образ воркера: так, немає запису про попередній запуск\n", text)
 
     def assert_refused(self, answer, why):
         self.assertIn("error", answer)
@@ -303,7 +340,7 @@ class Terraform(unittest.TestCase):
                 else:
                     self.assertRegex(
                         statement,
-                        r"local\.gate_bounded_role_arns|local\.name_prefix\}-\*|dev_ops\.arn\}/gate-bundle/\*|template_apply_project|oncall\.arn",
+                        r"local\.gate_bounded_role_arns|local\.name_prefix\}-\*|dev_ops\.arn\}/(gate-bundle|published)/\*|template_apply_project|oncall\.arn",
                     )
                 if "local.gate_bounded_role_arns" in statement:
                     # Role rights on the gate's roles only with the gate's boundary on them

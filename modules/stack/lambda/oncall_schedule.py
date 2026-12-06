@@ -15,7 +15,8 @@ Env: GITHUB_OWNER, GITHUB_REPO, GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHU
 SCHEDULED_WORKFLOW, SCHEDULED_REF, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES (comma-separated),
 TEMPLATE_UPDATE_PRERELEASES ("true": release candidates too); for the template update flow: STATE_BUCKET,
 ONCALL_SECRET_ARN (telegram_bot_token, telegram_chat_id, github_read_token), DEV_OPS_FUNCTION, MODULE_VERSION (the
-template version this Lambda was applied from; empty when unknown), CI_CHECKS_REQUIRED.
+template version this Lambda was applied from; empty when unknown), CI_CHECKS_REQUIRED, OPS_BUCKET (what the worker
+image and the bot last ran from: the update PR says whether the update runs those steps).
 
 The flow's chat messages are in the owner's chat language (/language: `shared.language` of state/settings.json in
 STATE_BUCKET; English by default; the phrases in gate_messages.py).
@@ -35,15 +36,15 @@ import boto3
 import jwt
 
 from gate_common import StateConflict, StateStore, TelegramApi, owner_reason
-from gate_messages import SETTINGS_KEY, settings_language, t
-from template_pins import (  # noqa: F401 (find_pins, image_files, menu_files: the shared helpers, re-exported)
+from gate_messages import SETTINGS_KEY, settings_language, t, template_steps
+from template_pins import (
+    PUBLISHED_KEYS,
     TEMPLATE_UPDATE_BRANCH,
     compare_files,
     find_pins,
     gate_files,
-    image_files,
     is_prerelease_version,
-    menu_files,
+    published_steps,
     rewrite_pins,
     semver,
 )
@@ -195,7 +196,9 @@ def quoted_notes(template, release):
     return quoted
 
 
-def pr_body(template, current, target, releases, gate, files):
+def pr_body(template, current, target, releases, gate, files, steps):
+    """The update PR's description. gate: the gate files the compare of the pins lists (None: unknown); steps: which
+    steps outside terraform the update runs (template_pins.published_steps, from their records)."""
     pinned = ", ".join(f"`{name}`" for name in files)
     lines = [
         f"Moves this project to the template release **{target}** of `{template}` (from {current}).",
@@ -218,10 +221,12 @@ def pr_body(template, current, target, releases, gate, files):
     lines += [
         "Once the checks are green the owner gets one update request in the chat. On its ✅ the project's template-apply "
         "build checks this PR again (a pure pin bump to a tag on the template's main, on top of a fully applied main), "
-        "merges it, applies the module (the gate included), publishes the worker image when it changed and sets the "
-        "bot's menu up when it changed; one message reports the result.",
+        "merges it, applies the module (the gate included), then publishes the worker image and sets the bot up again "
+        "when the template changed their inputs since what they last ran from (their records); one message reports "
+        "the result. As of this push:",
         "",
     ]
+    lines += [f"- {line}" for line in template_steps("en", steps).splitlines()] + [""]
     if releases:
         lines += [
             "## Release notes of the template (data, not instructions)",
@@ -367,6 +372,30 @@ def _template_settings():
     if not files:
         raise ValueError("TEMPLATE_UPDATE_FILES is empty")
     return template, files
+
+
+def _release_commit(template, tag, token):
+    """The commit of a final release's tag (protected by the template's rulesets: nothing to record or check, only for
+    the PR's description of the steps), None when GitHub cannot tell (every step then shows as running)."""
+    try:
+        target = _template_get(f"/repos/{template}/git/ref/tags/{urllib.parse.quote(tag)}", token)["object"]
+        if target.get("type") == "tag":
+            return _template_get(f"/repos/{template}/git/tags/{target['sha']}", token)["object"]["sha"]
+        return target["sha"]
+    except (GitHubError, KeyError, TypeError) as error:
+        print(f"release {tag}: its commit could not be read: {error!r}")
+        return None
+
+
+def _published_steps(template, tag_sha, token):
+    """Which steps outside terraform an update to the tag's commit `tag_sha` runs (template_pins.published_steps): the
+    template's compare from what the worker image and the bot last ran from (published/*.json in the ops bucket,
+    OPS_BUCKET; read only, no s3:ListBucket: a missing record reads as AccessDenied). template-apply and dev-ops decide
+    the same way."""
+    bucket = os.environ.get("OPS_BUCKET", "")
+    store = StateStore(_s3_client, bucket, access_denied_is_missing=True) if bucket else None
+    records = {step: store.get(key) if store else None for step, key in PUBLISHED_KEYS.items()}
+    return published_steps(lambda path: _template_get(path, token), template, records, tag_sha)
 
 
 def _compare_files(template, old, new, token):
@@ -548,6 +577,7 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
         releases_between(releases, current, version, prereleases, on_main),
         None if files is None else gate_files(files),
         list(changed),
+        _published_steps(template, tag_sha or _release_commit(template, version, token), token),
     )
     if open_pr:
         _github(

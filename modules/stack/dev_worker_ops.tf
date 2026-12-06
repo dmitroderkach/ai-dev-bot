@@ -23,7 +23,8 @@
 #   ✅. Checks the update PR again (a pure pin bump to a tag on the template's main, on top of a fully applied main),
 #   merges it through github-gate, applies the merge commit (the gate included: its role is under the gate's boundary,
 #   not the project's), publishes the images and sets the bot up through image-publish and telegram-setup when the
-#   template changed them, and sends one message. Started only by dev-bot on the owner's ✅ under the dev-ops template
+#   template changed their inputs since what they last ran from (published/*.json: those builds record it when they
+#   succeed), and sends one message. Started only by dev-bot on the owner's ✅ under the dev-ops template
 #   update request; the project's boundary denies starting it to every role under it.
 #
 # The gate's own files (gate/, codebuild/github_gate.py, lambda/gate_messages.py, lambda/template_pins.py) reach these
@@ -460,6 +461,12 @@ locals {
   # others; English by default)
   # A result line of a buildspec: the phrase <key> (arguments name="value" …) in the build's language
   gate_message = "python3 /tmp/gate/gate_messages.py"
+  # The record of what a successful image-publish of dev-worker / telegram-setup ran from (published/<step>.json in the
+  # ops bucket: the template's tag and commit, or the project's commit without a template; gate/published.py), followed
+  # by the step. A template update runs a step when the template changed its inputs since the recorded commit
+  # (docs/TEMPLATE_UPDATES.md, "What a step last ran from"). Not written (logged): the next template update runs the
+  # step again, so it never fails the build
+  published_record = "python3 /tmp/gate/published.py '${aws_s3_bucket.dev_ops.bucket}' '${var.template_repository}'"
 
   install_terraform = [
     "curl -fsSLo /tmp/terraform.zip https://releases.hashicorp.com/terraform/${local.dev_ops_terraform_version}/terraform_${local.dev_ops_terraform_version}_linux_amd64.zip",
@@ -863,7 +870,8 @@ resource "aws_iam_policy" "project_apply" {
 
 # tf-runs/<run>/: the saved plan with the files it was made with (bundle.tgz) and its text; gate/<id>.json: what the
 # owner is asked to approve (written by tf-plan / dev-ops), gate/<id>.decision.json: the answer (dev-bot, once);
-# gate-bundle/<sha256>.zip: the gate bundle (the owner's apply only).
+# gate-bundle/<sha256>.zip: the gate bundle (the owner's apply only); published/dev-worker.json, published/telegram.json:
+# what the worker image and the bot last ran from (image-publish and telegram-setup, each its own key; never expire).
 resource "aws_s3_bucket" "dev_ops" {
   bucket = local.dev_ops_bucket_name
 }
@@ -931,6 +939,7 @@ data "archive_file" "gate_bundle" {
       "gate_messages.py"  = "lambda/gate_messages.py"
       "template_apply.py" = "gate/template_apply.py"
       "template_pins.py"  = "lambda/template_pins.py"
+      "published.py"      = "gate/published.py"
     }
     content {
       content  = file("${path.module}/${source.value}")
@@ -1032,6 +1041,13 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:GetObject"]
         Resource = "${aws_s3_bucket.dev_ops.arn}/candidates/*"
+      },
+      {
+        # Template update requests: what the worker image and the bot last ran from (published/*.json, written by
+        # image-publish and telegram-setup)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/published/*"
       },
       {
         # Bot token and chat for the requests; github_read_token for the GitHub API (dev_ops.py)
@@ -1464,6 +1480,12 @@ resource "aws_iam_role_policy" "image_publish" {
         Resource = compact([var.runner_ecr_repository_arn, aws_ecr_repository.dev_worker.arn])
       },
       {
+        # The record of what the published dev-worker images were built from (gate/published.py): its own key only
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/published/dev-worker.json"
+      },
+      {
         # The result goes to the owner's chat
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
@@ -1552,6 +1574,8 @@ resource "aws_codebuild_project" "image_publish" {
         post_build = {
           commands = [
             local.gate_bundle_fetch,
+            # What the published dev-worker images were built from (published/dev-worker.json; gate/published.py)
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ] && [ \"$IMAGE\" = dev-worker ]; then ${local.published_record} dev-worker || true; fi",
             "[ \"$QUIET\" = true ] || { if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} publish.done image=\"$IMAGE\" ref=\"$${REF:0:7}\")\"; else TEXT=\"$(${local.gate_message} publish.failed image=\"$IMAGE\" ref=\"$${REF:0:7}\" build=\"$CODEBUILD_BUILD_ID\")\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; }",
             # A published dev-worker image: the fast lane runs it only after a plan (its image is the published
             # digest), so the owner gets that plan with ✅ Apply now (dev-ops "plan"; the apply still waits for the button).
@@ -1600,6 +1624,12 @@ resource "aws_iam_role_policy" "telegram_setup" {
         Effect   = "Allow"
         Action   = "secretsmanager:PutSecretValue"
         Resource = data.aws_secretsmanager_secret.dev_worker.arn
+      },
+      {
+        # The record of what the bot was set up from (gate/published.py): its own key only
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/published/telegram.json"
       }
     ]
   })
@@ -1670,6 +1700,8 @@ resource "aws_codebuild_project" "telegram_setup" {
         post_build = {
           commands = [
             local.gate_bundle_fetch,
+            # What the bot was set up from (published/telegram.json; gate/published.py)
+            "if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then ${local.published_record} telegram || true; fi",
             "[ \"$QUIET\" = true ] || { if [ \"$CODEBUILD_BUILD_SUCCEEDING\" = 1 ]; then TEXT=\"$(${local.gate_message} telegram.done ref=\"$${REF:0:7}\")\"$'\\n'\"$(cat /tmp/setup.log)\"; else TEXT=\"$(${local.gate_message} telegram.failed ref=\"$${REF:0:7}\")\"$'\\n'\"$(tail -5 /tmp/setup.log 2>/dev/null)\"; fi; curl -fsS -o /dev/null \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\" --data-urlencode \"chat_id=$TELEGRAM_CHAT_ID\" --data-urlencode \"text=$TEXT\" || true; }",
           ]
         }
@@ -1862,6 +1894,12 @@ resource "aws_iam_role_policy" "template_apply" {
         Resource = "${aws_s3_bucket.dev_ops.arn}/gate-bundle/*"
       },
       {
+        # What the worker image and the bot last ran from (published/*.json): whether the update runs those steps
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/published/*"
+      },
+      {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.dev_ops[local.template_apply_project].arn}:*"
@@ -1991,6 +2029,7 @@ resource "aws_codebuild_project" "template_apply" {
         GITHUB_GATE_PROJECT    = local.github_gate_project
         IMAGE_PUBLISH_PROJECT  = local.image_publish_project
         TELEGRAM_SETUP_PROJECT = local.telegram_setup_project
+        OPS_BUCKET             = aws_s3_bucket.dev_ops.bucket
       }
       content {
         name  = environment_variable.key

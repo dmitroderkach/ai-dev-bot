@@ -224,15 +224,17 @@ EN = {
     # ------------------------------------------------------------------ dev-ops: the template update request
     "ops.template.request": (
         "🧩 Update the platform: {template} {current} → {version}?\nPR #{number}: {url}\n"
-        "What changes: {changes}.\nChecks: {checks}.\n\n"
-        "On ✅ template-apply checks the PR again, merges it and does the rest by itself (the apply, the image, the "
-        "menu); then one message with the result. The button is valid for an hour."
+        "What changes: {changes}.\n{steps}\nChecks: {checks}.\n\n"
+        "On ✅ template-apply checks the PR again, merges it and does the rest by itself (the apply, then the steps "
+        "above that run); then one message with the result. The button is valid for an hour."
     ),
     "ops.template.part.infrastructure": "the infrastructure",
     "ops.template.part.gate": "the gate",
-    "ops.template.part.image": "the worker image",
-    "ops.template.part.menu": "the bot menu",
-    "ops.template.unknown": "unknown (the versions could not be compared): every step runs",
+    "ops.template.part.gate_unknown": "perhaps the gate (the versions could not be compared)",
+    "ops.template.step.image": "New worker image: {answer}",
+    "ops.template.step.telegram": "Bot setup (webhook, menu): {answer}",
+    "ops.template.step.yes": "yes, {why}",
+    "ops.template.step.no": "no, unchanged since {tag}",
     "ops.template.button": "✅ Update",
     # ------------------------------------------------------------------ the scheduler: template updates
     "update.red": (
@@ -253,8 +255,17 @@ EN = {
     "template.done": "✅ Platform updated to {version} (from {current}, PR #{number}):",
     "template.done.applied": "• the infrastructure applied: {summary}",
     "template.done.gate": " (the gate included)",
-    "template.done.image": "• the new worker image published: the fast lane runs it already, the worker from its next start",
-    "template.done.menu": "• the bot set up again (webhook, command menu)",
+    "template.done.image": (
+        "• the new worker image published ({why}): the fast lane runs it already, the worker from its next start"
+    ),
+    "template.done.telegram": "• the bot set up again, webhook and command menu ({why})",
+    "template.done.image_current": "• the worker image: unchanged since {tag}",
+    "template.done.telegram_current": "• the bot setup: unchanged since {tag}",
+    # Why a step runs (template_pins.published_steps): what it last ran from, by its record in the ops bucket
+    "template.why.image": "changed since it was last published from {tag}",
+    "template.why.telegram": "changed since the bot was last set up from {tag}",
+    "template.why.unreadable": "the changes since {tag} could not be compared",
+    "template.why.none": "no record of an earlier run",
     "template.no_changes": "no resource changes",
     "template.checks_none": "no check runs",
     "template.stopped": (
@@ -564,15 +575,17 @@ UK = {
     # ------------------------------------------------------------------ dev-ops: the template update request
     "ops.template.request": (
         "🧩 Оновити платформу: {template} {current} → {version}?\nPR #{number}: {url}\n"
-        "Що змінюється: {changes}.\nПеревірки: {checks}.\n\n"
-        "Після ✅ template-apply ще раз перевірить PR, змерджить його й решту зробить сам (apply, образ, меню); "
-        "далі одне повідомлення з результатом. Кнопка діє годину."
+        "Що змінюється: {changes}.\n{steps}\nПеревірки: {checks}.\n\n"
+        "Після ✅ template-apply ще раз перевірить PR, змерджить його й решту зробить сам (apply, далі кроки вище, "
+        "які виконуються); потім одне повідомлення з результатом. Кнопка діє годину."
     ),
     "ops.template.part.infrastructure": "інфраструктура",
     "ops.template.part.gate": "гейт",
-    "ops.template.part.image": "образ воркера",
-    "ops.template.part.menu": "меню бота",
-    "ops.template.unknown": "невідомо (не вдалося порівняти версії): виконаються всі кроки",
+    "ops.template.part.gate_unknown": "можливо, гейт (не вдалося порівняти версії)",
+    "ops.template.step.image": "Новий образ воркера: {answer}",
+    "ops.template.step.telegram": "Налаштування бота (вебхук, меню): {answer}",
+    "ops.template.step.yes": "так, {why}",
+    "ops.template.step.no": "ні, без змін від {tag}",
     "ops.template.button": "✅ Оновити",
     # ------------------------------------------------------------------ the scheduler: template updates
     "update.red": (
@@ -592,8 +605,16 @@ UK = {
     "template.done": "✅ Платформу оновлено до {version} (з {current}, PR #{number}):",
     "template.done.applied": "• інфраструктуру застосовано: {summary}",
     "template.done.gate": " (разом із гейтом)",
-    "template.done.image": "• новий образ воркера опубліковано: швидка лінія вже на ньому, воркер — з наступного запуску",
-    "template.done.menu": "• бота налаштовано заново (вебхук, меню команд)",
+    "template.done.image": (
+        "• новий образ воркера опубліковано ({why}): швидка лінія вже на ньому, воркер — з наступного запуску"
+    ),
+    "template.done.telegram": "• бота налаштовано заново, вебхук і меню команд ({why})",
+    "template.done.image_current": "• образ воркера: без змін від {tag}",
+    "template.done.telegram_current": "• налаштування бота: без змін від {tag}",
+    "template.why.image": "змінився відтоді, як його востаннє опубліковано з {tag}",
+    "template.why.telegram": "змінилося відтоді, як бота востаннє налаштовано з {tag}",
+    "template.why.unreadable": "не вдалося порівняти зміни від {tag}",
+    "template.why.none": "немає запису про попередній запуск",
     "template.no_changes": "змін ресурсів немає",
     "template.checks_none": "перевірок немає",
     "template.stopped": (
@@ -902,15 +923,17 @@ PL = {
     # ------------------------------------------------------------------ dev-ops: the template update request
     "ops.template.request": (
         "🧩 Zaktualizować platformę: {template} {current} → {version}?\nPR #{number}: {url}\n"
-        "Co się zmienia: {changes}.\nSprawdzenia: {checks}.\n\n"
-        "Po ✅ template-apply jeszcze raz sprawdzi PR, zmerguje go i resztę zrobi sam (apply, obraz, menu); potem "
-        "jedna wiadomość z wynikiem. Przycisk działa godzinę."
+        "Co się zmienia: {changes}.\n{steps}\nSprawdzenia: {checks}.\n\n"
+        "Po ✅ template-apply jeszcze raz sprawdzi PR, zmerguje go i resztę zrobi sam (apply, potem kroki powyżej, "
+        "które się wykonają); potem jedna wiadomość z wynikiem. Przycisk działa godzinę."
     ),
     "ops.template.part.infrastructure": "infrastruktura",
     "ops.template.part.gate": "bramka",
-    "ops.template.part.image": "obraz workera",
-    "ops.template.part.menu": "menu bota",
-    "ops.template.unknown": "nie wiadomo (nie udało się porównać wersji): wykonają się wszystkie kroki",
+    "ops.template.part.gate_unknown": "być może bramka (nie udało się porównać wersji)",
+    "ops.template.step.image": "Nowy obraz workera: {answer}",
+    "ops.template.step.telegram": "Konfiguracja bota (webhook, menu): {answer}",
+    "ops.template.step.yes": "tak, {why}",
+    "ops.template.step.no": "nie, bez zmian od {tag}",
     "ops.template.button": "✅ Aktualizuj",
     # ------------------------------------------------------------------ the scheduler: template updates
     "update.red": (
@@ -930,8 +953,16 @@ PL = {
     "template.done": "✅ Platforma zaktualizowana do {version} (z {current}, PR #{number}):",
     "template.done.applied": "• infrastruktura zastosowana: {summary}",
     "template.done.gate": " (razem z bramką)",
-    "template.done.image": "• nowy obraz workera opublikowany: szybka ścieżka już na nim, worker od następnego startu",
-    "template.done.menu": "• bot skonfigurowany ponownie (webhook, menu poleceń)",
+    "template.done.image": (
+        "• nowy obraz workera opublikowany ({why}): szybka ścieżka już na nim, worker od następnego startu"
+    ),
+    "template.done.telegram": "• bot skonfigurowany ponownie, webhook i menu poleceń ({why})",
+    "template.done.image_current": "• obraz workera: bez zmian od {tag}",
+    "template.done.telegram_current": "• konfiguracja bota: bez zmian od {tag}",
+    "template.why.image": "zmienił się od ostatniej publikacji z {tag}",
+    "template.why.telegram": "zmieniła się od ostatniej konfiguracji bota z {tag}",
+    "template.why.unreadable": "nie udało się porównać zmian od {tag}",
+    "template.why.none": "brak zapisu o wcześniejszym uruchomieniu",
     "template.no_changes": "bez zmian zasobów",
     "template.checks_none": "brak sprawdzeń",
     "template.stopped": (
@@ -1092,6 +1123,29 @@ def local_apply_commands(terraform_dir, layer_script):
             f"terraform -chdir={terraform_dir} apply tfplan",
         ]
     )
+
+
+def template_step_why(lang, step, state):
+    """Why a template update runs a step (`state`: its entry of template_pins.published_steps): its inputs changed since
+    what it last ran from, the changes since could not be compared, or nothing was recorded."""
+    if state["why"] == "changed":
+        return t(lang, f"template.why.{step}", tag=state["from"])
+    if state["why"] == "unreadable":
+        return t(lang, "template.why.unreadable", tag=state["from"])
+    return t(lang, "template.why.none")
+
+
+def template_steps(lang, steps):
+    """The lines of a template update request (dev-ops' request, the scheduler's PR): per step of
+    template_pins.published_steps whether the update runs it, and why."""
+    lines = []
+    for step, state in steps.items():
+        if state["run"]:
+            answer = t(lang, "ops.template.step.yes", why=template_step_why(lang, step, state))
+        else:
+            answer = t(lang, "ops.template.step.no", tag=state["from"])
+        lines.append(t(lang, f"ops.template.step.{step}", answer=answer))
+    return "\n".join(lines)
 
 
 def t(lang, key, **params):

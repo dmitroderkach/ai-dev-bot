@@ -41,8 +41,9 @@ SOURCES = [
     os.path.join(STACK_DIR, "candidate.tf"),
 ]
 # Keys built at run time: a prefix and the rest from a record (gate.what.<kind>, ops.image.<image>,
-# ops.template.part.<part>)
-DYNAMIC_PREFIXES = ("gate.what.", "ops.image.", "ops.template.part.")
+# ops.template.part.<part>); a template update's steps (gate_messages.template_steps, template_step_why: by step and by
+# why it runs)
+DYNAMIC_PREFIXES = ("gate.what.", "ops.image.", "ops.template.part.", "ops.template.step.", "template.why.")
 SETTINGS = ("bucket", "state/settings.json")
 
 
