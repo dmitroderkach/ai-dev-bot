@@ -32,8 +32,10 @@ def load_github_gate(env):
 
 
 class Merge(unittest.TestCase):
-    def merge(self, check_runs, required=None, runs_status=200):
+    def merge(self, check_runs, required=None, runs_status=200, runs_answers=None):
+        """True when github-gate merged; self.message is its line (or its refusal)."""
         env = {**ENV, **({} if required is None else {"CI_CHECKS_REQUIRED": required})}
+        answers = list(runs_answers or [])
         gate = load_github_gate(env)
         calls = []
         pr = {
@@ -46,17 +48,24 @@ class Merge(unittest.TestCase):
         def call(method, path, _token, _body=None, **_kwargs):
             calls.append(method)
             if path.endswith("/check-runs?per_page=100"):
+                if answers:
+                    status, runs = answers.pop(0)
+                    return status, {"check_runs": runs}
                 return runs_status, {"check_runs": check_runs}
             if method == "PUT":
                 return 200, {"merged": True, "sha": "b" * 40}
             return 200, pr
 
         gate.call = call
-        with mock.patch.dict(os.environ, env, clear=False), mock.patch("builtins.print"):
+        self.sleeps = []
+        gate.time = mock.Mock(sleep=self.sleeps.append)
+        self.message = ""
+        with mock.patch.dict(os.environ, env, clear=False), mock.patch("builtins.print") as printed:
             try:
                 gate.merge("token")
-            except SystemExit:
-                pass
+                self.message = printed.call_args.args[0] if printed.call_args else ""
+            except SystemExit as stop:
+                self.message = str(stop.code)
         return "PUT" in calls
 
     def test_green_checks_merge_either_way(self):
@@ -77,6 +86,17 @@ class Merge(unittest.TestCase):
 
     def test_unreadable_checks_never_pass(self):
         self.assertFalse(self.merge([], "false", runs_status=403))
+        self.assertEqual(len(self.sleeps), 3)
+
+    def test_an_empty_or_failed_read_is_read_again(self):
+        # PR #40 (2026-12-06): dev-ops saw five green checks, github-gate's read a moment later found none
+        answers = [(502, []), (200, []), (200, [GREEN])]
+        self.assertTrue(self.merge([], runs_answers=answers))
+        self.assertEqual(self.sleeps, [5, 10])
+
+    def test_a_refusal_names_the_status_github_kept_answering(self):
+        self.assertFalse(self.merge([], runs_status=403))
+        self.assertIn("HTTP 403", self.message)
 
 
 if __name__ == "__main__":

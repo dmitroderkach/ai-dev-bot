@@ -205,7 +205,11 @@ export class IntegrationWorld {
 
   /** Every event the fakes recorded so far. */
   public events(): IntegrationEvent[] {
-    return readFileSync(join(this.root, 'events.jsonl'), 'utf8')
+    const text = readFileSync(join(this.root, 'events.jsonl'), 'utf8');
+    // Complete lines only: a lane process may be appending the last one right now (a half line once failed a run with
+    // "Unterminated string in JSON")
+    return text
+      .slice(0, text.lastIndexOf('\n') + 1)
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line) as IntegrationEvent);
@@ -526,7 +530,9 @@ const TIMING_ONLY = new Set(['sendChatAction']);
 
 /**
  * The pinned status message is redrawn on timers and debounces: of its edits only the last one (the state at the end
- * of the run) is kept.
+ * of the run) is kept. A status edit is an edit of a pinned message id whose text ends with the time it was updated
+ * ("… updated 21:05"): each lane process numbers its messages from the same start, so another message of an earlier
+ * invocation (a /language menu) can share a pinned status's id.
  */
 function withoutIntermediateStatusEdits(events: IntegrationEvent[]): IntegrationEvent[] {
   const pinned = new Set(
@@ -537,7 +543,8 @@ function withoutIntermediateStatusEdits(events: IntegrationEvent[]): Integration
   const isStatusEdit = (e: IntegrationEvent) =>
     e.kind === 'telegram' &&
     e.method === 'editMessageText' &&
-    pinned.has(Number((e.body as Record<string, unknown>)?.message_id));
+    pinned.has(Number((e.body as Record<string, unknown>)?.message_id)) &&
+    /\d{1,2}:\d{2}$/.test(String((e.body as Record<string, unknown>)?.text ?? ''));
   const last = events.findLastIndex(isStatusEdit);
   return events.filter((e, index) => !isStatusEdit(e) || index === last);
 }
@@ -611,7 +618,8 @@ export function normalize(value: unknown, root: string): unknown {
     .replace(/(?<!\d)\d{8}T\d{6}-\d{1,6}(?!\d)/g, '<task-id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(-\d{2})?/g, '<stamp>')
     .replace(/(?<!\d)1[6-9]\d{8}(\d{3})?(?!\d)/g, '<epoch>')
-    .replace(/(?<![\p{L}\d])\d+(\.\d+)?\s?(ms|s|с|сек|хв|min|год|h)(?![\p{L}\d])/gu, '<dur>')
+    // Not a part of callback data (`f|q:<random id>:0.0`: a random base-36 id such as `62813s` is no duration)
+    .replace(/(?<![\p{L}\d:])\d+(\.\d+)?\s?(ms|s|с|сек|хв|min|год|h)(?![\p{L}\d:])/gu, '<dur>')
     .replace(/(?<!\d)\d{1,2}:\d{2}(:\d{2})?(?!\d)/g, '<hh:mm>')
     .replace(/(?<!\d)\d{2}\.\d{2}(\.\d{4})?(?!\d)/g, '<dd.mm>')
     .replace(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g, '<date>');
