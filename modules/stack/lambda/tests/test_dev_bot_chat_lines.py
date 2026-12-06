@@ -325,23 +325,29 @@ class ErrorLines(unittest.TestCase):
         self.assertEqual(result["body"], "started")
         sleep.assert_called_once_with(self.bot.GATE_BUSY_WAIT_SECONDS)
 
-    def test_a_gate_build_still_busy_gives_the_button_back(self):
-        request, query, keyboard = self.gate_request()
+    def test_a_gate_build_still_busy_asks_for_the_request_again(self):
+        request, query, _keyboard = self.gate_request()
         self.clients["codebuild"].start_build.side_effect = BUSY
         with mock.patch.object(self.bot.time, "sleep"), mock.patch("builtins.print"):
             result = self.bot.gate(query, request["id"], "ok")
         self.assertEqual(result["body"], "busy")
         self.assertEqual(self.clients["codebuild"].start_build.call_count, self.bot.GATE_BUSY_RETRIES + 1)
         calls = [(c.args[0], c.args[1]) for c in self.bot.bot_api.call_args_list]
-        # The buttons removed at the press, then given back as they were
-        markups = [body["reply_markup"] for method, body in calls if method == "editMessageReplyMarkup"]
-        self.assertEqual(markups[-1], keyboard)
         replies = [body["text"] for method, body in calls if method == "sendMessage"]
         self.assertEqual(
-            replies[-1], "⏳ Another gate action is still running (they run one at a time): press ✅ again in a minute."
+            replies[-1],
+            "⏳ Another gate action is still running (they run one at a time), nothing was started: ask the worker for "
+            "this request again in a minute.",
         )
-        # The decision is undone: a second press decides again
-        self.assertNotIn(("ops", f"gate/{request['id']}.decision.json"), self.state.objects)
+        # The buttons are gone and the decision stays: the same message cannot start anything later
+        markups = [body["reply_markup"] for method, body in calls if method == "editMessageReplyMarkup"]
+        self.assertEqual(markups, [{"inline_keyboard": []}])
+        self.assertIn(("ops", f"gate/{request['id']}.decision.json"), self.state.objects)
+        # Pressed again: Telegram's message now carries edit_date (its buttons were removed), so nothing starts
+        again = {**query, "message": {**query["message"], "edit_date": int(time.time())}}
+        with mock.patch.object(self.bot.time, "sleep"), mock.patch("builtins.print"):
+            self.assertEqual(self.bot.gate(again, request["id"], "ok")["body"], "refused")
+        self.assertEqual(self.clients["codebuild"].start_build.call_count, self.bot.GATE_BUSY_RETRIES + 1)
 
 
 class EcsLines(unittest.TestCase):
