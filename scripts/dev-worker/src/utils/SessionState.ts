@@ -16,10 +16,11 @@ import type {
 import type { BackgroundRecord, TimeZoneChoice } from './Keyboards';
 import { projectConfig } from './Project';
 import type { Translator } from '../i18n/Translator';
+import { cutText, wellFormed } from './TextClip';
 
 const clip = (text: unknown, max: number): string => {
-  const value = String(text ?? '').trim();
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  const value = wellFormed(String(text ?? '').trim());
+  return value.length > max ? `${cutText(value, max - 1)}…` : value;
 };
 
 const MINUTE_MS = 60 * 1000;

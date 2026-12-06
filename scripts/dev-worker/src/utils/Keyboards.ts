@@ -19,6 +19,7 @@ import type { InlineButton, InlineKeyboard } from '../types/telegram';
 import type { AskQuestion, ModelChoice } from '../types/chat';
 import { isSeries, seriesLine, skippedAhead } from './ScheduledTasks';
 import { CALLBACK_DATA_MAX, callbackData, escapeHtml } from './TelegramFormat';
+import { cutText, wellFormed } from './TextClip';
 
 const PREVIEW_MAX = 600;
 const COMMAND_SHOWN_MAX = 1500;
@@ -552,8 +553,8 @@ export function backgroundRestoreHtml(
   }: { picked?: Set<number>; decision?: 'restore' | 'none' | null; timeZone?: string } = {}
 ): string {
   const clip = (text: unknown, max: number) => {
-    const value = String(text ?? '').trim();
-    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+    const value = wellFormed(String(text ?? '').trim());
+    return value.length > max ? `${cutText(value, max - 1)}…` : value;
   };
   const heads: Record<string, PlainTextKey> = {
     null: 'keyboards.restoreHeadOffer',

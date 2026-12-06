@@ -46043,6 +46043,12 @@ function htmlToText(html) {
   return html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
+// src/utils/TextClip.ts
+var LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+function wellFormed(text) {
+  return text.replace(LONE_SURROGATE, "");
+}
+
 // src/clients/TelegramClient.ts
 var TelegramClient = class {
   constructor(http, config, i18n, loggerFactory) {
@@ -46067,7 +46073,11 @@ var TelegramClient = class {
     const payload = options.chat === false ? body : { chat_id: this.chatId, disable_web_page_preview: true, ...body };
     return this.request(
       method,
-      JSON.stringify(payload),
+      // Never half a character: Telegram refuses the whole call ("strings must be encoded in UTF-8")
+      JSON.stringify(
+        payload,
+        (_key, value) => typeof value === "string" ? wellFormed(value) : value
+      ),
       {
         "Content-Type": "application/json"
       },

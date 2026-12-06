@@ -60,6 +60,15 @@ describe('TelegramClient', () => {
     });
   });
 
+  it('never sends half a character (Telegram refuses the whole call)', async () => {
+    const spy = stubFetch([ok({ message_id: MESSAGE_ID })]);
+    // A status cut elsewhere in the middle of an emoji: its first half alone
+    await telegram.edit(MESSAGE_ID, 'step: npm test \uD83D');
+    const raw = String(spy.mock.calls[0][1]?.body);
+    expect(raw).not.toMatch(/\\ud83d/i);
+    expect(sentBody(spy, 0).text).toBe('step: npm test ');
+  });
+
   it('splits a long text and puts the buttons on the last part', async () => {
     const spy = stubFetch([ok({ message_id: 1 }), ok({ message_id: 2 })]);
     const keyboard = { inline_keyboard: [[{ text: 'A', callback_data: 'a' }]] };
