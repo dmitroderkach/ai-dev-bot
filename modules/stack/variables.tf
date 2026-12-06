@@ -260,9 +260,9 @@ variable "claude_code_update_paused" {
 }
 
 variable "claude_code_update_enabled" {
-  description = "Weekly Claude Code update check: the scheduler dispatches claude-code-update.yml."
+  description = "Weekly Claude Code update check: the scheduler dispatches claude-code-update.yml. Internal to the template repository (the workflow skips anywhere else): a project gets new Claude Code pins with the template update."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "claude_code_update_schedule" {

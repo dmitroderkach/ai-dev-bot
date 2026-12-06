@@ -31,6 +31,8 @@ The ci role (`<prefix>-ci-role`, permissions boundary of the project) is assumed
 
 ## Claude Code updates (weekly)
 
+**Internal to the template**: the job runs only in the template repository (`dmitroderkach/ai-dev-bot`); in a project created from the template the workflow skips with a notice whatever triggers it, and the module's `claude_code_update_enabled` is off by default. A project gets new Claude Code pins with the template update ([TEMPLATE_UPDATES.md](TEMPLATE_UPDATES.md)).
+
 Claude Code is pinned in two places: the dev worker's Agent SDK (`scripts/dev-worker/package.json`, which bundles the CLI) and the on-call investigation (`@anthropic-ai/claude-code@<version>` in `oncall.yml`). A pin keeps the integration stable, but an old version can stop working against the API, so a weekly job keeps them current, with the owner deciding.
 
 - **Trigger**: EventBridge Scheduler `<prefix>-claude-code-update-weekly` (`var.claude_code_update_schedule`) dispatches `claude-code-update.yml` on main; also runnable by hand (`force` re-runs the checks on the current versions).
