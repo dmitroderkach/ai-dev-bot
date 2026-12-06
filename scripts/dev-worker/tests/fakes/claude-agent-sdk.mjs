@@ -1,3 +1,4 @@
+// .mjs, not TypeScript: loader.mjs resolves the SDK to it in the lane process under test (plain node, no TS loader).
 /**
  * Fake @anthropic-ai/claude-agent-sdk of the integration tests: a scripted Claude session. `query({ prompt, options })`
  * reads the user messages from `prompt` and answers each with the steps of the next matching turn of

@@ -37,15 +37,15 @@ Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), 
 
 ## Layout
 
-| Path                     | What                                                                                                       |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `modules/stack/`         | the Terraform module: worker, dev-bot, fast lane, gate, scheduler, CI role (GitHub OIDC), boundary, budget |
-| `examples/project/`      | a root configuration that calls the module                                                                 |
-| `scripts/dev-worker/`    | the worker and the fast lane (TypeScript, DI, one client per service), their prompts and tests             |
-| `scripts/claude-update/` | the weekly Claude Code update job                                                                          |
-| `scripts/oncall/`        | the on-call frame: the isolated agent, secret scrubbing, report delivery                                   |
-| `.github/workflows/`     | CI, the worker image, the on-call and update jobs (GitHub-hosted runners)                                  |
-| `docs/`                  | setup, the worker, the workflow overview, the on-call, architecture decisions                              |
+| Path                     | What                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `modules/stack/`         | the Terraform module: worker, dev-bot, fast lane, gate, scheduler, CI role (GitHub OIDC), boundary, budget      |
+| `examples/project/`      | a root configuration that calls the module                                                                      |
+| `scripts/dev-worker/`    | the worker and the fast lane (TypeScript, DI, one client per service), their prompts and tests                  |
+| `scripts/claude-update/` | the weekly Claude Code update job's end-to-end check (its CLIs are in `scripts/dev-worker/src/cli/`)            |
+| `scripts/oncall/`        | the on-call frame: the isolated agent and its prompt (scrubbing, upload, report: `scripts/dev-worker/src/cli/`) |
+| `.github/workflows/`     | CI, the worker image, the on-call and update jobs (GitHub-hosted runners)                                       |
+| `docs/`                  | setup, the worker, the workflow overview, the on-call, architecture decisions                                   |
 
 ## Docs
 

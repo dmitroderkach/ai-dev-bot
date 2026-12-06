@@ -1,11 +1,14 @@
 # AWS rights of the project's own workflows on GitHub-hosted runners (docs/ONCALL.md): the daily on-call, the weekly
 # Claude Code update and the publish request after a merge assume `<prefix>-ci-role` through GitHub OIDC. Only runs of
 # the project repository's main (push, schedule, workflow_dispatch) get it, never a pull request: a PR's workflow has the
-# subject repo:<owner>/<repo>:pull_request. The rights are the narrow ones these jobs need: the on-call secret (the
+# subject repo:<owner>/<repo>:pull_request (with the immutable subject, github_oidc_subject_prefix, the prefix is
+# repo:<owner>@<id>/<repo>@<id>, and the role trusts only that form). The rights are the narrow ones these jobs need: the on-call secret (the
 # Claude token and the chat), invoking the scheduler (an App token for the update PR) and dev-ops (it posts the owner's
 # ✅ requests), and writing the on-call agent's transcript into the state bucket.
 #
-# The OIDC provider widens IAM, so it is created by the owner's first local apply (the gate's apply role cannot).
+# The OIDC provider widens IAM, so it is created by the owner's first local apply (the gate's apply role cannot). The CI
+# role and its policy are part of the gate (dev_worker_ops.tf gate_addresses: tf-plan offers no ✅ Apply for a plan that
+# changes them): a change of its trust or rights is applied by the owner locally.
 
 data "aws_iam_openid_connect_provider" "github" {
   count = var.ci_oidc_enabled && !var.create_github_oidc_provider ? 1 : 0
@@ -20,6 +23,13 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
+  # The subject of main's runs the CI role trusts, exactly (StringEquals, never a wildcard: an owner-name prefix would
+  # match other accounts' repositories): the repository's immutable subject (repo:<owner>@<id>/<repo>@<id>) when its OIDC
+  # customization uses one (github_oidc_subject_prefix), and then only that one (a repository of the same name created
+  # after a rename or deletion has other ids); else the legacy repo:<owner>/<repo>
+  ci_oidc_subjects = [
+    "${var.github_oidc_subject_prefix != "" ? var.github_oidc_subject_prefix : "repo:${var.github_owner}/${var.github_repo}"}:ref:refs/heads/${var.oncall_branch}"
+  ]
   github_oidc_provider_arn = var.ci_oidc_enabled ? (
     var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
   ) : ""
@@ -40,7 +50,7 @@ resource "aws_iam_role" "ci" {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           # main only: push, schedule and workflow_dispatch runs of main share this subject; pull requests never do
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_owner}/${var.github_repo}:ref:refs/heads/${var.oncall_branch}"
+          "token.actions.githubusercontent.com:sub" = local.ci_oidc_subjects
         }
       }
     }]

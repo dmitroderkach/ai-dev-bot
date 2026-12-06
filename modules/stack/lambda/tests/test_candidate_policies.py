@@ -114,7 +114,13 @@ class CandidatePolicies(unittest.TestCase):
             "aws_ecr_repository_policy.dev_worker_candidate_lambda",
         ):
             self.assertIn(f'"{address}"', addresses)
-        self.assertIn('"${local.name_prefix}-image-candidate-role"', source("dev_worker_ops.tf"))
+        # The boundary's iam:PassRole deny covers image-candidate's role through the image- prefix (every image-… role
+        # belongs to the gate)
+        text = source("dev_worker_ops.tf")
+        start = text.index("gate_pass_role_arns = concat(")
+        pass_roles = text[start : text.index("\n  )\n", start)]
+        self.assertIn('"image-"', pass_roles)
+        self.assertIn("arn:aws:iam::*:role/${local.name_prefix}-${prefix}*", pass_roles)
 
 
 if __name__ == "__main__":

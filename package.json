@@ -18,8 +18,7 @@
     "version:minor": "npm version minor --no-git-tag-version",
     "version:major": "npm version major --no-git-tag-version",
     "release:tag": "node scripts/release-tag.js",
-    "test": "npm run test:node && npm run test:worker",
-    "test:node": "GITHUB_REPO=example-owner/example-project DEV_OPS_FUNCTION= DEV_BOT_FUNCTION= NAME_PREFIX= PROJECT_NAME= node --test scripts/dev-worker/*.test.mjs scripts/oncall/*.test.mjs",
+    "test": "npm run test:worker",
     "test:worker": "npm --prefix scripts/dev-worker run build && GITHUB_REPO=example-owner/example-project DEV_OPS_FUNCTION= DEV_BOT_FUNCTION= NAME_PREFIX= PROJECT_NAME= npm --prefix scripts/dev-worker test"
   },
   "devDependencies": {

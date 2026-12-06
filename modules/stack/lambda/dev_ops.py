@@ -8,7 +8,7 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
 - {"action": "publish", "image": "runner" | "dev-worker"}: asks the owner (✅ / 🚫 under a message sent from here) to
   publish :latest built from the current main commit; dev-bot starts image-publish on ✅.
 - {"action": "telegram"}: asks the owner to set the bot up from the current main commit (webhook to dev-bot, the command
-  menu of scripts/dev-worker/setup-telegram.mjs, listed in the request); dev-bot starts telegram-setup on ✅.
+  menu of scripts/dev-worker/src/constants/botCommands.ts, listed in the request); dev-bot starts telegram-setup on ✅.
 - {"action": "merge", "pr": <number>}: asks the owner to squash-merge an open PR into main at its current head commit;
   the request shows facts read from GitHub (files, +/−, ⚠️ sensitive paths, checks), not the worker's words. On ✅
   dev-bot starts github-gate, which merges with the gate GitHub App only if the head is still that commit.
@@ -34,6 +34,8 @@ import uuid
 
 import boto3
 
+from gate_common import StateStore, TelegramApi
+
 codebuild = boto3.client("codebuild")
 ecr = boto3.client("ecr")
 s3 = boto3.client("s3")
@@ -58,21 +60,18 @@ IMAGES = {
 # A branch name or a commit (no option-like or path-escaping refs)
 REF = re.compile(r"^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$")
 
+# Gate records (what dev-bot compares a pressed message with); only this Lambda and tf-plan write them
+ops_store = StateStore(s3, OPS_BUCKET)
 _telegram = None
 
 
-def telegram(method, payload):
+def telegram():
+    """The Bot API client for the owner's chat (the on-call secret's bot; one per Lambda instance)."""
     global _telegram
     if _telegram is None:
         oncall = json.loads(secrets.get_secret_value(SecretId=ONCALL_SECRET_ARN)["SecretString"])
-        _telegram = {"token": oncall["telegram_bot_token"], "chat_id": str(oncall["telegram_chat_id"])}
-    request = urllib.request.Request(
-        f"https://api.telegram.org/bot{_telegram['token']}/{method}",
-        data=json.dumps({"chat_id": _telegram["chat_id"], **payload}).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return json.loads(response.read())["result"]
+        _telegram = TelegramApi(oncall["telegram_bot_token"], oncall["telegram_chat_id"])
+    return _telegram
 
 
 def main_commit():
@@ -247,30 +246,34 @@ def ask_owner(kind, sha, text, button, extra):
             ]
         ]
     }
-    message = telegram("sendMessage", {"text": text, "reply_markup": markup, "disable_web_page_preview": True})
-    s3.put_object(
-        Bucket=OPS_BUCKET,
-        Key=f"gate/{request_id}.json",
-        Body=json.dumps(
-            {
-                "kind": kind,
-                "id": request_id,
-                "sha": sha,
-                "message_id": message["message_id"],
-                "text": message.get("text", ""),
-                "reply_markup": message.get("reply_markup") or {},
-                "created_at": int(time.time()),
-                **extra,
-            }
-        ).encode(),
+    api = telegram()
+    # Raises after the last attempt: without the message there is no request (the worker gets the error)
+    message = api.call("sendMessage", TelegramApi.plain(api.chat_id, text, reply_markup=markup))
+    ops_store.put(
+        f"gate/{request_id}.json",
+        {
+            "kind": kind,
+            "id": request_id,
+            "sha": sha,
+            "message_id": message["message_id"],
+            "text": message.get("text", ""),
+            "reply_markup": message.get("reply_markup") or {},
+            "created_at": int(time.time()),
+            **extra,
+        },
     )
     return request_id
 
 
+# The bot's command menu in the repository (read at the main commit for the telegram request)
+MENU_FILE = "scripts/dev-worker/src/constants/botCommands.ts"
+
+
 def menu_commands(sha):
-    """The command menu setup-telegram.mjs sets at that commit: ["/up — …", …]."""
-    source = raw_file(sha, "scripts/dev-worker/setup-telegram.mjs")
-    found = re.findall(r"\{\s*command:\s*'([^']+)',\s*description:\s*'([^']*)'\s*\}", source)
+    """The command menu the setup-telegram CLI sets at that commit (scripts/dev-worker/src/constants/botCommands.ts):
+    ["/up — …", …]; an entry may span lines and end with a trailing comma (prettier)."""
+    source = raw_file(sha, MENU_FILE)
+    found = re.findall(r"\{\s*command:\s*'([^']+)',\s*description:\s*'([^']*)',?\s*\}", source)
     return [f"/{name} — {description}" for name, description in found]
 
 
@@ -280,7 +283,7 @@ def telegram_setup(_event):
     text = (
         f"🤖 Налаштувати Telegram-бота з main@{sha[:7]}?\n«{subject[:120]}»\n\n"
         "Вебхук на dev-bot (секрет вебхука лишається), меню команд:\n"
-        + ("\n".join(commands) if commands else "(не вдалося прочитати меню з setup-telegram.mjs)")
+        + ("\n".join(commands) if commands else "(не вдалося прочитати меню з botCommands.ts)")
         + "\n\nЗапустить CodeBuild telegram-setup з цього коміту. Кнопка діє годину."
     )
     request_id = ask_owner("telegram", sha, text[:3900], "✅ Налаштувати", {})

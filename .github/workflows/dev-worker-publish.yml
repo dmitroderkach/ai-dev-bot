@@ -56,6 +56,12 @@ jobs:
           done
           echo "main does not contain $GITHUB_SHA yet"; exit 1
 
+      - name: Build the dev worker CLIs (the Lambda invoke)
+        # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
+        run: |
+          npm ci --prefix scripts/dev-worker --no-audit --no-fund
+          npm run build --prefix scripts/dev-worker
+
       - name: AWS credentials (GitHub OIDC, the stack's ci role)
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -65,4 +71,4 @@ jobs:
       - name: Ask the owner to publish the dev worker image
         env:
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
-        run: node scripts/claude-update/aws-invoke.mjs "$NAME_PREFIX-dev-ops" '{"action":"publish","image":"dev-worker"}'
+        run: node scripts/dev-worker/dist/cli/aws-invoke.js "$NAME_PREFIX-dev-ops" '{"action":"publish","image":"dev-worker"}'

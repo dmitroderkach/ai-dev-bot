@@ -29,7 +29,7 @@ Run what the change touches (CI runs all of them: `.github/workflows/ci.yml`, jo
 
 - `npm ci && npm ci --prefix scripts/dev-worker && npm run lint && npm run prettier`
 - `npm --prefix scripts/dev-worker run type-check` and `npm --prefix scripts/dev-worker run duplicates` (no copy-paste in `src/`)
-- `npm test` (the standalone scripts' node tests, then the build and every Vitest suite of the worker and the fast lane: unit tests and the integration tests; it clears the worker's own environment so tests see the example project)
+- `npm test` (the build and every Vitest suite of the worker and the fast lane: unit tests and the integration tests; it clears the worker's own environment so tests see the example project)
 - `cd modules/stack/lambda && python3 -m unittest discover -s tests` (Python 3.12, boto3, PyJWT, tzdata), `python3 -m py_compile modules/stack/lambda/*.py modules/stack/codebuild/*.py modules/stack/gate/*.py`
 - `terraform fmt -check -recursive`, `terraform -chdir=examples/project init -backend=false && terraform -chdir=examples/project validate`
 - The worker image (`modules/stack/dev-worker/`, `scripts/dev-worker/`): `dev-worker-image.yml` builds it and runs the isolation check on the PR.

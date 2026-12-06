@@ -368,3 +368,27 @@ variable "error_metric_filter_enabled" {
   type        = bool
   default     = true
 }
+
+variable "alarms_enabled" {
+  description = "CloudWatch alarms on the dev worker's failures (DevWorker/Errors of the worker and the fast lane) and on crashes of dev-bot, dev-ops and the fast lane, delivered through an SNS topic to dev-bot, which says one plain-words line in the owner's chat (alarms.tf). The permission for the topic to invoke dev-bot is part of the gate: applied by the owner locally."
+  type        = bool
+  default     = true
+}
+
+variable "github_oidc_subject_prefix" {
+  description = "The repository's GitHub OIDC subject prefix when its OIDC customization uses the immutable subject (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`, field sub_claim_prefix, e.g. `repo:<owner>@<owner id>/<repo>@<repo id>`). When set, the CI role trusts exactly this prefix with `:ref:refs/heads/<oncall_branch>` and no longer the legacy `repo:<owner>/<repo>` subject. Empty: the legacy subject only. The CI role and its policy are part of the gate (tf-plan offers no Apply for a plan that changes them): a change here is applied by the owner locally."
+  type        = string
+  default     = ""
+
+  validation {
+    # An exact subject, never a pattern: a wildcard would let other repositories' tokens assume the role
+    condition     = var.github_oidc_subject_prefix == "" || can(regex("^repo:[A-Za-z0-9._-]+(@[0-9]+)?/[A-Za-z0-9._-]+(@[0-9]+)?$", var.github_oidc_subject_prefix))
+    error_message = "github_oidc_subject_prefix is empty or the exact sub_claim_prefix (repo:<owner>[@<id>]/<repo>[@<id>]), without wildcards."
+  }
+}
+
+variable "template_update_prereleases" {
+  description = "Template updates (docs/TEMPLATE_UPDATES.md) also take the template's pre-releases (tags vX.Y.Z-rc.N, GitHub releases marked pre-release): for a project that tries a release candidate before the final release (rc.1 < rc.2 < vX.Y.Z). Default false: published final releases only (a project pinned to an rc still moves to the final release)."
+  type        = bool
+  default     = false
+}

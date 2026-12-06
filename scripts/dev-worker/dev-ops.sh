@@ -18,7 +18,7 @@ Usage:
   dev-ops publish <runner|dev-worker>   ask the owner to publish :latest built from the current main commit (✅ in
                                         Telegram); the result comes to the chat
   dev-ops telegram                      ask the owner to set the bot up from the current main commit
-                                        (scripts/dev-worker/setup-telegram.mjs: webhook, command menu; ✅ in Telegram)
+                                        (scripts/dev-worker/src/cli/setup-telegram.ts: webhook, command menu; ✅ in Telegram)
   dev-ops merge <pr>                    ask the owner to squash-merge the PR into main at its current head (✅ in
                                         Telegram; the request lists files, +/−, sensitive paths, checks); github-gate
                                         merges with the gate App only that commit and reports to the chat

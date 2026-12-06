@@ -10,6 +10,8 @@ if [ -d .gate-module ]; then
   mv .gate-module "$MODULE_DIR"
 fi
 terraform init -input=false -no-color
+# The module of the bundle is checked again (as tf-plan did) before the apply
+bash /tmp/gate/module-on-main.sh "$MODULE_DIR"
 
 set +e
 terraform apply -input=false -no-color tfplan 2>&1 | tee apply.txt

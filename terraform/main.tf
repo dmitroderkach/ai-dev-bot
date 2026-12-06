@@ -49,6 +49,10 @@ module "stack" {
   dev_worker_git_user_name  = "Dmytro Derkach"
   dev_worker_git_user_email = "14731091+dmitroderkach@users.noreply.github.com"
 
+  # This repository's OIDC customization uses the immutable subject (gh api
+  # repos/dmitroderkach/ai-dev-bot/actions/oidc/customization/sub): the CI role trusts only it
+  github_oidc_subject_prefix = "repo:dmitroderkach@14731091/ai-dev-bot@1484633021"
+
   # The automation GitHub App (ai-dev-bot-automation): dispatches the weekly Claude Code update and opens its PR
   automation_github_app_id              = "6073596"
   automation_github_app_installation_id = "189389011"

@@ -9,9 +9,11 @@ SHA="$(git rev-parse HEAD)"
 SUBJECT="$(git log -1 --format=%s)"
 RUN_ID="${CODEBUILD_BUILD_ID##*:}"
 
-# The root configuration first (init fetches the module), then the module's dependencies layer
+# The root configuration first (init fetches the module), then the module's dependencies layer: only from a module
+# commit on its repository's main (module-on-main.sh), before anything of it runs
 cd "$TERRAFORM_DIR"
 terraform init -input=false -no-color
+bash /tmp/gate/module-on-main.sh "$MODULE_DIR"
 bash "$MODULE_DIR/lambda/build-layer.sh"
 
 set +e

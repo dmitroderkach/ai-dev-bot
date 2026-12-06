@@ -96,6 +96,15 @@ class StateBucket:
         return json.loads(raw) if raw else None
 
 
+TASK_ARN = "arn:aws:ecs:eu-central-1:123456789012:task/p-prod-dev-worker/0123456789abcdef0123456789abcdef"
+
+
+class PreconditionFailed(Exception):
+    """A lost conditional S3 write, as botocore raises it."""
+
+    response = {"Error": {"Code": "PreconditionFailed"}, "ResponseMetadata": {"HTTPStatusCode": 412}}
+
+
 def candidate_record(until_offset=3600):
     now = int(time.time())
     return {"tag": TAG, "digest": DIGEST, "lambda_digest": LAMBDA_DIGEST, "since": now, "until": now + until_offset}
@@ -201,21 +210,84 @@ class DevBotCandidate(unittest.TestCase):
         self.clients["lambda"].update_function_code.assert_not_called()
         self.assertIsNone(self.state.candidate())
 
-    def test_the_owner_ok_while_a_regular_worker_runs_mentions_down_and_up(self):
+    def test_the_owner_ok_while_a_regular_worker_runs_says_the_next_start_is_the_candidate(self):
         request, query = self.gate_request()
         self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
         self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
         self.bot.gate(query, request["id"], "ok")
         replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
-        self.assertIn("/down", replies[-1])
+        self.assertIn("з кандидата підніметься наступний старт", replies[-1])
+        self.assertIn("/down, потім /up", replies[-1])
 
-    def test_down_ends_candidate_mode(self):
+    def test_the_owner_ok_without_a_worker_says_nothing_about_down(self):
+        request, query = self.gate_request()
+        self.clients["codebuild"].start_build.return_value = {"build": {"id": "p-prod-image-candidate:abc"}}
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.gate(query, request["id"], "ok")
+        replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
+        self.assertNotIn("/down", replies[-1])
+
+    def started_candidate(self):
         self.turn_on()
+        self.state.objects[RECORD] = json.dumps({**self.state.candidate(), "started": 1}).encode()
+        self.bot._candidate_cache.clear()
+
+    def test_down_ends_candidate_mode_once_a_candidate_worker_started(self):
+        self.started_candidate()
         self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
         self.bot.down()
         self.clients["ecs"].stop_task.assert_called_once()
         self.assertIsNone(self.state.candidate())
         self.assertEqual(self.bot.fast_lane_function(), "fast-lane")
+
+    def test_down_after_a_candidate_worker_stopped_on_its_own_ends_candidate_mode(self):
+        self.started_candidate()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.down()
+        self.assertIsNone(self.state.candidate())
+
+    def test_ok_then_down_then_up_keeps_candidate_mode_and_starts_the_candidate(self):
+        # ✅ while a :latest worker runs, then /down (no candidate worker ran yet): candidate mode stays
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[{"lastStatus": "RUNNING", "arn": "t"}])
+        self.bot.down()
+        self.clients["ecs"].stop_task.assert_called_once()
+        self.assertIsNotNone(self.state.candidate())
+        self.assertIn("лишається", self.bot.say.call_args.args[0])
+        # Then /up: the candidate task definition, and from now on /down ends the mode
+        self.bot._candidate_cache.clear()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.worker_stopping = mock.MagicMock(return_value=False)
+        self.bot.mark_starting = mock.MagicMock()
+        self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": DIGEST}]}
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t2"}], "failures": []}
+        self.bot.up({"date": 100})
+        self.assertEqual(self.clients["ecs"].run_task.call_args.kwargs["taskDefinition"], "candidate-td")
+        self.assertTrue(self.state.candidate()["started"])
+        self.bot._candidate_cache.clear()
+        self.bot.down()
+        self.assertIsNone(self.state.candidate())
+
+    def test_down_without_any_worker_before_a_candidate_start_keeps_candidate_mode(self):
+        self.turn_on()
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.down()
+        self.assertIsNotNone(self.state.candidate())
+        self.clients["ecs"].stop_task.assert_not_called()
+
+    def test_a_failed_candidate_start_does_not_mark_it_started(self):
+        self.turn_on()
+        self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": DIGEST}]}
+        self.clients["ecs"].run_task.return_value = {"tasks": [], "failures": [{"reason": "RESOURCE:MEMORY"}]}
+        with mock.patch("builtins.print"):
+            self.assertFalse(self.bot.start_worker(100))
+        self.assertNotIn("started", self.state.candidate())
+
+    def test_a_regular_start_writes_no_candidate_record(self):
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t"}], "failures": []}
+        self.bot.mark_starting = mock.MagicMock()
+        self.assertTrue(self.bot.start_worker(100))
+        self.assertIsNone(self.state.candidate())
 
     def test_the_tick_ends_candidate_mode_an_hour_after_the_last_worker(self):
         self.turn_on(until_offset=-1)
@@ -239,8 +311,48 @@ class DevBotCandidate(unittest.TestCase):
         self.bot.worker_tasks = mock.MagicMock(return_value=[])
         self.bot.mark_stopped = mock.MagicMock()
         self.bot.start_pending = mock.MagicMock()
-        self.bot.task_stopped({"detail": {"lastStatus": "STOPPED", "containers": [{"name": "dev-worker", "exitCode": 0}]}})
+        self.clients["ecs"].describe_tasks.return_value = {
+            "tasks": [{"taskArn": TASK_ARN, "lastStatus": "STOPPED", "containers": [{"name": "dev-worker", "exitCode": 0}]}]
+        }
+        self.bot.task_stopped({"detail": {"lastStatus": "STOPPED", "taskArn": TASK_ARN}})
         self.assertGreater(self.state.candidate()["until"], time.time() + 3500)
+
+    def test_a_candidate_record_write_is_conditional_and_retried_once_over_a_fresh_read(self):
+        self.turn_on()
+        etags = iter(["v1", "v2", "v3"])
+        get = self.clients["s3"].get_object.side_effect
+
+        def get_with_etag(**kwargs):
+            return {**get(**kwargs), "ETag": next(etags)}
+
+        conflicts = [PreconditionFailed("An error occurred (PreconditionFailed)")]
+        put = self.clients["s3"].put_object.side_effect
+
+        def put_once_conflicting(**kwargs):
+            if conflicts:
+                raise conflicts.pop()
+            return put(**kwargs)
+
+        self.clients["s3"].get_object.side_effect = get_with_etag
+        self.clients["s3"].put_object.side_effect = put_once_conflicting
+        with mock.patch("builtins.print"):
+            written = self.bot.write_candidate({"started": 5})
+        self.assertEqual(written["started"], 5)
+        self.assertEqual(self.state.candidate()["started"], 5)
+        conditions = [call.kwargs.get("IfMatch") for call in self.clients["s3"].put_object.call_args_list]
+        self.assertEqual(conditions, ["v1", "v2"])
+
+    def test_a_candidate_record_that_keeps_changing_is_not_overwritten(self):
+        self.turn_on()
+        self.clients["s3"].put_object.side_effect = PreconditionFailed("An error occurred (PreconditionFailed)")
+        with mock.patch("builtins.print"), self.assertRaises(self.bot.StateConflict):
+            self.bot.write_candidate({"until": 1})
+        self.assertEqual(self.clients["s3"].put_object.call_count, 2)
+
+    def test_a_candidate_record_removed_meanwhile_stays_removed(self):
+        self.assertIsNone(self.bot.write_candidate({"until": 1}))
+        self.assertIsNone(self.state.candidate())
+        self.clients["s3"].put_object.assert_not_called()
 
 
 class DevOpsTest(unittest.TestCase):

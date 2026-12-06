@@ -9,9 +9,11 @@
 #   nor the worker runs. Started by the dev-ops Lambda.
 # - image-publish (CodeBuild): builds an image from a main commit and pushes it as :latest. Started only by dev-bot when
 #   the owner presses ✅ under the request the dev-ops Lambda posted.
-# - telegram-setup (CodeBuild): runs scripts/dev-worker/setup-telegram.mjs of a main commit (the bot's webhook to dev-bot,
-#   its command menu). The only role besides dev-bot's that reads the bot token and the webhook secret. Started only by
-#   dev-bot on the owner's ✅ under the request the dev-ops Lambda posted.
+# - telegram-setup (CodeBuild): runs the committed, self-contained bundle of the setup-telegram CLI
+#   (scripts/dev-worker/release/setup-telegram.mjs, built from scripts/dev-worker/src/cli/setup-telegram.ts; no npm
+#   install, no build) of a main commit (the bot's webhook to dev-bot, its command menu). The only role besides
+#   dev-bot's that reads the bot token and the webhook secret. Started only by dev-bot on the owner's ✅ under the
+#   request the dev-ops Lambda posted.
 # - github-gate (CodeBuild): squash-merges a PR at the approved head commit, or tags a release on the approved main
 #   commit, with the gate GitHub App (the only identity besides the owner's that may update main and create version
 #   tags: repository rulesets). Its script is embedded from terraform/codebuild/github_gate.py; the only role that reads
@@ -37,8 +39,12 @@ locals {
   # from the template at the version the project's module source pins in template_source_file at the commit being
   # built (run in /tmp/repo, the project checkout; the template lands in /tmp/template). Empty: the project repository.
   template_repo_regex = replace(var.template_repository, ".", "\\.")
-  template_checkout   = "TREF=\"$(grep -oE 'github\\.com/${local.template_repo_regex}\\.git//modules/stack\\?ref=v[0-9]+\\.[0-9]+\\.[0-9]+' '${var.template_source_file}' | head -1 | sed 's/.*ref=//')\" && [ -n \"$TREF\" ] && git clone --quiet --depth 1 --branch \"$TREF\" https://github.com/${var.template_repository}.git /tmp/template && echo \"template ${var.template_repository}@$TREF\""
-  account_id          = data.aws_caller_identity.current.account_id
+  # The tag itself, never a branch of the same name (a bare --branch would prefer one), checked out detached at its
+  # commit; that commit is used only when the template's main contains it (by the branch's full name: a tag named main
+  # never stands in), for every version: rc tags are not protected by the template's tag ruleset, and no tag is trusted
+  # to still point where the checks saw it. Fails closed (no build), as gate/module-on-main.sh does for the module.
+  template_checkout = "TREF=\"$(grep -oE 'github\\.com/${local.template_repo_regex}\\.git//modules/stack\\?ref=v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?' '${var.template_source_file}' | head -1 | sed 's/.*ref=//')\" && [ -n \"$TREF\" ] && git init --quiet /tmp/template && git -C /tmp/template remote add origin https://github.com/${var.template_repository}.git && git -C /tmp/template fetch --quiet --no-tags origin \"+refs/tags/$TREF:refs/tags/$TREF\" '+refs/heads/main:refs/gate/main' && git -C /tmp/template -c advice.detachedHead=false checkout --quiet --detach \"refs/tags/$TREF^{commit}\" && { git -C /tmp/template merge-base --is-ancestor HEAD refs/gate/main || { echo \"template $TREF ($(git -C /tmp/template rev-parse HEAD)) is not on main: not building it\"; false; }; } && echo \"template ${var.template_repository}@$TREF ($(git -C /tmp/template rev-parse HEAD), on main)\""
+  account_id        = data.aws_caller_identity.current.account_id
   # The account holds other projects too: this one's resources are named <project_name>-…
   project_glob = "${var.project_name}-*"
 
@@ -57,18 +63,13 @@ locals {
   gate_github_app_secret_name = var.gate_github_app_secret_name != "" ? var.gate_github_app_secret_name : "${var.project_name}-gate-github-app"
   boundary_policy_arn         = "arn:aws:iam::${local.account_id}:policy/${local.name_prefix}-permissions-boundary"
 
-  # Roles of the gate: nothing but the owner changes them, and nothing the apply role creates may be given them
-  gate_role_names = [
-    "${local.name_prefix}-dev-ops-lambda-role",
-    "${local.name_prefix}-tf-plan-role",
-    "${local.name_prefix}-tf-apply-role",
-    "${local.name_prefix}-image-build-role",
-    "${local.name_prefix}-image-publish-role",
-    "${local.name_prefix}-image-candidate-role",
-    "${local.name_prefix}-telegram-setup-role",
-    "${local.name_prefix}-github-gate-role",
-    "${local.name_prefix}-dev-bot-role",
-  ]
+  # Roles of the gate: nothing the apply role creates may be given them (iam:PassRole). By prefix where every role of
+  # the prefix belongs to the gate (the boundary stays short); the worker's task and execution roles (dev-…) are passed
+  # by the gated apply to their task definitions, so dev-ops and dev-bot by name
+  gate_pass_role_arns = concat(
+    [for prefix in ["tf-", "image-", "telegram-setup-", "github-gate-"] : "arn:aws:iam::*:role/${local.name_prefix}-${prefix}*"],
+    [for name in ["dev-ops-lambda-role", "dev-bot-role"] : "arn:aws:iam::*:role/${local.name_prefix}-${name}"],
+  )
   # By name prefix (compact: the boundary has to stay under IAM's 6144 characters): every dev-* role (dev-bot, dev-ops,
   # the worker's task and execution roles), the CodeBuild roles; a new gate role takes one of these prefixes
   gate_role_arns = [
@@ -86,6 +87,8 @@ locals {
   ])
   # Every CodeBuild project of this project is part of the gate (a new one, too)
   gate_project_arns = ["arn:aws:codebuild:*:*:project/${local.project_glob}"]
+  # SNS topics of this stack (the alarm topic, alarms.tf): the only targets of alarm actions and subscriptions
+  project_topic_arns = "arn:aws:sns:${var.aws_region}:${local.account_id}:${local.name_prefix}-*"
 
 
   # Part of the permissions boundary of every role a gated apply may change or create (and of the apply role itself)
@@ -98,7 +101,7 @@ locals {
     {
       Effect   = "Deny"
       Action   = "iam:PassRole"
-      Resource = [for name in local.gate_role_names : "arn:aws:iam::*:role/${name}"]
+      Resource = local.gate_pass_role_arns
     },
     {
       Effect   = "Deny"
@@ -159,6 +162,14 @@ locals {
       NotAction = ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds", "secretsmanager:GetResourcePolicy"]
       Resource  = data.aws_secretsmanager_secret.gate_github_app.arn
     },
+    {
+      # Alarm actions (alarm, OK, insufficient data; metric and composite alarms) only notify this project's topics
+      # (project_apply ProjectAlarms); any region of the account, to keep the boundary short
+      Effect    = "Deny"
+      Action    = "cloudwatch:Put*Alarm"
+      Resource  = "*"
+      Condition = { "ForAnyValue:StringNotLike" = { "cloudwatch:AlarmActions" = "arn:aws:sns:*:${local.account_id}:${local.name_prefix}-*" } }
+    },
   ]
 
   # Resources a gated apply never touches (IAM denies it): tf-plan offers no ✅ for a plan that changes one of them
@@ -208,9 +219,16 @@ locals {
     "aws_lambda_function.dev_bot",
     "aws_lambda_function_url.dev_bot",
     "aws_lambda_permission.dev_bot_function_url_invoke",
+    "aws_cloudcontrolapi_resource.dev_bot_function_invoke_via_url",
+    # Replaced by the resource above in 1.0.0: the plan that drops it is a gate plan too
     "aws_lambda_permission.dev_bot_function_invoke_via_url",
     "aws_lambda_permission.dev_bot_events",
     "aws_lambda_permission.dev_bot_idle_watch",
+    # Alarms (alarms.tf): the alarm topic may invoke dev-bot
+    "aws_lambda_permission.dev_bot_alarms",
+    # The CI role (ci_oidc.tf): its trust decides which GitHub runs get its rights (invoking dev-ops among them)
+    "aws_iam_role.ci",
+    "aws_iam_role_policy.ci",
     # Candidate test path (candidate.tf): the executor that copies an approved candidate, the protected repository it
     # copies into (what the candidate task definition and function run) and who may pull from it
     "aws_iam_role.image_candidate",
@@ -247,6 +265,7 @@ locals {
     "mkdir -p /tmp/gate",
     "echo '${base64encode(file("${path.module}/gate/plan.sh"))}' | base64 -d > /tmp/gate/plan.sh",
     "echo '${base64encode(file("${path.module}/gate/apply.sh"))}' | base64 -d > /tmp/gate/apply.sh",
+    "echo '${base64encode(file("${path.module}/gate/module-on-main.sh"))}' | base64 -d > /tmp/gate/module-on-main.sh",
     "echo '${base64encode(file("${path.module}/gate/report.py"))}' | base64 -d > /tmp/gate/report.py",
     "export TERRAFORM_DIR='${var.terraform_dir}' MODULE_DIR='${path.module}'",
   ]
@@ -390,6 +409,14 @@ resource "aws_iam_policy" "project_read" {
         Resource = "*"
       },
       {
+        # dev-bot's Function URL statement (dev_worker.tf, aws_cloudcontrolapi_resource): Cloud Control reads it with
+        # the caller's own permissions (lambda:GetPolicy below), so this reads nothing else
+        Sid      = "CloudControlRead"
+        Effect   = "Allow"
+        Action   = "cloudformation:GetResource"
+        Resource = "*"
+      },
+      {
         Sid    = "ProjectLambdas"
         Effect = "Allow"
         Action = ["lambda:Get*", "lambda:List*"]
@@ -442,6 +469,13 @@ resource "aws_iam_policy" "project_read" {
         Effect   = "Allow"
         Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
         Resource = "arn:aws:ecr:${var.aws_region}:${local.account_id}:repository/${local.project_glob}"
+      },
+      {
+        # The alarm topic (alarms.tf) and its subscription; the alarms themselves: cloudwatch:Describe* / List* above
+        Sid      = "ProjectAlarmTopics"
+        Effect   = "Allow"
+        Action   = ["sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:GetSubscriptionAttributes", "sns:ListSubscriptionsByTopic"]
+        Resource = "arn:aws:sns:${var.aws_region}:${local.account_id}:${local.name_prefix}-*"
       },
       {
         # User data of other projects' instances and launch templates can hold their secrets
@@ -595,6 +629,43 @@ resource "aws_iam_policy" "project_apply" {
         Resource  = "*"
         Condition = { StringEquals = { "iam:AWSServiceName" = ["ecs.amazonaws.com", "appregistry.servicecatalog.amazonaws.com"] } }
       },
+      {
+        # Alarms (alarms.tf): this stack's metric alarms, by name; their actions (alarm, OK and insufficient data: the
+        # cloudwatch:AlarmActions key) only notify this project's topics (no EC2, Systems Manager or Lambda action, no
+        # topic of another project or account). The boundary denies the rest too.
+        Sid       = "ProjectAlarms"
+        Effect    = "Allow"
+        Action    = ["cloudwatch:PutMetricAlarm"]
+        Resource  = "arn:aws:cloudwatch:${var.aws_region}:${local.account_id}:alarm:${local.name_prefix}-*"
+        Condition = { "ForAllValues:StringLike" = { "cloudwatch:AlarmActions" = local.project_topic_arns } }
+      },
+      {
+        Sid      = "ProjectAlarmsManage"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource", "cloudwatch:TagResource", "cloudwatch:UntagResource"]
+        Resource = "arn:aws:cloudwatch:${var.aws_region}:${local.account_id}:alarm:${local.name_prefix}-*"
+      },
+      {
+        # The alarm topic (alarms.tf) and its subscriptions (their ARNs extend the topic's). Its policy is set only on
+        # this project's topics (SNS has no condition key for the policy's content)
+        Sid    = "ProjectAlarmTopics"
+        Effect = "Allow"
+        Action = [
+          "sns:CreateTopic", "sns:DeleteTopic", "sns:GetTopicAttributes", "sns:SetTopicAttributes", "sns:TagResource",
+          "sns:UntagResource", "sns:ListTagsForResource", "sns:Unsubscribe", "sns:GetSubscriptionAttributes",
+          "sns:SetSubscriptionAttributes", "sns:ListSubscriptionsByTopic"
+        ]
+        Resource = local.project_topic_arns
+      },
+      {
+        # Subscriptions deliver only to this project's Lambdas (dev-bot for the alarms): no e-mail, HTTP(S), SMS or
+        # queue of anyone else
+        Sid       = "ProjectAlarmSubscriptions"
+        Effect    = "Allow"
+        Action    = "sns:Subscribe"
+        Resource  = local.project_topic_arns
+        Condition = { StringEquals = { "sns:Protocol" = "lambda" }, StringLike = { "sns:Endpoint" = "arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${local.name_prefix}-*" } }
+      },
     ]
   })
 }
@@ -721,11 +792,21 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
   })
 }
 
+# The handler and the gate Lambdas' shared module (lambda/gate_common.py)
 data "archive_file" "dev_ops" {
   type             = "zip"
-  source_file      = "${path.module}/lambda/dev_ops.py"
   output_path      = "${path.module}/lambda/dev_ops.zip"
   output_file_mode = "0666"
+
+  source {
+    content  = file("${path.module}/lambda/dev_ops.py")
+    filename = "dev_ops.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_common.py")
+    filename = "gate_common.py"
+  }
 }
 
 resource "aws_lambda_function" "dev_ops" {
@@ -1228,8 +1309,11 @@ resource "aws_codebuild_project" "telegram_setup" {
             "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever run with the bot's secrets
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
-            # Prints statuses only (never the token or the secret)
-            var.template_repository == "" ? "cd /tmp/repo && node scripts/dev-worker/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log" : "cd /tmp/repo && ${local.template_checkout} && cd /tmp/template && node scripts/dev-worker/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log",
+            # Run the committed bundle of the CLI (scripts/dev-worker/release/setup-telegram.mjs: every dependency
+            # inlined, `npm run build:setup`, CI checks it is the build of src/) with plain node: no npm tree is installed
+            # or run next to the secrets. The module's secret names; it prints statuses only (never the token or the
+            # secret), a failure fails the build
+            var.template_repository == "" ? "cd /tmp/repo && set -o pipefail && ONCALL_SECRET_NAME=${local.oncall_secret_name} DEV_WORKER_SECRET_NAME=${local.dev_worker_secret_name} node scripts/dev-worker/release/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log" : "cd /tmp/repo && ${local.template_checkout} && cd /tmp/template && set -o pipefail && ONCALL_SECRET_NAME=${local.oncall_secret_name} DEV_WORKER_SECRET_NAME=${local.dev_worker_secret_name} node scripts/dev-worker/release/setup-telegram.mjs \"$WEBHOOK_URL\" 2>&1 | tee /tmp/setup.log",
           ]
         }
         post_build = {

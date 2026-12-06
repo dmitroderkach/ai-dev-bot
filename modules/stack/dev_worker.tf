@@ -4,9 +4,14 @@
 
 locals {
   # JSON: github_app_id, github_app_installation_id, github_app_private_key (the worker's own GitHub App, this repository
-  # only), google_tts_api_key, telegram_webhook_secret (scripts/dev-worker/setup-telegram.mjs)
+  # only), google_tts_api_key, telegram_webhook_secret (the setup-telegram CLI (scripts/dev-worker/src/cli/setup-telegram.ts))
   dev_worker_secret_name = var.dev_worker_secret_name != "" ? var.dev_worker_secret_name : "${var.project_name}-dev-worker"
   dev_worker_container   = "dev-worker"
+  # The task definitions' ARNs (family, no revision) built from names, never read from the resources: a worker change
+  # (any environment variable) replaces a task definition, and an ARN taken from it would make dev-bot's policy and
+  # environment "known after apply", so the plan would touch the gate and need the owner's local apply
+  dev_worker_task_family         = "${local.name_prefix}-dev-worker"
+  dev_worker_task_definition_arn = "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/${local.dev_worker_task_family}"
 }
 
 data "aws_secretsmanager_secret" "dev_worker" {
@@ -262,6 +267,9 @@ locals {
       { name = "TTS_MONTHLY_BUDGET_USD", value = tostring(var.dev_worker_tts_monthly_budget_usd) },
       { name = "GIT_USER_NAME", value = var.dev_worker_git_user_name },
       { name = "GIT_USER_EMAIL", value = var.dev_worker_git_user_email },
+      # Dimensions of the DevWorker/Errors metric (scripts/dev-worker/src/core/Metrics.ts; alarms.tf filters on them)
+      { name = "NAME_PREFIX", value = local.name_prefix },
+      { name = "PROCESS_NAME", value = local.worker_process_name },
       ],
       length(var.trusted_github_logins) > 0 ? [{ name = "TRUSTED_GITHUB_LOGINS", value = join(",", var.trusted_github_logins) }] : [],
       var.dev_worker_extra_environment, [
@@ -293,7 +301,7 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "dev_worker" {
-  family                   = "${local.name_prefix}-dev-worker"
+  family                   = local.dev_worker_task_family
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = tostring(var.dev_worker_cpu)
@@ -333,7 +341,8 @@ resource "aws_iam_role_policy" "dev_bot" {
         Effect = "Allow"
         Action = ["ecs:RunTask"]
         # The candidate one only in candidate mode, after the owner's ✅ (candidate.tf)
-        Resource = ["${aws_ecs_task_definition.dev_worker.arn_without_revision}:*", "${aws_ecs_task_definition.dev_worker_candidate.arn_without_revision}:*"]
+        # By name (locals): a replaced task definition leaves this policy unchanged
+        Resource = ["${local.dev_worker_task_definition_arn}:*", "${local.dev_worker_candidate_task_definition_arn}:*"]
       },
       {
         # propagateTags: tagging the task it starts (the account requires ecs:TagResource for tags on create)
@@ -469,6 +478,18 @@ resource "aws_iam_role_policy" "dev_bot" {
         Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*.decision.json"
       },
       {
+        # Alarms (alarms.tf): a notification is said in the chat only when the alarm itself is in that state
+        Effect   = "Allow"
+        Action   = "cloudwatch:DescribeAlarms"
+        Resource = "arn:aws:cloudwatch:${var.aws_region}:${data.aws_caller_identity.current.account_id}:alarm:${local.alarm_name_prefix}*"
+      },
+      {
+        # Alarms: one marker per state change said in the chat, written once (If-None-Match), so a replay says nothing
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/alarms/*"
+      },
+      {
         # Only on the owner's ✅
         Effect   = "Allow"
         Action   = "codebuild:StartBuild"
@@ -478,12 +499,22 @@ resource "aws_iam_role_policy" "dev_bot" {
   })
 }
 
+# The handler and the gate Lambdas' shared module (lambda/gate_common.py: the Bot API, the S3 records, owner_reason)
 data "archive_file" "dev_bot" {
   type        = "zip"
-  source_file = "${path.module}/lambda/dev_bot.py"
   output_path = "${path.module}/lambda/dev_bot.zip"
   # Same zip (and hash) on every machine: a plan in CodeBuild matches one made locally
   output_file_mode = "0666"
+
+  source {
+    content  = file("${path.module}/lambda/dev_bot.py")
+    filename = "dev_bot.py"
+  }
+
+  source {
+    content  = file("${path.module}/lambda/gate_common.py")
+    filename = "gate_common.py"
+  }
 }
 
 resource "aws_lambda_function" "dev_bot" {
@@ -501,7 +532,7 @@ resource "aws_lambda_function" "dev_bot" {
   environment {
     variables = {
       CLUSTER_ARN         = aws_ecs_cluster.dev_worker.arn
-      TASK_DEFINITION_ARN = aws_ecs_task_definition.dev_worker.arn_without_revision
+      TASK_DEFINITION_ARN = local.dev_worker_task_definition_arn
       CONTAINER_NAME      = local.dev_worker_container
       SUBNET_IDS          = join(",", local.worker_subnet_ids)
       SECURITY_GROUP_IDS  = join(",", local.worker_security_group_ids)
@@ -519,13 +550,17 @@ resource "aws_lambda_function" "dev_bot" {
       TELEGRAM_SETUP_PROJECT = local.telegram_setup_project
       GITHUB_GATE_PROJECT    = local.github_gate_project
       # Candidate mode (candidate.tf); names, not resources, where the candidate function's environment names dev-bot
-      CANDIDATE_TASK_DEFINITION_ARN = aws_ecs_task_definition.dev_worker_candidate.arn_without_revision
+      # and for the task definitions (replaced on every worker change: dev_worker_task_definition_arn)
+      CANDIDATE_TASK_DEFINITION_ARN = local.dev_worker_candidate_task_definition_arn
       CANDIDATE_FAST_LANE_FUNCTION  = local.candidate_fast_lane_function
       CANDIDATE_FAST_LANE_QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox.id
       CANDIDATE_REPO                = aws_ecr_repository.dev_worker_candidate.name
       CANDIDATE_IMAGE_TAG           = local.candidate_image_tag
       CANDIDATE_RECORD_KEY          = local.candidate_record_key
       IMAGE_CANDIDATE_PROJECT       = aws_codebuild_project.image_candidate.name
+      # Alarms (alarms.tf): the topic that delivers them and this project's alarm names (a name, not the resource)
+      ALARM_TOPIC_ARN   = var.alarms_enabled ? local.alarm_topic_arn : ""
+      ALARM_NAME_PREFIX = local.alarm_name_prefix
     }
   }
 }
@@ -544,11 +579,22 @@ resource "aws_lambda_permission" "dev_bot_function_url_invoke" {
   function_url_auth_type = "NONE"
 }
 
-resource "aws_lambda_permission" "dev_bot_function_invoke_via_url" {
-  statement_id  = "AllowPublicInvokeFunctionForFunctionUrl"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.dev_bot.function_name
-  principal     = "*"
+# A public Function URL also needs lambda:InvokeFunction for "*" (AWS, since October 2025): granted only for calls
+# through the URL (condition lambda:InvokedViaFunctionUrl), so no other account can invoke dev-bot directly. The AWS
+# provider 5.x (the module's constraint) cannot set that condition on aws_lambda_permission, so the statement is the
+# CloudFormation resource type through Cloud Control (InvokedViaFunctionUrl). Its schema is the published one
+# (schemas/), so a plan needs no cloudformation:DescribeType; a refresh reads it with cloudformation:GetResource
+# (project_read), which reads with the caller's own lambda:GetPolicy. In-account callers (the fast lane's hand-over)
+# invoke through their identity policies; the alarm topic and EventBridge have their own statements below.
+resource "aws_cloudcontrolapi_resource" "dev_bot_function_invoke_via_url" {
+  type_name = "AWS::Lambda::Permission"
+  schema    = file("${path.module}/schemas/aws-lambda-permission.json")
+  desired_state = jsonencode({
+    FunctionName          = aws_lambda_function.dev_bot.arn
+    Action                = "lambda:InvokeFunction"
+    Principal             = "*"
+    InvokedViaFunctionUrl = true
+  })
 }
 
 # Stops of the worker task → dev-bot reports the ones the worker did not report itself (crash, failed start).

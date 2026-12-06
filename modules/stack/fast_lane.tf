@@ -63,6 +63,9 @@ resource "aws_lambda_function" "fast_lane" {
       DEV_BOT_FUNCTION  = aws_lambda_function.dev_bot.function_name
       ONCALL_SECRET_ARN = data.aws_secretsmanager_secret.oncall.arn
       GITHUB_REPO       = "${var.github_owner}/${var.github_repo}"
+      # Dimensions of the DevWorker/Errors metric (scripts/dev-worker/src/core/Metrics.ts; alarms.tf filters on them)
+      NAME_PREFIX  = local.name_prefix
+      PROCESS_NAME = local.fast_lane_process_name
       # The workflow whose runs carry the on-call reports; empty: no daily on-call, no reports to look for
       ONCALL_WORKFLOW = var.oncall_enabled ? var.oncall_workflow : ""
       # Claude Code's debug log in CloudWatch: on while the slow session start (28-101 s) is diagnosed

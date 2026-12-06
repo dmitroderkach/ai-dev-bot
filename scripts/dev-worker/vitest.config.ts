@@ -1,9 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-/**
- * Vitest for the TypeScript code (src/) and the integration tests (tests/). The older node:test suites
- * (*.test.mjs) keep running through `npm test` at the repository root until their code moves to src/.
- */
+/** Vitest for the TypeScript code (src/) and the integration tests (tests/). */
 export default defineConfig({
   test: {
     environment: 'node',
