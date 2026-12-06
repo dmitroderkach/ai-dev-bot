@@ -13,7 +13,8 @@ locals {
   # manifest (terraform init writes .terraform/modules/modules.json; this module's entry has Dir = path.module), so an
   # rc pin reads as vX.Y.Z-rc.N. The scheduler sees from it that a merged template update is applied: its environment
   # changes with the apply (tf-apply's, which gets the manifest in its bundle, or the owner's local one). Empty for a
-  # local source (the template's own stack) or without the manifest.
+  # local source (the template's own stack) or without the manifest. The module's other readers: the fast lane's
+  # PLATFORM_VERSION (fast_lane.tf: the pinned status's platform version).
   module_manifest = "${path.root}/.terraform/modules/modules.json"
   module_source   = fileexists(local.module_manifest) ? try([for m in jsondecode(file(local.module_manifest)).Modules : m.Source if m.Dir == path.module][0], "") : ""
   module_version  = try(regex("[?&]ref=(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-rc\\.[0-9]+)?)$", local.module_source)[0], "")
@@ -81,6 +82,8 @@ resource "aws_lambda_function" "oncall_schedule" {
       MODULE_VERSION    = local.module_version
       # What the worker image and the bot last ran from (published/*.json): the update PR says which steps run
       OPS_BUCKET = aws_s3_bucket.dev_ops.bucket
+      # After an apply: the fast lane redraws the pinned status with the new platform version (its refresh_status)
+      FAST_LANE_FUNCTION = local.fast_lane_function
     }
   }
 }
@@ -152,6 +155,19 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json"
+      },
+      {
+        # The pinned status after an apply: the platform version it shows (the status record, read only), and the
+        # fast lane's refresh_status that redraws it with the applied one (lambda/oncall_schedule.py,
+        # refresh_status_versions)
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/status.json"
+      },
+      {
+        Effect   = "Allow"
+        Action   = "lambda:InvokeFunction"
+        Resource = aws_lambda_function.fast_lane.arn
       }
     ]
   })

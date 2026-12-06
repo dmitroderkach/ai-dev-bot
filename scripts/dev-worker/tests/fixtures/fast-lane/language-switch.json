@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -100,7 +100,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "💤🚀 opus · ⚡sonnet ctx 13% · <dur> ? · tydz. ?\n\n🛠 Worker: 💤 śpi od ? · tryb bypass · opus · effort default\n⚡ Lambda: sonnet · effort low · ctx 13% · odpowiedź <hh:mm>\n🗜 Autokompakt: worker 1M · lambda auto (1M)\n📊 5 godz. ↻? · tydzień ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nzaktualizowano <hh:mm>"
+      "text": "🇵🇱💤🚀 opus · ⚡sonnet ctx 13% · <dur> ? · tydz. ?\n\n🛠 Worker: 💤 śpi od ? · tryb bypass · opus · effort default\n⚡ Lambda: sonnet · effort low · ctx 13% · odpowiedź <hh:mm>\n🗜 Autokompakt: worker 1M · lambda auto (1M)\n📊 5 godz. ↻? · tydzień ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nzaktualizowano <hh:mm>"
     }
   ],
   "claude": [

@@ -6,6 +6,20 @@ set -euo pipefail
 # Usage:
 #   scripts/build-dev-worker-image.sh [tag]   (default: latest; the task definition uses :latest)
 
+# What the image is built from (the pinned status's worker version, docs/DEV_WORKER.md "Pinned status"), baked in as
+# DEV_WORKER_VERSION: the tag of the build context's checked-out commit (a template project's builds check out the
+# pinned tag in /tmp/template, its ref fetched), else the short commit (a branch, a commit of main between releases);
+# empty without git metadata (a shallow clone without the tag falls back to the commit). Never fails the build.
+image_version() {
+  local context="$1"
+  git -C "${context}" describe --tags --exact-match HEAD 2>/dev/null \
+    || git -C "${context}" rev-parse --short HEAD 2>/dev/null \
+    || true
+}
+
+# Sourced (modules/stack/lambda/tests/test_image_version.py): the function above only
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
+
 AWS_REGION="${AWS_REGION:-eu-central-1}"
 ECR_REPO="${ECR_REPO:?ECR_REPO: the dev worker repository (<project>-<env>-dev-worker; the gate sets it)}"
 IMAGE_TAG="${1:-latest}"
@@ -43,6 +57,9 @@ install_soci_tools() {
 build_and_push() {
   local dockerfile="$1" context="$2"
   local cache_ref="${ECR_REGISTRY}/${ECR_REPO}:buildcache"
+  local version
+  version="$(image_version "${context}")"
+  echo "Version: ${version:-unknown}"
   if docker buildx version >/dev/null 2>&1; then
     local work
     work="$(mktemp -d)"
@@ -51,6 +68,7 @@ build_and_push() {
       || docker buildx create --name image-cache --driver docker-container >/dev/null
     # Built into an OCI image layout archive (not pushed yet): SOCI indexes it first
     docker buildx build --builder image-cache --platform linux/amd64 --provenance=false \
+      --build-arg "DEV_WORKER_VERSION=${version}" \
       --cache-from "type=registry,ref=${cache_ref}" \
       --cache-to "type=registry,ref=${cache_ref},mode=max,image-manifest=true,oci-mediatypes=true" \
       --output "type=oci,dest=${work}/image.tar" -f "${dockerfile}" "${context}"
@@ -68,7 +86,8 @@ build_and_push() {
     "${work}/crane" tag "${ECR_REGISTRY}/${ECR_REPO}@${manifest}" "${IMAGE_TAG}-lambda"
     rm -rf "${work}"
   else
-    docker build --platform linux/amd64 -t "${IMAGE_REF}" -t "${IMAGE_REF}-lambda" -f "${dockerfile}" "${context}"
+    docker build --platform linux/amd64 --build-arg "DEV_WORKER_VERSION=${version}" \
+      -t "${IMAGE_REF}" -t "${IMAGE_REF}-lambda" -f "${dockerfile}" "${context}"
     docker push "${IMAGE_REF}"
     docker push "${IMAGE_REF}-lambda"
   fi

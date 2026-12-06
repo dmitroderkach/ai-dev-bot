@@ -17,5 +17,8 @@ export const status: SectionOf<typeof en> = {
   'status.candidate': ' · 🧪 кандидат',
   'status.autoCompactLine': '🗜 Автокомпакт: воркер {worker} · лямбда {fastLane}',
   'status.limitsLine': '📊 5 год ↻{five} · тиждень ↻{week}',
+  'status.versionPlatform': 'платформа {version}',
+  'status.versionWorker': 'воркер {version}',
+  'status.versionNext': ' → з наступного старту {version}',
   'status.updated': 'оновлено {time}',
 };

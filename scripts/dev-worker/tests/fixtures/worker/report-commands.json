@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "text": "🇬🇧⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -28,7 +28,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "🟢🚀 opus · ctx 13% · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 🟢 running, free · mode bypass · opus · effort default · ctx 13%\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M (from the next session: 1M) · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "text": "🇬🇧🟢🚀 opus · ctx 13% · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 🟢 running, free · mode bypass · opus · effort default · ctx 13%\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M (from the next session: 1M) · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -55,7 +55,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [

@@ -12,6 +12,7 @@ import { countScheduled } from '../../utils/ScheduledTasks';
 import { budgetLevel } from '../../utils/SessionState';
 import { SETTINGS_KEY, contextWindow, resolveSettings } from '../../utils/Settings';
 import {
+  IMAGE_VERSION_ENV,
   STATUS_KEY,
   mergeStatus,
   renderStatus,
@@ -104,13 +105,19 @@ export class WorkerStatus implements PinnedStatusSource {
             { workerModel: settings.workerModel }
           ).worker
         : null;
-    // Candidate mode (dev-bot passes the candidate's tag at the start): the pinned status shows 🧪
+    // Candidate mode (dev-bot passes the candidate's tag at the start): the pinned status shows 🧪. The version of the
+    // image this worker runs: the status's bottom line (the platform version is the fast lane's: this task keeps the
+    // environment it was started with)
     const tag = this.config.string('CANDIDATE_TAG', '');
-    const candidate = tag ? { candidate: tag } : {};
+    const version = this.config.string(IMAGE_VERSION_ENV);
+    const own: LaneFigures = {
+      ...(tag ? { candidate: tag } : {}),
+      ...(version ? { version } : {}),
+    };
     const figures: LaneFigures = stored
-      ? { state: 'starting', since: state.startingSince, ...stored, ctx: null, ...candidate }
+      ? { state: 'starting', since: state.startingSince, ...stored, ctx: null, ...own }
       : {
-          ...candidate,
+          ...own,
           state: sleeping ? 'stopped' : state.turn ? 'busy' : 'running',
           ...(sleeping ? { since: this.sleepingSince ?? undefined } : {}),
           task: state.turn && !sleeping ? taskLabel(state.turnPurpose) : null,

@@ -16,6 +16,10 @@ const READY = /The worker is ready|Робочий воркер готовий/;
 const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
 const SCENARIO_TIMEOUT_MS = 90_000;
 const WAIT_MS = 30_000;
+/** The versions of the status's bottom line: the applied stack, the image published last, this worker's older one. */
+const APPLIED_PLATFORM = 'v1.0.0-rc.11';
+const PUBLISHED_IMAGE = 'v1.0.0-rc.11';
+const RUNNING_WORKER = 'v1.0.0-rc.9';
 const IDLE_SECONDS = '1';
 /** The idle stop: the idle time, then the next idle check (LIMITS_CHECK_MS, shortened by the harness) and the save. */
 const IDLE_STOP_WAIT_MS = 20_000;
@@ -320,6 +324,22 @@ describe.concurrent('integration: worker', () => {
   it(
     'answers a message and saves the session on SIGTERM',
     () => run('message', SCENARIO_MESSAGE),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'versions: the worker writes the version of its image; the platform and the next start are the fast lane’s',
+    () =>
+      run('versions', {
+        ...SCENARIO_MESSAGE,
+        // What the fast lane wrote after an apply that moved it to a newer image than this worker runs
+        seed: {
+          'state/status.json': {
+            shared: { platform: APPLIED_PLATFORM, nextWorkerVersion: PUBLISHED_IMAGE },
+          },
+        },
+        env: { DEV_WORKER_VERSION: RUNNING_WORKER },
+      }),
     SCENARIO_TIMEOUT_MS
   );
 

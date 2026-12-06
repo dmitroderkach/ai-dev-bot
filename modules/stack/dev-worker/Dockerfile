@@ -1,5 +1,6 @@
 # Dev worker image (docs/DEV_WORKER.md): Claude Code driven from Telegram. Build context = repository root:
-#   scripts/build-dev-worker-image.sh (or CodeBuild image-build / image-publish, modules/stack/dev_worker_ops.tf)
+#   scripts/build-dev-worker-image.sh (or CodeBuild image-build / image-publish, modules/stack/dev_worker_ops.tf; the
+#   script passes the build arg DEV_WORKER_VERSION)
 # Docker official images from their ECR Public mirror: CodeBuild's shared addresses hit Docker Hub's pull limits
 
 # Build stage: the TypeScript of scripts/dev-worker/src bundled to JavaScript (esbuild, build.mjs: one ESM file per
@@ -120,6 +121,10 @@ RUN printf '#!/bin/sh\nexec node /opt/dev-worker/dist/cli/github-app-token.js "$
 ENV CLAUDE_USER=worker CLAUDE_HOME=/home/worker GITHUB_BROKER_SOCKET=/srv/dev-worker/github.sock
 # The App token cache in devworker's private home, not in the shared /tmp
 ENV GITHUB_APP_CACHE_FILE=/var/lib/dev-worker/github-app-token.json
+# What the image was built from, for the pinned status (scripts/build-dev-worker-image.sh: the tag of the commit, else
+# the short commit; empty when unknown). Last of the build steps: a new commit invalidates no layer above it
+ARG DEV_WORKER_VERSION=
+ENV DEV_WORKER_VERSION=${DEV_WORKER_VERSION}
 
 USER devworker
 WORKDIR /var/lib/dev-worker

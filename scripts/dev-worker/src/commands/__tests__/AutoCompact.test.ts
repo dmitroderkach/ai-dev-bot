@@ -364,7 +364,7 @@ describe('auto-compact window', () => {
     });
 
     it('the documented first line is as before (the pinned bar shows ~60 characters)', () => {
-      const documented = '🔵🚀 opus · ctx 41% · ⚡sonnet ctx 9% · 5h 12% · wk 30% · 🔊$0.93/10';
+      const documented = '🇬🇧🔵🚀 opus · ctx 41% · ⚡sonnet ctx 9% · 5h 12% · wk 30% · 🔊$0.93/10';
       const [first] = renderStatus(
         en,
         {

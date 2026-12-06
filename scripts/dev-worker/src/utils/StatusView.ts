@@ -4,6 +4,7 @@
  * windows, voice, time zone, scheduled tasks; whoever saw them last). Each lane writes its own section and the shared
  * figures it has, then renders the whole message from the record, so the other lane's last known figures stay.
  */
+import { languageFlag } from '../i18n/languages';
 import type { Translator } from '../i18n/Translator';
 import type { ProgressRecord } from '../types/progress';
 import { workerLiveness } from './SessionState';
@@ -34,6 +35,8 @@ export interface LaneFigures {
   handoverAt?: string;
   /** Candidate mode (modules/stack/candidate.tf): the worker's candidate image tag, or true for the candidate fast lane. */
   candidate?: string | boolean;
+  /** The worker's section: the version of the image it runs (IMAGE_VERSION_ENV), written by the worker itself. */
+  version?: string;
   updatedAt?: string;
   [key: string]: unknown;
 }
@@ -46,6 +49,10 @@ export interface SharedFigures {
   timeZone?: string;
   scheduled?: number;
   series?: number;
+  /** The platform version (PLATFORM_VERSION_ENV): written by the fast lane, whose environment follows every apply. */
+  platform?: string;
+  /** The version the worker's next start runs: the fast lane's own image (IMAGE_VERSION_ENV), written by it. */
+  nextWorkerVersion?: string;
 }
 
 /** state/status.json. */
@@ -176,6 +183,53 @@ export function workerView(
   return { ...live, ...stored, state, since, ctx: live.ctx };
 }
 
+/** The worker states in which the worker process itself runs (and writes its own section). */
+const LIVE_WORKER_STATES = ['busy', 'running', 'starting'];
+
+/** The image a process was built from (DEV_WORKER_VERSION, baked in by scripts/build-dev-worker-image.sh), if known. */
+export const IMAGE_VERSION_ENV = 'DEV_WORKER_VERSION';
+
+/**
+ * The template version the stack was applied from (PLATFORM_VERSION of the fast lane's function, fast_lane.tf: the
+ * module source's `?ref=`; none for a module from a local path, the template's own stack).
+ */
+export const PLATFORM_VERSION_ENV = 'PLATFORM_VERSION';
+
+/**
+ * The bottom line of the status (null when no version is known). The platform version, the applied stack: written by
+ * the fast lane (shared; an apply updates the Lambda's environment at once, while a running worker task keeps the one
+ * it was started with). The worker's: while it runs (busy, running, starting), the version of the image it runs, as it
+ * wrote it in its section, and `→ next start <version>` when the image the next start runs differs; while it does not
+ * run, only the version its next start runs. The next start's version is the fast lane's own image (shared, written by
+ * the fast lane: the same build as the worker image published last; the apply after a publish moves the fast lane to
+ * it); unknown, the worker's recorded one stands in.
+ */
+export function versionsLine(
+  i18n: Translator,
+  record: StatusRecord | null | undefined
+): string | null {
+  const worker = record?.worker ?? {};
+  const platform = record?.shared?.platform;
+  const next = record?.shared?.nextWorkerVersion;
+  const parts: string[] = [];
+  if (platform) parts.push(i18n.t('status.versionPlatform', { version: platform }));
+  if (LIVE_WORKER_STATES.includes(String(worker.state)) && (worker.version || next)) {
+    // A running worker of an image without a version (from before the images carried one): unknown, as other figures
+    const running = worker.version ?? '?';
+    parts.push(
+      i18n.t('status.versionWorker', { version: running }) +
+        (next && next !== running ? i18n.t('status.versionNext', { version: next }) : '')
+    );
+  } else {
+    const version = next ?? worker.version;
+    if (version) parts.push(i18n.t('status.versionWorker', { version }));
+  }
+  if (!parts.length) return null;
+  // The first part is capitalized ("Platform …", or "Worker …" without a platform version)
+  const line = parts.join(' · ');
+  return `🧩 ${line.charAt(0).toLocaleUpperCase(i18n.locale)}${line.slice(1)}`;
+}
+
 const pct = (value: unknown): string =>
   typeof value === 'number' ? `${Math.round(value * 100)}%` : '?';
 
@@ -189,8 +243,8 @@ export interface StatusRenderOptions {
 
 /**
  * The pinned status text of both lanes. Telegram's pinned bar shows only the start of the first line (~60 characters
- * on a phone), so the first line is a dense summary (worker state, mode and model, the fast lane's model, Claude's
- * windows, speech spend); the lanes and the shared lines follow.
+ * on a phone), so the first line is a dense summary (the chat language's flag, worker state, mode and model, the fast
+ * lane's model, Claude's windows, speech spend); the lanes and the shared lines follow, the versions last.
  */
 export function renderStatus(
   i18n: Translator,
@@ -232,11 +286,13 @@ export function renderStatus(
   // Candidate mode: a worker running the candidate image (its tag), the candidate fast lane answering. Only a live
   // worker counts: a stopped one keeps its last section until the next worker writes its own
   const workerCandidate =
-    worker.candidate && ['busy', 'running', 'starting'].includes(String(worker.state))
+    worker.candidate && LIVE_WORKER_STATES.includes(String(worker.state))
       ? String(worker.candidate)
       : null;
   const candidate = workerCandidate || fast.candidate ? '🧪' : '';
   const summary =
+    // The chat language first: it follows /language at once (the status is redrawn on a change)
+    languageFlag(i18n.current) +
     candidate +
     // The pinned bar shows only this line: both lanes' context is here, not only in the lines below
     `${stateEmoji}${mode?.emoji ?? ''} ${worker.model ?? '?'}${ctx(worker.ctx)} · ⚡${fast.model ?? '?'}` +
@@ -264,6 +320,7 @@ export function renderStatus(
       inForce: lane.ctxWindow,
       source: lane.ctxWindowSource,
     }).text;
+  const versions = versionsLine(i18n, record);
   const showAutoCompact =
     Boolean(autoCompactSet) ||
     'autoCompactWindow' in worker ||
@@ -304,5 +361,6 @@ export function renderStatus(
       : []),
     // ⏰ one-off scheduled tasks, 🔁 recurring series (active and paused)
     `🕐 ${shared.timeZone ?? timeZone}${shared.scheduled ? ` · ⏰ ${shared.scheduled}` : ''}${shared.series ? ` · 🔁 ${shared.series}` : ''}`,
+    ...(versions ? [versions] : []),
   ].join('\n');
 }
