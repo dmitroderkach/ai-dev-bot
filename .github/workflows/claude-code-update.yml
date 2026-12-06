@@ -205,7 +205,8 @@ jobs:
           PR_OUTCOME: ${{ steps.pr.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
-          # The chat language of the report (en | uk, unset = English): a workflow cannot read the owner's /language
+          # The chat language of the report (a chat language code, checked by the CLI; unset = English): a workflow
+          # cannot read the owner's /language
           CHAT_LANGUAGE: ${{ vars.CHAT_LANGUAGE }}
         run: node scripts/dev-worker/dist/cli/claude-update-report.js
 

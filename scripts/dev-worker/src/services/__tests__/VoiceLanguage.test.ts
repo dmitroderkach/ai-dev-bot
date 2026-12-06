@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { GeminiSpeechClient } from '../../clients/GeminiSpeechClient';
 import { GoogleAuth } from '../../clients/GoogleAuth';
@@ -7,11 +7,11 @@ import { PubSubClient } from '../../clients/PubSubClient';
 import { StateStore } from '../../clients/StateStore';
 import { TranscribeClient } from '../../clients/TranscribeClient';
 import { TtsClient } from '../../clients/TtsClient';
-import type { Language } from '../../constants/i18n';
+import { LANGUAGE_PROFILES, LANGUAGES, type Language } from '../../constants/i18n';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import { Translator } from '../../i18n/Translator';
-import { createTestContainer } from '../../test-utils';
+import { createTestContainer, registerTestLanguage, TEST_LANGUAGE } from '../../test-utils';
 import { Chat } from '../Chat';
 import { OwnerTimeZone } from '../OwnerTimeZone';
 import { voiceNote, VoiceService } from '../VoiceService';
@@ -25,6 +25,22 @@ const SPEECH = {
     'Okay so please merge the pull request and then run the terraform plan for the stack again.',
   UKRAINIAN: 'Окей, тоді змерджи PR і запусти Terraform plan для стеку ще раз, будь ласка.',
 } as const;
+
+/** The AWS Transcribe codes of every registered language, `first` first (the registry's codes, none hard-coded). */
+function transcribeCodes(
+  first: Language,
+  variant: Partial<Record<Language, string>> = {}
+): string[] {
+  return [first, ...LANGUAGES.filter((language) => language !== first)].map(
+    (language) => variant[language] ?? LANGUAGE_PROFILES[language].transcribeLanguage
+  );
+}
+
+/** The transcription prompt Gemini got. */
+function promptOf(gemini: MockProxy<GeminiSpeechClient>): string {
+  const parts = gemini.generate.mock.calls[0][0].parts as { text?: string }[];
+  return parts.find((part) => part.text)?.text ?? '';
+}
 
 interface World {
   voice: VoiceService;
@@ -114,17 +130,18 @@ describe('voice in the chat language', () => {
   );
 
   it.each([
-    ['en', 'It may be in English or Ukrainian, or a mix of them', '[inaudible]'],
-    ['uk', 'It may be in Ukrainian or English, or a mix of them', '[нерозбірливо]'],
+    ['en', 'It may be in English or ', '[inaudible]'],
+    ['uk', 'It may be in Ukrainian or ', '[нерозбірливо]'],
   ] as const)(
-    'the Gemini transcription prompt in %s names every supported language',
-    async (language, languages, unclear) => {
+    'the Gemini transcription prompt in %s names every supported language, the chat language first',
+    async (language, first, unclear) => {
       const { voice, gemini, google } = world(language);
       google.serviceAccount.mockReturnValue({ project_id: 'p' } as never);
       await voice.transcribe(file, 'audio/ogg', { seconds: 2 });
-      const parts = gemini.generate.mock.calls[0][0].parts as { text?: string }[];
-      const prompt = parts.find((part) => part.text)?.text ?? '';
-      expect(prompt).toContain(languages);
+      const prompt = promptOf(gemini);
+      expect(prompt).toContain(first);
+      for (const other of LANGUAGES)
+        expect(prompt).toContain(` ${LANGUAGE_PROFILES[other].englishName}`);
       expect(prompt).toContain('write it in the language spoken, never translate it');
       expect(prompt).toContain(`write ${unclear} instead of guessing`);
     }
@@ -145,27 +162,88 @@ describe('voice in the chat language', () => {
   );
 
   it.each([
-    ['en', {}, ['en-US', 'uk-UA']],
-    ['uk', {}, ['uk-UA', 'en-US']],
-    // The module's input (default uk-UA) is only a regional variant of its own language
-    ['en', { TRANSCRIBE_LANGUAGE: 'uk-UA' }, ['en-US', 'uk-UA']],
-    ['en', { TRANSCRIBE_LANGUAGE: 'en-GB' }, ['en-GB', 'uk-UA']],
-    ['uk', { TRANSCRIBE_LANGUAGE: 'en-GB' }, ['uk-UA', 'en-GB']],
-    ['uk', { TRANSCRIBE_LANGUAGE: 'de-DE' }, ['uk-UA', 'en-US']],
-  ] as const)('AWS Transcribe in %s with %j: %j', (language, env, codes) => {
-    expect(world(language, { env }).voice.transcribeLanguages()).toEqual(codes);
+    ['en', {}, {}],
+    ['uk', {}, {}],
+    // TRANSCRIBE_LANGUAGE is only a regional variant of its own language
+    ['en', { TRANSCRIBE_LANGUAGE: 'uk-UA' }, {}],
+    ['en', { TRANSCRIBE_LANGUAGE: 'en-GB' }, { en: 'en-GB' }],
+    ['uk', { TRANSCRIBE_LANGUAGE: 'en-GB' }, { en: 'en-GB' }],
+    ['uk', { TRANSCRIBE_LANGUAGE: 'de-DE' }, {}],
+  ] as const)(
+    'AWS Transcribe in %s with %j: every language, the variant %j',
+    (language, env, variant) => {
+      const codes = world(language, { env }).voice.transcribeLanguages();
+      expect(codes).toEqual(transcribeCodes(language, variant));
+      expect(codes[0]).toBe(
+        variant[language as keyof typeof variant] ?? LANGUAGE_PROFILES[language].transcribeLanguage
+      );
+    }
+  );
+
+  it('the registry codes: en-US and uk-UA', () => {
+    expect(transcribeCodes('en')).toEqual(expect.arrayContaining(['en-US', 'uk-UA']));
   });
 
   it('the AWS Transcribe fallback gets every supported language to identify the spoken one', async () => {
     const { voice, transcribe } = world('uk');
     await expect(voice.transcribe(file, 'audio/ogg')).resolves.toBe('transcript');
     expect(transcribe.transcribe).toHaveBeenCalledWith(
-      expect.objectContaining({ languages: ['uk-UA', 'en-US'] })
+      expect.objectContaining({ languages: transcribeCodes('uk') })
     );
   });
 
   it('the <voice> note asks for the summary in the chat language', () => {
     expect(voiceNote('English')).toContain('a short spoken summary in the chat language (English)');
     expect(voiceNote('Ukrainian')).toContain('written out as Ukrainian words');
+  });
+
+  describe('a language added to the registry (no code change)', () => {
+    let unregister: () => void;
+
+    beforeEach(() => {
+      unregister = registerTestLanguage();
+    });
+
+    afterEach(() => unregister());
+
+    it('speaks with its TTS code and Chirp 3 HD voice', async () => {
+      const { voice, tts } = world(TEST_LANGUAGE.CODE);
+      await voice.synthesize('text', 'Aoede');
+      expect(tts.synthesize).toHaveBeenCalledWith({
+        text: 'text',
+        languageCode: TEST_LANGUAGE.TTS,
+        voiceName: `${TEST_LANGUAGE.TTS}-Chirp3-HD-Aoede`,
+      });
+    });
+
+    it('the transcription prompt names it first in its chat, after the chat language in the others', async () => {
+      for (const [language, named] of [
+        [TEST_LANGUAGE.CODE, `It may be in ${TEST_LANGUAGE.ENGLISH_NAME} or English or `],
+        ['en', ` or ${TEST_LANGUAGE.ENGLISH_NAME}, or a mix of them`],
+      ] as const) {
+        const { voice, gemini, google } = world(language);
+        google.serviceAccount.mockReturnValue({ project_id: 'p' } as never);
+        await voice.transcribe(file, 'audio/ogg', { seconds: 2 });
+        expect(promptOf(gemini)).toContain(named);
+      }
+      const { voice, gemini, google } = world(TEST_LANGUAGE.CODE);
+      google.serviceAccount.mockReturnValue({ project_id: 'p' } as never);
+      await voice.transcribe(file, 'audio/ogg', { seconds: 2 });
+      expect(promptOf(gemini)).toContain(
+        `keep repetitions, slang, ${TEST_LANGUAGE.MIXED_SPEECH} and`
+      );
+    });
+
+    it('AWS Transcribe identifies it among the options', async () => {
+      expect(world('uk').voice.transcribeLanguages()).toContain(TEST_LANGUAGE.TRANSCRIBE);
+      const { voice, transcribe } = world(TEST_LANGUAGE.CODE);
+      await voice.transcribe(file, 'audio/ogg');
+      const codes = transcribeCodes(TEST_LANGUAGE.CODE);
+      expect(codes.slice(0, 2)).toEqual([TEST_LANGUAGE.TRANSCRIBE, 'en-US']);
+      expect(codes).toContain('uk-UA');
+      expect(transcribe.transcribe).toHaveBeenCalledWith(
+        expect.objectContaining({ languages: codes })
+      );
+    });
   });
 });

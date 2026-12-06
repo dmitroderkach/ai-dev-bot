@@ -8,7 +8,11 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { projectConfig } from '../utils/Project';
 
-const CYRILLIC = /[Ѐ-ӿ]/;
+/**
+ * A letter of another script than Latin (Cyrillic, Greek, Arabic, CJK, …): whatever the chat language, such text is
+ * not English. A chat language written in Latin script cannot be told from English by its letters.
+ */
+const NON_LATIN_LETTER = /(?![\p{Script=Latin}])\p{L}/u;
 const GITHUB_OR_HISTORY = /\b(gh\s+(pr|issue|release|api)|git\s+(commit|tag))\b/;
 const FILE_ARGS = /(?:--body-file|--notes-file|--file|-F)[=\s]+("[^"]+"|'[^']+'|\S+)/g;
 const BLOCK = 2;
@@ -52,11 +56,11 @@ process.stdin.on('end', () => {
     process.exit(0);
   }
   const cwd = event.cwd ?? resolve(homedir(), projectConfig().repoName);
-  if (CYRILLIC.test(sentText(command, cwd))) {
+  if (NON_LATIN_LETTER.test(sentText(command, cwd))) {
     console.error(
       'Blocked: text sent to GitHub or into git history must be in English (CLAUDE.md, "Language"). ' +
         'Rewrite the title / body / comment / commit message in English and run the command again. ' +
-        'Only your chat answers to the owner are in Ukrainian.'
+        'Only your chat answers to the owner are in the chat language.'
     );
     process.exit(BLOCK);
   }

@@ -6,7 +6,8 @@
  *     language for the investigation agent), appends report=true|false to GITHUB_OUTPUT.
  *   node scripts/dev-worker/dist/cli/oncall-report.js message
  *     writes oncall/message.txt from oncall/reasons.txt, RUN_URL and oncall/report.txt (the agent's answer).
- * Env: CHAT_LANGUAGE (en | uk, default en: a workflow cannot read the owner's /language in state/settings.json),
+ * Env: CHAT_LANGUAGE (a code of src/constants/i18n.ts LANGUAGES, default en: a workflow cannot read the owner's
+ * /language in state/settings.json),
  * CHECKS_OUTCOME, FORCE_REPORT (decide), GITHUB_OUTPUT, RUN_URL (message).
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';

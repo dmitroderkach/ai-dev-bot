@@ -1,17 +1,14 @@
-/** The chat languages (`/language`, state/settings.json `shared.language`); each has a message catalogue (src/i18n). */
-export const LANGUAGES = ['en', 'uk'] as const;
-export type Language = (typeof LANGUAGES)[number];
+import { EN_SECTIONS } from '../i18n/en';
+import type { CatalogueSections } from '../i18n/types';
+import { UK_SECTIONS } from '../i18n/uk';
 
-/** The language of a chat that never chose one (the owner's decision, 2026-12-06). */
-export const DEFAULT_LANGUAGE: Language = 'en';
-
-/** What a chat language means outside the catalogues. */
+/** What a chat language is: its catalogue and what it means outside the catalogue. */
 export interface LanguageProfile {
-  /** The flag on its /language button (its own name is the catalogue's `language.ownName`). */
-  flag: string;
-  /** Its name in English, for Claude (the system prompts, the notes the code adds). */
+  /** Its message catalogue by section (src/i18n/<code>/): every chat text, its own name and its flag. */
+  catalogue: CatalogueSections;
+  /** Its name in English, for Claude (the system prompts, the notes the code adds, the transcription prompt). */
   englishName: string;
-  /** Dates and times in the chat (Intl). */
+  /** Dates, times and plural forms in the chat (Intl). */
   locale: string;
   /** Google Text-to-Speech language code (Chirp 3 HD voices `<code>-Chirp3-HD-<name>`, Gemini-TTS). */
   ttsLanguage: string;
@@ -21,9 +18,15 @@ export interface LanguageProfile {
   mixedSpeech: string;
 }
 
-export const LANGUAGE_PROFILES: Record<Language, LanguageProfile> = {
+/**
+ * The chat languages (`/language`, state/settings.json `shared.language`), each under its code: the single source of
+ * the supported set. Everything else derives from it (the `/language` buttons and arguments, the bot menus, the speech
+ * prompts and codes, the parity tests). Adding a language: its catalogue (src/i18n/<code>/), its entry here, and its
+ * catalogue in the gate's modules/stack/lambda/gate_messages.py MESSAGES (docs/DEV_WORKER.md, "Chat language").
+ */
+const REGISTRY = {
   en: {
-    flag: '🇬🇧',
+    catalogue: EN_SECTIONS,
     englishName: 'English',
     locale: 'en-GB',
     ttsLanguage: 'en-US',
@@ -31,14 +34,24 @@ export const LANGUAGE_PROFILES: Record<Language, LanguageProfile> = {
     mixedSpeech: 'words of other languages',
   },
   uk: {
-    flag: '🇺🇦',
+    catalogue: UK_SECTIONS,
     englishName: 'Ukrainian',
     locale: 'uk-UA',
     ttsLanguage: 'uk-UA',
     transcribeLanguage: 'uk-UA',
     mixedSpeech: 'surzhyk',
   },
-};
+} satisfies Record<string, LanguageProfile>;
+
+export type Language = keyof typeof REGISTRY;
+
+export const LANGUAGE_PROFILES: Readonly<Record<Language, LanguageProfile>> = REGISTRY;
+
+/** The codes of the chat languages, in the registry's order (the /language buttons, the bot menus). */
+export const LANGUAGES: readonly Language[] = Object.keys(REGISTRY) as Language[];
+
+/** The language of a chat that never chose one (the owner's decision, 2026-12-06). */
+export const DEFAULT_LANGUAGE: Language = 'en';
 
 /** Every supported language, `first` first (the chat language before the others the owner may also speak). */
 export function languagesFrom(first: Language): Language[] {

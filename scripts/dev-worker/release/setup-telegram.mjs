@@ -43705,6 +43705,8 @@ var AWS = {
   /** AWS Transcribe: poll interval and the longest wait for a job. */
   TRANSCRIBE_POLL_MS: 2e3,
   TRANSCRIBE_TIMEOUT_MS: 18e4,
+  /** Language identification (`IdentifyLanguage`) takes at least this many `LanguageOptions`. */
+  TRANSCRIBE_LANGUAGE_OPTIONS_MIN: 2,
   /** CloudWatch Logs filter: events asked for per wanted event, and the bounds of one query. */
   LOGS_FETCH_FACTOR: 3,
   LOGS_MIN_EVENTS: 300,
@@ -44205,36 +44207,13 @@ var TelegramApiError = class extends ExternalServiceError {
   }
 };
 
-// src/constants/i18n.ts
-var LANGUAGES = ["en", "uk"];
-var DEFAULT_LANGUAGE = "en";
-var LANGUAGE_PROFILES = {
-  en: {
-    flag: "\u{1F1EC}\u{1F1E7}",
-    englishName: "English",
-    locale: "en-GB",
-    ttsLanguage: "en-US",
-    transcribeLanguage: "en-US",
-    mixedSpeech: "words of other languages",
-    latinScript: true
-  },
-  uk: {
-    flag: "\u{1F1FA}\u{1F1E6}",
-    englishName: "Ukrainian",
-    locale: "uk-UA",
-    ttsLanguage: "uk-UA",
-    transcribeLanguage: "uk-UA",
-    mixedSpeech: "surzhyk",
-    latinScript: false
-  }
-};
-
 // src/i18n/en/language.ts
 var language = {
   "language.ownName": "English",
-  "language.menu": "\u{1F310} Chat language: <b>{language}</b>\n<i>Or as text: /language en | uk</i>",
+  "language.flag": "\u{1F1EC}\u{1F1E7}",
+  "language.menu": "\u{1F310} Chat language: <b>{language}</b>\n<i>Or as text: /language {codes}</i>",
   "language.changed": "\u{1F310} Chat language: {language}",
-  "language.usage": "\u2139\uFE0F /language en | uk",
+  "language.usage": "\u2139\uFE0F /language {codes}",
   "language.notSaved": "\u26A0\uFE0F The language was not saved: {error}"
 };
 
@@ -44764,7 +44743,7 @@ var BOT_COMMANDS = [
   { command: "context", description: "Session context and Claude limits (5 h, week)" },
   { command: "background", description: "Background tasks of Claude" },
   { command: "voice", description: "Voice replies: mode, voice, samples" },
-  { command: "language", description: "Chat language: English, Ukrainian" },
+  { command: "language", description: "Chat language" },
   { command: "status", description: "Status at the top of the chat: show and pin again" },
   { command: "scheduled", description: "Scheduled tasks (cancel)" },
   { command: "timezone", description: "Working time zone: a city or Europe/Kyiv" }
@@ -45019,9 +44998,10 @@ var keyboards2 = {
 // src/i18n/uk/language.ts
 var language2 = {
   "language.ownName": "\u0423\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0430",
-  "language.menu": "\u{1F310} \u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: <b>{language}</b>\n<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /language en | uk</i>",
+  "language.flag": "\u{1F1FA}\u{1F1E6}",
+  "language.menu": "\u{1F310} \u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: <b>{language}</b>\n<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /language {codes}</i>",
   "language.changed": "\u{1F310} \u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: {language}",
-  "language.usage": "\u2139\uFE0F /language en | uk",
+  "language.usage": "\u2139\uFE0F /language {codes}",
   "language.notSaved": "\u26A0\uFE0F \u041C\u043E\u0432\u0430 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0433\u043B\u0430\u0441\u044F: {error}"
 };
 
@@ -45040,7 +45020,7 @@ var menu2 = {
   "menu.context": "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0441\u0456\u0457 \u0456 \u043B\u0456\u043C\u0456\u0442\u0438 Claude (5 \u0433\u043E\u0434, \u0442\u0438\u0436\u0434\u0435\u043D\u044C)",
   "menu.background": "\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 Claude",
   "menu.voice": "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456: \u0440\u0435\u0436\u0438\u043C, \u0433\u043E\u043B\u043E\u0441, \u0437\u0440\u0430\u0437\u043A\u0438",
-  "menu.language": "\u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: \u0430\u043D\u0433\u043B\u0456\u0439\u0441\u044C\u043A\u0430, \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0430",
+  "menu.language": "\u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443",
   "menu.status": "\u0421\u0442\u0430\u0442\u0443\u0441 \u0443\u0433\u043E\u0440\u0456 \u0447\u0430\u0442\u0443: \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0439 \u0437\u0430\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0437\u0430\u043D\u043E\u0432\u043E",
   "menu.scheduled": "\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 (\u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438)",
   "menu.timezone": "\u0420\u043E\u0431\u043E\u0447\u0430 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430: \u043D\u0430\u0437\u0432\u0430 \u043C\u0456\u0441\u0442\u0430 \u0430\u0431\u043E Europe/Kyiv"
@@ -45372,18 +45352,47 @@ var UK_SECTIONS = {
   oncall: oncall2
 };
 
+// src/constants/i18n.ts
+var REGISTRY = {
+  en: {
+    catalogue: EN_SECTIONS,
+    englishName: "English",
+    locale: "en-GB",
+    ttsLanguage: "en-US",
+    transcribeLanguage: "en-US",
+    mixedSpeech: "words of other languages"
+  },
+  uk: {
+    catalogue: UK_SECTIONS,
+    englishName: "Ukrainian",
+    locale: "uk-UA",
+    ttsLanguage: "uk-UA",
+    transcribeLanguage: "uk-UA",
+    mixedSpeech: "surzhyk"
+  }
+};
+var LANGUAGE_PROFILES = REGISTRY;
+var LANGUAGES = Object.keys(REGISTRY);
+var DEFAULT_LANGUAGE = "en";
+
 // src/i18n/catalogues.ts
 function mergeSections(sections) {
   return Object.assign({}, ...Object.values(sections));
 }
-var CATALOGUES = {
-  en: mergeSections(EN_SECTIONS),
-  uk: mergeSections(UK_SECTIONS)
-};
+var MERGED = /* @__PURE__ */ new Map();
+function catalogueOf(language3) {
+  const sections = LANGUAGE_PROFILES[language3].catalogue;
+  let catalogue = MERGED.get(sections);
+  if (!catalogue) {
+    catalogue = mergeSections(sections);
+    MERGED.set(sections, catalogue);
+  }
+  return catalogue;
+}
 
 // src/i18n/languages.ts
 function languageName(language3) {
-  return CATALOGUES[language3]["language.ownName"];
+  return catalogueOf(language3)["language.ownName"];
 }
 function validLanguage(value) {
   const text = String(value ?? "").trim().toLowerCase();
@@ -45433,7 +45442,7 @@ var Translator = class {
     return fill(forms[category] ?? forms.other, { ...args[0] ?? {}, count });
   }
   entry(key) {
-    return CATALOGUES[this.language][key];
+    return catalogueOf(this.language)[key];
   }
 };
 Translator = __decorateClass([
@@ -45988,11 +45997,10 @@ import { randomBytes } from "node:crypto";
 var WEBHOOK_SECRET_BYTES = 32;
 var ALLOWED_UPDATES = ["message", "callback_query"];
 var MAX_CONNECTIONS = 1;
-var MENUS = { en: menu, uk: menu2 };
 function botCommands(language3) {
   return BOT_COMMANDS.map(({ command: command7 }) => ({
     command: command7,
-    description: MENUS[language3][`menu.${command7}`]
+    description: catalogueOf(language3)[`menu.${command7}`]
   }));
 }
 var TelegramSetup = class {

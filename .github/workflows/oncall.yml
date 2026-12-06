@@ -6,8 +6,8 @@ name: On-call
 # read-only in an isolated user (scripts/oncall/run-agent.sh) when the checks report something, keeps the transcript in
 # the private state bucket and sends the report to the owner's chat. GitHub-hosted runner; AWS rights through GitHub
 # OIDC (the stack's ci role, main only): repository variables AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME,
-# STATE_BUCKET, and CHAT_LANGUAGE (en | uk, unset = English: the language of the report; the workflow cannot read the
-# owner's /language) (docs/SETUP.md).
+# STATE_BUCKET, and CHAT_LANGUAGE (a chat language code, unset or unknown = English: the language of the report; the
+# workflow cannot read the owner's /language; passed on as it is, the CLI checks it) (docs/SETUP.md).
 on:
   workflow_dispatch:
     inputs:

@@ -22,7 +22,7 @@ export const BOT_COMMANDS = [
   { command: 'context', description: 'Session context and Claude limits (5 h, week)' },
   { command: 'background', description: 'Background tasks of Claude' },
   { command: 'voice', description: 'Voice replies: mode, voice, samples' },
-  { command: 'language', description: 'Chat language: English, Ukrainian' },
+  { command: 'language', description: 'Chat language' },
   { command: 'status', description: 'Status at the top of the chat: show and pin again' },
   { command: 'scheduled', description: 'Scheduled tasks (cancel)' },
   { command: 'timezone', description: 'Working time zone: a city or Europe/Kyiv' },

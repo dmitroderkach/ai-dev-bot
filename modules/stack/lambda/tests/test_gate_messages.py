@@ -1,6 +1,7 @@
-"""The gate's chat phrases (modules/stack/lambda/gate_messages.py): both catalogues alike, the language each component
-reads (dev-bot, dev-ops and the scheduler from state/settings.json, the CodeBuild scripts from GATE_LANGUAGE), every key
-used and every key used defined, and the CodeBuild scripts' lines in English and Ukrainian.
+"""The gate's chat phrases (modules/stack/lambda/gate_messages.py): every catalogue like the default one, the language
+each component reads (dev-bot, dev-ops and the scheduler from state/settings.json, the CodeBuild scripts from
+GATE_LANGUAGE), every key used and every key used defined, the CodeBuild scripts' lines in English and Ukrainian, and a
+third (test-only) language that every check takes with no code change.
 
 Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
@@ -25,7 +26,7 @@ LAMBDA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 STACK_DIR = os.path.dirname(LAMBDA_DIR)
 sys.path.insert(0, LAMBDA_DIR)
 import gate_messages  # noqa: E402
-from gate_messages import EN, LANGUAGES, MESSAGES, UK, placeholders, t  # noqa: E402
+from gate_messages import DEFAULT_LANGUAGE, EN, MESSAGES, placeholders, t  # noqa: E402
 
 sys.path.pop(0)
 
@@ -52,14 +53,17 @@ def sources():
 
 
 class Catalogues(unittest.TestCase):
-    def test_both_languages_have_the_same_keys(self):
-        self.assertEqual(set(MESSAGES), set(LANGUAGES))
-        self.assertEqual(sorted(EN), sorted(UK))
+    def test_every_language_has_the_keys_of_the_default(self):
+        self.assertIs(MESSAGES[DEFAULT_LANGUAGE], EN)
+        for language, catalogue in MESSAGES.items():
+            with self.subTest(language=language):
+                self.assertEqual(sorted(catalogue), sorted(EN))
 
-    def test_both_languages_have_the_same_placeholders(self):
-        for key in EN:
-            with self.subTest(key=key):
-                self.assertEqual(placeholders(EN[key]), placeholders(UK[key]))
+    def test_every_language_has_the_placeholders_of_the_default(self):
+        for language, catalogue in MESSAGES.items():
+            for key in EN:
+                with self.subTest(language=language, key=key):
+                    self.assertEqual(placeholders(catalogue[key]), placeholders(EN[key]))
 
     def test_every_entry_is_a_phrase(self):
         for language, catalogue in MESSAGES.items():
@@ -243,6 +247,50 @@ class DevBotLanguage(unittest.TestCase):
                     self.bot.gate(query, request_id, "ok")
                 replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
                 self.assertEqual(replies, [expected])
+
+
+# A third chat language, for the tests only: the default catalogue with a marker, registered as gate_messages would
+# register a real one (an entry of MESSAGES), with no other change
+TEST_LANGUAGE = "xx"
+TEST_MARKER = "[xx] "
+
+
+def test_catalogue():
+    return {key: TEST_MARKER + text for key, text in EN.items()}
+
+
+class ThirdLanguage(unittest.TestCase):
+    """A language added the way the docs say (its catalogue in MESSAGES) goes through every check unchanged."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(MESSAGES, {TEST_LANGUAGE: test_catalogue()})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_parity_checks_take_it(self):
+        Catalogues("test_every_language_has_the_keys_of_the_default").test_every_language_has_the_keys_of_the_default()
+        Catalogues("test_every_entry_is_a_phrase").test_every_entry_is_a_phrase()
+        self.assertIn(TEST_LANGUAGE, MESSAGES)
+
+    def test_its_phrases_and_the_language_sources(self):
+        self.assertEqual(t(TEST_LANGUAGE, "scheduled.task", text="x"), "[xx] ⏰ Scheduled task: x")
+        self.assertTrue(gate_messages.is_language(TEST_LANGUAGE))
+        self.assertEqual(gate_messages.settings_language({"shared": {"language": TEST_LANGUAGE}}), TEST_LANGUAGE)
+        self.assertEqual(gate_messages.environment_language({"GATE_LANGUAGE": TEST_LANGUAGE}), TEST_LANGUAGE)
+        stdout = io.StringIO()
+        with mock.patch.dict(os.environ, {"GATE_LANGUAGE": TEST_LANGUAGE}), mock.patch("sys.stdout", new=stdout):
+            self.assertEqual(gate_messages.main(["publish.done", "image=dev-worker", "ref=abc1234"]), 0)
+        self.assertEqual(stdout.getvalue(), "[xx] ✅ Image dev-worker:latest published from main@abc1234\n")
+
+    def test_dev_bot_takes_it_in_a_control_message_and_its_builds(self):
+        bot, clients = load("dev_bot", BOT_ENV)
+        self.assertEqual(bot.valid_control({"language": TEST_LANGUAGE}), {"language": TEST_LANGUAGE})
+        self.assertIsNone(bot.valid_control({"language": "yy"}))
+        state = StateBucket(clients["s3"])
+        state.objects[SETTINGS] = json.dumps({"shared": {"language": TEST_LANGUAGE}}).encode()
+        bot._language_cache.clear()
+        self.assertEqual(bot.language(), TEST_LANGUAGE)
+        self.assertEqual(bot.msg("scheduled.task", text="x"), "[xx] ⏰ Scheduled task: x")
 
 
 def update(text):

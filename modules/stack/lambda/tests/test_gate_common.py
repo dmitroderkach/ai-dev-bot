@@ -19,7 +19,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import gate_common  # noqa: E402
 from gate_common import StateConflict, StateStore, TelegramApi, TelegramError, owner_reason  # noqa: E402
-from gate_messages import LANGUAGES, MESSAGES  # noqa: E402
+from gate_messages import MESSAGES  # noqa: E402
 
 sys.path.pop(0)
 
@@ -321,7 +321,7 @@ class OwnerReason(unittest.TestCase):
         # The default reason and the "(details in the logs)" frame, by the keys the worker's code names
         unknown = re.search(r"'([\w.]+Unknown)'", source).group(1)
         framed = re.search(r"'([\w.]+WithDetails)'", source).group(1)
-        for language in LANGUAGES:
+        for language in MESSAGES:
             with self.subTest(language=language):
                 worker = worker_catalogue(language)
                 self.assertEqual([worker.get(key) for key in quoted], [MESSAGES[language][key] for key in keys])

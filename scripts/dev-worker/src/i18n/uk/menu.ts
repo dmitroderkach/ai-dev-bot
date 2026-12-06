@@ -16,7 +16,7 @@ export const menu: SectionOf<typeof en> = {
   'menu.context': 'Контекст сесії і ліміти Claude (5 год, тиждень)',
   'menu.background': 'Фонові задачі Claude',
   'menu.voice': 'Голосові відповіді: режим, голос, зразки',
-  'menu.language': 'Мова чату: англійська, українська',
+  'menu.language': 'Мова чату',
   'menu.status': 'Статус угорі чату: показати й закріпити заново',
   'menu.scheduled': 'Заплановані задачі (скасувати)',
   'menu.timezone': 'Робоча таймзона: назва міста або Europe/Kyiv',

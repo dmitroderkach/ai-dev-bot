@@ -3,7 +3,8 @@
  * log. Without a chat (the template without a stack) the log is the report. A Telegram failure is logged and does not
  * fail the step (the run itself shows the outcome).
  * Env: the outcomes and versions of claude-code-update.yml, TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (optional),
- * CHAT_LANGUAGE (en | uk, default en: a workflow cannot read the owner's /language in state/settings.json).
+ * CHAT_LANGUAGE (a code of src/constants/i18n.ts LANGUAGES, default en: a workflow cannot read the owner's /language
+ * in state/settings.json).
  */
 import { TelegramClient } from '../clients/TelegramClient';
 import { LoggerFactory } from '../core/LoggerFactory';

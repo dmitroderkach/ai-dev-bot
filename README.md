@@ -26,7 +26,7 @@ This repository is a template: create your project from it, follow the setup che
 - **One chat, two helpers.** The **fast lane** (a small Lambda assistant) reads every message first and answers quick questions in seconds. The **dev worker** (Claude Code on an on-demand ECS task) gets the real work: it starts on demand, restores its conversation, working copy and memory, and stops itself after 10 idle minutes.
 - **A button before every outward step.** The worker can push branches and open PRs, and it can read the project's AWS resources, but it holds no credentials to merge, tag or change AWS. It asks; you approve in Telegram; a separate gate does exactly what you approved.
 - **Your accounts, your data.** Everything runs in your AWS account, against your repository, with your Claude subscription. Template updates arrive as pull requests in your project.
-- **English or Ukrainian.** The bot speaks English by default; `/language` in the chat switches it, voice included, to Ukrainian and back.
+- **Chat language.** The bot speaks English by default; `/language` in the chat switches it, voice included, to Ukrainian and back; another language is a catalogue and a registry entry.
 
 Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), with the trust tiers diagram (who holds which credential).
 

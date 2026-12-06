@@ -272,7 +272,7 @@ locals {
     "export TERRAFORM_DIR='${var.terraform_dir}' MODULE_DIR='${path.module}'",
   ]
 
-  # The gate's chat phrases (lambda/gate_messages.py: English and Ukrainian), next to the gate's scripts in /tmp/gate
+  # The gate's chat phrases (lambda/gate_messages.py: a catalogue per chat language), next to the gate's scripts in /tmp/gate
   # (report.py and github_gate.py import it; the buildspecs' result lines run it as a command). The language comes from
   # whoever starts the build (GATE_LANGUAGE: dev-ops for tf-plan, dev-bot for the others; English by default)
   gate_messages_script = "mkdir -p /tmp/gate && echo '${base64gzip(file("${path.module}/lambda/gate_messages.py"))}' | base64 -d | gunzip > /tmp/gate/gate_messages.py"

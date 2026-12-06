@@ -1,4 +1,4 @@
-"""The gate's chat texts: one catalogue entry per phrase, in English (the default) and Ukrainian.
+"""The gate's chat texts: one catalogue per chat language (a dict, one entry per phrase), English the default.
 
 Used by the gate's Lambdas (dev_bot.py, dev_ops.py, oncall_schedule.py, gate_common.py; packaged into each zip next to
 the handler) and by the gate's CodeBuild scripts (gate/report.py, codebuild/github_gate.py and the buildspecs' result
@@ -6,12 +6,16 @@ lines, which run this file as a command: `python3 gate_messages.py <key> name=va
 Terraform from modules/stack/lambda/).
 
 The language is the owner's `/language` setting: `shared.language` of the worker's state/settings.json (written by
-both lanes, scripts/dev-worker/src/utils/Settings.ts, the codes of src/constants/i18n.ts LANGUAGES). The Lambdas read that file themselves
-(settings_language); a CodeBuild project gets it from whoever starts it, as the environment variable GATE_LANGUAGE
-(environment_language). Anything but a known language reads as the default.
+both lanes, scripts/dev-worker/src/utils/Settings.ts, the codes of src/constants/i18n.ts). The Lambdas read that file
+themselves (settings_language); a CodeBuild project gets it from whoever starts it, as the environment variable
+GATE_LANGUAGE (environment_language). Anything but a known language reads as the default.
+
+The languages are the keys of MESSAGES, the only list of them here: adding a language is its catalogue dict and its
+entry in MESSAGES (the same code as its entry in scripts/dev-worker/src/constants/i18n.ts); every check (the settings
+file, GATE_LANGUAGE, dev-bot's control messages) reads it.
 
 Placeholders are str.format fields ({name}); a literal brace is doubled. Every language has the same keys and the same
-placeholders (tests/test_gate_messages.py).
+placeholders as the default one (tests/test_gate_messages.py).
 
 Standard library only.
 """
@@ -20,7 +24,6 @@ import os
 import string
 import sys
 
-LANGUAGES = ("en", "uk")
 DEFAULT_LANGUAGE = "en"
 # The worker's settings file in its state bucket (scripts/dev-worker/src/utils/Settings.ts SETTINGS_KEY)
 SETTINGS_KEY = "state/settings.json"
@@ -602,12 +605,18 @@ UK = {
     "candidate.failed": "🔴 Тестовий режим не ввімкнено (кандидат {tag}), лог: {build}",
 }
 
+# The chat languages: code → catalogue (the codes of scripts/dev-worker/src/constants/i18n.ts)
 MESSAGES = {"en": EN, "uk": UK}
+
+
+def is_language(value):
+    """Whether `value` is the code of a chat language (a key of MESSAGES)."""
+    return isinstance(value, str) and value in MESSAGES
 
 
 def valid_language(value):
     """`value` when it is a known language, else the default."""
-    return value if isinstance(value, str) and value in LANGUAGES else DEFAULT_LANGUAGE
+    return value if is_language(value) else DEFAULT_LANGUAGE
 
 
 def settings_language(settings):

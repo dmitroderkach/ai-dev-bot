@@ -5,7 +5,7 @@ import {
   type Language,
   type LanguageProfile,
 } from '../constants/i18n';
-import { CATALOGUES, type MessageKey, type PluralKey, type TextKey, type EN } from './catalogues';
+import { catalogueOf, type MessageKey, type PluralKey, type TextKey, type EN } from './catalogues';
 import { validLanguage } from './languages';
 import type { ParamValue, ParamsArgs, PluralForms } from './types';
 
@@ -20,8 +20,8 @@ export function fill(text: string, params: Record<string, ParamValue> = {}): str
 
 /**
  * The chat's texts in the chat language (state/settings.json `shared.language`, `/language`; English by default):
- * `t(key, params)` for a phrase of the catalogues (src/i18n/en, src/i18n/uk), `plural(key, count)` for one with
- * plural forms. Each lane sets the language when it reads the settings and when the owner changes it.
+ * `t(key, params)` for a phrase of its catalogue (src/i18n/<code>, its registry entry), `plural(key, count)` for one
+ * with plural forms. Each lane sets the language when it reads the settings and when the owner changes it.
  */
 @injectable()
 export class Translator {
@@ -60,6 +60,6 @@ export class Translator {
   }
 
   private entry(key: MessageKey): string | PluralForms {
-    return CATALOGUES[this.language][key];
+    return catalogueOf(this.language)[key];
   }
 }

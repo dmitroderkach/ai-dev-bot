@@ -1,8 +1,8 @@
 /**
  * Green Claude Code update: wait for the PR's checks, then ask dev-ops for the merge request
  * (services/ClaudeUpdateMergeRequest). The GitHub token is the workflow's read-only GITHUB_TOKEN.
- * Env: CHAT_LANGUAGE (en | uk, default en): the language of its notes to the owner's chat (a workflow cannot read the
- * owner's /language in state/settings.json).
+ * Env: CHAT_LANGUAGE (a code of src/constants/i18n.ts LANGUAGES, default en): the language of its notes to the
+ * owner's chat (a workflow cannot read the owner's /language in state/settings.json).
  */
 import { AwsClients } from '../clients/AwsClients';
 import { GitHubClient } from '../clients/GitHubClient';

@@ -8,3 +8,4 @@ export { stubFetch, timeoutError, type FetchStep } from './fetch';
 export * from './project-env';
 export * from './series';
 export { createTranslator } from './translator';
+export { registerTestLanguage, TEST_LANGUAGE } from './languages';

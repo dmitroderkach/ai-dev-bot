@@ -1,11 +1,16 @@
+import type { EN_SECTIONS } from './en';
+
 /**
- * Message catalogues: one entry per phrase, a key `<section>.<name>` (the section is the file under `en/` and `uk/`).
- * An entry is a text with `{name}` placeholders, or plural forms picked by `{count}` (Intl.PluralRules of the
- * language: English needs `one` / `other`, Ukrainian also `few` / `many`).
+ * Message catalogues: one per language (`<code>/`, its entry in src/constants/i18n.ts), one entry per phrase, a key
+ * `<section>.<name>` (the section is the file under the language's folder). An entry is a text with `{name}`
+ * placeholders, or plural forms picked by `{count}` (Intl.PluralRules of the language's locale: every category it
+ * has, e.g. English `one` / `other`, Ukrainian also `few` / `many`).
  */
 export interface PluralForms {
   readonly one: string;
   readonly other: string;
+  readonly zero?: string;
+  readonly two?: string;
   readonly few?: string;
   readonly many?: string;
 }
@@ -37,3 +42,8 @@ export type ParamsArgs<E> = [EntryPlaceholders<E>] extends [never]
  * where it has plural forms (the placeholders are checked by the catalogue test).
  */
 export type SectionOf<T> = { readonly [K in keyof T]: T[K] extends string ? string : PluralForms };
+
+/** A language's catalogue by section: the sections of the English one (the default), each with its keys. */
+export type CatalogueSections = {
+  readonly [S in keyof typeof EN_SECTIONS]: SectionOf<(typeof EN_SECTIONS)[S]>;
+};

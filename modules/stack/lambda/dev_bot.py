@@ -51,7 +51,7 @@ from zoneinfo import ZoneInfo
 import boto3
 
 from gate_common import StateConflict, StateStore, TelegramApi, TelegramError, owner_reason
-from gate_messages import LANGUAGE_ENV, LANGUAGES, settings_language, t
+from gate_messages import LANGUAGE_ENV, is_language, settings_language, t
 
 ecs = boto3.client("ecs")
 sqs = boto3.client("sqs")
@@ -127,7 +127,7 @@ FAST_LANE_COMMANDS = {
 }
 # A settings change for a running worker (hand_over "control"; scripts/dev-worker/src/utils/Settings.ts validControl,
 # which the worker applies after its own check): these keys only, short string values; effort may be null (the default);
-# language (/language) only one of gate_messages.LANGUAGES
+# language (/language) only a chat language of gate_messages.MESSAGES
 CONTROL_KEYS = {"model", "effort", "mode", "timeZone", "voiceMode", "voiceName", "voiceModel", "stopTask", "language"}
 # stopTask: the id of the worker's background task to stop (/background in the fast lane)
 CONTROL_TASK_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -1523,7 +1523,7 @@ def valid_control(control):
             return None
         if key == "stopTask" and not CONTROL_TASK_ID.match(value):
             return None
-        if key == "language" and value not in LANGUAGES:
+        if key == "language" and not is_language(value):
             return None
     return dict(control)
 

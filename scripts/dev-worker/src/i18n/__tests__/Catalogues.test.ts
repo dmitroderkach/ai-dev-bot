@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { LANGUAGE_PROFILES, LANGUAGES } from '../../constants/i18n';
-import { CATALOGUES } from '../catalogues';
-import { EN_SECTIONS } from '../en';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_LANGUAGE,
+  LANGUAGE_PROFILES,
+  LANGUAGES,
+  type Language,
+} from '../../constants/i18n';
+import { registerTestLanguage, TEST_LANGUAGE } from '../../test-utils';
+import { catalogueOf } from '../catalogues';
 import type { CatalogueEntry } from '../types';
-import { UK_SECTIONS } from '../uk';
 
 const PLACEHOLDER_RE = /\{(\w+)\}/g;
-const ALL_SECTIONS = { en: EN_SECTIONS, uk: UK_SECTIONS } as const;
 
 /** The placeholders of an entry (every plural form), sorted. */
 function placeholders(entry: CatalogueEntry): string[] {
@@ -16,54 +19,71 @@ function placeholders(entry: CatalogueEntry): string[] {
   return [...names].sort();
 }
 
-describe('message catalogues', () => {
-  it('has every language of the settings', () => {
-    expect(Object.keys(CATALOGUES).sort()).toEqual([...LANGUAGES].sort());
-  });
-
-  it.each(LANGUAGES)('%s: each key lives in its own section, once', (language) => {
-    const sections = ALL_SECTIONS[language] as Record<string, Record<string, CatalogueEntry>>;
-    let total = 0;
-    for (const [section, entries] of Object.entries(sections)) {
-      for (const key of Object.keys(entries)) expect(key.startsWith(`${section}.`)).toBe(true);
-      total += Object.keys(entries).length;
-    }
-    expect(Object.keys(CATALOGUES[language])).toHaveLength(total);
-  });
-
-  it.each(LANGUAGES)('%s: the same keys as English', (language) => {
-    expect(Object.keys(CATALOGUES[language]).sort()).toEqual(Object.keys(CATALOGUES.en).sort());
-  });
-
-  it.each(LANGUAGES)('%s: the same placeholders and entry kinds as English', (language) => {
-    for (const [key, english] of Object.entries(CATALOGUES.en)) {
-      const entry = CATALOGUES[language][key as keyof typeof CATALOGUES.en];
-      expect({ key, kind: typeof entry }).toEqual({ key, kind: typeof english });
-      expect({ key, placeholders: placeholders(entry) }).toEqual({
+/** Every check of a catalogue against the default one (each registered language, the test-only one too). */
+function checkCatalogue(language: Language): void {
+  const catalogue = catalogueOf(language);
+  const reference = catalogueOf(DEFAULT_LANGUAGE);
+  // Each key lives in its own section, once
+  let total = 0;
+  for (const [section, entries] of Object.entries(LANGUAGE_PROFILES[language].catalogue)) {
+    for (const key of Object.keys(entries)) expect(key.startsWith(`${section}.`)).toBe(true);
+    total += Object.keys(entries).length;
+  }
+  expect(Object.keys(catalogue)).toHaveLength(total);
+  // The same keys, entry kinds and placeholders as the default language
+  expect(Object.keys(catalogue).sort()).toEqual(Object.keys(reference).sort());
+  for (const [key, expected] of Object.entries(reference)) {
+    const entry = catalogue[key as keyof typeof reference];
+    expect({ key, kind: typeof entry }).toEqual({ key, kind: typeof expected });
+    expect({ key, placeholders: placeholders(entry) }).toEqual({
+      key,
+      placeholders: placeholders(expected),
+    });
+  }
+  // Plural entries have every form of the language (Intl.PluralRules of its locale)
+  const needed = new Intl.PluralRules(LANGUAGE_PROFILES[language].locale).resolvedOptions()
+    .pluralCategories;
+  for (const [key, entry] of Object.entries(catalogue)) {
+    if (typeof entry === 'string') continue;
+    for (const category of needed)
+      expect({ key, category, present: category in entry }).toEqual({
         key,
-        placeholders: placeholders(english),
+        category,
+        present: true,
       });
-    }
+  }
+  // No entry is empty
+  for (const [key, entry] of Object.entries(catalogue))
+    for (const text of typeof entry === 'string' ? [entry] : Object.values(entry))
+      expect({ key, empty: text.trim() === '' }).toEqual({ key, empty: false });
+}
+
+describe('message catalogues', () => {
+  it('the default language is registered', () => {
+    expect(LANGUAGES).toContain(DEFAULT_LANGUAGE);
+    expect(new Set(LANGUAGES).size).toBe(LANGUAGES.length);
   });
 
-  it.each(LANGUAGES)('%s: plural entries have every form of the language', (language) => {
-    const needed = new Intl.PluralRules(LANGUAGE_PROFILES[language].locale)
-      .resolvedOptions()
-      .pluralCategories.filter((category) => category !== 'zero' && category !== 'two');
-    for (const [key, entry] of Object.entries(CATALOGUES[language])) {
-      if (typeof entry === 'string') continue;
-      for (const category of needed)
-        expect({ key, category, present: category in entry }).toEqual({
-          key,
-          category,
-          present: true,
-        });
-    }
-  });
+  it.each(LANGUAGES)(
+    '%s: like the default catalogue (keys, kinds, placeholders, plurals)',
+    (language) => checkCatalogue(language)
+  );
 
-  it.each(LANGUAGES)('%s: no entry is empty', (language) => {
-    for (const [key, entry] of Object.entries(CATALOGUES[language]))
-      for (const text of typeof entry === 'string' ? [entry] : Object.values(entry))
-        expect({ key, empty: text.trim() === '' }).toEqual({ key, empty: false });
+  describe('a language added to the registry', () => {
+    let unregister: () => void;
+
+    beforeEach(() => {
+      unregister = registerTestLanguage();
+    });
+
+    afterEach(() => unregister());
+
+    it('is checked like the others, with no code change', () => {
+      expect(LANGUAGES).toContain(TEST_LANGUAGE.CODE);
+      checkCatalogue(TEST_LANGUAGE.CODE);
+      expect(catalogueOf(TEST_LANGUAGE.CODE)['language.changed']).toBe(
+        `${TEST_LANGUAGE.MARKER}${catalogueOf(DEFAULT_LANGUAGE)['language.changed']}`
+      );
+    });
   });
 });

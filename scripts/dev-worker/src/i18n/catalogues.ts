@@ -1,7 +1,6 @@
-import type { Language } from '../constants/i18n';
-import { EN_SECTIONS } from './en';
-import type { CatalogueEntry, EntryPlaceholders, PluralForms } from './types';
-import { UK_SECTIONS } from './uk';
+import { LANGUAGE_PROFILES, type Language } from '../constants/i18n';
+import type { EN_SECTIONS } from './en';
+import type { CatalogueEntry, CatalogueSections, EntryPlaceholders, PluralForms } from './types';
 
 type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
   value: infer I
@@ -28,8 +27,16 @@ export function mergeSections(sections: Record<string, Record<string, CatalogueE
   return Object.assign({}, ...Object.values(sections)) as Catalogue;
 }
 
-/** Every language's catalogue. */
-export const CATALOGUES: Record<Language, Catalogue> = {
-  en: mergeSections(EN_SECTIONS),
-  uk: mergeSections(UK_SECTIONS),
-};
+/** Each registered catalogue merged once (by its sections object, so a language added later gets its own). */
+const MERGED = new Map<CatalogueSections, Catalogue>();
+
+/** A language's catalogue (its registry entry's sections) as one key → entry map. */
+export function catalogueOf(language: Language): Catalogue {
+  const sections = LANGUAGE_PROFILES[language].catalogue;
+  let catalogue = MERGED.get(sections);
+  if (!catalogue) {
+    catalogue = mergeSections(sections);
+    MERGED.set(sections, catalogue);
+  }
+  return catalogue;
+}

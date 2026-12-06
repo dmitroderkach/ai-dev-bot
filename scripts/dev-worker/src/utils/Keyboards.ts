@@ -28,6 +28,13 @@ const TASK_TEXT_MAX = 300;
 const ROW_OF_TWO = 2;
 const ROW_OF_THREE = 3;
 
+/** `items` in rows of `size` (the last one shorter): a keyboard laid out whatever the number of buttons. */
+export function inRows<T>(items: readonly T[], size: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
+  return rows;
+}
+
 /** Telegram limits button text to 64 characters; keep labels short on a phone anyway. */
 const buttonText = (text: string): string =>
   text.length > BUTTON_TEXT_MAX ? `${text.slice(0, BUTTON_TEXT_MAX - 1)}…` : text;
@@ -164,21 +171,22 @@ export function voiceKeyboard(
       callback_data: callbackData('voice', 'mode', name),
     })),
   ];
-  const models = Object.entries(VOICE_MODELS);
-  for (let i = 0; i < models.length; i += ROW_OF_TWO)
-    rows.push(
-      models.slice(i, i + ROW_OF_TWO).map(([key, { label }]) => ({
+  rows.push(
+    ...inRows(
+      Object.entries(VOICE_MODELS).map(([key, { label }]) => ({
         text: `${mark(key === model)}${label}`,
         callback_data: callbackData('voice', 'model', key),
-      }))
-    );
-  for (let i = 0; i < voices.length; i += ROW_OF_THREE)
-    rows.push(
-      voices.slice(i, i + ROW_OF_THREE).map((name) => ({
+      })),
+      ROW_OF_TWO
+    ),
+    ...inRows(
+      voices.map((name) => ({
         text: `${mark(name === current)}${name}`,
         callback_data: callbackData('voice', 'name', name),
-      }))
-    );
+      })),
+      ROW_OF_THREE
+    )
+  );
   rows.push([
     { text: i18n.t('keyboards.voiceSamples'), callback_data: callbackData('voice', 'samples') },
     { text: i18n.t('keyboards.voiceCompare'), callback_data: callbackData('voice', 'compare') },

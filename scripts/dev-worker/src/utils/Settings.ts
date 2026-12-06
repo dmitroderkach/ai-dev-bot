@@ -13,7 +13,7 @@
  */
 import { DEFAULT_MODE, EFFORT_LEVELS, MODES, VOICE_MODELS } from '../constants/chat';
 import { DEFAULT_LANGUAGE, LANGUAGES } from '../constants/i18n';
-import { CATALOGUES, type PlainTextKey } from '../i18n/catalogues';
+import { catalogueOf, type PlainTextKey } from '../i18n/catalogues';
 import { languageName, validLanguage } from '../i18n/languages';
 import type { Translator } from '../i18n/Translator';
 import type { ModelChoice } from '../types/chat';
@@ -65,7 +65,7 @@ export function validAutoCompactWindow(value: unknown): number | null | undefine
 
 /** A word as every chat language writes it (an argument is understood in any of them). */
 function wordsOf(key: PlainTextKey): string[] {
-  return LANGUAGES.map((language) => String(CATALOGUES[language][key]).toLowerCase());
+  return LANGUAGES.map((language) => String(catalogueOf(language)[key]).toLowerCase());
 }
 
 /**

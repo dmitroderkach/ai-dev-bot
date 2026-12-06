@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HANDOVER_FAILED } from '../../lanes/fast-lane/HandOverService';
+import { LANGUAGES } from '../../constants/i18n';
 import { STATE_KEYS } from '../../constants/state';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
@@ -230,7 +231,7 @@ describe('FastLaneCommands', () => {
       expect(callbackOf(last().markup, 'Українська')).toBe('lang:uk');
 
       await commands.handleCommand('/language pl');
-      expect(last().text).toBe('ℹ️ /language en | uk');
+      expect(last().text).toBe(`ℹ️ /language ${LANGUAGES.join(' | ')}`);
       expect(settings()).toBeUndefined();
 
       await pressButton('Українська');

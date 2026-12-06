@@ -4,9 +4,7 @@ import { SecretsProvider } from '../clients/SecretsProvider';
 import { TelegramClient } from '../clients/TelegramClient';
 import { BOT_COMMANDS } from '../constants/botCommands';
 import { DEFAULT_LANGUAGE, LANGUAGES, type Language } from '../constants/i18n';
-import { menu as enMenu } from '../i18n/en/menu';
-import { menu as ukMenu } from '../i18n/uk/menu';
-import type { SectionOf } from '../i18n/types';
+import { catalogueOf } from '../i18n/catalogues';
 
 /** Random bytes of a generated webhook secret, hex-encoded (Telegram allows A-Z, a-z, 0-9, _ and -, 1–256 chars). */
 const WEBHOOK_SECRET_BYTES = 32;
@@ -29,14 +27,11 @@ interface WebhookInfo {
   last_error_message?: string;
 }
 
-/** The menu section of each language's catalogue. */
-const MENUS: Record<Language, SectionOf<typeof enMenu>> = { en: enMenu, uk: ukMenu };
-
 /** The command menu in a chat language (its catalogue's `menu.<command>`). */
 export function botCommands(language: Language): { command: string; description: string }[] {
   return BOT_COMMANDS.map(({ command }) => ({
     command,
-    description: MENUS[language][`menu.${command}`],
+    description: catalogueOf(language)[`menu.${command}`] as string,
   }));
 }
 

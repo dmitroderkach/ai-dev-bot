@@ -55,14 +55,14 @@ For a product change "the standard" can also mean a pre-release (`vX.Y.Z-rc.N`) 
 
 ## What the chat can do
 
-| Area           | How                                                                                                                                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Conversation   | text, photos, files, voice (Gemini on Vertex AI, AWS Transcribe as fallback); answers as text and, optionally, voice (Google TTS); in English (default) or Ukrainian (`/language`)                                 |
-| Decisions      | Claude's questions as inline buttons; plan mode with "run / revise" buttons; permission prompts in `manual` / `auto` mode (`/mode`)                                                                                |
-| Session        | `/model`, `/effort`, `/compact`, `/context`, `/background`, `/agents` (watch and talk to a running subagent), `/plans` (every plan ever made, with the owner's decision)                                           |
-| Robustness     | saves after every answer and every 5 minutes of a long turn; background tasks cut off by a stop are offered for restoring with buttons; an idle watchdog warns about stray tasks                                   |
-| Infrastructure | `dev-ops plan` → ✅ Apply; `dev-ops build` (candidate image from a branch, no approval); `dev-ops publish` → ✅; `dev-ops telegram` (bot webhook and menu) → ✅; `dev-ops merge <pr>` → ✅; `dev-ops release` → ✅ |
-| Operations     | the daily on-call report (`oncall_schedule`, EventBridge Scheduler → `workflow_dispatch`); "Investigate the on-call run <run>" (CLAUDE.md) continues from its artifacts                                            |
+| Area           | How                                                                                                                                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conversation   | text, photos, files, voice (Gemini on Vertex AI, AWS Transcribe as fallback); answers as text and, optionally, voice (Google TTS); in the chat language (`/language`: English by default, Ukrainian, any language added to the registry) |
+| Decisions      | Claude's questions as inline buttons; plan mode with "run / revise" buttons; permission prompts in `manual` / `auto` mode (`/mode`)                                                                                                      |
+| Session        | `/model`, `/effort`, `/compact`, `/context`, `/background`, `/agents` (watch and talk to a running subagent), `/plans` (every plan ever made, with the owner's decision)                                                                 |
+| Robustness     | saves after every answer and every 5 minutes of a long turn; background tasks cut off by a stop are offered for restoring with buttons; an idle watchdog warns about stray tasks                                                         |
+| Infrastructure | `dev-ops plan` → ✅ Apply; `dev-ops build` (candidate image from a branch, no approval); `dev-ops publish` → ✅; `dev-ops telegram` (bot webhook and menu) → ✅; `dev-ops merge <pr>` → ✅; `dev-ops release` → ✅                       |
+| Operations     | the daily on-call report (`oncall_schedule`, EventBridge Scheduler → `workflow_dispatch`); "Investigate the on-call run <run>" (CLAUDE.md) continues from its artifacts                                                                  |
 
 ## Safety model
 
