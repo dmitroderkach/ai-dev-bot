@@ -80,6 +80,23 @@ describe('LanguageCommand', () => {
     expect(menu.set).toHaveBeenCalledExactlyOnceWith('uk');
   });
 
+  it('the pinned status is redrawn once the chat speaks the new language', async () => {
+    const languageAtRedraw: string[] = [];
+    command.onChanged = () => languageAtRedraw.push(i18n.current);
+    await command.command('uk');
+    expect(languageAtRedraw).toEqual(['uk']);
+    await command.onButton(MESSAGE_ID, 'en');
+    expect(languageAtRedraw).toEqual(['uk', 'en']);
+  });
+
+  it('a language not saved redraws nothing', async () => {
+    const onChanged = vi.fn();
+    command.onChanged = onChanged;
+    persist.mockRejectedValue(new Error('S3 down'));
+    await command.command('uk');
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
   it('a failed menu update is best effort: the language still changes', async () => {
     menu.set.mockRejectedValue(new Error('Telegram setMyCommands: 429'));
     await command.command('uk');

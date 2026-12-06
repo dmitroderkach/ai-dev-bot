@@ -136,6 +136,8 @@ export class FastLaneCommands {
     this.inboxDir = config.string('CHAT_INBOX_DIR', '/tmp/inbox');
     // A shared setting: settings.json, and a running worker gets it as a control message
     this.language.persist = (language) => this.setShared({ language });
+    // The pinned status in the new language at once (a button press's hold lets it run when the press is done)
+    this.language.onChanged = () => void this.pinned.update();
     this.settingsCommands.host = {
       lane: 'f',
       readMeta: () => this.meta(),

@@ -30,6 +30,11 @@ export class LanguageCommand {
   private readonly logger: Logger;
   /** Saves the choice (set by the lane's root); a failure is told to the owner and changes nothing. */
   public persist: (language: Language) => Promise<void> = async () => undefined;
+  /**
+   * Once the chat speaks the new language (set by the lane's root): the pinned status redrawn in it at once, so it
+   * does not keep the old language until the next message.
+   */
+  public onChanged: () => void = () => undefined;
 
   constructor(
     @inject(Chat) private readonly chat: Chat,
@@ -101,6 +106,7 @@ export class LanguageCommand {
     }
     this.i18n.setLanguage(language);
     this.logger.info(`chat language: ${language}`);
+    this.onChanged();
     await this.bestEffort.run(
       {
         reason: 'command menu in the chat language',
