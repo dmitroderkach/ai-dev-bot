@@ -21,6 +21,7 @@ STATE_BUCKET; English by default; the phrases in gate_messages.py).
 """
 
 import base64
+import datetime
 import hashlib
 import json
 import os
@@ -33,7 +34,7 @@ import urllib.request
 import boto3
 import jwt
 
-from gate_common import StateStore, TelegramApi, owner_reason
+from gate_common import StateConflict, StateStore, TelegramApi, owner_reason
 from gate_messages import SETTINGS_KEY, local_apply_commands as apply_commands, settings_language, t
 
 _secrets_client = boto3.client("secretsmanager")
@@ -61,8 +62,18 @@ def _github_app_jwt():
     return jwt.encode(payload, private_key, algorithm="RS256")
 
 
+# Installation tokens by their permissions, reused within the container until shortly before they expire (an hour)
+_token_cache = {}
+TOKEN_REUSE_MARGIN_SECONDS = 600
+
+
 def _github_installation_token(permissions=None):
-    """An installation token of the App; with `permissions`, narrowed to them and to this repository."""
+    """An installation token of the App; with `permissions`, narrowed to them and to this repository. Reused while it
+    has more than TOKEN_REUSE_MARGIN_SECONDS left (the scheduler runs every minute)."""
+    key = json.dumps(permissions or {}, sort_keys=True)
+    cached = _token_cache.get(key)
+    if cached and cached[1] - time.time() > TOKEN_REUSE_MARGIN_SECONDS:
+        return cached[0]
     url = f"https://api.github.com/app/installations/{os.environ['GITHUB_APP_INSTALLATION_ID']}/access_tokens"
     body = None
     if permissions:
@@ -80,7 +91,12 @@ def _github_installation_token(permissions=None):
         },
     )
     with urllib.request.urlopen(req, timeout=10) as response:
-        return json.loads(response.read().decode("utf-8"))["token"]
+        answer = json.loads(response.read().decode("utf-8"))
+    expires = answer.get("expires_at")
+    if expires:
+        expires_at = datetime.datetime.fromisoformat(expires.replace("Z", "+00:00")).timestamp()
+        _token_cache[key] = (answer["token"], expires_at)
+    return answer["token"]
 
 
 def _github_dispatch_workflow(workflow, ref, installation_token):
@@ -459,7 +475,28 @@ def _compare_files(template, old, new, token):
     return files
 
 
+# Lines already logged by this container: a run every minute repeats the same idle lines
+_logged = set()
+
+
+def _log_once(line):
+    """Print `line` once per container (the idle and waiting states of a run every minute)."""
+    if line not in _logged:
+        _logged.add(line)
+        print(line)
+
+
 def template_update():
+    """A run of the template update flow (every minute by default): one step, or nothing when a run that overlaps it
+    claimed the same request or message first."""
+    try:
+        return _template_update_step()
+    except StateConflict as error:
+        print(f"template update: another run changed the record meanwhile, nothing sent ({error})")
+        return {"status": "busy"}
+
+
+def _template_update_step():
     """One step of the template update flow (docs/TEMPLATE_UPDATES.md, "The flow in the chat"). The step is derived
     from GitHub and from the template version this Lambda was applied from: main pins a version above it → merged, not
     applied yet (plan); main at the version of the recorded update and this Lambda applied from it → the image and the
@@ -477,7 +514,7 @@ def template_update():
             contents[name] = text
     pins = sorted({pin for text in contents.values() for pin in find_pins(text, template)}, key=semver)
     if not pins:
-        print(f"no pin of {template} in {', '.join(files)}: nothing to do")
+        _log_once(f"no pin of {template} in {', '.join(files)}: nothing to do")
         return {"status": "no-pins"}
     # Mixed pins: the lowest one is the version the project is on
     current = pins[0]
@@ -538,7 +575,7 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
                 "number": open_pr["number"],
             }
     if not target:
-        print(f"{project} is on {current}; no newer published release of {template}")
+        _log_once(f"{project} is on {current}; no newer published release of {template}")
         return {"status": "up-to-date", "current": current}
     version = target["tag_name"]
     # The commit of a pre-release's tag as checked now (recorded at the offer; every later step checks it again)
@@ -556,7 +593,7 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
         )
         declined = next((pr for pr in closed or [] if pr.get("title") == title and not pr.get("merged_at")), None)
         if declined:
-            print(f"{declined['html_url']} ({version}) was closed without a merge: waiting for a newer release")
+            _log_once(f"{declined['html_url']} ({version}) was closed without a merge: waiting for a newer release")
             return {"status": "declined", "url": declined["html_url"], "version": version}
     base_sha = _github(f"/repos/{project}/git/ref/heads/{urllib.parse.quote(base_branch)}", token)["object"]["sha"]
     # Already exactly the pins-only commit on top of the default branch: nothing to push (an hourly force-push would
@@ -564,7 +601,7 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
     # replaced by a fresh commit below, in the same PR.
     head = _reusable_head(project, token, base_branch, base_sha, open_pr, changed) if open_pr else None
     if head:
-        print(f"{open_pr['html_url']} already moves to {version}")
+        _log_once(f"{open_pr['html_url']} already moves to {version}")
         return {
             "status": "open",
             "url": open_pr["html_url"],
@@ -653,6 +690,9 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
 STATE_KEY = "state/template-update.json"
 # A dev-ops request expires after an hour (dev-bot's GATE_TTL_SECONDS); one not acted upon is sent again after this long
 RESEND_SECONDS = 24 * 3600
+# A request or a message is claimed in the record before it goes out (a run that loses the conditional write sends
+# nothing: runs every minute may overlap); a claim whose run died before it finished counts as not sent after this long
+CLAIM_SECONDS = 300
 # Check runs that count as passed: the rule of dev-ops `merge` (dev_ops.py, CHECK_OK), which refuses anything else
 CHECK_OK = {"success", "neutral", "skipped"}
 # At most this many failed check names in the chat
@@ -932,16 +972,30 @@ class UpdateFlow:
 
     # -------------------------------------------------------------- chat and dev-ops
 
+    def _put_back(self, section, name, previous):
+        """Undo a claim (its send failed): `section[name]` as it was before, saved."""
+        if previous is None:
+            section.pop(name, None)
+        else:
+            section[name] = previous
+        self._save()
+
     def _say_once(self, kind, key, text):
-        """Send `text` unless the `kind` message was already sent for `key`; True when sent. A failed send raises (the
-        next run sends it again)."""
+        """Send `text` unless the `kind` message was already sent for `key`; True when sent. Claimed in the record first
+        (a run that loses the conditional write raises StateConflict and sends nothing); a failed send puts the record
+        back and raises (the next run sends it again)."""
         notices = self.state.setdefault("notices", {})
         if notices.get(kind) == key:
             return False
-        api = _telegram_api()
-        api.call("sendMessage", TelegramApi.plain(api.chat_id, text))
+        previous = notices.get(kind)
         notices[kind] = key
         self._save()
+        try:
+            api = _telegram_api()
+            api.call("sendMessage", TelegramApi.plain(api.chat_id, text))
+        except Exception:
+            self._put_back(notices, kind, previous)
+            raise
         return True
 
     def _request(self, step, key, event, label):
@@ -950,25 +1004,39 @@ class UpdateFlow:
         checks: dev-ops waits for the commit's checks to finish (it asks only once all are green); no message, the next
         run asks again."""
         requests = self.state.setdefault("requests", {})
-        sent = requests.get(step) or {}
+        previous = requests.get(step)
+        sent = previous or {}
         same = sent.get("key") == key
-        if same and self.now - int(sent.get("sent_at") or 0) < RESEND_SECONDS:
+        age = self.now - int(sent.get("sent_at") or 0)
+        if same and age < (CLAIM_SECONDS if sent.get("claimed") else RESEND_SECONDS):
             return "waiting"
+        if same and sent.get("claimed"):
+            # The run that claimed it died before it finished: as if never sent
+            sent = (sent.get("before") or {}) if (sent.get("before") or {}).get("key") == key else {}
+            previous = sent or None
+            same = sent.get("key") == key
+        count = int(sent.get("count") or 0) + 1 if same else 1
+        # The claim: a run that loses the conditional write (StateConflict) sends nothing
+        requests[step] = {"key": key, "sent_at": self.now, "count": count, "claimed": True, "before": previous}
+        self._save()
         try:
             answer = _invoke_dev_ops(event)
             if answer.get("error") and answer.get("checks") in CHECKS_WAIT:
-                print(f"dev-ops {event.get('action')} for {key}: {answer['error']}; asked again on the next run")
+                self._put_back(requests, step, previous)
+                _log_once(f"dev-ops {event.get('action')} for {key}: {answer['error']}; asked again on the next runs")
                 return "checks"
             if answer.get("error"):
                 raise DevOpsRefused(answer["error"])
         except Exception as error:
+            if requests.get(step, {}).get("claimed"):
+                self._put_back(requests, step, previous)
             print(f"dev-ops {event.get('action')} for {key}: {error!r}")
             self._say_once(f"{step}-failed", key, failed_text(self.state, label, error))
             return "failed"
         requests[step] = {
             "key": key,
             "sent_at": self.now,
-            "count": int(sent.get("count") or 0) + 1 if same else 1,
+            "count": count,
             "id": str(answer.get("request_id") or answer.get("run_id") or ""),
         }
         self._save()

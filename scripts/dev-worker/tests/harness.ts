@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -144,7 +145,10 @@ export class IntegrationWorld {
 
   private enqueue(queue: string, body: Record<string, unknown>): void {
     const name = `${String(++this.enqueued).padStart(4, '0')}.json`;
-    writeFileSync(join(this.root, 'sqs', queue, name), JSON.stringify(body));
+    // Written aside, then renamed: the lane's fake receive lists *.json and must never read a half-written message
+    const file = join(this.root, 'sqs', queue, name);
+    writeFileSync(`${file}.tmp`, JSON.stringify(body));
+    renameSync(`${file}.tmp`, file);
   }
 
   /**
