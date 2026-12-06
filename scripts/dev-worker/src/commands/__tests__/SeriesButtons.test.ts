@@ -212,6 +212,9 @@ describe('FastLaneCommands: series buttons', () => {
     const moved = record(active.id);
     expect([moved.dueZone, moved.dueAt]).toEqual(['America/New_York', '2099-01-05T14:00:00Z']);
     expect(last().text).toMatch(/Recurring tasks \(1\) now follow this time/);
+    // This lane's view takes the zone at once and the pinned status is redrawn with it
+    expect(fixture.session.applyTimeZone).toHaveBeenCalledWith('America/New_York');
+    expect(fixture.pinned.update).toHaveBeenCalled();
   });
 
   it('unskip buttons: under the skip message and in /scheduled', async () => {

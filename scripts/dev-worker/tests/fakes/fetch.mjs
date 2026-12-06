@@ -1,12 +1,15 @@
 // .mjs, not TypeScript: imported by preload.mjs in the lane process under test (plain node, no TS loader).
 /**
- * fetch fakes of the integration tests: the Telegram Bot API (and file downloads), GitHub's REST API and Google's
- * APIs (OAuth token, Gemini speech on Vertex AI, Cloud Text-to-Speech, Pub/Sub). Each call is recorded; answers come
- * from defaults or the scenario's files in $INTEGRATION_ROOT (github.json, google.json, telegram-files/<file id>).
- * Local addresses (the worker's own token proxy, sockets) go to the real fetch; anything else fails loudly.
+ * fetch fakes of the integration tests: the Telegram Bot API (and file downloads), GitHub's REST API, Google's APIs
+ * (OAuth token, Gemini speech on Vertex AI, Cloud Text-to-Speech, Pub/Sub), Open-Meteo's geocoder (`/timezone`) and the
+ * transcript file of an AWS Transcribe job (client-transcribe.mjs). Each call is recorded; answers come from defaults or
+ * the scenario's files in $INTEGRATION_ROOT (github.json, google.json, geocoding.json, transcribe.json,
+ * telegram-files/<file id>). Local addresses (the worker's own token proxy, sockets) go to the real fetch; anything
+ * else fails loudly.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { TRANSCRIPT_HOST, TRANSCRIPT_PREFIX, transcriptFile } from './client-transcribe.mjs';
 import { record } from './record.mjs';
 
 const json = (body, status = 200) =>
@@ -111,14 +114,40 @@ async function google(url, init) {
   if (url.host === 'oauth2.googleapis.com')
     return json({ access_token: 'golden-google', expires_in: 3600 });
   if (url.pathname.includes(':generateContent')) {
+    // google.json: `transcriptStatus` (an HTTP error of every attempt, e.g. 503: Gemini overloaded) or `finishReason`
+    // (e.g. MAX_TOKENS: a runaway transcript) send the voice message to the AWS Transcribe fallback
+    if (canned.transcriptStatus)
+      return json({ error: { code: canned.transcriptStatus } }, canned.transcriptStatus);
     const text = canned.transcript ?? 'golden transcript';
-    return json({ candidates: [{ content: { parts: [{ text }] } }], usageMetadata: {} });
+    return json(
+      {
+        candidates: [
+          {
+            content: { parts: [{ text }] },
+            ...(canned.finishReason ? { finishReason: canned.finishReason } : {}),
+          },
+        ],
+        usageMetadata: {},
+      },
+      200
+    );
   }
   if (url.host === 'texttospeech.googleapis.com') {
     return json({ audioContent: Buffer.from('golden-audio').toString('base64') });
   }
   if (url.host === 'pubsub.googleapis.com') return json({ receivedMessages: [] });
   return json({ golden: 'unhandled google call', body }, 404);
+}
+
+/**
+ * Open-Meteo's geocoder: geocoding.json { "<language>": [results] } answers a search in that language (the same place
+ * keeps its id across languages, as the real one does); any other language finds nothing.
+ */
+async function geocoding(url) {
+  const language = url.searchParams.get('language');
+  record('geocoding', { name: url.searchParams.get('name'), language });
+  const results = scenarioFile('geocoding.json')[language];
+  return json(results ? { results, generationtime_ms: 0.5 } : { generationtime_ms: 0.5 });
 }
 
 export function installFetchFake() {
@@ -128,6 +157,11 @@ export function installFetchFake() {
     if (url.host === 'api.telegram.org') return telegram(url, init);
     if (url.host === 'api.github.com') return github(url, init);
     if (url.host.endsWith('googleapis.com')) return google(url, init);
+    if (url.host === 'geocoding-api.open-meteo.com') return geocoding(url);
+    if (url.host === TRANSCRIPT_HOST && url.pathname.startsWith(TRANSCRIPT_PREFIX)) {
+      record('transcribe', { op: 'transcript', path: url.pathname });
+      return json(transcriptFile());
+    }
     if (['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return real(input, init);
     record('fetch-blocked', { url: url.href });
     throw new TypeError(`integration: network access to ${url.host} is not faked`);

@@ -24,6 +24,11 @@ export interface WaitOptions {
 export interface RecordOptions {
   dropTelegram?: RegExp[];
   dropS3?: RegExp[];
+  /**
+   * Placeholders of the scenario's own (global patterns on the normalized record's JSON), for what differs from run to
+   * run only in its texts (e.g. a date in the owner's locale): `normalize` stays the same for every fixture.
+   */
+  replace?: [RegExp, string][];
 }
 
 /** The normalized record of a run: the content of a fixture. */

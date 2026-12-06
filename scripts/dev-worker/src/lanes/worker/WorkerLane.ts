@@ -44,7 +44,8 @@ const within = (ms: number, work: Promise<unknown>): Promise<unknown> =>
  * (`/down`, ECS StopTask) and after repeated session crashes: every stop saves the session and is reported in the chat,
  * and ends with exit code 0 (or REPORTED_EXIT_CODE for a failed start, which dev-bot does not report again).
  *
- * Env: QUEUE_URL, UP_AT (unix seconds of /up), IDLE_TIMEOUT_SECONDS; LIMITS_CHECK_MS (the integration tests shorten it).
+ * Env: QUEUE_URL, UP_AT (unix seconds of /up), IDLE_TIMEOUT_SECONDS; LIMITS_CHECK_MS and PERIODIC_SAVE_MS (the
+ * integration tests shorten them).
  */
 @injectable()
 export class WorkerLane {
@@ -52,6 +53,7 @@ export class WorkerLane {
   private readonly queueUrl: string;
   private readonly idleMs: number;
   private readonly limitsCheckMs: number;
+  private readonly periodicSaveMs: number;
   private readonly upAt: number;
 
   constructor(
@@ -84,6 +86,7 @@ export class WorkerLane {
     this.queueUrl = config.string('QUEUE_URL', '');
     this.idleMs = config.number('IDLE_TIMEOUT_SECONDS', 600) * MS_PER_SECOND;
     this.limitsCheckMs = config.number('LIMITS_CHECK_MS', WORKER.LIMITS_CHECK_MS);
+    this.periodicSaveMs = config.number('PERIODIC_SAVE_MS', WORKER.PERIODIC_SAVE_MS);
     this.upAt = config.number('UP_AT', 0);
   }
 
@@ -182,7 +185,7 @@ export class WorkerLane {
           { reason: 'periodic save', service: 'S3', operation: 'save' },
           () => this.persistence.save()
         );
-    }, WORKER.PERIODIC_SAVE_MS).unref();
+    }, this.periodicSaveMs).unref();
     await this.loop();
   }
 

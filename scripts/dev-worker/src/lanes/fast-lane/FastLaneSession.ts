@@ -424,6 +424,11 @@ export class FastLaneSession {
 
   // ------------------------------------------------------------------------------------------ settings
 
+  /** A new working time zone of the owner (/timezone): this lane's notes and pinned status use it from now on. */
+  public applyTimeZone(timeZone: string): void {
+    this.state.settings = { ...this.state.settings, timeZone };
+  }
+
   /**
    * A new model / effort / auto-compact window of the fast lane (its /model, /effort, /autocompact): the live session
    * takes model and effort for the next answer. The window is sent too, but Claude Code takes it only at session

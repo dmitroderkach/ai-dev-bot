@@ -12,6 +12,7 @@ import { FastLaneSession } from '../../../lanes/fast-lane/FastLaneSession';
 import { HANDED_OVER, HandOverService } from '../../../lanes/fast-lane/HandOverService';
 import { Chat } from '../../../services/Chat';
 import { ChatMenu } from '../../../services/ChatMenu';
+import { OwnerTimeZone } from '../../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../../services/PinnedStatus';
 import { ScheduledTaskStore } from '../../../services/ScheduledTaskStore';
 import { SeriesConfirmations } from '../../../services/SeriesConfirmations';
@@ -156,6 +157,7 @@ export function bindCommandsFixture(
   container.bind(HandOverService).toInstance(handOver);
   container.bind(FastLaneSession).toInstance(fixture.session);
   container.bind(PinnedStatus).toInstance(fixture.pinned);
+  container.bind(OwnerTimeZone).toSelf();
   container.bind(ChatMenu).toInstance(fixture.menu);
   container.bind(FastLaneCommands).toSelf();
   return fixture;

@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "🔁 New recurring task (draft)\nRule: every Monday at <hh:mm> (Europe/Warsaw)\nNext: Mon 07/12, <hh:mm>; Mon 14/12, <hh:mm>; Mon 21/12, <hh:mm>\nTask: Weekly review of the open pull requests\nEach occurrence comes as your message; if it is work for the worker, each occurrence starts the worker.\nThe series starts only after ✅ Create (the draft expires in a day).",
+      "text": "🔁 New recurring task (draft)\nRule: every Monday at <hh:mm> (Europe/Warsaw)\nNext: Mon <dd/mm>, <hh:mm>; Mon <dd/mm>, <hh:mm>; Mon <dd/mm>, <hh:mm>\nTask: Weekly review of the open pull requests\nEach occurrence comes as your message; if it is work for the worker, each occurrence starts the worker.\nThe series starts only after ✅ Create (the draft expires in a day).",
       "parse_mode": "HTML",
       "buttons": [
         [
@@ -17,7 +17,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "✅ Series created: every Monday at <hh:mm> — Weekly review of the open pull requests.\nFirst run: Mon 07/12, <hh:mm>"
+      "text": "✅ Series created: every Monday at <hh:mm> — Weekly review of the open pull requests.\nFirst run: Mon <dd/mm>, <hh:mm>"
     },
     {
       "method": "sendMessage",
