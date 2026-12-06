@@ -240,12 +240,14 @@ describe('FastLaneCommands', () => {
       expect(last().html).toContain('Мова чату: <b>Українська</b>');
       expect(callbackOf(last().markup, '✅')).toBe('lang:uk');
       expect(fixture.toWorker).toHaveLength(0);
+      expect(fixture.menu.set).toHaveBeenCalledExactlyOnceWith('uk');
 
       build({ [PROGRESS]: RUNNING, [SETTINGS]: { shared: { language: 'uk' } } });
       await commands.handleCommand('/language en');
       expect(settings().shared).toEqual({ language: 'en' });
       expect(last().text).toBe('🌐 Chat language: English');
       expect(fixture.toWorker).toEqual([{ text: '/language en', control: { language: 'en' } }]);
+      expect(fixture.menu.set).toHaveBeenCalledExactlyOnceWith('en');
     });
 
     it('/timezone asks between places of different zones; the press sets it', async () => {

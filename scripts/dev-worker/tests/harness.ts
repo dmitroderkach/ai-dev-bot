@@ -476,6 +476,7 @@ function telegramEntry(call: TelegramCall): Record<string, unknown> {
   }
   if (body.reaction !== undefined) entry.reaction = body.reaction;
   if (body.commands !== undefined) entry.commands = body.commands;
+  if (body.scope !== undefined) entry.scope = body.scope;
   return entry;
 }
 

@@ -1,10 +1,13 @@
 import { inject, injectable } from '../di/decorators';
+import { FAILURES } from '../constants/failures';
 import { LANGUAGES, type Language } from '../constants/i18n';
 import { languageCodes, languageLabel, languageName, validLanguage } from '../i18n/languages';
+import { BestEffort } from '../core/BestEffort';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { Translator } from '../i18n/Translator';
 import { Chat } from '../services/Chat';
+import { ChatMenu } from '../services/ChatMenu';
 import type { InlineKeyboard } from '../types/telegram';
 import { inRows } from '../utils/Keyboards';
 import { callbackData, escapeHtml } from '../utils/TelegramFormat';
@@ -19,7 +22,8 @@ const LANGUAGES_PER_ROW = 2;
  * `/language` in both lanes, answered without a Claude turn: a button per language of the registry
  * (constants/i18n.ts; its flag and own name, LANGUAGES_PER_ROW to a row) or `/language <code | name>`. The choice is
  * kept in state/settings.json `shared.language` by the lane (`persist`, set by the lane's root: the fast lane writes
- * the file and tells a running worker, the worker mirrors its meta.json), then the chat speaks it at once.
+ * the file and tells a running worker, the worker mirrors its meta.json), then the chat speaks it at once and the owner
+ * chat's command menu is set in it (ChatMenu, best effort: a failed menu update does not undo the change).
  */
 @injectable()
 export class LanguageCommand {
@@ -30,6 +34,8 @@ export class LanguageCommand {
   constructor(
     @inject(Chat) private readonly chat: Chat,
     @inject(Translator) private readonly i18n: Translator,
+    @inject(ChatMenu) private readonly menu: ChatMenu,
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('LanguageCommand');
@@ -95,6 +101,14 @@ export class LanguageCommand {
     }
     this.i18n.setLanguage(language);
     this.logger.info(`chat language: ${language}`);
+    await this.bestEffort.run(
+      {
+        reason: 'command menu in the chat language',
+        service: FAILURES.TELEGRAM_SERVICE,
+        operation: 'setMyCommands',
+      },
+      () => this.menu.set(language)
+    );
     return true;
   }
 }

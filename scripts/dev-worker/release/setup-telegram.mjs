@@ -45997,12 +45997,6 @@ import { randomBytes } from "node:crypto";
 var WEBHOOK_SECRET_BYTES = 32;
 var ALLOWED_UPDATES = ["message", "callback_query"];
 var MAX_CONNECTIONS = 1;
-function botCommands(language3) {
-  return BOT_COMMANDS.map(({ command: command7 }) => ({
-    command: command7,
-    description: catalogueOf(language3)[`menu.${command7}`]
-  }));
-}
 var TelegramSetup = class {
   constructor(telegram, secrets) {
     this.telegram = telegram;
@@ -46024,12 +46018,6 @@ var TelegramSetup = class {
     );
     print("webhook: set");
     await this.telegram.call("setMyCommands", { commands: BOT_COMMANDS }, { chat: false });
-    for (const language3 of LANGUAGES.filter((code) => code !== DEFAULT_LANGUAGE))
-      await this.telegram.call(
-        "setMyCommands",
-        { commands: botCommands(language3), language_code: language3 },
-        { chat: false }
-      );
     print(`commands: ${BOT_COMMANDS.map(({ command: command7 }) => `/${command7}`).join(", ")}`);
     const info = await this.telegram.call("getWebhookInfo", {}, { chat: false });
     print(

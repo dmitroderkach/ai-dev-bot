@@ -620,6 +620,19 @@ describe('integration: worker', () => {
       }),
     SCENARIO_TIMEOUT_MS
   );
+
+  it(
+    "/language in the worker: the chat switched, the owner chat's menu set in that language",
+    () =>
+      run('language', {
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('/language uk'));
+          // The menu is set before the line that the language changed
+          await world.waitForTelegram('sendMessage', /Мова чату: Українська/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
 });
 
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */
