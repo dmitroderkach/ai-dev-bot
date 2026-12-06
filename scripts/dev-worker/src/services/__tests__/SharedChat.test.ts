@@ -198,6 +198,7 @@ describe('shared chat: pinned status', () => {
     container.bind(TelegramClient).toInstance(telegram);
     container.bind(OwnerTimeZone).toInstance(zone);
     container.bind(BestEffort).toInstance(bestEffort);
+    container.bind(Config).toInstance(new Config({}));
     container.bind(PinnedStatus).toSelf();
     const status = container.get<PinnedStatus>(PinnedStatus);
     let messageId: number | null = null;

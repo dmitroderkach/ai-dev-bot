@@ -7,6 +7,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { record } from './record.mjs';
 
+/** An empty receive waits this long (short: a message enqueued by the harness is picked up soon). */
+const EMPTY_RECEIVE_WAIT_MS = 50;
+
 const queueDir = (url) => join(process.env.INTEGRATION_ROOT, 'sqs', String(url).split('/').pop());
 
 class Command {
@@ -32,7 +35,7 @@ export class SQSClient {
             .sort()
         : [];
       if (!files.length) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await new Promise((resolve) => setTimeout(resolve, EMPTY_RECEIVE_WAIT_MS));
         return { Messages: [] };
       }
       const max = command.input.MaxNumberOfMessages ?? 1;

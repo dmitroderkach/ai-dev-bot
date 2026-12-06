@@ -1,10 +1,12 @@
 // .mjs, not TypeScript: Node loads it through NODE_OPTIONS (--import) into the lane process under test, before any TS tooling.
 /**
  * Preloaded into the process under test (`node --import tests/fakes/preload.mjs …`): the SDK fakes (loader.mjs) and
- * fetch fakes for the Bot API, GitHub and Google. Everything is recorded (record.mjs); nothing leaves the machine.
+ * fetch fakes for the Bot API, GitHub and Google, child processes tracked (processes.mjs). Everything is recorded (record.mjs); nothing leaves the machine.
  */
 import { register } from 'node:module';
 import { installFetchFake } from './fetch.mjs';
+import { installProcessTracking } from './processes.mjs';
 
 register('./loader.mjs', import.meta.url);
 installFetchFake();
+installProcessTracking();

@@ -9,11 +9,11 @@ export const WORKER = {
   PROGRESS_EDIT_INTERVAL_MS: 4000,
   /** SIGTERM from ECS leaves stopTimeout (120 s) to save; Claude gets this long to stop its turn first. */
   CLAUDE_STOP_GRACE_MS: 10_000,
-  /** How often the idle limit is checked. */
+  /** How often the idle limit is checked (LIMITS_CHECK_MS overrides it: the integration tests shorten it). */
   LIMITS_CHECK_MS: 10_000,
   /** A Claude session that ends unexpectedly is restarted (resumed) at most this many times per run. */
   MAX_SESSION_RESTARTS: 3,
-  /** The progress record is written this long after a change (debounced). */
+  /** The progress record is written this long after a change (debounced; PROGRESS_DEBOUNCE_MS overrides it in the integration tests). */
   PROGRESS_DEBOUNCE_MS: 2000,
   /** Saves while a turn runs, so a crash in a long turn loses at most this much of it. */
   PERIODIC_SAVE_MS: 5 * 60 * 1000,

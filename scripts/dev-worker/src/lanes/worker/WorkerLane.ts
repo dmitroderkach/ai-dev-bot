@@ -44,13 +44,14 @@ const within = (ms: number, work: Promise<unknown>): Promise<unknown> =>
  * (`/down`, ECS StopTask) and after repeated session crashes: every stop saves the session and is reported in the chat,
  * and ends with exit code 0 (or REPORTED_EXIT_CODE for a failed start, which dev-bot does not report again).
  *
- * Env: QUEUE_URL, UP_AT (unix seconds of /up), IDLE_TIMEOUT_SECONDS.
+ * Env: QUEUE_URL, UP_AT (unix seconds of /up), IDLE_TIMEOUT_SECONDS; LIMITS_CHECK_MS (the integration tests shorten it).
  */
 @injectable()
 export class WorkerLane {
   private readonly logger: Logger;
   private readonly queueUrl: string;
   private readonly idleMs: number;
+  private readonly limitsCheckMs: number;
   private readonly upAt: number;
 
   constructor(
@@ -82,6 +83,7 @@ export class WorkerLane {
     this.logger = loggerFactory.create('WorkerLane');
     this.queueUrl = config.string('QUEUE_URL', '');
     this.idleMs = config.number('IDLE_TIMEOUT_SECONDS', 600) * MS_PER_SECOND;
+    this.limitsCheckMs = config.number('LIMITS_CHECK_MS', WORKER.LIMITS_CHECK_MS);
     this.upAt = config.number('UP_AT', 0);
   }
 
@@ -169,7 +171,7 @@ export class WorkerLane {
     this.activity.publishActivity(false);
     void this.activity.writeProgressNow();
     void this.session.keepSession();
-    setInterval(() => this.checkLimits(), WORKER.LIMITS_CHECK_MS).unref();
+    setInterval(() => this.checkLimits(), this.limitsCheckMs).unref();
     // Google's figure of the Gemini speech budget (Pub/Sub), now and regularly
     void this.pullSpeechBudget();
     setInterval(() => void this.pullSpeechBudget(), BUDGET_PULL_MS).unref();

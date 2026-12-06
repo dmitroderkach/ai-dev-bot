@@ -4,7 +4,7 @@
  * Claude calls, dev-bot invokes, the state bucket afterwards) with its fixture. INTEGRATION_UPDATE=1 records the fixtures
  * from the code under test (tests/README.md).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
 import { IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
@@ -113,13 +113,6 @@ const SCENARIO_CONFIRM_SERIES: FastLaneScenario = {
   then: { press: /Create|Створити/ },
 };
 
-let current: IntegrationWorld | undefined;
-
-afterEach(() => {
-  current?.cleanup();
-  current = undefined;
-});
-
 async function invoke(
   world: IntegrationWorld,
   event: Record<string, unknown>,
@@ -135,9 +128,21 @@ async function invoke(
   }
 }
 
+/** One scenario in its own world (the scenarios run concurrently: nothing is shared between them). */
 async function run(name: string, scenario: FastLaneScenario): Promise<void> {
   const world = new IntegrationWorld();
-  current = world;
+  try {
+    await runIn(world, name, scenario);
+  } finally {
+    world.cleanup();
+  }
+}
+
+async function runIn(
+  world: IntegrationWorld,
+  name: string,
+  scenario: FastLaneScenario
+): Promise<void> {
   for (const [key, value] of Object.entries(scenario.seed ?? {})) world.seedS3(key, value);
   world.writeJson('claude.json', scenario.claude ?? {});
   if (scenario.google) world.writeJson('google.json', scenario.google);
@@ -157,7 +162,7 @@ async function run(name: string, scenario: FastLaneScenario): Promise<void> {
 
 const handOver = (task: string) => ({ mcp: 'hand_over', input: { task } });
 
-describe('integration: fast lane', () => {
+describe.concurrent('integration: fast lane', () => {
   it(
     'answers a message; the kept session answers the next invocation',
     () => run('answer', SCENARIO_ANSWER),
@@ -290,6 +295,11 @@ describe('integration: fast lane', () => {
       run('language', {
         messages: [message('/language')],
         during: async (world) => {
+          // The pinned status of the invocation's start (redrawn after the speech budget pull, in the background) goes
+          // out before the press: wait for its pin, so a quick press does not overtake it
+          await world.waitFor('the pinned status', (events) =>
+            events.some((e) => e.kind === 'telegram' && e.method === 'pinChatMessage')
+          );
           await world.waitAndPress(/Українська/, 'fast-lane');
           // The press is handled before the next messages (/status pins a fresh status): wait for its edit, so the
           // order of the recorded calls does not depend on timing (it once failed on main)
@@ -318,7 +328,7 @@ describe('integration: fast lane', () => {
 });
 
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */
-describe('integration: fast lane in Ukrainian', () => {
+describe.concurrent('integration: fast lane in Ukrainian', () => {
   for (const [name, title, scenario] of [
     ['answer', 'answers a message; the kept session answers the next invocation', SCENARIO_ANSWER],
     [

@@ -1,6 +1,7 @@
 import { inject, injectable } from '../../di/decorators';
 import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
+import { Config } from '../../core/Config';
 import { WORKER, WORKER_KEYS } from '../../constants/worker';
 import { CHAT_LOG_KEY } from '../../services/ChatLog';
 import { Interactions } from '../../services/Interactions';
@@ -22,6 +23,7 @@ export class WorkerActivity {
   private activityWrites: Promise<void> = Promise.resolve();
   private progressWrites: Promise<void> = Promise.resolve();
   private progressTimer: NodeJS.Timeout | null = null;
+  private readonly progressDebounceMs: number;
   private lastProgressBody = '';
   /** The chat log time up to which the fast lane's exchanges are known to the session (null until first read). */
   private fastLaneSeenAt: string | null = null;
@@ -31,8 +33,11 @@ export class WorkerActivity {
     @inject(StateStore) private readonly store: StateStore,
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
-    @inject(BestEffort) private readonly bestEffort: BestEffort
-  ) {}
+    @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Config) config: Config
+  ) {
+    this.progressDebounceMs = config.number('PROGRESS_DEBOUNCE_MS', WORKER.PROGRESS_DEBOUNCE_MS);
+  }
 
   /** Tell the watchdog when the last answer went out, whether a turn runs and whether the worker is stopping. */
   public publishActivity(turnActive: boolean): void {
@@ -91,7 +96,7 @@ export class WorkerActivity {
     this.progressTimer = setTimeout(() => {
       this.progressTimer = null;
       void this.uploadProgress(this.currentProgress());
-    }, WORKER.PROGRESS_DEBOUNCE_MS);
+    }, this.progressDebounceMs);
     this.progressTimer.unref?.();
   }
 

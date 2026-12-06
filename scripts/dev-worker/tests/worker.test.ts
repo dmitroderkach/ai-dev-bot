@@ -5,7 +5,7 @@
  * records the fixtures from the code under test (tests/README.md).
  */
 import type { ChildProcess } from 'node:child_process';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
 import { IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
@@ -16,9 +16,9 @@ const READY = /The worker is ready|Робочий воркер готовий/;
 const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
 const SCENARIO_TIMEOUT_MS = 90_000;
 const WAIT_MS = 30_000;
-const IDLE_SECONDS = '2';
-/** The idle check runs every 10 s (worker LIMITS_CHECK_MS): an idle stop takes up to that long. */
-const IDLE_STOP_WAIT_MS = 40_000;
+const IDLE_SECONDS = '1';
+/** The idle stop: the idle time, then the next idle check (LIMITS_CHECK_MS, shortened by the harness) and the save. */
+const IDLE_STOP_WAIT_MS = 20_000;
 
 /** A seeded project directory of Claude Code's transcripts (as the worker saves them). */
 const TRANSCRIPTS_DIR = 'transcripts/-home-worker-example-project';
@@ -141,16 +141,21 @@ const SCENARIO_REPORT_COMMANDS: WorkerScenario = {
   },
 };
 
-let current: IntegrationWorld | undefined;
-
-afterEach(() => {
-  current?.cleanup();
-  current = undefined;
-});
-
+/** One scenario in its own world (the scenarios run concurrently: nothing is shared between them). */
 async function run(name: string, scenario: WorkerScenario): Promise<void> {
   const world = new IntegrationWorld();
-  current = world;
+  try {
+    await runIn(world, name, scenario);
+  } finally {
+    world.cleanup();
+  }
+}
+
+async function runIn(
+  world: IntegrationWorld,
+  name: string,
+  scenario: WorkerScenario
+): Promise<void> {
   world.seedS3('state/meta.json', { sessionId: null });
   for (const [key, value] of Object.entries(scenario.seed ?? {})) world.seedS3(key, value);
   world.writeJson('claude.json', scenario.claude ?? {});
@@ -171,7 +176,7 @@ async function run(name: string, scenario: WorkerScenario): Promise<void> {
   expect(record).toEqual(fixture('worker', name, record));
 }
 
-describe('integration: worker', () => {
+describe.concurrent('integration: worker', () => {
   it(
     'answers a message and saves the session on SIGTERM',
     () => run('message', SCENARIO_MESSAGE),
@@ -652,7 +657,7 @@ describe('integration: worker', () => {
 });
 
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */
-describe('integration: worker in Ukrainian', () => {
+describe.concurrent('integration: worker in Ukrainian', () => {
   for (const [name, title, scenario] of [
     ['message', 'answers a message and saves the session on SIGTERM', SCENARIO_MESSAGE],
     ['voice', 'a voice message: transcribed, answered in text and voice', SCENARIO_VOICE],
