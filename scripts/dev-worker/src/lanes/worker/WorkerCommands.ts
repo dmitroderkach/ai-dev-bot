@@ -4,7 +4,9 @@ import { BestEffort } from '../../core/BestEffort';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { CompactCommand } from '../../commands/CompactCommand';
+import { LANGUAGE_CALLBACK, LanguageCommand } from '../../commands/LanguageCommand';
 import { SettingsCommands } from '../../commands/SettingsCommands';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
@@ -43,11 +45,8 @@ const STATUS_COMMAND = /^\/status(@\w+)?$/i;
 const SCHEDULED_COMMAND = /^\/scheduled(@\w+)?$/i;
 const TIMEZONE_COMMAND = /^\/timezone(@\w+)?(\s+(.+))?$/i;
 const VOICE_COMMAND = /^\/voice(@\w+)?(\s+(.+))?$/i;
+const LANGUAGE_COMMAND = /^\/language(@\w+)?(\s+(.+))?$/i;
 const ANY_COMMAND = /^\/([a-z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i;
-
-/** The fast lane's compaction is its own: the worker cannot reach that session (the lane switch's `⚡`). */
-const FAST_LANE_COMPACT_ELSEWHERE =
-  '⚡ Контекст Лямбди стискає сама Лямбда: звідси робочий воркер до її сесії не дістає';
 
 const PERCENT = 100;
 const THOUSAND = 1000;
@@ -69,6 +68,7 @@ export class WorkerCommands {
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
     @inject(SettingsCommands) private readonly settingsCommands: SettingsCommands,
     @inject(CompactCommand) private readonly compactSwitch: CompactCommand,
+    @inject(LanguageCommand) private readonly language: LanguageCommand,
     @inject(MessageDelivery) private readonly delivery: MessageDelivery,
     @inject(AgentsView) private readonly agents: AgentsView,
     @inject(SavedPlans) private readonly plans: SavedPlans,
@@ -84,6 +84,7 @@ export class WorkerCommands {
     @inject(StateStore) private readonly store: StateStore,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('WorkerCommands');
@@ -103,14 +104,16 @@ export class WorkerCommands {
         return true;
       },
       notifyOther: async (_lane, patch) =>
-        'autoCompactWindow' in patch
-          ? 'Лямбда застосує з наступної своєї сесії'
-          : 'Лямбда застосує з наступної відповіді',
+        this.i18n.t(
+          'autoCompactWindow' in patch ? 'worker.fastLaneNextSession' : 'worker.fastLaneNextAnswer'
+        ),
       windowInForce: (lane) => this.settings.windowInForce(lane),
     };
+    this.language.persist = (language) => this.settings.setLanguage(language);
     this.compactSwitch.compactLane = async (lane, instructions) => {
       if (lane === 'w') return this.delivery.compact(instructions);
-      await this.chat.say(FAST_LANE_COMPACT_ELSEWHERE);
+      // The fast lane's compaction is its own: the worker cannot reach that session (the lane switch's `⚡`)
+      await this.chat.say(this.i18n.t('worker.fastLaneCompactsItself'));
     };
   }
 
@@ -154,6 +157,8 @@ export class WorkerCommands {
     if (timeZone) return this.timeZone.command(timeZone[3]);
     const voice = VOICE_COMMAND.exec(command);
     if (voice) return this.voice.voiceCommand(voice[3]);
+    const language = LANGUAGE_COMMAND.exec(command);
+    if (language) return this.language.command(language[3] ?? '');
     // While a question / plan / permission prompt waits, the owner's text is its answer
     if (!command.startsWith('/') && this.interactions.answersPending(message)) {
       await this.delivery.answerPending(message);
@@ -179,6 +184,7 @@ export class WorkerCommands {
     if (kind === 'retry') return this.delivery.onRetryButton(messageId, id);
     if (kind === 'bg') return this.background.onRestoreButton(messageId, id, value);
     if (kind === 'voice') return this.voice.onVoiceButton(messageId, id, value);
+    if (kind === LANGUAGE_CALLBACK) return this.language.onButton(messageId, id);
     if (kind === 'plans') return this.plans.send(Number(id));
     const entry = await this.interactions.pendingForButton(messageId, kind, id);
     if (!entry) return;
@@ -213,7 +219,9 @@ export class WorkerCommands {
       Object.assign(applied, shared);
     }
     if (Object.keys(applied).length)
-      await this.chat.say(`⚙️ Робочий воркер: ${describeControl(applied)} (змінено в Лямбді)`);
+      await this.chat.say(
+        this.i18n.t('worker.controlApplied', { settings: describeControl(this.i18n, applied) })
+      );
   }
 
   /** One-off tasks and recurring series (expired drafts left out), in /scheduled's order. */
@@ -232,8 +240,8 @@ export class WorkerCommands {
         { reason: 'scheduled tasks', service: 'S3', operation: 'listObjects' },
         () => this.scheduledTasks()
       )) ?? [];
-    const html = scheduledHtml(tasks, this.zone.get());
-    const keyboard = scheduledKeyboard(tasks);
+    const html = scheduledHtml(this.i18n, tasks, this.zone.get());
+    const keyboard = scheduledKeyboard(this.i18n, tasks);
     if (messageId) await this.chat.editHtml(messageId, html, keyboard);
     else await this.chat.sayHtml(html, keyboard);
   }
@@ -270,23 +278,29 @@ export class WorkerCommands {
     const lines = [parts.join(' · ')];
     if (context) {
       lines.push(
-        `контекст: ${Math.round(Number(context.totalTokens) / THOUSAND)}k з ${Math.round(Number(context.rawMaxTokens) / THOUSAND)}k токенів (${(context as { model?: string }).model})`
+        this.i18n.t('worker.contextTokens', {
+          used: Math.round(Number(context.totalTokens) / THOUSAND),
+          max: Math.round(Number(context.rawMaxTokens) / THOUSAND),
+          model: String((context as { model?: string }).model),
+        })
       );
       // The auto-compact window in force and where compaction starts; the one set when it waits for the next start
       const live = contextWindow(context);
-      const state = autoCompactState(this.settings.workerAutoCompact(), {
+      const state = autoCompactState(this.i18n, this.settings.workerAutoCompact(), {
         inForce: live?.window,
         source: live?.source,
       });
       lines.push(
-        `автокомпакт: ${state.text}` +
-          (typeof live?.threshold === 'number'
-            ? ` · стиснення з ~${formatWindow(live.threshold)}`
-            : '')
+        this.i18n.t('worker.contextAutoCompact', {
+          state: state.text,
+          threshold:
+            typeof live?.threshold === 'number'
+              ? this.i18n.t('worker.contextCompactsFrom', { window: formatWindow(live.threshold) })
+              : '',
+        })
       );
     }
-    if (!five && !week)
-      lines.push('ліміти зʼявляться після першої відповіді Claude у цьому запуску');
+    if (!five && !week) lines.push(this.i18n.t('worker.limitsAfterFirstAnswer'));
     await this.chat.say(lines.join('\n'));
   }
 }

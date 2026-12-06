@@ -1,4 +1,5 @@
 import { inject, injectable } from '../di/decorators';
+import { Translator } from '../i18n/Translator';
 import type { AskQuestion } from '../types/chat';
 import { Interactions } from './Interactions';
 
@@ -18,7 +19,10 @@ export const NOT_CONFIRMED =
 export class TaintGate {
   private sourceList: string[] = [];
 
-  constructor(@inject(Interactions) private readonly interactions: Interactions) {}
+  constructor(
+    @inject(Interactions) private readonly interactions: Interactions,
+    @inject(Translator) private readonly i18n: Translator
+  ) {}
 
   public newTurn(): void {
     this.sourceList = [];
@@ -46,23 +50,25 @@ export class TaintGate {
 
   /** The owner's yes: a question with buttons only (the owner's next text message stays a message). */
   private async confirm(description: string, sources: string[]): Promise<boolean> {
+    const yes = this.i18n.t('chat.taintYes');
     const question: AskQuestion = {
-      question:
-        `Цей хід прочитав неперевірений текст (${sources.join(', ')}). ` +
-        `Виконати дію: ${String(description).slice(0, DESCRIPTION_MAX)}?`,
-      header: 'Підтвердження',
+      question: this.i18n.t('chat.taintQuestion', {
+        sources: sources.join(', '),
+        action: String(description).slice(0, DESCRIPTION_MAX),
+      }),
+      header: this.i18n.t('chat.taintHeader'),
       multiSelect: false,
       buttonsOnly: true,
       options: [
-        { label: 'Так', description: 'Виконати' },
-        { label: 'Ні', description: 'Не виконувати' },
+        { label: yes, description: this.i18n.t('chat.taintYesAbout') },
+        { label: this.i18n.t('chat.taintNo'), description: this.i18n.t('chat.taintNoAbout') },
       ],
     };
     const result = await this.interactions.askQuestions({ questions: [question] });
     return (
       result.behavior === 'allow' &&
       (result.updatedInput?.answers as Record<string, string> | undefined)?.[question.question] ===
-        'Так'
+        yes
     );
   }
 }

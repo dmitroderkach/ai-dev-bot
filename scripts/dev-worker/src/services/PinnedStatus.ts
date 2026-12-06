@@ -3,6 +3,7 @@ import { TelegramClient } from '../clients/TelegramClient';
 import { BestEffort } from '../core/BestEffort';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import { Translator } from '../i18n/Translator';
 import { OwnerTimeZone } from './OwnerTimeZone';
 
 /** Debounce of scheduled status updates. */
@@ -36,6 +37,7 @@ export class PinnedStatus {
     @inject(TelegramClient) private readonly telegram: TelegramClient,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('PinnedStatus');
@@ -104,7 +106,7 @@ export class PinnedStatus {
     }
     if (body === this.lastBody && source.messageId()) return;
     const time = this.zone.time(new Date(), { hour: '2-digit', minute: '2-digit' });
-    const text = `${body}\n\nоновлено ${time}`;
+    const text = `${body}\n\n${this.i18n.t('status.updated', { time })}`;
     const id = source.messageId();
     if (id) {
       try {

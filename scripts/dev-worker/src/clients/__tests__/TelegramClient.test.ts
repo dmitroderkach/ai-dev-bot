@@ -5,7 +5,9 @@ import { Config } from '../../core/Config';
 import { HttpClient } from '../../core/HttpClient';
 import { HTTP } from '../../constants/http';
 import { TELEGRAM } from '../../constants/telegram';
+import type { Container } from '../../di/container';
 import { TelegramApiError } from '../../errors/TelegramApiError';
+import { Translator } from '../../i18n/Translator';
 import { createTestContainer, stubFetch } from '../../test-utils';
 import { createInstantClock } from './__mocks__/clock.mock';
 
@@ -28,9 +30,10 @@ const sentUrl = (spy: ReturnType<typeof stubFetch>, call: number) =>
 
 describe('TelegramClient', () => {
   let telegram: TelegramClient;
+  let container: Container;
 
   beforeEach(() => {
-    const container = createTestContainer();
+    container = createTestContainer();
     container
       .bind(Config)
       .toInstance(new Config({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_ID: CHAT }));
@@ -68,7 +71,14 @@ describe('TelegramClient', () => {
   it('sends a placeholder for an empty text', async () => {
     const spy = stubFetch([ok({ message_id: 1 })]);
     await telegram.send('');
-    expect(sentBody(spy, 0).text).toBe(TELEGRAM.EMPTY_TEXT);
+    expect(sentBody(spy, 0).text).toBe('(empty answer)');
+  });
+
+  it('sends the placeholder in the chat language', async () => {
+    container.get<Translator>(Translator).setLanguage('uk');
+    const spy = stubFetch([ok({ message_id: 1 })]);
+    await telegram.send('');
+    expect(sentBody(spy, 0).text).toBe('(порожня відповідь)');
   });
 
   it('retries a 5xx and then succeeds', async () => {

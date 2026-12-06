@@ -4,6 +4,7 @@ import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { BUTTON_TEXT_MAX } from '../../constants/chat';
 import { WORKER } from '../../constants/worker';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { escapeHtml } from '../../utils/TelegramFormat';
 import { packageFile } from '../../utils/PackageFile';
@@ -46,6 +47,7 @@ export class AgentsView {
     @inject(WorkerPaths) private readonly paths: WorkerPaths,
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('AgentsView');
@@ -65,7 +67,10 @@ export class AgentsView {
       // just resumed, and /agents did not list it (the owner, 2026-12-05)
       const foreground = !known && message.is_backgrounded !== true;
       this.state.agents.set(taskId, {
-        description: (message.description as string) || known?.description || '(без опису)',
+        description:
+          (message.description as string) ||
+          known?.description ||
+          this.i18n.t('worker.noDescription'),
         type: (message.subagent_type as string) ?? known?.type ?? 'agent',
         toolUseId: foreground ? ((message.tool_use_id as string) ?? null) : null,
         since: known?.since ?? Date.now(),
@@ -104,7 +109,7 @@ export class AgentsView {
       const agent = this.state.agents.get(taskId);
       if (!agent) {
         this.state.agents.set(taskId, {
-          description: task.description || '(без опису)',
+          description: task.description || this.i18n.t('worker.noDescription'),
           type: task.subagent_type ?? 'agent',
           toolUseId: null,
           since: Date.now(),
@@ -154,7 +159,12 @@ export class AgentsView {
     const mark = (on: boolean): string => (on ? '✓ ' : '');
     return {
       inline_keyboard: [
-        [{ text: `${mark(!state.viewing)}🧠 Основний агент`, callback_data: 'agents:0' }],
+        [
+          {
+            text: `${mark(!state.viewing)}${this.i18n.t('worker.mainAgentButton')}`,
+            callback_data: 'agents:0',
+          },
+        ],
         ...this.listed.map((taskId, i) => {
           const agent = state.agents.get(taskId);
           const label = `${mark(state.viewing?.taskId === taskId)}🤖 ${agent?.description} · ${elapsedText(agent?.since ?? Date.now())}`;
@@ -173,11 +183,11 @@ export class AgentsView {
   public html(): string {
     const shown = this.state.viewing ? this.state.agents.get(this.state.viewing.taskId) : null;
     return [
-      `Агенти: зараз у чаті <b>${shown ? `🤖 ${escapeHtml(shown.description)}` : '🧠 основний'}</b>`,
-      this.listed.length ? '' : '\nСубагентів зараз немає',
-      shown
-        ? '<i>Відповіді основного агента притримую, доки не перемкнешся назад; питання й дозволи приходять завжди.</i>'
-        : '',
+      this.i18n.t('worker.agentsHeader', {
+        shown: shown ? `🤖 ${escapeHtml(shown.description)}` : this.i18n.t('worker.agentsMain'),
+      }),
+      this.listed.length ? '' : this.i18n.t('worker.noSubagents'),
+      shown ? this.i18n.t('worker.agentsHolding') : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -196,7 +206,7 @@ export class AgentsView {
     } else {
       const taskId = this.listed[index - 1];
       if (!taskId || this.state.agents.get(taskId)?.ended) {
-        await this.chat.say('ℹ️ Цей субагент уже завершив: /agents');
+        await this.chat.say(this.i18n.t('worker.subagentEnded'));
       } else if (this.state.viewing?.taskId !== taskId) await this.switchView(taskId);
     }
     await this.chat.editHtml(messageId, this.html(), this.keyboard());
@@ -207,7 +217,7 @@ export class AgentsView {
     view: AgentView,
     { texts, steps }: { texts: string[]; steps: string[] }
   ): Promise<void> {
-    const name = this.state.agents.get(view.taskId)?.description ?? 'субагент';
+    const name = this.state.agents.get(view.taskId)?.description ?? this.i18n.t('worker.subagent');
     for (const text of texts) {
       if (this.state.viewing !== view) return;
       view.stepsMessage = null;
@@ -223,7 +233,7 @@ export class AgentsView {
     if (!steps.length || this.state.viewing !== view) return;
     view.steps.push(...steps);
     const shown = WORKER.AGENT_STEPS_SHOWN;
-    const body = `🔧 ${name}\n${view.steps.slice(-shown).join('\n')}${view.steps.length > shown ? `\n(кроків: ${view.steps.length})` : ''}`;
+    const body = `🔧 ${name}\n${view.steps.slice(-shown).join('\n')}${view.steps.length > shown ? this.i18n.t('worker.agentSteps', { count: view.steps.length }) : ''}`;
     if (view.stepsMessage) await this.chat.edit(view.stepsMessage.message_id, body);
     else view.stepsMessage = await this.chat.call('sendMessage', { text: body });
   }
@@ -268,8 +278,8 @@ export class AgentsView {
         .filter(Boolean);
       await this.chat.say(
         held.length
-          ? `🧠 Основний агент. Відповіді, поки ти дивився субагента: ${held.length}`
-          : '🧠 Основний агент'
+          ? this.i18n.t('worker.mainAgentHeld', { count: held.length })
+          : this.i18n.t('worker.mainAgent')
       );
       for (const answer of held) await this.chat.say(answer);
       return;
@@ -284,7 +294,10 @@ export class AgentsView {
     };
     this.state.viewing = view;
     await this.chat.say(
-      `👁 Тепер у чаті 🤖 ${agent?.description ?? taskId} (${agent?.type ?? 'agent'}). Твої повідомлення передаю йому. /agents — перемкнути`
+      this.i18n.t('worker.viewingAgent', {
+        name: agent?.description ?? taskId,
+        type: agent?.type ?? 'agent',
+      })
     );
     // Everything from the start, every time: the brief Claude gave it, then its texts and steps in order
     const history = await this.history(taskId);
@@ -293,7 +306,7 @@ export class AgentsView {
       if (brief && this.state.viewing === view) {
         for (let start = 0; start < brief.length; start += WORKER.AGENT_TEXT_MAX) {
           await this.chat.say(
-            `${start ? '' : '📝 Бриф від основного агента:\n'}${brief.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
+            `${start ? '' : this.i18n.t('worker.agentBrief')}${brief.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
           );
         }
       }
@@ -323,18 +336,22 @@ export class AgentsView {
     const agent = this.state.agents.get(taskId);
     const icon =
       ({ completed: '✅', failed: '🔴', stopped: '⏹' } as Record<string, string>)[status] ?? '⚪';
-    const verb =
-      ({ completed: 'завершив', failed: 'впав', stopped: 'зупинений' } as Record<string, string>)[
-        status
-      ] ?? status;
+    const verbs: Record<string, string> = {
+      completed: this.i18n.t('worker.agentCompleted'),
+      failed: this.i18n.t('worker.agentFailed'),
+      stopped: this.i18n.t('worker.agentStopped'),
+    };
+    const verb = verbs[status] ?? status;
     const details = [
-      agent?.since ? `за ${elapsedText(agent.since, agent.endedAt)}` : '',
-      agent?.toolUses != null ? `кроків ${agent.toolUses}` : '',
+      agent?.since
+        ? this.i18n.t('worker.agentTook', { elapsed: elapsedText(agent.since, agent.endedAt) })
+        : '',
+      agent?.toolUses != null ? this.i18n.t('worker.agentToolUses', { count: agent.toolUses }) : '',
     ].filter(Boolean);
     // Its messages are already in the chat: the main agent's next answer does not repeat them
     this.finishedInView = { texts: [...view.texts], at: Date.now() };
     await this.chat.say(
-      `${icon} 🤖 ${agent?.description ?? 'субагент'} ${verb}${details.length ? ` · ${details.join(', ')}` : ''}`
+      `${icon} 🤖 ${agent?.description ?? this.i18n.t('worker.subagent')} ${verb}${details.length ? ` · ${details.join(', ')}` : ''}`
     );
     await this.switchView(null);
   }

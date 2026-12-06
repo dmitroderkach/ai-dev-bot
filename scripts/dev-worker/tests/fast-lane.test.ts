@@ -11,6 +11,8 @@ import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
 const SERIES_ID = '20261205T100000-1234';
+/** The chat language of the "in Ukrainian" runs (state/settings.json, as Settings.ts reads it). */
+const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
 
 interface FastLaneScenario {
   seed?: Record<string, unknown>;
@@ -41,6 +43,75 @@ const message = (text: string, extra: Record<string, unknown> = {}) => ({
   message_id: 200,
   ...extra,
 });
+
+const SCENARIO_ANSWER: FastLaneScenario = {
+  claude: {
+    turns: [
+      { match: 'як справи', steps: [{ text: 'Усе добре.' }] },
+      { match: 'а CI', steps: [{ text: 'CI зелений.' }] },
+    ],
+  },
+  messages: [message('як справи?')],
+  then: { messages: [message('а CI?')] },
+};
+
+const SCENARIO_COMMANDS: FastLaneScenario = {
+  messages: [
+    message('/status'),
+    message('/model'),
+    message('/effort'),
+    message('/mode'),
+    message('/voice'),
+    message('/scheduled'),
+    message('/plans'),
+    message('/context'),
+    message('/background'),
+    message('/agents'),
+  ],
+  during: async (world) => {
+    await world.waitAndPress(/haiku/i, 'fast-lane');
+  },
+};
+
+const SCENARIO_VOICE: FastLaneScenario = {
+  google: { transcript: 'Що нового в плані?' },
+  files: { 'voice-2': 'OggS-golden-voice' },
+  claude: {
+    turns: [
+      {
+        match: 'Що нового в плані',
+        steps: [{ text: 'План без змін.\n\n<voice>План без змін.</voice>' }],
+      },
+    ],
+  },
+  messages: [
+    message('', {
+      attachments: [{ kind: 'voice', file_id: 'voice-2', mime_type: 'audio/ogg', duration: 2 }],
+    }),
+  ],
+};
+
+const SCENARIO_CONFIRM_SERIES: FastLaneScenario = {
+  seed: {
+    [`state/scheduled/${SERIES_ID}.json`]: {
+      id: SERIES_ID,
+      text: 'Weekly review of the open pull requests',
+      createdAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+      state: 'draft',
+      repeat: {
+        freq: 'weekly',
+        interval: 1,
+        time: '09:00',
+        start: new Date().toISOString().slice(0, 10),
+        byWeekday: ['MO'],
+      },
+      exceptions: [],
+      fired: 0,
+    },
+  },
+  event: { action: 'confirm_series', id: SERIES_ID },
+  then: { press: /Create|Створити/ },
+};
 
 let current: IntegrationWorld | undefined;
 
@@ -89,17 +160,7 @@ const handOver = (task: string) => ({ mcp: 'hand_over', input: { task } });
 describe('integration: fast lane', () => {
   it(
     'answers a message; the kept session answers the next invocation',
-    () =>
-      run('answer', {
-        claude: {
-          turns: [
-            { match: 'як справи', steps: [{ text: 'Усе добре.' }] },
-            { match: 'а CI', steps: [{ text: 'CI зелений.' }] },
-          ],
-        },
-        messages: [message('як справи?')],
-        then: { messages: [message('а CI?')] },
-      }),
+    () => run('answer', SCENARIO_ANSWER),
     SCENARIO_TIMEOUT_MS
   );
 
@@ -162,49 +223,13 @@ describe('integration: fast lane', () => {
 
   it(
     'commands: /status, /model with a button, /effort, /mode, /voice, /scheduled, /plans, /context, /background, /agents',
-    () =>
-      run('commands', {
-        messages: [
-          message('/status'),
-          message('/model'),
-          message('/effort'),
-          message('/mode'),
-          message('/voice'),
-          message('/scheduled'),
-          message('/plans'),
-          message('/context'),
-          message('/background'),
-          message('/agents'),
-        ],
-        during: async (world) => {
-          await world.waitAndPress(/haiku/i, 'fast-lane');
-        },
-      }),
+    () => run('commands', SCENARIO_COMMANDS),
     SCENARIO_TIMEOUT_MS
   );
 
   it(
     'a voice message: transcribed, answered in text and voice',
-    () =>
-      run('voice', {
-        google: { transcript: 'Що нового в плані?' },
-        files: { 'voice-2': 'OggS-golden-voice' },
-        claude: {
-          turns: [
-            {
-              match: 'Що нового в плані',
-              steps: [{ text: 'План без змін.\n\n<voice>План без змін.</voice>' }],
-            },
-          ],
-        },
-        messages: [
-          message('', {
-            attachments: [
-              { kind: 'voice', file_id: 'voice-2', mime_type: 'audio/ogg', duration: 2 },
-            ],
-          }),
-        ],
-      }),
+    () => run('voice', SCENARIO_VOICE),
     SCENARIO_TIMEOUT_MS
   );
 
@@ -256,28 +281,42 @@ describe('integration: fast lane', () => {
 
   it(
     'confirm_series from dev-bot: the draft series with its buttons',
+    () => run('confirm-series', SCENARIO_CONFIRM_SERIES),
+    SCENARIO_TIMEOUT_MS
+  );
+  it(
+    '/language: the buttons switch the chat to Ukrainian, the text argument back to English; kept in settings.json',
     () =>
-      run('confirm-series', {
-        seed: {
-          [`state/scheduled/${SERIES_ID}.json`]: {
-            id: SERIES_ID,
-            text: 'Weekly review of the open pull requests',
-            createdAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
-            state: 'draft',
-            repeat: {
-              freq: 'weekly',
-              interval: 1,
-              time: '09:00',
-              start: new Date().toISOString().slice(0, 10),
-              byWeekday: ['MO'],
-            },
-            exceptions: [],
-            fired: 0,
-          },
+      run('language', {
+        messages: [message('/language')],
+        during: async (world) => {
+          await world.waitAndPress(/Українська/, 'fast-lane');
         },
-        event: { action: 'confirm_series', id: SERIES_ID },
-        then: { press: /Створити/ },
+        then: { messages: [message('/status'), message('/language en'), message('/status')] },
       }),
     SCENARIO_TIMEOUT_MS
   );
+});
+
+/** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */
+describe('integration: fast lane in Ukrainian', () => {
+  for (const [name, title, scenario] of [
+    ['answer', 'answers a message; the kept session answers the next invocation', SCENARIO_ANSWER],
+    [
+      'commands',
+      'commands: /status, /model with a button, /effort, /mode, /voice, /scheduled, /plans, /context, /background, /agents',
+      SCENARIO_COMMANDS,
+    ],
+    ['voice', 'a voice message: transcribed, answered in text and voice', SCENARIO_VOICE],
+    [
+      'confirm-series',
+      'confirm_series from dev-bot: the draft series with its buttons',
+      SCENARIO_CONFIRM_SERIES,
+    ],
+  ] as const)
+    it(
+      title,
+      () => run(`uk/${name}`, { ...scenario, seed: { ...scenario.seed, ...UK_SETTINGS } }),
+      SCENARIO_TIMEOUT_MS
+    );
 });

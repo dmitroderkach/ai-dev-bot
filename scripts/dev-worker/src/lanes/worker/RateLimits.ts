@@ -3,6 +3,7 @@ import { BestEffort } from '../../core/BestEffort';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { LIMIT_NAMES, WORKER } from '../../constants/worker';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../services/PinnedStatus';
@@ -58,25 +59,28 @@ export class RateLimits {
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('RateLimits');
   }
 
   public limitName(type: string | null | undefined): string {
-    return (type ? LIMIT_NAMES[type] : undefined) ?? type ?? 'плану';
+    const key = type ? LIMIT_NAMES[type as keyof typeof LIMIT_NAMES] : undefined;
+    if (key) return this.i18n.t(key);
+    return type ?? this.i18n.t('worker.limitPlan');
   }
 
-  /** "скинеться пт, 21:40 (через 2h15m)" for a reset time, in the owner's time zone. */
+  /** "resets Fri 21:40 (in 2h15m)" for a reset time, in the owner's time zone. */
   public resetText(resetsAt: number | null | undefined): string {
-    if (!resetsAt) return 'час скидання невідомий';
-    const when = new Date(resetsAt * MS_PER_SECOND).toLocaleString('uk-UA', {
+    if (!resetsAt) return this.i18n.t('worker.resetUnknown');
+    const when = new Date(resetsAt * MS_PER_SECOND).toLocaleString(this.i18n.locale, {
       timeZone: this.zone.get(),
       weekday: 'short',
       hour: '2-digit',
       minute: '2-digit',
     });
-    return `скинеться ${when} (через ${untilText(resetsAt)})`;
+    return this.i18n.t('worker.resetsAt', { when, until: untilText(resetsAt) });
   }
 
   /** "Fri 21:00" in the owner's time zone. */
@@ -110,7 +114,11 @@ export class RateLimits {
           { reason: 'limit warning', service: 'Telegram', operation: 'sendMessage' },
           () =>
             this.chat.say(
-              `🟡 Використано ${Math.round(window.utilization! * PERCENT)}% ліміту Claude (${this.limitName(name)}), ${this.resetText(window.resetsAt)}`,
+              this.i18n.t('worker.limitWarning', {
+                percent: Math.round(window.utilization! * PERCENT),
+                limit: this.limitName(name),
+                reset: this.resetText(window.resetsAt),
+              }),
               { silent: true }
             )
         );
@@ -126,10 +134,10 @@ export class RateLimits {
   /** The message of a turn refused by the plan limit. */
   public limitMessage(): string {
     const block = this.block ?? { type: null, resetsAt: null };
-    return (
-      `⛔ Ліміт Claude вичерпано${block.type ? ` (${this.limitName(block.type)})` : ''}, ${this.resetText(block.resetsAt)}. ` +
-      'Напиши після цього; команди бота (/context, /background, /mode …) працюють і зараз.'
-    );
+    return this.i18n.t('worker.limitReached', {
+      limit: block.type ? ` (${this.limitName(block.type)})` : '',
+      reset: this.resetText(block.resetsAt),
+    });
   }
 
   /** The limit is still in force: true until its reset time has passed. */

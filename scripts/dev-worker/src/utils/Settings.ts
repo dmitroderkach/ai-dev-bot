@@ -5,13 +5,17 @@
  *   { fastLane: { model, effort, autoCompactWindow },        the fast lane's own (it reads them at each invocation)
  *     worker:   { model, effort, mode, autoCompactWindow },  the worker's (read at its start; a running worker gets a
  *                                                            control message, the auto-compact window before its turn)
- *     shared:   { timeZone, voiceMode, voiceName, voiceModel } }   both lanes
+ *     shared:   { timeZone, language, voiceMode, voiceName, voiceModel } }   both lanes
  *
  * Before this file existed the worker kept its settings in `state/meta.json`: a value missing here falls back to it.
  * Control messages: a setting the fast lane changes while the worker runs reaches it as `{ control: { … } }` in its
  * queue (validControl), which the worker applies to the live session without a model turn.
  */
 import { DEFAULT_MODE, EFFORT_LEVELS, MODES, VOICE_MODELS } from '../constants/chat';
+import { DEFAULT_LANGUAGE, LANGUAGES } from '../constants/i18n';
+import { CATALOGUES, type PlainTextKey } from '../i18n/catalogues';
+import { languageName, validLanguage } from '../i18n/languages';
+import type { Translator } from '../i18n/Translator';
 import type { ModelChoice } from '../types/chat';
 import type {
   ContextUsage,
@@ -59,7 +63,15 @@ export function validAutoCompactWindow(value: unknown): number | null | undefine
     : undefined;
 }
 
-/** The owner's words ("auto", "default", "1m", "400k", "500000", "0.5m"): { value } (null = auto) or { error }. */
+/** A word as every chat language writes it (an argument is understood in any of them). */
+function wordsOf(key: PlainTextKey): string[] {
+  return LANGUAGES.map((language) => String(CATALOGUES[language][key]).toLowerCase());
+}
+
+/**
+ * The owner's words ("auto", "default", "1m", "400k", "500000", "0.5m"; "auto" and the units in any chat language):
+ * { value } (null = auto) or { error }.
+ */
 export function parseAutoCompactWindow(
   text: unknown
 ): { value: number | null; error?: undefined } | { error: string; value?: undefined } {
@@ -67,10 +79,13 @@ export function parseAutoCompactWindow(
     .trim()
     .toLowerCase()
     .replace(/[\s_]/g, '');
-  if (raw === 'auto' || raw === 'default' || raw === 'авто') return { value: null };
-  const match = /^(\d+(?:[.,]\d+)?)(k|m|к|м)?$/.exec(raw);
-  if (!match) return { error: 'not a window' };
-  const units: Record<string, number> = { k: THOUSAND, к: THOUSAND, m: MILLION, м: MILLION };
+  if (raw === 'default' || wordsOf('settings.autoCompactAuto').includes(raw))
+    return { value: null };
+  const units: Record<string, number> = {};
+  for (const word of wordsOf('settings.unitThousand')) units[word] = THOUSAND;
+  for (const word of wordsOf('settings.unitMillion')) units[word] = MILLION;
+  const match = /^(\d+(?:[.,]\d+)?)(\D*)$/.exec(raw);
+  if (!match || (match[2] && !units[match[2]])) return { error: 'not a window' };
   const unit = units[match[2]] ?? 1;
   const value = Math.round(Number(match[1].replace(',', '.')) * unit);
   return validAutoCompactWindow(value) === undefined ? { error: 'out of range' } : { value };
@@ -84,27 +99,39 @@ export function formatWindow(tokens: unknown): string {
 }
 
 /**
- * The auto-compact window of a lane for the owner: the value set ("1M", "авто"), the window in force when known
+ * The auto-compact window of a lane for the owner: the value set ("1M", "auto"), the window in force when known
  * (`inForce`, `source`: getContextUsage rawMaxTokens / autocompactSource) and whether the set one waits for the next
  * session. Claude Code uses min(the model's window, the value set).
  */
 export function autoCompactState(
+  i18n: Translator,
   set: number | null | undefined,
   { inForce = null, source = null }: { inForce?: number | null; source?: string | null } = {}
 ): { text: string; pending: boolean } {
   const auto = set === null || set === undefined;
-  const setText = auto ? 'авто' : formatWindow(set);
+  const setText = auto ? i18n.t('settings.autoCompactAuto') : formatWindow(set);
   if (typeof inForce !== 'number') return { text: setText, pending: false };
   let applied: boolean;
   if (auto) applied = source !== 'settings';
   // Without a source (figures of an older image): only an exact match counts
   else if (source === null || source === undefined) applied = inForce === set;
   else applied = source === 'settings' && inForce <= set;
+  const inForceText = formatWindow(inForce);
   if (!applied)
-    return { text: `${formatWindow(inForce)} (з наступної сесії: ${setText})`, pending: true };
-  if (auto) return { text: `авто (${formatWindow(inForce)})`, pending: false };
+    return {
+      text: i18n.t('settings.autoCompactPending', { inForce: inForceText, set: setText }),
+      pending: true,
+    };
+  if (auto)
+    return {
+      text: i18n.t('settings.autoCompactAutoInForce', { inForce: inForceText }),
+      pending: false,
+    };
   return {
-    text: inForce < (set as number) ? `${setText} (діє ${formatWindow(inForce)})` : setText,
+    text:
+      inForce < (set as number)
+        ? i18n.t('settings.autoCompactSmaller', { set: setText, inForce: inForceText })
+        : setText,
     pending: false,
   };
 }
@@ -160,13 +187,25 @@ export const LANE_SECTIONS: Record<string, 'fastLane' | 'worker' | 'shared'> = {
   s: 'shared',
 };
 
-/** Models offered by the buttons (aliases Claude Code resolves to the latest of each family), both lanes. */
-export const MODEL_CHOICES: ModelChoice[] = [
-  { value: 'haiku', displayName: 'Haiku', description: 'найшвидша, для коротких відповідей' },
-  { value: 'sonnet', displayName: 'Sonnet', description: 'швидка й розумна (дефолт Лямбди)' },
-  { value: 'opus', displayName: 'Opus', description: 'найсильніша (дефолт воркера)' },
-  { value: 'fable', displayName: 'Fable', description: 'найновіша модель' },
+/**
+ * Models offered by the buttons (aliases Claude Code resolves to the latest of each family), both lanes, with what
+ * each is (a phrase: modelChoices gives them in the chat language).
+ */
+export const MODEL_CHOICES: (ModelChoice & { about: PlainTextKey })[] = [
+  { value: 'haiku', displayName: 'Haiku', about: 'settings.modelAboutHaiku' },
+  { value: 'sonnet', displayName: 'Sonnet', about: 'settings.modelAboutSonnet' },
+  { value: 'opus', displayName: 'Opus', about: 'settings.modelAboutOpus' },
+  { value: 'fable', displayName: 'Fable', about: 'settings.modelAboutFable' },
 ];
+
+/** MODEL_CHOICES with their descriptions in the chat language. */
+export function modelChoices(i18n: Translator): ModelChoice[] {
+  return MODEL_CHOICES.map(({ value, displayName, about }) => ({
+    value,
+    displayName,
+    description: i18n.t(about),
+  }));
+}
 
 /** A model name typed by the owner: an alias or a full id, nothing else. */
 export function validModel(name: unknown): string | null {
@@ -220,6 +259,8 @@ export function resolveSettings(
     },
     shared: {
       timeZone: isTimeZone(timeZone) ? (timeZone as string) : DEFAULT_TIME_ZONE,
+      language:
+        validLanguage(pick<unknown>(shared, 'language', meta?.language)) ?? DEFAULT_LANGUAGE,
       voiceMode: pick<string | undefined>(shared, 'voiceMode', meta?.voiceMode),
       voiceName: pick<string | undefined>(shared, 'voiceName', meta?.voiceName),
       voiceModel: pick<string | undefined>(shared, 'voiceModel', meta?.voiceModel),
@@ -252,6 +293,8 @@ export function validControl(control: unknown): ControlPatch | null {
   else if (EFFORT_LEVELS.includes(String(input.effort))) out.effort = String(input.effort);
   if (typeof input.mode === 'string' && MODES[input.mode]) out.mode = input.mode;
   if (isTimeZone(input.timeZone)) out.timeZone = String(input.timeZone);
+  const language = input.language === undefined ? null : validLanguage(input.language);
+  if (language) out.language = language;
   if (VOICE_MODES.includes(String(input.voiceMode))) out.voiceMode = String(input.voiceMode);
   if (VOICE_NAME_RE.test(String(input.voiceName ?? ''))) out.voiceName = String(input.voiceName);
   if (typeof input.voiceModel === 'string' && VOICE_MODELS[input.voiceModel])
@@ -297,6 +340,7 @@ export function controlText(control: ControlPatch | null | undefined): string {
     autoCompactWindow: '/autocompact',
     mode: '/mode',
     timeZone: '/timezone',
+    language: '/language',
     voiceMode: '/voice',
     voiceName: '/voice',
   };
@@ -308,26 +352,38 @@ export function controlText(control: ControlPatch | null | undefined): string {
   return `${command} ${String(value ?? 'default')}`;
 }
 
-/** One line in Ukrainian for a changed setting ("модель opus"). */
-export function describeControl(control: Record<string, unknown> | null | undefined): string {
-  const names: Record<string, string> = {
-    model: 'модель',
-    effort: 'effort',
-    mode: 'режим',
-    timeZone: 'таймзона',
-    voiceMode: 'голосові відповіді',
-    voiceName: 'голос',
-    voiceModel: 'модель голосу',
-    autoCompactWindow: 'автокомпакт',
+/** The names of the settings in describeControl (phrases). */
+const SETTING_NAMES: Record<string, PlainTextKey> = {
+  model: 'settings.nameModel',
+  effort: 'settings.nameEffort',
+  mode: 'settings.nameMode',
+  timeZone: 'settings.nameTimeZone',
+  language: 'settings.nameLanguage',
+  voiceMode: 'settings.nameVoiceMode',
+  voiceName: 'settings.nameVoiceName',
+  voiceModel: 'settings.nameVoiceModel',
+  autoCompactWindow: 'settings.nameAutoCompact',
+};
+
+/** One line in the chat language for a changed setting ("model opus"). */
+export function describeControl(
+  i18n: Translator,
+  control: Record<string, unknown> | null | undefined
+): string {
+  const shown = (key: string, value: unknown) => {
+    if (key === 'autoCompactWindow')
+      return value === null || value === undefined
+        ? i18n.t('settings.autoCompactAutoDefault')
+        : formatWindow(value);
+    const language = key === 'language' ? validLanguage(value) : null;
+    if (language) return languageName(language);
+    return value === null || value === undefined ? i18n.t('settings.modelDefault') : String(value);
   };
-  const shown = (key: string, value: unknown) =>
-    key === 'autoCompactWindow'
-      ? value === null || value === undefined
-        ? 'авто (за замовчуванням Claude Code)'
-        : formatWindow(value)
-      : String(value ?? 'за замовчуванням моделі');
   return Object.entries(control ?? {})
-    .map(([key, value]) => `${names[key] ?? key} ${shown(key, value)}`)
+    .map(([key, value]) => {
+      const name = SETTING_NAMES[key];
+      return `${name ? i18n.t(name) : key} ${shown(key, value)}`;
+    })
     .join(', ');
 }
 

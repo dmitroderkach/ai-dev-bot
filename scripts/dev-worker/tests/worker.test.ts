@@ -10,7 +10,10 @@ import { fixture } from './fixture';
 import { IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
 
-const READY = /Робочий воркер готовий/;
+/** The worker's start line, in English (the default) or Ukrainian (the scenarios run in that chat language). */
+const READY = /The worker is ready|Робочий воркер готовий/;
+/** The chat language of the "in Ukrainian" runs (state/settings.json, as Settings.ts reads it). */
+const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
 const SCENARIO_TIMEOUT_MS = 90_000;
 const WAIT_MS = 30_000;
 const IDLE_SECONDS = '2';
@@ -40,6 +43,90 @@ const message = (text: string, extra: Record<string, unknown> = {}) => ({
   message_id: 100,
   ...extra,
 });
+
+const SCENARIO_MESSAGE: WorkerScenario = {
+  claude: { turns: [{ match: 'привіт', steps: [{ text: 'Привіт! Я тут.' }] }] },
+  drive: async (world, worker) => {
+    world.enqueueWorker(message('привіт'));
+    await world.waitForTelegram('sendMessage', /Привіт! Я тут/, { process: worker });
+  },
+};
+
+const SCENARIO_VOICE: WorkerScenario = {
+  google: { transcript: 'Як справи з релізом?' },
+  files: { 'voice-1': 'OggS-golden-voice' },
+  claude: {
+    turns: [
+      {
+        match: 'Як справи з релізом',
+        steps: [{ text: 'Реліз готовий.\n\n<voice>Реліз готовий, усе зелене.</voice>' }],
+      },
+    ],
+  },
+  drive: async (world, worker) => {
+    world.enqueueWorker(
+      message('', {
+        attachments: [{ kind: 'voice', file_id: 'voice-1', mime_type: 'audio/ogg', duration: 3 }],
+      })
+    );
+    await world.waitFor(
+      'a voice reply',
+      (events) => events.some((e) => e.kind === 'telegram' && e.method === 'sendVoice'),
+      { process: worker }
+    );
+  },
+};
+
+const SCENARIO_QUESTION: WorkerScenario = {
+  claude: {
+    turns: [
+      {
+        match: 'вибери',
+        steps: [
+          {
+            ask: 'AskUserQuestion',
+            input: {
+              questions: [
+                {
+                  question: 'Яку базу даних беремо?',
+                  header: 'База',
+                  multiSelect: false,
+                  options: [
+                    { label: 'Postgres', description: 'Надійно' },
+                    { label: 'SQLite', description: 'Просто' },
+                  ],
+                },
+              ],
+            },
+          },
+          { text: 'Беремо обрану базу.' },
+        ],
+      },
+    ],
+  },
+  drive: async (world, worker) => {
+    world.enqueueWorker(message('вибери базу'));
+    await world.waitAndPress(/Postgres/, 'worker', { process: worker });
+    await world.waitForTelegram('sendMessage', /Беремо обрану базу/, { process: worker });
+  },
+};
+
+const SCENARIO_REPORT_COMMANDS: WorkerScenario = {
+  drive: async (world, worker) => {
+    for (const command of [
+      '/agents',
+      '/context',
+      '/status',
+      '/plans',
+      '/scheduled',
+      '/background',
+    ]) {
+      world.enqueueWorker(message(command));
+      await world.settle();
+    }
+    expect(worker.exitCode).toBeNull();
+  },
+};
 
 let current: IntegrationWorld | undefined;
 
@@ -74,85 +161,19 @@ async function run(name: string, scenario: WorkerScenario): Promise<void> {
 describe('integration: worker', () => {
   it(
     'answers a message and saves the session on SIGTERM',
-    () =>
-      run('message', {
-        claude: { turns: [{ match: 'привіт', steps: [{ text: 'Привіт! Я тут.' }] }] },
-        drive: async (world, worker) => {
-          world.enqueueWorker(message('привіт'));
-          await world.waitForTelegram('sendMessage', /Привіт! Я тут/, { process: worker });
-        },
-      }),
+    () => run('message', SCENARIO_MESSAGE),
     SCENARIO_TIMEOUT_MS
   );
 
   it(
     'a voice message: transcribed, answered in text and voice',
-    () =>
-      run('voice', {
-        google: { transcript: 'Як справи з релізом?' },
-        files: { 'voice-1': 'OggS-golden-voice' },
-        claude: {
-          turns: [
-            {
-              match: 'Як справи з релізом',
-              steps: [{ text: 'Реліз готовий.\n\n<voice>Реліз готовий, усе зелене.</voice>' }],
-            },
-          ],
-        },
-        drive: async (world, worker) => {
-          world.enqueueWorker(
-            message('', {
-              attachments: [
-                { kind: 'voice', file_id: 'voice-1', mime_type: 'audio/ogg', duration: 3 },
-              ],
-            })
-          );
-          await world.waitFor(
-            'a voice reply',
-            (events) => events.some((e) => e.kind === 'telegram' && e.method === 'sendVoice'),
-            { process: worker }
-          );
-        },
-      }),
+    () => run('voice', SCENARIO_VOICE),
     SCENARIO_TIMEOUT_MS
   );
 
   it(
     'a question with buttons: the pressed option goes back to Claude',
-    () =>
-      run('question', {
-        claude: {
-          turns: [
-            {
-              match: 'вибери',
-              steps: [
-                {
-                  ask: 'AskUserQuestion',
-                  input: {
-                    questions: [
-                      {
-                        question: 'Яку базу даних беремо?',
-                        header: 'База',
-                        multiSelect: false,
-                        options: [
-                          { label: 'Postgres', description: 'Надійно' },
-                          { label: 'SQLite', description: 'Просто' },
-                        ],
-                      },
-                    ],
-                  },
-                },
-                { text: 'Беремо обрану базу.' },
-              ],
-            },
-          ],
-        },
-        drive: async (world, worker) => {
-          world.enqueueWorker(message('вибери базу'));
-          await world.waitAndPress(/Postgres/, 'worker', { process: worker });
-          await world.waitForTelegram('sendMessage', /Беремо обрану базу/, { process: worker });
-        },
-      }),
+    () => run('question', SCENARIO_QUESTION),
     SCENARIO_TIMEOUT_MS
   );
 
@@ -247,23 +268,7 @@ describe('integration: worker', () => {
 
   it(
     '/agents with no subagents, /context, /status, /plans, /scheduled, /background',
-    () =>
-      run('report-commands', {
-        drive: async (world, worker) => {
-          for (const command of [
-            '/agents',
-            '/context',
-            '/status',
-            '/plans',
-            '/scheduled',
-            '/background',
-          ]) {
-            world.enqueueWorker(message(command));
-            await world.settle();
-          }
-          expect(worker.exitCode).toBeNull();
-        },
-      }),
+    () => run('report-commands', SCENARIO_REPORT_COMMANDS),
     SCENARIO_TIMEOUT_MS
   );
 
@@ -484,7 +489,9 @@ describe('integration: worker', () => {
           world.enqueueWorker(message('продовж агента'));
           await world.waitForTelegram('sendMessage', /Агент знову працює/, { process: worker });
           world.enqueueWorker(message('/agents'));
-          await world.waitForTelegram('sendMessage', /Агенти: зараз у чаті/, { process: worker });
+          await world.waitForTelegram('sendMessage', /Agents: in the chat now/, {
+            process: worker,
+          });
           world.enqueueWorker(message('ще раз'));
           await world.waitForTelegram('sendMessage', /Агент утретє працює/, { process: worker });
           world.enqueueWorker(message('/agents'));
@@ -558,7 +565,9 @@ describe('integration: worker', () => {
           world.enqueueWorker(
             message('/model sonnet', { control: { model: 'sonnet' }, handover: true })
           );
-          await world.waitForTelegram('sendMessage', /змінено в Лямбді/, { process: worker });
+          await world.waitForTelegram('sendMessage', /changed in the fast lane/, {
+            process: worker,
+          });
         },
       }),
     SCENARIO_TIMEOUT_MS
@@ -594,4 +603,44 @@ describe('integration: worker', () => {
       }),
     SCENARIO_TIMEOUT_MS
   );
+
+  it(
+    'a control message from the fast lane: the chat language switched live, Claude told once',
+    () =>
+      run('language-control', {
+        claude: { turns: [{ match: 'привіт', steps: [{ text: 'Привіт! Я тут.' }] }] },
+        drive: async (world, worker) => {
+          world.enqueueWorker(
+            message('/language uk', { control: { language: 'uk' }, handover: true })
+          );
+          await world.waitForTelegram('sendMessage', /змінено в Лямбді/, { process: worker });
+          world.enqueueWorker(message('привіт'));
+          await world.waitForTelegram('sendMessage', /Привіт! Я тут/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+/** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */
+describe('integration: worker in Ukrainian', () => {
+  for (const [name, title, scenario] of [
+    ['message', 'answers a message and saves the session on SIGTERM', SCENARIO_MESSAGE],
+    ['voice', 'a voice message: transcribed, answered in text and voice', SCENARIO_VOICE],
+    [
+      'question',
+      'a question with buttons: the pressed option goes back to Claude',
+      SCENARIO_QUESTION,
+    ],
+    [
+      'report-commands',
+      '/agents with no subagents, /context, /status, /plans, /scheduled, /background',
+      SCENARIO_REPORT_COMMANDS,
+    ],
+  ] as const)
+    it(
+      title,
+      () => run(`uk/${name}`, { ...scenario, seed: { ...scenario.seed, ...UK_SETTINGS } }),
+      SCENARIO_TIMEOUT_MS
+    );
 });

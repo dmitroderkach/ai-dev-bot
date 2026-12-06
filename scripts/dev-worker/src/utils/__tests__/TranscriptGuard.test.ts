@@ -65,3 +65,14 @@ test('each signal on its own', () => {
   const repeated = `${'ну давай це '.repeat(40)}і все`;
   assert.match(String(degenerateTranscript(repeated, 'STOP')), /repeated/);
 });
+
+test('English speech (a chat language in Latin script) is no runaway: only the other signals count', () => {
+  const speech =
+    'Okay so please merge the pull request and then run the terraform plan for the stack again.';
+  assert.match(String(degenerateTranscript(speech, 'STOP')), /English/);
+  assert.equal(degenerateTranscript(speech, 'STOP', { latinScript: true }), null);
+  assert.match(
+    String(degenerateTranscript("Okay. Wait, let's check that.", 'STOP', { latinScript: true })),
+    /meta-text/
+  );
+});

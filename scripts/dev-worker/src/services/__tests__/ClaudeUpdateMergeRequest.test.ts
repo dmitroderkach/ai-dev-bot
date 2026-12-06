@@ -7,6 +7,7 @@ import { TelegramClient } from '../../clients/TelegramClient';
 import { Clock } from '../../core/Clock';
 import { Config } from '../../core/Config';
 import { TelegramApiError } from '../../errors/TelegramApiError';
+import { Translator } from '../../i18n/Translator';
 import { createTestContainer } from '../../test-utils';
 import { createInstantClock } from '../../clients/__tests__/__mocks__/clock.mock';
 
@@ -32,6 +33,7 @@ describe('ClaudeUpdateMergeRequest', () => {
   let lambda: MockProxy<LambdaInvoker>;
   let telegram: MockProxy<TelegramClient>;
   let service: ClaudeUpdateMergeRequest;
+  let translator: Translator;
 
   function routeChecks(...rounds: ReturnType<typeof run>[][]) {
     const queue = [...rounds];
@@ -54,6 +56,7 @@ describe('ClaudeUpdateMergeRequest', () => {
     container.bind(Clock).toInstance(createInstantClock(START));
     container.bind(ClaudeUpdateMergeRequest).toSelf();
     service = container.get<ClaudeUpdateMergeRequest>(ClaudeUpdateMergeRequest);
+    translator = container.get<Translator>(Translator);
   });
 
   it('asks dev-ops for the merge once all checks completed twice in a row', async () => {
@@ -71,13 +74,22 @@ describe('ClaudeUpdateMergeRequest', () => {
     routeChecks([run('lint', 'completed', 'failure')]);
     await service.run();
     expect(lambda.invoke).not.toHaveBeenCalled();
+    expect(telegram.send.mock.calls[0][0]).toBe(
+      '🔴 Claude Code update: the checks of PR #5 failed (lint), no merge request. You can give it to the worker: “look into PR #5”.\nhttps://github.com/o/r/pull/5'
+    );
+  });
+
+  it('tells the owner in the chat language', async () => {
+    translator.setLanguage('uk');
+    routeChecks([run('lint', 'completed', 'failure')]);
+    await service.run();
     expect(telegram.send.mock.calls[0][0]).toContain('перевірки PR #5 впали (lint)');
   });
 
   it('tells the owner when the checks did not finish in time', async () => {
     routeChecks([run('e2e', 'queued')]);
     await service.run();
-    expect(telegram.send.mock.calls[0][0]).toContain('не закінчились за 0 хв (e2e)');
+    expect(telegram.send.mock.calls[0][0]).toContain('did not finish in 0 min (e2e)');
   });
 
   it('relays a refusal of dev-ops', async () => {
@@ -85,7 +97,7 @@ describe('ClaudeUpdateMergeRequest', () => {
     lambda.invoke.mockResolvedValueOnce({ error: 'checks are not green' });
     await service.run();
     expect(telegram.send.mock.calls[0][0]).toContain(
-      'dev-ops не надіслав запит на мердж PR #5: checks are not green'
+      'dev-ops did not send the merge request for PR #5: checks are not green'
     );
   });
 

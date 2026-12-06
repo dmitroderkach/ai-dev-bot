@@ -12,7 +12,7 @@ import { Config } from '../../core/Config';
 import { ScheduleCommand } from '../ScheduleCommand';
 import { ScheduledTaskStore } from '../ScheduledTaskStore';
 import { MemoryS3 } from '../../test-utils/MemoryS3';
-import { createMockLoggerFactory } from '../../test-utils';
+import { createMockLoggerFactory, createTranslator } from '../../test-utils';
 import type { ScheduledRecord } from '../../types/scheduled';
 
 import {
@@ -36,6 +36,8 @@ import {
 import { renderStatus } from '../../utils/StatusView';
 import { parseCallback } from '../../utils/TelegramFormat';
 import { scheduledKeyboard, scheduledOrder, seriesConfirmKeyboard } from '../../utils/Keyboards';
+
+const i18n = createTranslator();
 
 const WARSAW = 'Europe/Warsaw';
 const NOW = Date.parse('2026-12-02T16:00:00Z'); // Wednesday, 17:00 in Warsaw
@@ -75,7 +77,8 @@ function cli(argv: string[], { store: objects, now }: { store: Objects; now: () 
   const command = new ScheduleCommand(
     objects.state,
     new ScheduledTaskStore(objects.state, createMockLoggerFactory()),
-    clock
+    clock,
+    i18n
   );
   return command.run(argv);
 }
@@ -189,17 +192,27 @@ test('retimeForZone: the next run moves to the new zone, after the last run date
 
 test('lines, the confirmation text, counts and the draft expiry', () => {
   const active = must(activateSeries(draft(), NOW, WARSAW).record);
-  match(seriesLine(active, WARSAW), /^🔁 щопонеділка о 09:00 — Check PRs, наступний/);
-  match(seriesLine(draft(), WARSAW), /чернетка/);
-  const text = confirmationText(draft(), { zone: WARSAW, now: NOW, tainted: true });
-  match(text, /Правило: щопонеділка о 09:00 \(Europe\/Warsaw\)/);
+  match(seriesLine(i18n, active, WARSAW), /^🔁 every Monday at 09:00 — Check PRs, next/);
+  match(seriesLine(i18n, draft(), WARSAW), /\(draft, waiting for ✅\)/);
+  const ukrainian = createTranslator('uk');
+  match(
+    seriesLine(ukrainian, active, WARSAW),
+    /^🔁 щопонеділка о 09:00 — Check PRs, наступний пн, \d\d\.\d\d, 09:00$/
+  );
+  match(seriesLine(ukrainian, draft(), WARSAW), /\(чернетка, чекає ✅\)/);
+  const text = confirmationText(i18n, draft(), { zone: WARSAW, now: NOW, tainted: true });
+  match(text, /Rule: every Monday at 09:00 \(Europe\/Warsaw\)/);
   assert.equal(text.split('\n')[2].split(';').length, 3);
   match(text, /⚠️/);
-  assert.doesNotMatch(confirmationText(draft(), { zone: WARSAW, now: NOW }), /⚠️/);
+  assert.doesNotMatch(confirmationText(i18n, draft(), { zone: WARSAW, now: NOW }), /⚠️/);
   const change = must(updateSeries(active, { text: 'Summarize PRs' }, NOW, WARSAW).record);
   match(
-    confirmationText(change, { zone: WARSAW, now: NOW }),
-    /Змінити регулярну задачу[\s\S]*Задача: Summarize PRs[\s\S]*Було:/
+    confirmationText(i18n, change, { zone: WARSAW, now: NOW }),
+    /Change the recurring task[\s\S]*Task: Summarize PRs[\s\S]*Was:/
+  );
+  match(
+    confirmationText(ukrainian, change, { zone: WARSAW, now: NOW }),
+    /Змінити регулярну задачу[\s\S]*Задача: Summarize PRs[\s\S]*Було:[\s\S]*Зміна діє лише після ✅\.$/
   );
   const oneOff = { id: '20261202T160000-1', dueAt: '2026-12-03T10:00:00Z', text: 'x' };
   assert.deepEqual(countScheduled([oneOff, active, draft(), must(pauseSeries(active).record)]), {
@@ -210,6 +223,7 @@ test('lines, the confirmation text, counts and the draft expiry', () => {
   assert.equal(draftExpired(draft(), NOW + 23 * 3600 * 1000), false);
   // The pinned status shows both counts
   const status = renderStatus(
+    i18n,
     { shared: { timeZone: WARSAW, scheduled: 1, series: 2 }, worker: {}, fastLane: {} },
     { timeZone: WARSAW, modes: {}, voiceModels: {} }
   );
@@ -227,7 +241,7 @@ test('keyboards: series buttons by state, the confirmation, one-off cancel; the 
     tasks.map((t) => t.id),
     [active.id, fresh.id, paused.id, oneOff.id]
   );
-  const rows = scheduledKeyboard(tasks, { seriesButtons: true }).inline_keyboard;
+  const rows = scheduledKeyboard(i18n, tasks, { seriesButtons: true }).inline_keyboard;
   const actions = rows.map((row) =>
     row.map(
       (button) =>
@@ -243,22 +257,22 @@ test('keyboards: series buttons by state, the confirmation, one-off cancel; the 
   assert.ok(joined.includes('show,no'));
   // Every label says what it does (owner, 2026-12-02: a bare "🗑 Серію" deleted a series unexpectedly)
   const labels = rows.flat().map((button) => button.text);
-  for (const word of ['Пауза', 'Продовжити', 'Пропустити', 'Скасувати серію']) {
+  for (const word of ['Pause', 'Resume', 'Skip', 'Cancel series']) {
     assert.ok(
       labels.some((label) => label.includes(word)),
       word
     );
   }
   for (const button of rows.flat().filter((b) => parseCallback(b.callback_data).value === 'del')) {
-    match(button.text, /^🗑 Скасувати серію \d+$/);
+    match(button.text, /^🗑 Cancel series \d+$/);
   }
   // The worker: a series only has the cancel button, which says it cancels the series
-  const workerRows = scheduledKeyboard(tasks).inline_keyboard;
+  const workerRows = scheduledKeyboard(i18n, tasks).inline_keyboard;
   assert.ok(
     workerRows.every((row) => row.length === 1 && String(row[0].callback_data).startsWith('sch:'))
   );
-  assert.ok(workerRows.some((row) => /^🗑 Скасувати серію \d+$/.test(row[0].text)));
-  const confirm = seriesConfirmKeyboard(active.id, { update: true, version: 'abcdef0123' })
+  assert.ok(workerRows.some((row) => /^🗑 Cancel series \d+$/.test(row[0].text)));
+  const confirm = seriesConfirmKeyboard(i18n, active.id, { update: true, version: 'abcdef0123' })
     .inline_keyboard[0];
   assert.deepEqual(
     confirm.map((b) => b.callback_data),
@@ -277,7 +291,7 @@ test('schedule-cli: add a draft, list, skip, pause, resume, update (pending)', a
     { store: objects, now }
   );
   const id = must(/draft series (\S+):/.exec(added))[1];
-  match(added, /щопонеділка о 09:00 \(Europe\/Warsaw\)/);
+  match(added, /every Monday at 09:00 \(Europe\/Warsaw\)/);
   const key = `state/scheduled/${id}.json`;
   assert.equal(json(client, key).state, 'draft');
   match(await cli(['list'], { store: objects, now }), new RegExp(`${id}\tseries\tdraft`));
@@ -342,8 +356,9 @@ test('unskip: a skipped run comes back and is the next again; the nearest by def
     ['paused', ['2026-12-14']]
   );
   // The lists show the skipped dates ahead
-  match(seriesLine(twice, WARSAW, NOW), /пропущено: 07\.12, 14\.12/);
-  assert.doesNotMatch(seriesLine(active, WARSAW, NOW), /пропущено/);
+  match(seriesLine(i18n, twice, WARSAW, NOW), /skipped: 07\.12, 14\.12/);
+  assert.doesNotMatch(seriesLine(i18n, active, WARSAW, NOW), /skipped/);
+  match(seriesLine(createTranslator('uk'), twice, WARSAW, NOW), /пропущено: 07\.12, 14\.12/);
 });
 
 test('unskip: the CLI brings a skipped run back', async () => {

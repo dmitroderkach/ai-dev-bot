@@ -7,11 +7,11 @@ import {
   fireSeries,
   nextOccurrence,
   normalizeRule,
-  plural,
   upcoming,
   wallToUtc,
 } from '../Recurrence';
 import type { RepeatRule } from '../../types/scheduled';
+import { createTranslator } from '../../test-utils';
 
 /** The normalized rule of a valid input (the test inputs are valid). */
 const ruleOf = (input: unknown): RepeatRule => normalizeRule(input).rule as RepeatRule;
@@ -104,9 +104,35 @@ test('normalizeRule: defaults and errors', () => {
   for (const input of errors) assert.ok(normalizeRule(input).error, JSON.stringify(input));
 });
 
-test('describeRule: the owner sees the rule in words', () => {
+test('describeRule: the owner sees the rule in words (English by default)', () => {
+  const english = createTranslator();
   const r = (input: Record<string, unknown>) =>
-    describeRule(ruleOf({ time: '09:00', start: '2026-12-07', ...input }));
+    describeRule(english, ruleOf({ time: '09:00', start: '2026-12-07', ...input }));
+  assert.equal(r({ freq: 'daily' }), 'daily at 09:00');
+  assert.equal(r({ freq: 'daily', interval: 3 }), 'every 3 days at 09:00');
+  assert.equal(r({ freq: 'weekly' }), 'every Monday at 09:00');
+  assert.equal(
+    r({ freq: 'weekly', byWeekday: ['MO', 'TU', 'WE', 'TH', 'FR'] }),
+    'every weekday at 09:00'
+  );
+  assert.equal(
+    r({ freq: 'weekly', byWeekday: ['TU', 'TH'], interval: 2 }),
+    'every 2 weeks: Tue, Thu at 09:00'
+  );
+  assert.equal(r({ freq: 'monthly', byMonthDay: -1 }), 'monthly on the last day at 09:00');
+  assert.equal(r({ freq: 'monthly', byMonthDay: 1 }), 'monthly on day 1 at 09:00');
+  assert.equal(r({ freq: 'yearly' }), 'yearly on 07.12 at 09:00');
+  assert.equal(
+    r({ freq: 'daily', until: '2027-01-31', count: 21 }),
+    'daily at 09:00, until 31.01.2027, 21 times'
+  );
+  assert.equal(r({ freq: 'daily', count: 1 }), 'daily at 09:00, 1 time');
+});
+
+test('describeRule in Ukrainian: the words and plural forms as before', () => {
+  const ukrainian = createTranslator('uk');
+  const r = (input: Record<string, unknown>) =>
+    describeRule(ukrainian, ruleOf({ time: '09:00', start: '2026-12-07', ...input }));
   assert.equal(r({ freq: 'daily' }), 'щодня о 09:00');
   assert.equal(r({ freq: 'daily', interval: 3 }), 'кожні 3 дні о 09:00');
   assert.equal(r({ freq: 'daily', interval: 5 }), 'кожні 5 днів о 09:00');
@@ -126,9 +152,12 @@ test('describeRule: the owner sees the rule in words', () => {
   );
 });
 
-test('plural', () => {
+test('Ukrainian plural forms (Intl.PluralRules) match the old rule', () => {
+  const ukrainian = createTranslator('uk');
   assert.deepEqual(
-    [1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 111].map((n) => plural(n, ['день', 'дні', 'днів'])),
+    [1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 111].map((n) =>
+      ukrainian.plural('scheduled.everyDays', n).split(' ').pop()
+    ),
     ['день', 'дні', 'дні', 'днів', 'днів', 'днів', 'днів', 'день', 'дні', 'днів', 'днів']
   );
 });

@@ -8,7 +8,7 @@ import { IncomingAssembler } from '../IncomingAssembler';
 import { PendingWork } from '../PendingWork';
 import { VoiceReplies, voiceFailureText } from '../VoiceReplies';
 import { VoiceService } from '../VoiceService';
-import { createTestContainer } from '../../test-utils';
+import { createTestContainer, createTranslator } from '../../test-utils';
 
 const SLOW_MS = 60;
 const FAST_MS = 5;
@@ -83,7 +83,12 @@ describe('VoiceReplies', () => {
     );
     assert.equal(logged.length, 1);
     assert.match(logged[0], /tts down/);
-    assert.equal(logged[0], voiceFailureText(new Error('tts down')));
+    assert.equal(logged[0], voiceFailureText(createTranslator(), new Error('tts down')));
+    assert.equal(logged[0], '⚠️ The voice reply could not be spoken: tts down');
+    assert.equal(
+      voiceFailureText(createTranslator('uk'), new Error('tts down')),
+      '⚠️ Голосову відповідь не вдалося озвучити: tts down'
+    );
   });
 
   it('voice queue: nothing to say, nothing enqueued', async () => {

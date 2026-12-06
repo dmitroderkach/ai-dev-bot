@@ -15,7 +15,7 @@ Run the flows step by step in the order the rule gives; when a step fails (e.g. 
 
 ## Language
 
-- Talk to the owner in Ukrainian (this chat, Telegram messages).
+- Talk to the owner in the chat language (this chat, Telegram messages): the owner's `/language`, English by default; the worker's system prompt names it.
 - Everything in the repository and on GitHub is in English: code, comments, docs, commit messages, branch names, PR titles and descriptions, PR / issue comments, CHANGELOG.
 
 ## Commit and PR conventions
@@ -44,4 +44,4 @@ TypeScript, strict, `moduleResolution: bundler` (imports without file suffixes),
 
 ## On-call
 
-- "Розбери онкол-прогін <run URL>": download the run's artifacts (`gh run download <id> -n oncall` and the project's own) and the agent's transcript from the private state bucket (`aws s3 cp s3://$STATE_BUCKET/oncall/<id>/claude-transcript.jsonl .`), read `report.txt` and `claude-transcript.jsonl` first, then continue the investigation. How it works: `docs/ONCALL.md`.
+- "Розбери онкол-прогін <run URL>", "Investigate the on-call run <run URL>": download the run's artifacts (`gh run download <id> -n oncall` and the project's own) and the agent's transcript from the private state bucket (`aws s3 cp s3://$STATE_BUCKET/oncall/<id>/claude-transcript.jsonl .`), read `report.txt` and `claude-transcript.jsonl` first, then continue the investigation. How it works: `docs/ONCALL.md`.

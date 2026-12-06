@@ -3,7 +3,9 @@ import { FailureReporter } from '../FailureReporter';
 import { ChatNotifier } from '../ChatNotifier';
 import { Clock } from '../Clock';
 import { Metrics } from '../Metrics';
+import { Translator } from '../../i18n/Translator';
 import { FAILURES } from '../../constants/failures';
+import type { Container } from '../../di/container';
 import { createTestContainer } from '../../test-utils/index';
 import {
   createFailureReporterMocks,
@@ -11,7 +13,7 @@ import {
 } from './__mocks__/FailureReporter.mock';
 
 const CRITICAL = {
-  what: 'надіслати відповідь',
+  what: 'failure.handleMessage',
   service: 'S3',
   operation: 'putObject',
   error: new Error('boom'),
@@ -27,10 +29,11 @@ const STEP_MS = 1000;
 describe('FailureReporter', () => {
   let mocks: FailureReporterMocks;
   let reporter: FailureReporter;
+  let container: Container;
 
   beforeEach(() => {
     mocks = createFailureReporterMocks();
-    const container = createTestContainer();
+    container = createTestContainer();
     container.bind(Metrics).toInstance(mocks.metrics);
     container.bind(ChatNotifier).toInstance(mocks.chat);
     container.bind(Clock).toInstance(mocks.clock);
@@ -40,7 +43,7 @@ describe('FailureReporter', () => {
 
   it('critical: one chat line, the metric', async () => {
     await reporter.critical(CRITICAL);
-    expect(mocks.chat.notify).toHaveBeenCalledWith('⚠️ Не вдалося: надіслати відповідь (S3)');
+    expect(mocks.chat.notify).toHaveBeenCalledWith('⚠️ Failed: process a message (S3)');
     expect(mocks.metrics.countError).toHaveBeenCalledWith('S3', 'putObject');
   });
 
@@ -55,6 +58,12 @@ describe('FailureReporter', () => {
     expect(mocks.chat.notify).toHaveBeenCalledTimes(2);
   });
 
+  it('critical: the chat line is in the chat language', async () => {
+    container.get<Translator>(Translator).setLanguage('uk');
+    await reporter.critical(CRITICAL);
+    expect(mocks.chat.notify).toHaveBeenCalledWith('⚠️ Не вдалося: обробити повідомлення (S3)');
+  });
+
   it('critical: a Telegram failure never goes to the chat', async () => {
     await reporter.critical({ ...CRITICAL, service: FAILURES.TELEGRAM_SERVICE });
     expect(mocks.chat.notify).not.toHaveBeenCalled();
@@ -63,7 +72,7 @@ describe('FailureReporter', () => {
 
   it('caps the chat lines per window', async () => {
     for (let i = 0; i < FAILURES.CHAT_LINES_PER_WINDOW + 2; i++) {
-      await reporter.critical({ ...CRITICAL, what: `action ${i}` });
+      await reporter.critical({ ...CRITICAL, service: `service ${i}` });
     }
     expect(mocks.chat.notify).toHaveBeenCalledTimes(FAILURES.CHAT_LINES_PER_WINDOW);
   });
@@ -89,7 +98,7 @@ describe('FailureReporter', () => {
     }
     expect(mocks.chat.notify).toHaveBeenCalledTimes(1);
     expect(mocks.chat.notify).toHaveBeenCalledWith(
-      '⚠️ Працює з перебоями: pinned status edit (S3)'
+      '⚠️ Working with interruptions: pinned status edit (S3)'
     );
   });
 

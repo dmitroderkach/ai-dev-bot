@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { Chat } from '../../services/Chat';
-import { createTestContainer } from '../../test-utils';
+import { createTestContainer, createTranslator } from '../../test-utils';
 import { compactResultText } from '../../utils/CompactText';
 import { compactKeyboard } from '../../utils/Keyboards';
 import { parseCallback } from '../../utils/TelegramFormat';
 import { CompactCommand } from '../CompactCommand';
+
+const en = createTranslator();
+const uk = createTranslator('uk');
 
 const QUESTION_ID = 5;
 const BEFORE = { percentage: 61.2, totalTokens: 120_400 };
@@ -27,13 +30,15 @@ describe('CompactCommand', () => {
   });
 
   it('has two buttons, the instructions behind a token, one press each', async () => {
-    expect(compactKeyboard().inline_keyboard[0]).toEqual([
-      { text: '⚡ Лямбда', callback_data: 'cmp:f' },
-      { text: '🛠 Робочий воркер', callback_data: 'cmp:w' },
+    expect(compactKeyboard(en).inline_keyboard[0]).toEqual([
+      { text: '⚡ Fast lane', callback_data: 'cmp:f' },
+      { text: '🛠 Worker', callback_data: 'cmp:w' },
     ]);
     await compact.handleCommand('  keep <the> plan  ');
     const [html, markup] = chat.sayHtml.mock.calls[0];
-    expect(html).toMatch(/keep &lt;the&gt; plan/);
+    expect(html).toBe(
+      '🗜 Whose context should I compact?\n<i>What to keep: keep &lt;the&gt; plan</i>'
+    );
     const [fast, worker] = (markup?.inline_keyboard[0] ?? []).map((button) =>
       String(button.callback_data)
     );
@@ -45,26 +50,26 @@ describe('CompactCommand', () => {
     expect(chat.editButtons).toHaveBeenLastCalledWith(QUESTION_ID);
     // The other button of the same question: its instructions are used up
     await compact.handleCallback(QUESTION_ID, parseCallback(fast));
-    expect(chat.say).toHaveBeenLastCalledWith(expect.stringMatching(/неактуальне/));
+    expect(chat.say).toHaveBeenLastCalledWith(expect.stringMatching(/no longer current/));
     expect(runs).toHaveLength(1);
 
     await compact.handleCommand('');
     await compact.handleCallback(QUESTION_ID, parseCallback('cmp:f'));
     expect(runs.at(-1)).toEqual(['f', '']);
     await compact.handleCallback(QUESTION_ID, parseCallback('cmp:x'));
-    expect(chat.say).toHaveBeenLastCalledWith(expect.stringMatching(/неактуальне/));
+    expect(chat.say).toHaveBeenLastCalledWith(expect.stringMatching(/no longer current/));
     expect(await compact.handleCallback(QUESTION_ID, parseCallback('model:0:f'))).toBe(false);
   });
 
   it('compactResultText: before → after, or the failure', () => {
-    expect(compactResultText({ subtype: 'success' }, BEFORE, AFTER)).toBe(
-      '🗜 Контекст стиснуто: 61% (120k) → 9% (18k)'
+    expect(compactResultText(en, { subtype: 'success' }, BEFORE, AFTER)).toBe(
+      '🗜 Context compacted: 61% (120k) → 9% (18k)'
     );
-    expect(compactResultText({ subtype: 'success' }, null, AFTER, 'Лямбда: ')).toBe(
+    expect(compactResultText(uk, { subtype: 'success' }, null, AFTER, 'f')).toBe(
       '🗜 Лямбда: Контекст стиснуто: ? → 9% (18k)'
     );
     expect(
-      compactResultText({ subtype: 'error_during_execution', errors: ['boom'] }, BEFORE, AFTER)
-    ).toBe('⚠️ /compact не вдався: внутрішня помилка (деталі в логах)');
+      compactResultText(en, { subtype: 'error_during_execution', errors: ['boom'] }, BEFORE, AFTER)
+    ).toBe('⚠️ /compact failed: internal error (details in the logs)');
   });
 });

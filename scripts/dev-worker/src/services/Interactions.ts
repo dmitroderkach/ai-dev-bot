@@ -1,4 +1,5 @@
 import { inject, injectable } from '../di/decorators';
+import { Translator } from '../i18n/Translator';
 import type { AskQuestion, IncomingMessage, PermissionAnswer } from '../types/chat';
 import { escapeHtml } from '../utils/TelegramFormat';
 import {
@@ -62,7 +63,10 @@ export class Interactions {
   /** Runs when something starts waiting. */
   public onWaiting: () => void = () => undefined;
 
-  constructor(@inject(Chat) private readonly chat: Chat) {}
+  constructor(
+    @inject(Chat) private readonly chat: Chat,
+    @inject(Translator) private readonly i18n: Translator
+  ) {}
 
   public newPendingId(): string {
     return `${(++this.pendingSeq).toString(BASE36)}${Math.random().toString(BASE36).slice(2, 6)}`;
@@ -90,7 +94,9 @@ export class Interactions {
   }
 
   public giveUpText(result: OwnerAnswer): string {
-    return result.aborted ? '⌛ Скасовано' : `⌛ Без відповіді ${ANSWER_TIMEOUT_MS / MINUTE_MS} хв`;
+    return result.aborted
+      ? this.i18n.t('chat.giveUpCancelled')
+      : this.i18n.t('chat.giveUpTimeout', { minutes: ANSWER_TIMEOUT_MS / MINUTE_MS });
   }
 
   /** AskUserQuestion: every question as a message with buttons; returns the tool's updated input with answers. */
@@ -102,8 +108,8 @@ export class Interactions {
     const answers: Record<string, string> = {};
     for (const [index, question] of questions.entries()) {
       const id = this.newPendingId();
-      const html = questionHtml(question, index, questions.length);
-      const sent = await this.chat.sayHtml(html, questionKeyboard(id, index, question));
+      const html = questionHtml(this.i18n, question, index, questions.length);
+      const sent = await this.chat.sayHtml(html, questionKeyboard(this.i18n, id, index, question));
       const entry: PendingEntry = {
         id,
         kind: 'q',
@@ -147,7 +153,7 @@ export class Interactions {
       if (entry.messageId)
         await this.chat.editHtml(
           entry.messageId,
-          `${entry.html}\n\n✏️ <i>Напиши відповідь текстом</i>`
+          `${entry.html}\n\n${this.i18n.t('chat.writeAnswer')}`
         );
       return;
     }
@@ -169,7 +175,7 @@ export class Interactions {
     if (entry.messageId) {
       await this.chat.editButtons(
         entry.messageId,
-        questionKeyboard(entry.id, Number(entry.index), question, picked)
+        questionKeyboard(this.i18n, entry.id, Number(entry.index), question, picked)
       );
     }
   }
@@ -181,9 +187,9 @@ export class Interactions {
     options: PermissionOptions
   ): Promise<PermissionAnswer> {
     const id = this.newPendingId();
-    const html = permissionHtml(toolName, input, options);
+    const html = permissionHtml(this.i18n, toolName, input, options);
     const canAlways = !options.suppressAlwaysAllowRule && Boolean(options.suggestions?.length);
-    const sent = await this.chat.sayHtml(html, permissionKeyboard(id, canAlways));
+    const sent = await this.chat.sayHtml(html, permissionKeyboard(this.i18n, id, canAlways));
     const entry: PendingEntry = {
       id,
       kind: 'perm',
@@ -205,7 +211,7 @@ export class Interactions {
     }
     if (result.decision === 'allow' || result.decision === 'always') {
       await close(
-        result.decision === 'always' ? '♾ <b>Дозволено до кінця сесії</b>' : '✅ <b>Дозволено</b>'
+        this.i18n.t(result.decision === 'always' ? 'chat.allowedForSession' : 'chat.allowed')
       );
       return {
         behavior: 'allow',
@@ -222,10 +228,10 @@ export class Interactions {
       };
     }
     if (result.answer) {
-      await close(`❌ <b>Відхилено:</b> ${escapeHtml(result.answer)}`);
+      await close(this.i18n.t('chat.declinedWith', { answer: escapeHtml(result.answer) }));
       return { behavior: 'deny', message: `The owner declined this and said: ${result.answer}` };
     }
-    await close('❌ <b>Відхилено</b>');
+    await close(this.i18n.t('chat.declined'));
     return { behavior: 'deny', message: 'The owner declined this action.' };
   }
 
@@ -265,7 +271,7 @@ export class Interactions {
     const entry = this.pending.get(id);
     if (entry && entry.kind === kind) return entry;
     await this.chat.editButtons(messageId);
-    await this.chat.say('ℹ️ Це питання вже неактуальне');
+    await this.chat.say(this.i18n.t('chat.questionStale'));
     return null;
   }
 

@@ -1,5 +1,6 @@
 import { inject, injectable } from '../di/decorators';
 import { FAILURES } from '../constants/failures';
+import { Translator } from '../i18n/Translator';
 import type { BestEffortFailure, CriticalFailure } from '../types/failures';
 import { ChatNotifier } from './ChatNotifier';
 import { Clock } from './Clock';
@@ -10,7 +11,8 @@ import { Metrics } from './Metrics';
 /**
  * The final-failure policy, one place for every process (plan: "Error policy"; owner's decision 2026-12-05):
  *
- * - critical: ERROR log with context, the `Errors` metric, and one chat line "⚠️ Не вдалося: <what> (<service>)";
+ * - critical: ERROR log with context, the `Errors` metric, and one chat line "⚠️ Failed: <what> (<service>)" (in the
+ *   chat language);
  *   a repeat of the same what + service within FOLD_WINDOW_MS is folded into it (logged and counted only);
  * - best effort: WARN log with the reason and the metric; when the same service + operation fails
  *   DEGRADED_THRESHOLD times within DEGRADED_WINDOW_MS, one chat line that it works with interruptions;
@@ -31,7 +33,8 @@ export class FailureReporter {
     @inject(LoggerFactory) loggerFactory: LoggerFactory,
     @inject(Metrics) private readonly metrics: Metrics,
     @inject(ChatNotifier) private readonly chat: ChatNotifier,
-    @inject(Clock) private readonly clock: Clock
+    @inject(Clock) private readonly clock: Clock,
+    @inject(Translator) private readonly i18n: Translator
   ) {
     this.logger = loggerFactory.create('FailureReporter');
   }
@@ -44,7 +47,13 @@ export class FailureReporter {
     const sentAt = this.folded.get(key);
     if (sentAt !== undefined && now - sentAt < FAILURES.FOLD_WINDOW_MS) return;
     this.folded.set(key, now);
-    await this.toChat(failure.service, `⚠️ Не вдалося: ${failure.what} (${failure.service})`);
+    await this.toChat(
+      failure.service,
+      this.i18n.t('failure.critical', {
+        what: this.i18n.t(failure.what),
+        service: failure.service,
+      })
+    );
   }
 
   /**
@@ -84,7 +93,7 @@ export class FailureReporter {
     entry.reportedAt = now;
     await this.toChat(
       failure.service,
-      `⚠️ Працює з перебоями: ${failure.reason} (${failure.service})`
+      this.i18n.t('failure.degraded', { reason: failure.reason, service: failure.service })
     );
   }
 

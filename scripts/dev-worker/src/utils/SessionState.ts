@@ -15,6 +15,7 @@ import type {
 } from '../types/progress';
 import type { BackgroundRecord, TimeZoneChoice } from './Keyboards';
 import { projectConfig } from './Project';
+import type { Translator } from '../i18n/Translator';
 
 const clip = (text: unknown, max: number): string => {
   const value = String(text ?? '').trim();
@@ -98,48 +99,40 @@ export function restoreNote(records: BackgroundRecord[]): string {
 }
 
 /**
- * A Claude API failure Claude Code gave up on (after its own retries), in plain words: { text, retry } or null when
- * the text is not a known API error. `retry`: a transient failure, worth sending the same message again.
+ * A Claude API failure Claude Code gave up on (after its own retries), in plain words (the chat language): { text,
+ * retry } or null when the text is not a known API error. `retry`: a transient failure, worth sending the same message again.
  */
-export function apiErrorKind(text: unknown): { text: string; retry: boolean } | null {
+export function apiErrorKind(
+  i18n: Translator,
+  text: unknown
+): { text: string; retry: boolean } | null {
   const value = String(text ?? '');
   if (/\b529\b|overloaded/i.test(value)) {
-    return { text: '🌩 Claude зараз перевантажений (529). Спробуй за кілька хвилин.', retry: true };
+    return { text: i18n.t('chat.apiOverloaded'), retry: true };
   }
   if (/\b(401|403)\b|authentication|invalid (?:x-api-key|api key|token)|oauth token/i.test(value)) {
     return {
-      text:
-        '🔑 Claude не приймає токен (помилка автентифікації). Можливо, протермінований claude_code_oauth_token ' +
-        `у секреті ${projectConfig().projectName}-oncall: онови його через claude setup-token.`,
+      text: i18n.t('chat.apiAuthentication', { project: projectConfig().projectName }),
       retry: false,
     };
   }
   if (
     /prompt is too long|context (?:length|window)|exceeds? the (?:maximum|context)/i.test(value)
   ) {
-    return {
-      text: '📚 Контекст переповнений: стисни його через /compact і повтори.',
-      retry: false,
-    };
+    return { text: i18n.t('chat.apiContextFull'), retry: false };
   }
   if (/\b429\b|rate_limit_error|too many requests/i.test(value)) {
-    return {
-      text: '⏳ Забагато запитів до Claude за короткий час. Спробуй за хвилину.',
-      retry: true,
-    };
+    return { text: i18n.t('chat.apiRateLimited'), retry: true };
   }
   if (/\b5\d\d\b|api_error|internal server error|service unavailable|bad gateway/i.test(value)) {
-    return {
-      text: '🌩 Збій на боці Anthropic (5xx). Зазвичай минає за кілька хвилин.',
-      retry: true,
-    };
+    return { text: i18n.t('chat.apiServerError'), retry: true };
   }
   if (
     /timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|fetch failed|network error/i.test(
       value
     )
   ) {
-    return { text: "📡 Обрив зв'язку з Claude або таймаут.", retry: true };
+    return { text: i18n.t('chat.apiNetwork'), retry: true };
   }
   return null;
 }
@@ -155,7 +148,7 @@ export function isTimeZone(name: unknown): boolean {
   }
 }
 
-/** Lower case without diacritics and with one apostrophe: "Kraków" = "krakow", "Львів" = "львів". */
+/** Lower case without diacritics and with one apostrophe: "Kraków" = "krakow". */
 const normalise = (text: unknown): string =>
   String(text ?? '')
     .trim()
@@ -525,7 +518,7 @@ export interface ProgressInput {
 }
 
 /**
- * The worker's progress record (`state/progress.json`), what the fast lane answers "як там" from: the request being
+ * The worker's progress record (`state/progress.json`), what the fast lane answers "how is it going" from: the request being
  * worked on, the current step, running background tasks (with their task ids), the PRs / runs the worker waits on,
  * the last answer. Small by design (texts clipped, at most PROGRESS_TASKS_MAX tasks).
  */
@@ -863,7 +856,7 @@ export function oncallNoteForFastLane(
       minute: '2-digit',
     });
   return [
-    `[On-call report${reports.length > 1 ? 's' : ''} sent to the owner's chat by the daily on-call agent (docs/ONCALL.md) since you last looked; the owner's message may refer to it without quoting it ("що в онколі", "розбери"):`,
+    `[On-call report${reports.length > 1 ? 's' : ''} sent to the owner's chat by the daily on-call agent (docs/ONCALL.md) since you last looked; the owner's message may refer to it without quoting it ("what's in the on-call", "look into it"):`,
     ...[...reports]
       .reverse()
       .map((run) => `- run ${run.html_url}, finished ${when(run.updated_at)} (${timeZone})`),

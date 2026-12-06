@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "⏳🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -11,36 +11,36 @@
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Робочий воркер готовий (opus). Нова сесія; гілка (detached). Режим: ✋ manual (/mode)."
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached). Mode: ✋ manual (/mode)."
     },
     {
       "method": "sendMessage",
-      "text": "⏳ Працюю…"
+      "text": "⏳ Working…"
     },
     {
       "method": "sendMessage",
-      "text": "🔐 <b>Claude хоче використати Bash</b>\n<pre>npm test</pre>\n<i>Run the tests</i>\n\n<i>Або напиши текстом, що зробити натомість (це відхилить дію).</i>",
+      "text": "🔐 <b>Claude wants to use Bash</b>\n<pre>npm test</pre>\n<i>Run the tests</i>\n\n<i>Or write what to do instead (this denies the action).</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
-          ["✅ Дозволити", "perm:<id>:allow"],
-          ["❌ Відхилити", "perm:<id>:deny"]
+          ["✅ Allow", "perm:<id>:allow"],
+          ["❌ Deny", "perm:<id>:deny"]
         ]
       ]
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Чекаю на твою відповідь (вище)…"
+      "text": "⏳ Waiting for your answer (above)…"
     },
     {
       "method": "editMessageText",
-      "text": "🔐 <b>Claude хоче використати Bash</b>\n<pre>npm test</pre>\n<i>Run the tests</i>\n\n<i>Або напиши текстом, що зробити натомість (це відхилить дію).</i>\n\n✅ <b>Дозволено</b>",
+      "text": "🔐 <b>Claude wants to use Bash</b>\n<pre>npm test</pre>\n<i>Run the tests</i>\n\n<i>Or write what to do instead (this denies the action).</i>\n\n✅ <b>Allowed</b>",
       "parse_mode": "HTML",
       "buttons": []
     },
     {
       "method": "editMessageText",
-      "text": "✅ Готово за <dur>, кроків: 1"
+      "text": "✅ Done in <dur>, steps: 1"
     },
     {
       "method": "sendMessage",
@@ -48,11 +48,11 @@
     },
     {
       "method": "sendMessage",
-      "text": "😴 Робочий воркер засинає: контекст збережено"
+      "text": "😴 The worker is going to sleep: context saved"
     },
     {
       "method": "editMessageText",
-      "text": "💤✋ opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з <hh:mm> · режим manual · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+      "text": "💤✋ opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode manual · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [

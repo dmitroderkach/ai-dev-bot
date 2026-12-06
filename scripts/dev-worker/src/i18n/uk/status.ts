@@ -1,0 +1,21 @@
+import type { status as en } from '../en/status';
+import type { SectionOf } from '../types';
+
+/** Ukrainian: the pinned status (utils/StatusView, services/PinnedStatus). */
+export const status: SectionOf<typeof en> = {
+  'status.summaryLimits': '5г {five} · тж {week}',
+  'status.busyTask': '🔵 працює над «{task}»',
+  'status.busy': '🔵 працює над задачею',
+  'status.running': '🟢 запущений, вільний',
+  'status.starting': '⏳ піднімається з {time}',
+  'status.stopping': '😴 засинає, зберігає контекст',
+  'status.stopped': '💤 спить з {time}',
+  'status.unknown': '❔ стан невідомий',
+  'status.workerLine': '🛠 Воркер: {state} · режим {mode} · {model} · effort {effort}',
+  'status.fastLaneLine': '⚡ Лямбда: {model} · effort {effort}',
+  'status.answerAt': ' · відповідь {time}',
+  'status.candidate': ' · 🧪 кандидат',
+  'status.autoCompactLine': '🗜 Автокомпакт: воркер {worker} · лямбда {fastLane}',
+  'status.limitsLine': '📊 5 год ↻{five} · тиждень ↻{week}',
+  'status.updated': 'оновлено {time}',
+};

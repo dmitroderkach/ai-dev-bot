@@ -5,6 +5,9 @@ import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { DEFAULT_MODE, MODES } from '../../constants/chat';
+import { languageChangedNote, type Language } from '../../constants/i18n';
+import { validLanguage } from '../../i18n/languages';
+import { Translator } from '../../i18n/Translator';
 import { SDK_MODES, WORKER_KEYS } from '../../constants/worker';
 import { STATUS_KEY } from '../../utils/StatusView';
 import { Chat } from '../../services/Chat';
@@ -32,7 +35,8 @@ type Sections = Record<string, Record<string, unknown>>;
 const VOICE_KEYS = ['voiceMode', 'voiceName', 'voiceModel'] as const;
 
 /**
- * The worker's settings (mode, model, effort, auto-compact window) and the shared ones it mirrors (time zone, voice):
+ * The worker's settings (mode, model, effort, auto-compact window) and the shared ones it mirrors (time zone, chat
+ * language, voice):
  * meta.json is this run's copy, state/settings.json the source both lanes share. Only the keys this worker changed
  * are written back (a conditional write), so a change the fast lane made meanwhile is never undone. A change of the
  * session's own settings is applied to the live session too.
@@ -46,6 +50,8 @@ export class WorkerSettings {
   private settingsWrites: Promise<void> = Promise.resolve();
   /** The mode before plan mode: where Claude Code's own return from plan (SDK `default`) lands. */
   private modeBeforePlan: string | null = null;
+  /** The chat language was read once: a later change is a switch Claude is told about. */
+  private languageSynced = false;
 
   constructor(
     @inject(WorkerState) private readonly state: WorkerState,
@@ -55,6 +61,7 @@ export class WorkerSettings {
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(VoiceSettings) private readonly voiceSettings: VoiceSettings,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
@@ -90,9 +97,17 @@ export class WorkerSettings {
       : AUTO_COMPACT_DEFAULTS.worker;
   }
 
-  /** The voice settings and the time zone of meta.json, to the services that read them. */
+  /**
+   * The voice settings, the time zone and the chat language of meta.json, to the services that read them. A language
+   * changed while the session runs (its system prompt names the old one) is a note for Claude's next prompt.
+   */
   public syncShared(): void {
     this.zone.set(this.ownerTimeZone());
+    const previous = this.i18n.current;
+    this.i18n.setLanguage(this.state.meta?.language);
+    if (this.languageSynced && this.i18n.current !== previous)
+      this.state.notesForClaude.push(languageChangedNote(this.i18n.current));
+    this.languageSynced = true;
     const voice: VoicePreferences = {};
     for (const key of VOICE_KEYS) {
       const value = this.state.meta?.[key];
@@ -119,6 +134,9 @@ export class WorkerSettings {
   /** The worker's settings and the shared ones as they are in settings.json. */
   private sections(): Sections {
     const shared: Record<string, unknown> = { timeZone: this.ownerTimeZone() };
+    // Only a language the owner chose: the default is never written
+    const language = validLanguage(this.state.meta?.language);
+    if (language) shared.language = language;
     for (const key of VOICE_KEYS)
       if (this.state.meta?.[key] !== undefined) shared[key] = this.state.meta[key];
     return {
@@ -158,6 +176,15 @@ export class WorkerSettings {
     return this.settingsWrites;
   }
 
+  /** At start, before the first line in the chat: the chat language of state/settings.json (English when none). */
+  public async loadLanguage(): Promise<void> {
+    const file = await this.bestEffort.run(
+      { reason: 'settings.json language at start', service: 'S3', operation: 'getObject' },
+      () => this.store.getJson<SettingsFile>(SETTINGS_KEY)
+    );
+    this.i18n.setLanguage(file?.shared?.language);
+  }
+
   /**
    * The settings at start: state/settings.json (either lane may have changed them while the worker slept) over
    * meta.json's old values; written back once, so settings.json has them from then on.
@@ -181,6 +208,8 @@ export class WorkerSettings {
     if (worker.effort) meta.effort = worker.effort;
     else delete meta.effort;
     for (const key of VOICE_KEYS) if (shared[key] !== undefined) meta[key] = shared[key];
+    const language = validLanguage(file?.shared?.language);
+    if (language) meta.language = language;
     // What the file says now is the base: later only this worker's own changes are written over it
     this.lastMirrored = {
       worker: { ...(file?.worker ?? {}) },
@@ -211,17 +240,23 @@ export class WorkerSettings {
       } catch (error) {
         this.state.patchMeta({ mode: previous });
         this.logger.warn(`mode ${mode} refused by the session`, { error });
-        await this.chat.say(`⚠️ Режим ${mode} недоступний: ${ownerReason(error)}`);
+        await this.chat.say(
+          this.i18n.t('settings.modeRefused', { mode, reason: ownerReason(this.i18n, error) })
+        );
         return false;
       }
     }
     await this.saveMetaQuietly();
     if (announce === 'self') {
       await this.chat.say(
-        `${MODES[mode].emoji} Claude перейшов у режим ${mode} (було: ${previous}) · /mode`
+        this.i18n.t('settings.modeSwitchedByClaude', {
+          emoji: MODES[mode].emoji,
+          mode,
+          previous,
+        })
       );
     } else if (!quiet) {
-      await this.chat.say(`${MODES[mode].emoji} Режим: ${mode}`);
+      await this.chat.say(this.i18n.t('settings.modeSet', { emoji: MODES[mode].emoji, mode }));
     }
     return true;
   }
@@ -242,7 +277,7 @@ export class WorkerSettings {
         : DEFAULT_MODE;
     if (!mode) {
       this.logger.info(`session permission mode ${sdkMode} has no /mode counterpart`);
-      await this.chat.say(`ℹ️ Claude Code перейшов у режим ${sdkMode}, якого немає в /mode`);
+      await this.chat.say(this.i18n.t('settings.modeUnknown', { mode: sdkMode }));
       return;
     }
     // The session is in that mode already (`default` is bypass and manual alike): record it, do not apply it
@@ -255,7 +290,9 @@ export class WorkerSettings {
       await this.state.session?.setModel(model);
     } catch (error) {
       this.logger.warn(`model ${model} refused by the session`, { error });
-      await this.chat.say(`⚠️ Модель ${model} не вдалося вибрати: ${ownerReason(error)}`);
+      await this.chat.say(
+        this.i18n.t('settings.modelRefused', { model, reason: ownerReason(this.i18n, error) })
+      );
       return false;
     }
     this.state.patchMeta({ model });
@@ -270,7 +307,9 @@ export class WorkerSettings {
       await this.state.session?.applyFlagSettings({ effortLevel: effort } as never);
     } catch (error) {
       this.logger.warn(`effort ${level} refused by the session`, { error });
-      await this.chat.say(`⚠️ Effort ${level} не вдалося встановити: ${ownerReason(error)}`);
+      await this.chat.say(
+        this.i18n.t('settings.effortRefused', { level, reason: ownerReason(this.i18n, error) })
+      );
       return false;
     }
     const meta = this.state.patchMeta({ effort });
@@ -298,12 +337,34 @@ export class WorkerSettings {
     return true;
   }
 
-  /** Before a turn: the worker's auto-compact window from settings.json (the fast lane's /autocompact writes it). */
-  public async syncAutoCompact(): Promise<void> {
+  /**
+   * `/language` in the worker: kept in meta.json and settings.json (a failed save throws: the command tells the
+   * owner), the chat and Claude switch at once.
+   */
+  public async setLanguage(language: Language): Promise<void> {
+    this.state.patchMeta({ language });
+    await this.saveMeta();
+  }
+
+  /**
+   * Before a turn, from settings.json: the chat language (a change whose control message did not arrive) and the
+   * worker's auto-compact window (the fast lane's /autocompact writes it; no control message).
+   */
+  public async syncBeforeTurn(): Promise<void> {
     const file = await this.bestEffort.run(
       { reason: 'settings.json before a turn', service: 'S3', operation: 'getObject' },
       () => this.store.getJson<SettingsFile>(SETTINGS_KEY)
     );
+    const language = validLanguage(file?.shared?.language);
+    if (language && language !== validLanguage(this.state.meta?.language)) {
+      // Already in the file: not a change of this worker's to write back
+      this.lastMirrored = {
+        ...(this.lastMirrored ?? {}),
+        shared: { ...(this.lastMirrored?.shared ?? {}), language },
+      };
+      this.state.patchMeta({ language });
+      this.syncShared();
+    }
     const value = changedAutoCompact(file ?? null, this.workerAutoCompact());
     if (value === undefined) return;
     // Already in the file: not a change of this worker's to write back

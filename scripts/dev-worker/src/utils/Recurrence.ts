@@ -9,6 +9,7 @@
  * in force before the switch (Python's fold=0): 02:30 on a spring-forward day is 03:30, the first of two 02:30s wins.
  * `count` is the number of runs sent (occurrences missed during an outage do not count).
  */
+import type { Translator } from '../i18n/Translator';
 import type {
   FireDecision,
   Frequency,
@@ -301,36 +302,7 @@ export function fireSeries(input: ScheduledRecord, now: number, zone: string): F
   return { fire: true, missed, finished, changed: true, record: after };
 }
 
-const WEEKDAY_SHORT: Record<Weekday, string> = {
-  MO: 'пн',
-  TU: 'вт',
-  WE: 'ср',
-  TH: 'чт',
-  FR: 'пт',
-  SA: 'сб',
-  SU: 'нд',
-};
-const EVERY_WEEKDAY: Record<Weekday, string> = {
-  MO: 'щопонеділка',
-  TU: 'щовівторка',
-  WE: 'щосереди',
-  TH: 'щочетверга',
-  FR: "щоп'ятниці",
-  SA: 'щосуботи',
-  SU: 'щонеділі',
-};
-const PLURAL_TEENS = { MIN: 11, MAX: 14 } as const;
 const WORKDAYS = 5;
-
-/** Ukrainian plural: plural(2, ['день', 'дні', 'днів']) -> 'дні'. */
-export function plural(n: number, [one, few, many]: readonly [string, string, string]): string {
-  const tens = n % 100;
-  const units = n % 10;
-  if (tens >= PLURAL_TEENS.MIN && tens <= PLURAL_TEENS.MAX) return many;
-  if (units === 1) return one;
-  if (units >= 2 && units <= 4) return few;
-  return many;
-}
 
 /** 'YYYY-MM-DD' -> 'DD.MM.YYYY'. */
 function dotted(date: string): string {
@@ -338,42 +310,47 @@ function dotted(date: string): string {
 }
 
 /**
- * A normalized rule in the owner's words: "щопонеділка о 09:00", "кожні 3 дні о 08:30", "щомісяця в останній день
- * о 20:00, до 31.12.2027", "щобудня о 08:00, 10 разів".
+ * A normalized rule in the owner's words, in the chat language: "every Monday at 09:00", "every 3 days at 08:30",
+ * "monthly on the last day at 20:00, until 31.12.2027", "every weekday at 08:00, 10 times".
  */
-export function describeRule(rule: RepeatRule): string {
+export function describeRule(i18n: Translator, rule: RepeatRule): string {
   const n = rule.interval;
-  const at = `о ${rule.time}`;
   let head: string;
   if (rule.freq === 'daily') {
-    head = n === 1 ? 'щодня' : `кожні ${n} ${plural(n, ['день', 'дні', 'днів'])}`;
+    head = n === 1 ? i18n.t('scheduled.daily') : i18n.plural('scheduled.everyDays', n);
   } else if (rule.freq === 'weekly') {
     const days = rule.byWeekday ?? [];
     const weekdays =
       days.length === WORKDAYS && WEEKDAYS.slice(0, WORKDAYS).every((d) => days.includes(d));
-    if (n === 1 && weekdays) head = 'щобудня';
-    else if (n === 1 && days.length === 1) head = EVERY_WEEKDAY[days[0]];
+    if (n === 1 && weekdays) head = i18n.t('scheduled.workdays');
+    else if (n === 1 && days.length === 1) head = i18n.t(`scheduled.every${days[0]}`);
     else {
-      const list = days.map((d) => WEEKDAY_SHORT[d]).join(', ');
+      const list = days.map((d) => i18n.t(`scheduled.day${d}`)).join(', ');
       head =
         n === 1
-          ? `щотижня: ${list}`
-          : `кожні ${n} ${plural(n, ['тиждень', 'тижні', 'тижнів'])}: ${list}`;
+          ? i18n.t('scheduled.weekly', { days: list })
+          : i18n.plural('scheduled.everyWeeks', n, { days: list });
     }
   } else if (rule.freq === 'monthly') {
-    const day = rule.byMonthDay === LAST_DAY ? 'в останній день' : `${rule.byMonthDay}-го числа`;
+    const day =
+      rule.byMonthDay === LAST_DAY
+        ? i18n.t('scheduled.lastDay')
+        : i18n.t('scheduled.monthDay', { day: String(rule.byMonthDay) });
     head =
       n === 1
-        ? `щомісяця ${day}`
-        : `кожні ${n} ${plural(n, ['місяць', 'місяці', 'місяців'])} ${day}`;
+        ? i18n.t('scheduled.monthly', { day })
+        : i18n.plural('scheduled.everyMonths', n, { day });
   } else {
-    const day = `${rule.start.slice(8, 10)}.${rule.start.slice(5, 7)}`;
-    head = n === 1 ? `щороку ${day}` : `кожні ${n} ${plural(n, ['рік', 'роки', 'років'])} ${day}`;
+    const date = `${rule.start.slice(8, 10)}.${rule.start.slice(5, 7)}`;
+    head =
+      n === 1
+        ? i18n.t('scheduled.yearly', { date })
+        : i18n.plural('scheduled.everyYears', n, { date });
   }
   const tail: string[] = [];
-  if (rule.until) tail.push(`до ${dotted(rule.until)}`);
-  if (rule.count) tail.push(`${rule.count} ${plural(rule.count, ['раз', 'рази', 'разів'])}`);
-  return [`${head} ${at}`, ...tail].join(', ');
+  if (rule.until) tail.push(i18n.t('scheduled.until', { date: dotted(rule.until) }));
+  if (rule.count) tail.push(i18n.plural('scheduled.times', rule.count));
+  return [i18n.t('scheduled.ruleAt', { rule: head, time: rule.time }), ...tail].join(', ');
 }
 
 /** Bounds of upcoming. */

@@ -12,7 +12,8 @@ import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { claudeEnv, claudeUser, spawnClaudeCode } from '../../utils/Isolation';
 import { packageFile } from '../../utils/PackageFile';
-import { renderPrompt } from '../../utils/Project';
+import { renderPrompt, withChatLanguage } from '../../utils/Project';
+import { Translator } from '../../i18n/Translator';
 import { classifierDenial } from '../../utils/SessionState';
 import { autoCompactOptions } from '../../utils/Settings';
 import { AgentsView } from './AgentsView';
@@ -79,6 +80,7 @@ export class ClaudeSessionRunner {
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(Config) private readonly config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('ClaudeSession');
@@ -122,7 +124,7 @@ export class ClaudeSessionRunner {
         systemPrompt: {
           type: 'preset',
           preset: 'claude_code',
-          append: `${this.systemPrompt}${this.plans.promptNote()}`,
+          append: `${withChatLanguage(this.systemPrompt, this.i18n.current)}${this.plans.promptNote()}`,
         },
         // user: the English-only hook (~/.claude/settings.json); project: CLAUDE.md and the repository settings
         settingSources: ['user', 'project', 'local'],
@@ -142,7 +144,7 @@ export class ClaudeSessionRunner {
         await this.onMessage(raw as unknown as WorkerStreamMessage);
       } catch (error) {
         await this.failures.critical({
-          what: 'обробити повідомлення сесії Claude',
+          what: 'failure.sessionMessage',
           service: 'Worker',
           operation: 'sessionMessage',
           error,
@@ -222,9 +224,12 @@ export class ClaudeSessionRunner {
     if (denial) {
       const call = state.toolCalls.get(toolUseId);
       await this.chat.say(
-        `🛑 Класифікатор auto-режиму заблокував дію` +
-          (call ? `: ${describeTool(call.name, call.input)}` : '') +
-          (denial.reason ? `\nПричина: ${denial.reason}` : ''),
+        this.i18n.t('worker.classifierBlocked', {
+          call: call ? `: ${describeTool(call.name, call.input)}` : '',
+          reason: denial.reason
+            ? this.i18n.t('worker.classifierReason', { reason: denial.reason })
+            : '',
+        }),
         { silent: true }
       );
     }
@@ -268,16 +273,20 @@ export class ClaudeSessionRunner {
         this.activity.publishActivity(false);
         if (resumeId && /no conversation found/i.test(errorText(error, Infinity))) {
           // The saved session is gone (e.g. expired from S3): continue in a new one
-          await this.say('ℹ️ Збережену сесію не знайдено (старша за тиждень?): починаю нову.');
+          await this.say(this.i18n.t('worker.sessionNotFound'));
           resumeId = null;
           continue;
         }
         if (++restarts > WORKER.MAX_SESSION_RESTARTS) {
-          await this.say(`🔴 Сесія Claude падає знову і знову: ${ownerReason(error)}`);
+          await this.say(
+            this.i18n.t('worker.sessionCrashLoop', { reason: ownerReason(this.i18n, error) })
+          );
           state.requestStop('crash');
           return;
         }
-        await this.say(`⚠️ Сесія Claude перезапускається: ${ownerReason(error)}`);
+        await this.say(
+          this.i18n.t('worker.sessionRestarting', { reason: ownerReason(this.i18n, error) })
+        );
         resumeId = state.meta?.sessionId ?? resumeId;
       }
     }

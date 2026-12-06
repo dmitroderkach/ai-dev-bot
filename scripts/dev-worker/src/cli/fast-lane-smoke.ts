@@ -15,6 +15,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { AwsClients } from '../clients/AwsClients';
 import { ClaudeSdk } from '../clients/ClaudeSdk';
 import { TelegramClient } from '../clients/TelegramClient';
+import { Translator } from '../i18n/Translator';
 import { inject, injectable } from '../di/decorators';
 import { Config } from '../core/Config';
 import { HttpClient } from '../core/HttpClient';
@@ -98,9 +99,10 @@ class SmokeTelegram extends TelegramClient {
   constructor(
     @inject(HttpClient) http: HttpClient,
     @inject(Config) config: Config,
+    @inject(Translator) i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
-    super(http, config, loggerFactory);
+    super(http, config, i18n, loggerFactory);
   }
 
   public override async call<T>(method: string): Promise<T> {

@@ -2,18 +2,18 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "🎙 Розпізнаю аудіо…"
+      "text": "🎙 Transcribing the audio…"
     },
     {
       "method": "getFile"
     },
     {
       "method": "sendMessage",
-      "text": "🎙 Розпізнав: «Що нового в плані?»"
+      "text": "🎙 Heard: “Що нового в плані?”"
     },
     {
       "method": "sendMessage",
-      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "text": "💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
       "disable_notification": true
     },
     {
@@ -30,7 +30,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "💤🚀 opus · ⚡sonnet ctx 13% · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low · ctx 13% · відповідь <hh:mm>\n🗜 Автокомпакт: воркер 1M · лямбда авто (1M)\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+      "text": "💤🚀 opus · ⚡sonnet ctx 13% · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low · ctx 13% · answer <hh:mm>\n🗜 Auto-compact: worker 1M · fast lane auto (1M)\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [
@@ -78,7 +78,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nЩо нового в плані?\n\n[Voice reply: end your answer with <voice>…</voice>, a short spoken summary in Ukrainian for the owner to hear (1–4 natural sentences, 20–<dur>, no links, code, paths, ids or lists; short, simply built sentences, numbers and abbreviations written out as words, so speech synthesis reads them naturally). The worker removes it from the text and sends it as a voice message.]"
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nЩо нового в плані?\n\n[Voice reply: end your answer with <voice>…</voice>, a short spoken summary in the chat language (English) for the owner to hear (1–4 natural sentences, 20–<dur>, no links, code, paths, ids or lists; short, simply built sentences, numbers and abbreviations written out as English words, so speech synthesis reads them naturally). The worker removes it from the text and sends it as a voice message.]"
     }
   ],
   "lambda": [],

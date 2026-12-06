@@ -3,11 +3,13 @@ import {
   changedSettings,
   controlText,
   describeControl,
+  modelChoices,
   resolveSettings,
   settingsUpdate,
   splitControl,
   validControl,
 } from '../Settings';
+import { createTranslator } from '../../test-utils';
 
 const ONE_M = 1000000;
 const LONG_ID = 'x'.repeat(65);
@@ -19,6 +21,7 @@ describe('Settings', () => {
       worker: { model: 'opus', effort: null, mode: 'bypass', autoCompactWindow: ONE_M },
       shared: {
         timeZone: 'Europe/Warsaw',
+        language: 'en',
         voiceMode: undefined,
         voiceName: undefined,
         voiceModel: undefined,
@@ -54,6 +57,9 @@ describe('Settings', () => {
       autoCompactWindow: ONE_M,
     });
     expect(fromFile.shared.timeZone).toBe('Europe/Warsaw');
+    expect(fromFile.shared.language).toBe('en');
+    expect(resolveSettings({ shared: { language: 'uk' } }, null).shared.language).toBe('uk');
+    expect(resolveSettings({ shared: { language: 'pl' } }, null).shared.language).toBe('en');
     expect(settingsUpdate('w', { mode: 'auto' })(file).worker).toEqual({
       model: 'opus',
       effort: null,
@@ -88,9 +94,39 @@ describe('Settings', () => {
     expect(controlText({ effort: null })).toBe('/effort default');
     expect(controlText({ timeZone: 'Europe/Kyiv' })).toBe('/timezone Europe/Kyiv');
     expect(controlText({ voiceModel: 'pro' })).toBe('/voice');
-    expect(describeControl({ model: 'opus', effort: null })).toBe(
+    expect(describeControl(createTranslator(), { model: 'opus', effort: null })).toBe(
+      'model opus, effort model default'
+    );
+    expect(describeControl(createTranslator('uk'), { model: 'opus', effort: null })).toBe(
       'модель opus, effort за замовчуванням моделі'
     );
+    expect(describeControl(createTranslator(), { language: 'uk', timeZone: 'Europe/Kyiv' })).toBe(
+      'language Українська, time zone Europe/Kyiv'
+    );
+    expect(describeControl(createTranslator('uk'), { language: 'en' })).toBe('мова English');
+  });
+
+  it("modelChoices: the buttons' models with their descriptions in the chat language", () => {
+    expect(modelChoices(createTranslator())[0]).toEqual({
+      value: 'haiku',
+      displayName: 'Haiku',
+      description: 'the fastest, for short answers',
+    });
+    expect(modelChoices(createTranslator('uk'))[2].description).toBe(
+      'найсильніша (дефолт воркера)'
+    );
+  });
+
+  it('language control: a known language (code or name), shared, shown as /language', () => {
+    expect(validControl({ language: 'uk' })).toEqual({ language: 'uk' });
+    expect(validControl({ language: 'English' })).toEqual({ language: 'en' });
+    expect(validControl({ language: 'pl' })).toBeNull();
+    expect(controlText({ language: 'uk' })).toBe('/language uk');
+    expect(splitControl({ language: 'uk', model: 'opus' })).toEqual({
+      session: { model: 'opus' },
+      shared: { language: 'uk' },
+      stopTask: null,
+    });
   });
 
   it('splitControl: what the worker applies to its live session and what to its shared settings', () => {

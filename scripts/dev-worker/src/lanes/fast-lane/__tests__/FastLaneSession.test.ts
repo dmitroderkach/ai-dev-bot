@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
+import { Translator } from '../../../i18n/Translator';
 import { createTestContainer } from '../../../test-utils';
 import type { ContextUsage } from '../../../types/settings';
 import { FastLaneSession } from '../FastLaneSession';
@@ -19,18 +20,18 @@ function liveSession(messages: unknown[], usage: ContextUsage[]): Query {
 describe('FastLaneSession', () => {
   let mocks: SessionMocks;
   let session: FastLaneSession;
+  let translator: Translator;
 
   beforeEach(() => {
     const container = createTestContainer();
     mocks = bindSessionMocks(container);
     session = container.get(FastLaneSession);
+    translator = container.get(Translator);
   });
 
   it('has nothing to compact without a live session', async () => {
     expect(await session.compactOwn('keep it')).toBe('no session');
-    expect(mocks.chat.say).toHaveBeenLastCalledWith(
-      expect.stringMatching(/живої сесії зараз немає/)
-    );
+    expect(mocks.chat.say).toHaveBeenLastCalledWith(expect.stringMatching(/no live session now/));
   });
 
   it('does not compact while a turn runs', async () => {
@@ -38,7 +39,7 @@ describe('FastLaneSession', () => {
     session['sessionAlive'] = true;
     mocks.state.turnActive = true;
     expect(await session.compactOwn('')).toBe('busy');
-    expect(mocks.chat.say).toHaveBeenLastCalledWith(expect.stringMatching(/зараз відповідає/));
+    expect(mocks.chat.say).toHaveBeenLastCalledWith(expect.stringMatching(/is answering now/));
   });
 
   it("compacts its own live session: '/compact' sent by the handler, one line back", async () => {
@@ -53,9 +54,17 @@ describe('FastLaneSession', () => {
     session['session'] = liveSession([{ type: 'result', subtype: 'success', result: '' }], usage);
     await session['consume']();
     expect(mocks.chat.say).toHaveBeenLastCalledWith(
-      '🗜 Лямбда: Контекст стиснуто: 40% (80k) → 5% (10k)'
+      '🗜 Fast lane: Context compacted: 40% (80k) → 5% (10k)'
     );
     expect(mocks.state.turnActive).toBe(false);
     expect(mocks.state.compacting).toBeNull();
+  });
+
+  it('says it in the chat language', async () => {
+    translator.setLanguage('uk');
+    expect(await session.compactOwn('')).toBe('no session');
+    expect(mocks.chat.say).toHaveBeenLastCalledWith(
+      '🗜 Лямбда: живої сесії зараз немає, стискати нічого; наступна почнеться зі збереженої'
+    );
   });
 });

@@ -1,17 +1,19 @@
-/** Worker modes (the owner's names) → SDK permission handling. `bypass` is the default. */
-export const MODES: Record<string, { emoji: string; label: string; about: string }> = {
-  bypass: { emoji: '🚀', label: 'bypass', about: 'без перевірок, дозволено все' },
-  auto: { emoji: '🤖', label: 'auto', about: 'класифікатор: безпечне сам, ризиковане питає' },
-  manual: { emoji: '✋', label: 'manual', about: 'кожна дія зі змінами на підтвердження' },
-  plan: { emoji: '📋', label: 'plan', about: 'тільки читаю й аналізую, в кінці план' },
+import type { PlainTextKey } from '../i18n/catalogues';
+
+/** Worker modes (the owner's names) → SDK permission handling, with what each does. `bypass` is the default. */
+export const MODES: Record<string, { emoji: string; label: string; about: PlainTextKey }> = {
+  bypass: { emoji: '🚀', label: 'bypass', about: 'settings.modeAboutBypass' },
+  auto: { emoji: '🤖', label: 'auto', about: 'settings.modeAboutAuto' },
+  manual: { emoji: '✋', label: 'manual', about: 'settings.modeAboutManual' },
+  plan: { emoji: '📋', label: 'plan', about: 'settings.modeAboutPlan' },
 };
 export const DEFAULT_MODE = 'bypass';
 
-/** Voice reply modes of `/voice` with what each does. */
-export const VOICE_MODE_ABOUT: Record<string, string> = {
-  auto: 'на твої голосові',
-  on: 'на кожну відповідь',
-  off: 'ніколи',
+/** Voice reply modes of `/voice` with what each does (a phrase). */
+export const VOICE_MODE_ABOUT: Record<string, PlainTextKey> = {
+  auto: 'settings.voiceModeAuto',
+  on: 'settings.voiceModeOn',
+  off: 'settings.voiceModeOff',
 };
 
 /**
@@ -31,10 +33,10 @@ export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** A lane in callback data: `f` the fast lane, `w` the worker. */
 export type LaneCode = 'f' | 'w';
 
-/** Lane names of the settings buttons (`f` / `w` in callback data). */
-export const LANES: Record<LaneCode, { emoji: string; name: string }> = {
-  f: { emoji: '⚡', name: 'Лямбда (швидка смуга)' },
-  w: { emoji: '🛠', name: 'Робочий воркер' },
+/** Lane names of the settings buttons (`f` / `w` in callback data): the emoji and the name (a phrase). */
+export const LANES: Record<LaneCode, { emoji: string; name: PlainTextKey }> = {
+  f: { emoji: '⚡', name: 'settings.laneFastLane' },
+  w: { emoji: '🛠', name: 'settings.laneWorker' },
 };
 
 /** callback_data of the fast lane's buttons starts with this; dev-bot routes such presses to the fast lane. */

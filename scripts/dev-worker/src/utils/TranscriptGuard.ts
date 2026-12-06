@@ -57,20 +57,28 @@ const META_TEXT = [
   /\bor "[^"]{1,80}"\?/i,
 ];
 
-/** Consecutive Latin-script words that make a run of English prose (terms such as "PR" stay short). */
+/**
+ * Consecutive Latin-script words that make a run of English prose (terms such as "PR" stay short): checked only for a
+ * chat language not written in Latin script (in English such a run is ordinary speech).
+ */
 const LATIN_RUN = 10;
 /** n-gram size, how often one n-gram may repeat, and the share of the words repeated n-grams may cover. */
 const NGRAM = 3;
 const NGRAM_MAX_REPEATS = 12;
 const NGRAM_MAX_SHARE = 0.4;
-/** Below this many words repetition is left alone (a short "так, так, так" is real speech). */
+/** Below this many words repetition is left alone (a short "yes, yes, yes" is real speech). */
 const MIN_WORDS_FOR_REPEATS = 60;
 
 /**
  * Why a transcript looks degenerate (a short reason for the log), or null when it looks like speech. `finishReason` is
- * Gemini's (`MAX_TOKENS`: it ran into the bound, so the end is a loop or cut off).
+ * Gemini's (`MAX_TOKENS`: it ran into the bound, so the end is a loop or cut off); `latinScript`: the chat language is
+ * written in Latin script (no check for runs of English words).
  */
-export function degenerateTranscript(text: unknown, finishReason?: string): string | null {
+export function degenerateTranscript(
+  text: unknown,
+  finishReason?: string,
+  { latinScript = false }: { latinScript?: boolean } = {}
+): string | null {
   if (finishReason === 'MAX_TOKENS') return 'hit the output token bound';
   const value = String(text ?? '');
   for (const pattern of META_TEXT) {
@@ -79,7 +87,7 @@ export function degenerateTranscript(text: unknown, finishReason?: string): stri
   const words = value.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
   let latinRun = 0;
   for (const word of words) {
-    latinRun = /^[a-z'’-]+$/.test(word) ? latinRun + 1 : 0;
+    latinRun = !latinScript && /^[a-z'’-]+$/.test(word) ? latinRun + 1 : 0;
     if (latinRun >= LATIN_RUN) return `a run of ${LATIN_RUN}+ English words`;
   }
   if (words.length < MIN_WORDS_FOR_REPEATS) return null;

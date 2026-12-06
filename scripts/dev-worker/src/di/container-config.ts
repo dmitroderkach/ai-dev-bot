@@ -7,6 +7,7 @@ import { HttpClient } from '../core/HttpClient';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { LogSink } from '../core/LogSink';
 import { Metrics } from '../core/Metrics';
+import { Translator } from '../i18n/Translator';
 import { Container } from './container';
 
 /**
@@ -24,5 +25,7 @@ export function createCoreContainer(env: Environment = process.env): Container {
   container.bind(FailureReporter).toSelf();
   container.bind(BestEffort).toSelf();
   container.bind(HttpClient).toSelf();
+  // The chat language (src/i18n): every process that writes to the chat
+  container.bind(Translator).toSelf();
   return container;
 }

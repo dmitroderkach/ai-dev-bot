@@ -118,7 +118,7 @@ export class WorkerState {
   public voiceTrigger: 'voice' | 'text' | null = null;
   /** Notes for Claude added to the next message delivered to it (e.g. a new time zone). */
   public readonly notesForClaude: string[] = [];
-  /** The last owner message sent to Claude as a new turn (what `🔁 Повторити` sends again). */
+  /** The last owner message sent to Claude as a new turn (what `🔁 Retry` sends again). */
   public lastPrompt: string | null = null;
   /** Retry buttons: id → the prompt to send again (once). */
   public readonly retryPrompts = new Map<string, string>();
@@ -128,7 +128,7 @@ export class WorkerState {
   public lastActivity = Date.now();
   /** The worker process's state in the progress record: starting → running → stopping → stopped. */
   public workerState = 'starting';
-  /** When this process started (the status's "піднімається з"). */
+  /** When this process started (the pinned status shows it). */
   public readonly startingSince = new Date().toISOString();
   /** Memory / plans were restored from S3 this run: only then may a save delete files gone locally. */
   public memoryRestored = false;

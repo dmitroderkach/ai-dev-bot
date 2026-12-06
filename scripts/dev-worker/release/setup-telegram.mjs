@@ -3044,8 +3044,8 @@ var createAggregatedClient;
 var init_create_aggregated_client = __esm({
   "node_modules/@smithy/core/dist-es/submodules/client/smithy-client/create-aggregated-client.js"() {
     "use strict";
-    createAggregatedClient = (commands5, Client2, options) => {
-      for (const [command7, CommandCtor] of Object.entries(commands5)) {
+    createAggregatedClient = (commands7, Client2, options) => {
+      for (const [command7, CommandCtor] of Object.entries(commands7)) {
         const methodImpl = async function(args, optionsOrCb, cb) {
           const command8 = new CommandCtor(args);
           if (typeof optionsOrCb === "function") {
@@ -7503,15 +7503,15 @@ var init_RpcProtocol = __esm({
 });
 
 // node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js
-function determineTimestampFormat(ns, settings) {
-  if (settings.timestampFormat.useTrait) {
+function determineTimestampFormat(ns, settings3) {
+  if (settings3.timestampFormat.useTrait) {
     if (ns.isTimestampSchema() && (ns.getSchema() === 5 || ns.getSchema() === 6 || ns.getSchema() === 7)) {
       return ns.getSchema();
     }
   }
   const { httpLabel, httpPrefixHeaders, httpHeader, httpQuery } = ns.getMergedTraits();
-  const bindingFormat = settings.httpBindings ? typeof httpPrefixHeaders === "string" || Boolean(httpHeader) ? 6 : Boolean(httpQuery) || Boolean(httpLabel) ? 5 : void 0 : void 0;
-  return bindingFormat ?? settings.timestampFormat.default;
+  const bindingFormat = settings3.httpBindings ? typeof httpPrefixHeaders === "string" || Boolean(httpHeader) ? 6 : Boolean(httpQuery) || Boolean(httpLabel) ? 5 : void 0 : void 0;
+  return bindingFormat ?? settings3.timestampFormat.default;
 }
 var init_determineTimestampFormat = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js"() {
@@ -7530,9 +7530,9 @@ var init_FromStringShapeDeserializer = __esm({
     init_determineTimestampFormat();
     FromStringShapeDeserializer = class extends SerdeContext {
       settings;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
       }
       read(_schema, data) {
         const ns = NormalizedSchema.of(_schema);
@@ -7652,9 +7652,9 @@ var init_ToStringShapeSerializer = __esm({
     ToStringShapeSerializer = class extends SerdeContext {
       settings;
       stringBuffer = "";
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
       }
       write(schema, value) {
         const ns = NormalizedSchema.of(schema);
@@ -8252,9 +8252,9 @@ var init_JsonShapeDeserializer2 = __esm({
     init_transport();
     JsonShapeDeserializer2 = class extends SerdeContextConfig {
       settings;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
       }
       async read(schema, data) {
         const reviver = needsReviver(schema) ? jsonReviver : void 0;
@@ -8605,9 +8605,9 @@ var init_JsonShapeSerializer2 = __esm({
       rootSchema;
       rawValue;
       passthrough = false;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
         this.json = alloc(INITIAL_BUFFER_SIZE);
       }
       write(schema, value) {
@@ -9093,9 +9093,9 @@ var init_JsonCodec2 = __esm({
     init_JsonShapeSerializer2();
     JsonCodec2 = class extends SerdeContextConfig {
       settings;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
       }
       createSerializer() {
         const serializer = new JsonShapeSerializer2(this.settings);
@@ -14274,7 +14274,7 @@ var init_AwsRestJsonProtocol = __esm({
           defaultNamespace,
           errorTypeRegistries: errorTypeRegistries11
         });
-        const settings = {
+        const settings3 = {
           timestampFormat: {
             useTrait: true,
             default: 7
@@ -14282,9 +14282,9 @@ var init_AwsRestJsonProtocol = __esm({
           httpBindings: true,
           jsonName: true
         };
-        this.codec = jsonCodec ?? new JsonCodec2(settings);
-        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings);
-        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings);
+        this.codec = jsonCodec ?? new JsonCodec2(settings3);
+        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings3);
+        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings3);
       }
       getShapeId() {
         return "aws.protocols#restJson1";
@@ -14826,10 +14826,10 @@ var init_XmlShapeDeserializer = __esm({
     XmlShapeDeserializer = class extends SerdeContextConfig2 {
       settings;
       stringDeserializer;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
-        this.stringDeserializer = new FromStringShapeDeserializer(settings);
+        this.settings = settings3;
+        this.stringDeserializer = new FromStringShapeDeserializer(settings3);
       }
       setSerdeContext(serdeContext) {
         this.serdeContext = serdeContext;
@@ -14981,9 +14981,9 @@ var init_QueryShapeSerializer = __esm({
     QueryShapeSerializer = class extends SerdeContextConfig2 {
       settings;
       buffer;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
       }
       write(schema, value, prefix = "") {
         if (this.buffer === void 0) {
@@ -15170,7 +15170,7 @@ var init_AwsQueryProtocol = __esm({
           errorTypeRegistries: options.errorTypeRegistries
         });
         this.options = options;
-        const settings = {
+        const settings3 = {
           timestampFormat: {
             useTrait: true,
             default: 5
@@ -15180,8 +15180,8 @@ var init_AwsQueryProtocol = __esm({
           serviceNamespace: options.defaultNamespace,
           serializeEmptyLists: true
         };
-        this.serializer = new QueryShapeSerializer(settings);
-        this.deserializer = new XmlShapeDeserializer(settings);
+        this.serializer = new QueryShapeSerializer(settings3);
+        this.deserializer = new XmlShapeDeserializer(settings3);
       }
       getShapeId() {
         return "aws.protocols#awsQuery";
@@ -15325,9 +15325,9 @@ var init_XmlShapeSerializer = __esm({
       stringBuffer;
       byteBuffer;
       buffer;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
       }
       write(schema, value) {
         const ns = NormalizedSchema.of(schema);
@@ -15598,9 +15598,9 @@ var init_XmlCodec = __esm({
     init_XmlShapeSerializer();
     XmlCodec = class extends SerdeContextConfig2 {
       settings;
-      constructor(settings) {
+      constructor(settings3) {
         super();
-        this.settings = settings;
+        this.settings = settings3;
       }
       createSerializer() {
         const serializer = new XmlShapeSerializer(this.settings);
@@ -15633,7 +15633,7 @@ var init_AwsRestXmlProtocol = __esm({
       mixin = new ProtocolLib();
       constructor(options) {
         super(options);
-        const settings = {
+        const settings3 = {
           timestampFormat: {
             useTrait: true,
             default: 5
@@ -15642,9 +15642,9 @@ var init_AwsRestXmlProtocol = __esm({
           xmlNamespace: options.xmlNamespace,
           serviceNamespace: options.defaultNamespace
         };
-        this.codec = new XmlCodec(settings);
-        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings);
-        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings);
+        this.codec = new XmlCodec(settings3);
+        this.serializer = new HttpInterceptingShapeSerializer(this.codec.createSerializer(), settings3);
+        this.deserializer = new HttpInterceptingShapeDeserializer(this.codec.createDeserializer(), settings3);
       }
       getPayloadCodec() {
         return this.codec;
@@ -43931,8 +43931,6 @@ var TELEGRAM = {
   PHOTO_MAX_BYTES: 10 * 1024 * 1024,
   FILE_MAX_BYTES: 50 * 1024 * 1024,
   PHOTO_EXTENSIONS: /\.(png|jpe?g|webp|gif)$/i,
-  /** Sent instead of an empty text (Telegram refuses empty messages). */
-  EMPTY_TEXT: "(\u043F\u043E\u0440\u043E\u0436\u043D\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C)",
   /** Telegram's answer to an edit that changes nothing: not a failure. */
   NOT_MODIFIED: "message is not modified"
 };
@@ -43954,9 +43952,9 @@ var HTTP = {
 
 // src/errors/HttpError.ts
 var HttpError = class extends AppError {
-  constructor(message, status, body, attempts, cause) {
+  constructor(message, status3, body, attempts, cause) {
     super(message, cause);
-    this.status = status;
+    this.status = status3;
     this.body = body;
     this.attempts = attempts;
     this.name = "HttpError";
@@ -44207,6 +44205,1241 @@ var TelegramApiError = class extends ExternalServiceError {
   }
 };
 
+// src/constants/i18n.ts
+var LANGUAGES = ["en", "uk"];
+var DEFAULT_LANGUAGE = "en";
+var LANGUAGE_PROFILES = {
+  en: {
+    flag: "\u{1F1EC}\u{1F1E7}",
+    englishName: "English",
+    locale: "en-GB",
+    ttsLanguage: "en-US",
+    transcribeLanguage: "en-US",
+    mixedSpeech: "words of other languages",
+    latinScript: true
+  },
+  uk: {
+    flag: "\u{1F1FA}\u{1F1E6}",
+    englishName: "Ukrainian",
+    locale: "uk-UA",
+    ttsLanguage: "uk-UA",
+    transcribeLanguage: "uk-UA",
+    mixedSpeech: "surzhyk",
+    latinScript: false
+  }
+};
+
+// src/i18n/en/language.ts
+var language = {
+  "language.ownName": "English",
+  "language.menu": "\u{1F310} Chat language: <b>{language}</b>\n<i>Or as text: /language en | uk</i>",
+  "language.changed": "\u{1F310} Chat language: {language}",
+  "language.usage": "\u2139\uFE0F /language en | uk",
+  "language.notSaved": "\u26A0\uFE0F The language was not saved: {error}"
+};
+
+// src/i18n/en/failure.ts
+var failure = {
+  "failure.critical": "\u26A0\uFE0F Failed: {what} ({service})",
+  "failure.degraded": "\u26A0\uFE0F Working with interruptions: {reason} ({service})",
+  "failure.saveVoiceSettings": "save the voice settings",
+  "failure.saveLanguage": "save the chat language",
+  "failure.announceSeries": "send the confirmation of a recurring task",
+  "failure.fastLaneAnswer": "answer in the fast lane",
+  "failure.saveFastLaneSession": "save the fast lane session",
+  "failure.handOver": "hand the task over to the worker",
+  "failure.saveContext": "save the context to S3",
+  "failure.sessionMessage": "process a message of the Claude session",
+  "failure.handleMessage": "process a message"
+};
+
+// src/i18n/en/voice.ts
+var voice = {
+  "voice.sampleText": "Hi! This is the dev worker speaking. The PR is merged, the checks are green, ready to release.",
+  "voice.nowModel": "Now I speak with the model {label}.",
+  "voice.nowVoice": "Now I speak with the voice {name}.",
+  "voice.unclear": "[inaudible]",
+  "voice.budgetWarning": "\u{1F7E1} Gemini speech: Google reports {spent} of {budget} spent this month.",
+  "voice.budgetStale": "\u{1F7E1} Google has not sent the {budgetName} budget figure for over 48 h{last}: check that the budget is connected to the tts-budget topic, the {subscription} subscription and the Pub/Sub Subscriber role of the service account.{error}",
+  "voice.budgetStaleLast": " (last: {spent}, {time})",
+  "voice.geminiOff": "Gemini speech is off (TTS_MONTHLY_BUDGET_USD = 0)",
+  "voice.usageNone": "Gemini: Google has not sent the {budgetName} budget figure yet",
+  "voice.usage": "Gemini this month: {spent} of {budget} (Google, {hours} h ago)",
+  "voice.budgetExhausted": "\u{1F507} The Gemini speech limit is used up: Google reports {spent} of {budget}. Until the end of the month I answer with the Chirp 3 HD voice.",
+  "voice.budgetExhaustedReason": "the Gemini speech limit for this month is used up",
+  "voice.fallback": "\u2139\uFE0F {model} did not speak ({error}), spoken with Chirp 3 HD",
+  "voice.sampleFailed": "\u26A0\uFE0F {name}: {error}",
+  "voice.modelFailed": "\u26A0\uFE0F The model {label} does not work: {error}",
+  "voice.voiceFailed": "\u26A0\uFE0F The voice {name} does not work: {error}",
+  "voice.commandUsage": "\u2139\uFE0F /voice auto | on | off | samples | <voice name>"
+};
+
+// src/i18n/en/settings.ts
+var settings = {
+  "settings.modeAboutBypass": "no checks, everything allowed",
+  "settings.modeAboutAuto": "a classifier: safe actions on its own, asks about risky ones",
+  "settings.modeAboutManual": "every action that changes something waits for your approval",
+  "settings.modeAboutPlan": "only reads and analyses, a plan at the end",
+  "settings.voiceModeAuto": "to your voice messages",
+  "settings.voiceModeOn": "to every answer",
+  "settings.voiceModeOff": "never",
+  "settings.laneFastLane": "Fast lane (Lambda)",
+  "settings.laneWorker": "Worker",
+  "settings.modelAboutHaiku": "the fastest, for short answers",
+  "settings.modelAboutSonnet": "fast and smart (the fast lane default)",
+  "settings.modelAboutOpus": "the most capable (the worker default)",
+  "settings.modelAboutFable": "the newest model",
+  "settings.autoCompactAuto": "auto",
+  // The units of a window as the owner types them (/autocompact 400k)
+  "settings.unitThousand": "k",
+  "settings.unitMillion": "m",
+  "settings.autoCompactAutoInForce": "auto ({inForce})",
+  "settings.autoCompactPending": "{inForce} (from the next session: {set})",
+  "settings.autoCompactSmaller": "{set} ({inForce} in force)",
+  "settings.autoCompactAutoDefault": "auto (Claude Code default)",
+  "settings.modelDefault": "model default",
+  "settings.nameModel": "model",
+  "settings.nameEffort": "effort",
+  "settings.nameMode": "mode",
+  "settings.nameTimeZone": "time zone",
+  "settings.nameLanguage": "language",
+  "settings.nameVoiceMode": "voice replies",
+  "settings.nameVoiceName": "voice",
+  "settings.nameVoiceModel": "voice model",
+  "settings.nameAutoCompact": "auto-compact",
+  "settings.nextSessionFastLane": "from the fast lane's next session",
+  "settings.nextSessionWorker": "from the worker's next start",
+  "settings.modeHeader": "\u26A1 Fast lane: always read-only (it has no modes).\n\u{1F6E0} Worker mode:\n\n",
+  "settings.modelHeader": "{emoji} Model ({lane})",
+  "settings.effortView": "{emoji} Effort ({lane}): <b>{effort}</b> \xB7 model {model}\n<i>Or as text: /effort low | medium | high | xhigh | max | default</i>",
+  "settings.autoCompactHeader": "{emoji} Auto-compact ({lane}): <b>{state}</b>",
+  "settings.autoCompactInForce": "In force now: window {window}",
+  "settings.autoCompactThreshold": ", compaction from ~{threshold}",
+  "settings.autoCompactNewValue": "<i>The new value applies {when}</i>",
+  "settings.autoCompactHint": "<i>Or as text: /autocompact auto | 400k | 600k | 1m (from 100k to 1m)</i>",
+  "settings.autoCompactButtonAuto": "Auto",
+  "settings.appliesWhen": "applies {when}",
+  "settings.notSaved": "\u26A0\uFE0F The setting was not saved: {error}",
+  "settings.modelUsage": "\u2139\uFE0F /model <name>, for example /model haiku",
+  "settings.autoCompactUsage": "\u2139\uFE0F /autocompact auto | 400k | 600k | 1m (a window from 100k to 1m tokens)",
+  "settings.modeRefused": "\u26A0\uFE0F Mode {mode} is not available: {reason}",
+  "settings.modeSwitchedByClaude": "{emoji} Claude switched to {mode} mode (was: {previous}) \xB7 /mode",
+  "settings.modeSet": "{emoji} Mode: {mode}",
+  "settings.modeUnknown": "\u2139\uFE0F Claude Code switched to mode {mode}, which /mode does not have",
+  "settings.modelRefused": "\u26A0\uFE0F Could not select model {model}: {reason}",
+  "settings.effortRefused": "\u26A0\uFE0F Could not set effort {level}: {reason}",
+  "settings.compactGone": "\u2139\uFE0F This question is no longer current: send /compact again",
+  "settings.compactWhose": "\u{1F5DC} Whose context should I compact?",
+  "settings.compactKeep": "<i>What to keep: {instructions}</i>",
+  "settings.compactFailed": "\u26A0\uFE0F {prefix}/compact failed: {reason}",
+  "settings.compactDone": "\u{1F5DC} {prefix}Context compacted: {before} \u2192 {after}",
+  "settings.compactPrefixFastLane": "Fast lane: "
+};
+
+// src/i18n/en/keyboards.ts
+var keyboards = {
+  "keyboards.done": "\u2705 Done",
+  "keyboards.ownAnswer": "\u270F\uFE0F Own answer",
+  "keyboards.questionHeader": "Question",
+  "keyboards.questionHintMulti": "<i>Several are fine: mark them and press \u201CDone\u201D, or write your own answer.</i>",
+  "keyboards.questionHintSingle": "<i>Press an option or write your own answer.</i>",
+  "keyboards.planYesAuto": "\u2705 Yes, auto",
+  "keyboards.planYesBypass": "\u{1F680} Yes, bypass",
+  "keyboards.planYesManual": "\u270B Yes, manual",
+  "keyboards.planRevise": "\u270F\uFE0F Revise",
+  "keyboards.allow": "\u2705 Allow",
+  "keyboards.deny": "\u274C Deny",
+  "keyboards.allowAlways": "\u267E Allow for the rest of the session",
+  "keyboards.modeDefault": "(default)",
+  "keyboards.modeCurrent": "Mode: {emoji} <b>{mode}</b>",
+  "keyboards.modeHint": "<i>Or as text: /mode bypass | auto | manual | plan</i>",
+  "keyboards.voiceSamples": "\u{1F508} Voice samples",
+  "keyboards.voiceCompare": "\u{1F3A7} Compare models",
+  "keyboards.voiceHeader": "\u{1F50A} Voice replies: <b>{mode}</b> \xB7 model <b>{model}</b> \xB7 voice <b>{voice}</b>",
+  "keyboards.voiceHint": "<i>Picking a model or a voice sends a sample. \u201CCompare models\u201D: one sentence in every model. Or as text: /voice auto | on | off | samples | compare | &lt;name&gt;</i>",
+  "keyboards.permissionTitle": "Claude wants to use {tool}",
+  "keyboards.permissionSubagent": "<i>subagent {agent}</i>",
+  "keyboards.permissionHint": "<i>Or write what to do instead (this denies the action).</i>",
+  "keyboards.modelHeader": "Model",
+  "keyboards.modelHint": "<i>Or as text: /model &lt;name&gt;</i>",
+  "keyboards.showFor": "{emoji} Show for: {lane}",
+  "keyboards.compactFastLane": "Fast lane",
+  "keyboards.scheduledNone": "\u23F0 No scheduled tasks. Write, for example: \u201Cat 18:00 check CI\u201D or \u201Cevery Monday at 9 sum up the PRs\u201D.",
+  "keyboards.scheduledHeader": "\u23F0 <b>Scheduled tasks</b> ({zone})",
+  "keyboards.cancelSeries": "\u{1F5D1} Cancel series {n}",
+  "keyboards.cancelTask": "\u{1F5D1} Cancel {n}",
+  "keyboards.seriesCreate": "\u{1F50E} Create {n}",
+  "keyboards.seriesDrop": "\u2716\uFE0F Cancel {n}",
+  "keyboards.seriesChange": "\u{1F50E} Change {n}",
+  "keyboards.seriesKeep": "\u2716\uFE0F Keep as is {n}",
+  "keyboards.seriesUnskip": "\u21A9\uFE0F Undo skip {n}",
+  "keyboards.seriesResume": "\u25B6\uFE0F Resume {n}",
+  "keyboards.seriesPause": "\u23F8 Pause {n}",
+  "keyboards.seriesSkip": "\u23ED Skip {n}",
+  "keyboards.confirmChange": "\u2705 Change",
+  "keyboards.confirmCreate": "\u2705 Create",
+  "keyboards.confirmCancel": "\u2716\uFE0F Cancel",
+  "keyboards.backgroundStop": "\u23F9 Stop {n}",
+  "keyboards.restoreHeadOffer": "\u23F8 <b>Background tasks of the previous run did not finish</b> (the worker or the session stopped):",
+  "keyboards.restoreHeadRestore": "\u267B\uFE0F <b>Restoring background tasks</b> (marked \u2713):",
+  "keyboards.restoreHeadNone": "\u{1F6AB} <b>Not restoring the background tasks:</b>",
+  "keyboards.restoreSubagent": "\u{1F916} subagent",
+  "keyboards.restoreCommand": "command",
+  "keyboards.restoreTask": "Task: <i>{prompt}</i>",
+  "keyboards.restorePurpose": "Purpose (your message): \u201C{purpose}\u201D",
+  "keyboards.restoreStarted": "Started: {when}",
+  "keyboards.restoreQuestion": "Restore? Mark the tasks with the buttons or pick all / none.",
+  "keyboards.restoreTaskLabel": "task",
+  "keyboards.restorePicked": "\u2705 Restore the picked ones ({count})",
+  "keyboards.restoreAll": "\u267B\uFE0F Restore all",
+  "keyboards.restoreNone": "\u{1F6AB} None",
+  "keyboards.unskip": "\u21A9\uFE0F Bring back"
+};
+
+// src/i18n/en/scheduled.ts
+var scheduled = {
+  // A rule in words (describeRule): "every Monday at 09:00", "every 3 days at 08:30, until 31.12.2027, 10 times"
+  "scheduled.ruleAt": "{rule} at {time}",
+  "scheduled.daily": "daily",
+  "scheduled.everyDays": { one: "every {count} day", other: "every {count} days" },
+  "scheduled.workdays": "every weekday",
+  "scheduled.everyMO": "every Monday",
+  "scheduled.everyTU": "every Tuesday",
+  "scheduled.everyWE": "every Wednesday",
+  "scheduled.everyTH": "every Thursday",
+  "scheduled.everyFR": "every Friday",
+  "scheduled.everySA": "every Saturday",
+  "scheduled.everySU": "every Sunday",
+  "scheduled.dayMO": "Mon",
+  "scheduled.dayTU": "Tue",
+  "scheduled.dayWE": "Wed",
+  "scheduled.dayTH": "Thu",
+  "scheduled.dayFR": "Fri",
+  "scheduled.daySA": "Sat",
+  "scheduled.daySU": "Sun",
+  "scheduled.weekly": "weekly: {days}",
+  "scheduled.everyWeeks": {
+    one: "every {count} week: {days}",
+    other: "every {count} weeks: {days}"
+  },
+  "scheduled.lastDay": "on the last day",
+  "scheduled.monthDay": "on day {day}",
+  "scheduled.monthly": "monthly {day}",
+  "scheduled.everyMonths": {
+    one: "every {count} month {day}",
+    other: "every {count} months {day}"
+  },
+  "scheduled.yearly": "yearly on {date}",
+  "scheduled.everyYears": {
+    one: "every {count} year on {date}",
+    other: "every {count} years on {date}"
+  },
+  "scheduled.until": "until {date}",
+  "scheduled.times": { one: "{count} time", other: "{count} times" },
+  // One line of a series in /scheduled (seriesLine)
+  "scheduled.stateDraft": "draft, waiting for \u2705",
+  "scheduled.statePaused": "paused",
+  "scheduled.lineNext": ", next {when}",
+  "scheduled.lineSkipped": ", skipped: {dates}",
+  "scheduled.lineChange": " (change waiting for \u2705)",
+  // The confirmation of a draft or a change (confirmationText)
+  "scheduled.confirmUpdateTitle": "\u{1F501} Change the recurring task?",
+  "scheduled.confirmNewTitle": "\u{1F501} New recurring task (draft)",
+  "scheduled.confirmRule": "Rule: {rule} ({zone})",
+  "scheduled.confirmNext": "Next: {dates}",
+  "scheduled.confirmNone": "none",
+  "scheduled.confirmTask": "Task: {text}",
+  "scheduled.confirmBefore": "Was: {rule} \u2014 {text}",
+  "scheduled.confirmEach": "Each occurrence comes as your message; if it is work for the worker, each occurrence starts the worker.",
+  "scheduled.confirmTainted": "\u26A0\uFE0F This turn read web / log text: check that it really is your request.",
+  "scheduled.confirmUpdateNote": "The change applies only after \u2705.",
+  "scheduled.confirmDraftNote": "The series starts only after \u2705 Create (the draft expires in a day).",
+  // The series buttons
+  "scheduled.staleShown": "\u2139\uFE0F The series changed after I showed it: nothing applied, here is the current one",
+  "scheduled.staleConflict": "\u2139\uFE0F The series changed while you were pressing: here is the current one",
+  "scheduled.seriesGone": "\u2139\uFE0F This series is gone: /scheduled",
+  "scheduled.skipLast": "\u23ED Skipping the occurrence of {date}; no occurrences left, the series is deleted",
+  "scheduled.skip": "\u23ED Skipping the occurrence of {date}",
+  "scheduled.restored": "\u21A9\uFE0F Bringing back the occurrence of {date}",
+  "scheduled.restoredNext": "; next: {when}",
+  "scheduled.failed": "\u2139\uFE0F Did not work: {error}",
+  "scheduled.draftExpired": "\u2139\uFE0F The draft is stale (over a day old): ask to create the series again",
+  "scheduled.created": "\u2705 Series created: {rule} \u2014 {text}.\nFirst run: {when}",
+  "scheduled.draftDeleted": "\u2716\uFE0F Draft deleted, there will be no series",
+  "scheduled.changed": "\u2705 Series changed: {rule} \u2014 {text}",
+  "scheduled.changedNext": ".\nNext run: {when}",
+  "scheduled.changeCancelled": "\u2716\uFE0F Change cancelled: the series stays as it was"
+};
+
+// src/i18n/en/status.ts
+var status = {
+  // The first line (the pinned bar shows only its start): Claude's 5-hour and weekly windows
+  "status.summaryLimits": "5h {five} \xB7 wk {week}",
+  "status.busyTask": "\u{1F535} working on \u201C{task}\u201D",
+  "status.busy": "\u{1F535} working on a task",
+  "status.running": "\u{1F7E2} running, free",
+  "status.starting": "\u23F3 starting since {time}",
+  "status.stopping": "\u{1F634} going to sleep, saving the context",
+  "status.stopped": "\u{1F4A4} asleep since {time}",
+  "status.unknown": "\u2754 state unknown",
+  "status.workerLine": "\u{1F6E0} Worker: {state} \xB7 mode {mode} \xB7 {model} \xB7 effort {effort}",
+  "status.fastLaneLine": "\u26A1 Fast lane: {model} \xB7 effort {effort}",
+  "status.answerAt": " \xB7 answer {time}",
+  "status.candidate": " \xB7 \u{1F9EA} candidate",
+  "status.autoCompactLine": "\u{1F5DC} Auto-compact: worker {worker} \xB7 fast lane {fastLane}",
+  "status.limitsLine": "\u{1F4CA} 5 h \u21BB{five} \xB7 week \u21BB{week}",
+  "status.updated": "updated {time}"
+};
+
+// src/i18n/en/commands.ts
+var commands5 = {
+  // How a setting of the other lane takes effect (/model, /effort, /autocompact, /mode with the lane switch)
+  "commands.workerFromNextStart": "the worker applies it from its next start",
+  "commands.passedToWorker": "passed to the worker: it applies it at once",
+  "commands.workerAtNextStart": "the worker applies it at its next start",
+  // What a hand-over is for (dev-bot shows it in the chat)
+  "commands.reasonSettings": "settings",
+  "commands.reasonAgents": "show the subagents (/agents)",
+  "commands.reasonStopBackground": "stop a background task",
+  "commands.reasonStop": "stop the current task",
+  "commands.reasonCompact": "compact the context",
+  // /timezone
+  "commands.timeZoneSet": "\u{1F550} Time zone: {zone}, now {time}.",
+  "commands.timeZoneSetPlace": "\u{1F550} Time zone: {zone} ({place}), now {time}.",
+  "commands.seriesMoved": "\u{1F501} Recurring tasks ({count}) now follow this time.",
+  "commands.oncallSchedule": "The daily on-call keeps its terraform schedule (18:00 Europe/Warsaw).",
+  "commands.timeZoneNow": "\u{1F550} Working time zone: {zone}, now {time}.\n/timezone <city> or /timezone Europe/Kyiv to change it",
+  "commands.geocoderDown": "\u26A0\uFE0F Could not look up the city (the geocoder is unavailable). You can give the time zone directly: /timezone Europe/Kyiv",
+  "commands.cityNotFound": "\u{1F50E} Did not find \u201C{city}\u201D. Try another spelling or /timezone Europe/Kyiv",
+  "commands.wrongCity": "\u{1F501} Wrong city?",
+  "commands.whichCity": "\u{1F50E} Found several \u201C{city}\u201D. Which city?",
+  "commands.outdated": "\u2139\uFE0F This question is no longer current",
+  // /plans
+  "commands.noPlans": "\u{1F4CB} No saved plans (they appear in plan mode: /mode plan)",
+  "commands.plansHeader": "\u{1F4CB} <b>Plans</b> (s3: {prefix})",
+  "commands.planGone": "\u2139\uFE0F This plan is no longer in the list: /plans",
+  // /background, /agents: since when
+  "commands.since": "since {time} UTC",
+  "commands.noBackground": "\u{1F9F5} The worker has no background tasks",
+  "commands.backgroundHeader": "\u{1F9F5} Background tasks of the worker ({count}):",
+  "commands.asleepNoBackground": "\u{1F9F5} The worker is asleep, no background tasks",
+  "commands.asleepBackgroundHeader": "\u{1F9F5} The worker is asleep; unfinished background tasks of the previous run ({count}), it offers to restore them at start:",
+  // /context
+  "commands.ctxAt": "ctx {percent}% (at {time} UTC)",
+  "commands.ctxWindow": " \xB7 window {window}",
+  "commands.ctxThreshold": ", compaction from ~{threshold}",
+  "commands.fiveHours": "5 h",
+  "commands.week": "week",
+  "commands.contextWorker": "\u{1F6E0} Worker: {ctx}",
+  "commands.contextFastLane": "\u26A1 Fast lane: {ctx}",
+  // /agents
+  "commands.agentsAsleep": "\u{1F916} The worker is asleep: no subagents",
+  "commands.noAgents": "\u{1F916} The worker has no subagents now",
+  "commands.agentsHeader": "\u{1F916} Subagents of the worker ({count}):",
+  "commands.agentsRetry": "Could not pass /agents to the worker: try again to switch to a subagent.",
+  // /background stop button, /stop
+  "commands.backgroundGone": "\u2139\uFE0F This background task is gone: /background",
+  "commands.stopBackgroundSent": "\u23F9 Passed to the worker: stop \u201C{task}\u201D",
+  "commands.workerIdle": "\u2139\uFE0F The worker is not running anything now",
+  // The worker's /compact
+  "commands.compactAsk": "\u{1F5DC} The worker is asleep. Start the worker and compact the context?",
+  "commands.compactYes": "\u2705 Start and compact",
+  "commands.compactNo": "\u2716\uFE0F No",
+  "commands.compactOutdated": "\u2139\uFE0F This question is no longer current: send /compact again",
+  "commands.unknown": "\u2139\uFE0F I do not know this command. There are: {commands}"
+};
+
+// src/i18n/en/worker.ts
+var worker = {
+  "worker.limitFiveHour": "5-hour",
+  "worker.limitWeekly": "weekly",
+  "worker.limitWeeklyOpus": "weekly Opus",
+  "worker.limitWeeklySonnet": "weekly Sonnet",
+  "worker.limitOverage": "extra usage",
+  "worker.limitPlan": "plan",
+  "worker.resetUnknown": "reset time unknown",
+  "worker.resetsAt": "resets {when} (in {until})",
+  "worker.limitWarning": "\u{1F7E1} Used {percent}% of the Claude limit ({limit}), {reset}",
+  "worker.limitReached": "\u26D4 Claude limit reached{limit}, {reset}. Write after that; the bot commands (/context, /background, /mode \u2026) work now too.",
+  "worker.noDescription": "(no description)",
+  "worker.mainAgentButton": "\u{1F9E0} Main agent",
+  "worker.agentsHeader": "Agents: in the chat now <b>{shown}</b>",
+  "worker.agentsMain": "\u{1F9E0} main",
+  "worker.noSubagents": "\nNo subagents now",
+  "worker.agentsHolding": "<i>I hold the main agent's answers until you switch back; questions and permissions always come.</i>",
+  "worker.subagentEnded": "\u2139\uFE0F This subagent has already finished: /agents",
+  "worker.subagent": "subagent",
+  "worker.agentSteps": "\n(steps: {count})",
+  "worker.mainAgentHeld": "\u{1F9E0} Main agent. Answers while you watched the subagent: {count}",
+  "worker.mainAgent": "\u{1F9E0} Main agent",
+  "worker.viewingAgent": "\u{1F441} Now in the chat: \u{1F916} {name} ({type}). I pass your messages to it. /agents to switch",
+  "worker.agentBrief": "\u{1F4DD} Brief from the main agent:\n",
+  "worker.agentCompleted": "finished",
+  "worker.agentFailed": "failed",
+  "worker.agentStopped": "stopped",
+  "worker.agentTook": "in {elapsed}",
+  "worker.agentToolUses": "steps {count}",
+  "worker.questionStale": "\u2139\uFE0F This question is no longer relevant",
+  "worker.claudeBusy": "\u23F3 Claude is working on a task now",
+  "worker.claudeFree": "\u{1F4A4} Claude is free now",
+  "worker.noBackgroundTasks": "No background tasks",
+  "worker.backgroundTasks": "Background tasks: {count}",
+  "worker.backgroundTaskGone": "\u2139\uFE0F This background task is gone: /background",
+  "worker.backgroundTaskStopped": "\u23F9 Background task stopped: {name}",
+  "worker.backgroundTaskStopFailed": "\u{1F534} Could not stop the background task: {reason}",
+  "worker.classifierBlocked": "\u{1F6D1} The auto mode classifier blocked an action{call}{reason}",
+  "worker.classifierReason": "\nReason: {reason}",
+  "worker.sessionNotFound": "\u2139\uFE0F The saved session was not found (older than a week?): starting a new one.",
+  "worker.sessionCrashLoop": "\u{1F534} The Claude session keeps failing: {reason}",
+  "worker.sessionRestarting": "\u26A0\uFE0F The Claude session is restarting: {reason}",
+  "worker.notDeliveredLimit": "{limit}\nI did not pass this message on: send it again after the reset.",
+  "worker.emptyMessage": "\u2139\uFE0F Nothing to pass on: an empty message",
+  "worker.forSubagent": "\u{1F4E8} For \u{1F916} {name} (the main agent relays it)",
+  "worker.subagentGenitive": "the subagent",
+  "worker.deliveredMovedToBackground": "\u{1F4E8} Passed on at once; the running commands went to the background",
+  "worker.delivered": "\u{1F4E8} Passed on at once",
+  "worker.retryStale": "\u2139\uFE0F This retry is no longer relevant",
+  "worker.nothingRunning": "\u2139\uFE0F The worker is not running anything now{why}",
+  "worker.turnStopped": "\u23F9 The current task is stopped{why}",
+  "worker.compactAfterTurn": "\u23F3 Claude's turn is running: /compact after the answer",
+  "worker.fastLaneCompactsItself": "\u26A1 The fast lane compacts its own context: the worker cannot reach its session from here",
+  "worker.fastLaneNextSession": "the fast lane applies it from its next session",
+  "worker.fastLaneNextAnswer": "the fast lane applies it from its next answer",
+  "worker.controlApplied": "\u2699\uFE0F Worker: {settings} (changed in the fast lane)",
+  "worker.contextTokens": "context: {used}k of {max}k tokens ({model})",
+  "worker.contextAutoCompact": "auto-compact: {state}{threshold}",
+  "worker.contextCompactsFrom": " \xB7 compaction from ~{window}",
+  "worker.limitsAfterFirstAnswer": "the limits show up after Claude's first answer in this run",
+  "worker.working": "\u23F3 Working\u2026",
+  "worker.workingStep": "\u23F3 Working\u2026 step {step}\n{what}{background}",
+  "worker.workingBackground": "\nIn the background: {count}",
+  "worker.turnSuperseded": "\u21AA\uFE0F Interrupted by a new message",
+  "worker.turnStoppedStatus": "\u23F9 Stopped",
+  "worker.turnLimited": "\u26D4 Claude limit reached",
+  "worker.turnFailed": "\u26A0\uFE0F Finished with an error",
+  "worker.turnDone": "\u2705 Done",
+  "worker.turnSummary": "{status} in {seconds} s, steps: {steps}{background}",
+  "worker.turnSummaryBackground": "; in the background: {count}",
+  "worker.mainAgentAnswered": "\u{1F4AC} The main agent answered: /agents \u2192 \u{1F9E0} Main agent",
+  "worker.turnIncomplete": "\u26A0\uFE0F Claude could not finish the turn: {reason}",
+  "worker.retryButton": "\u{1F501} Retry",
+  "worker.contextNotSaved": "\u26A0\uFE0F Could not save the context to S3 (see the worker's logs).",
+  "worker.waitingForAnswer": "\u23F3 Waiting for your answer (above)\u2026",
+  "worker.startFailed": "\u{1F534} Could not prepare the worker: {reason}",
+  "worker.readyMode": " Mode: {emoji} {mode} (/mode).",
+  "worker.readyEffort": " Effort: {effort}.",
+  "worker.readyRestored": "\u{1F6E0} The worker is ready ({model}). Context restored from the session of {savedAt}; branch {branch}{fresh}.",
+  "worker.readyFreshCopy": ", a fresh working copy",
+  "worker.readyNew": "\u{1F6E0} The worker is ready ({model}). A new session; branch {branch}.",
+  "worker.skippedBeforeUp": "\u2139\uFE0F Skipped messages sent before /up: {count}",
+  "worker.workerError": "\u26A0\uFE0F Worker error: {reason}",
+  "worker.contextSaved": "context saved",
+  "worker.contextSaveFailed": "context could NOT be saved (see the logs)",
+  "worker.fallingAsleep": "\u{1F634} The worker is going to sleep: {context}",
+  "worker.fallingAsleepIdle": "{text} ({minutes} min without activity)",
+  "worker.fallingAsleepInterrupted": "{text}. The current task was interrupted",
+  "worker.noPlans": "\u{1F4CB} No saved plans (they appear in plan mode: /mode plan)",
+  "worker.plansHeader": "\u{1F4CB} <b>Plans</b> (s3: {prefix})\n\n{lines}",
+  "worker.planGone": "\u2139\uFE0F This plan is no longer in the list: /plans",
+  "worker.planMissing": "(Claude did not pass the plan's text)",
+  "worker.planHeader": "\u{1F4CB} <b>Plan{version}</b>\n<i>\u{1F4BE} {file} \xB7 /plans</i>",
+  "worker.planQuestion": "\u25B6\uFE0F <b>Run this plan?</b>",
+  "worker.planApproved": "\u2705 <b>Yes, {mode}</b>",
+  "worker.planRevise": "\u270F\uFE0F <b>Revise:</b> {answer}",
+  "worker.planWhatToChange": "\u270F\uFE0F <i>Write what to change</i>",
+  "worker.timeZoneSet": "\u{1F550} Time zone: {timeZone}{place}, now {time}.\n{moved}The daily on-call stays on its terraform schedule (18:00 Europe/Warsaw).",
+  "worker.timeZoneSeriesMoved": "\u{1F501} Recurring tasks ({count}) now follow this time.\n",
+  "worker.timeZoneCurrent": "\u{1F550} Working time zone: {timeZone}, now {time}.\n/timezone <city> or /timezone Europe/Kyiv to change it",
+  "worker.geocoderDown": "\u26A0\uFE0F Could not look up the city (the geocoder is unavailable). You can give the time zone directly: /timezone Europe/Kyiv",
+  "worker.cityNotFound": "\u{1F50E} Did not find \u201C{query}\u201D. Write it differently (in English, for example) or /timezone Europe/Kyiv",
+  "worker.wrongCity": "\u{1F501} Wrong city?",
+  "worker.severalCities": "\u{1F50E} Found several \u201C{query}\u201D. Which city?",
+  "worker.whichCity": "\u{1F50E} Which city?",
+  "worker.oncallLoaded": "\u{1F4CE} Loaded the on-call report: {when}",
+  "worker.crashed": "\u{1F534} The worker crashed: {reason}"
+};
+
+// src/i18n/en/fastLane.ts
+var fastLane = {
+  "fastLane.transcribeFailed": "\u{1F399} Could not transcribe it here: passing the message to the worker",
+  "fastLane.voiceMessageReason": "voice message",
+  "fastLane.workerStartFailed": "\u26A0\uFE0F Could not start the worker: send /up",
+  "fastLane.answerFailed": "\u26A0\uFE0F The fast lane could not answer (see the logs)",
+  "fastLane.compactNoSession": "\u{1F5DC} Fast lane: no live session now, nothing to compact; the next one starts from the saved one",
+  "fastLane.compactBusy": "\u23F3 The fast lane is answering now: /compact after the answer",
+  "fastLane.stopReason": "stop the current task",
+  "fastLane.unavailable": "\u26A0\uFE0F The fast lane is unavailable: passing the message to the worker",
+  "fastLane.attachmentMessage": "a message with an attachment",
+  "fastLane.githubTokenExpired": "\u{1F511} The fast lane\u2019s GitHub token (github_read_token in the on-call secret) no longer works: renew it, otherwise it cannot read PRs, code and CI logs.",
+  "fastLane.githubTokenExpires": {
+    one: "\u{1F511} The fast lane\u2019s GitHub token (github_read_token in the on-call secret) expires {when} (in {count} day): renew it in advance.",
+    other: "\u{1F511} The fast lane\u2019s GitHub token (github_read_token in the on-call secret) expires {when} (in {count} days): renew it in advance."
+  },
+  "fastLane.reminderAction": "reminder {when}: {text}",
+  "fastLane.stopAction": "stop the worker\u2019s current task ({reason})",
+  "fastLane.handOverAction": "hand over to the worker: {task}"
+};
+
+// src/i18n/en/chat.ts
+var chat = {
+  "chat.emptyAnswer": "(empty answer)",
+  "chat.giveUpCancelled": "\u231B Cancelled",
+  "chat.giveUpTimeout": "\u231B No answer for {minutes} min",
+  "chat.writeAnswer": "\u270F\uFE0F <i>Write your answer as text</i>",
+  "chat.allowedForSession": "\u267E <b>Allowed until the end of the session</b>",
+  "chat.allowed": "\u2705 <b>Allowed</b>",
+  "chat.declinedWith": "\u274C <b>Declined:</b> {answer}",
+  "chat.declined": "\u274C <b>Declined</b>",
+  "chat.questionStale": "\u2139\uFE0F This question is no longer relevant",
+  "chat.taintQuestion": "This turn read unverified text ({sources}). Run the action: {action}?",
+  "chat.taintHeader": "Confirmation",
+  "chat.taintYes": "Yes",
+  "chat.taintYesAbout": "Run it",
+  "chat.taintNo": "No",
+  "chat.taintNoAbout": "Do not run it",
+  "chat.voiceReplyFailed": "\u26A0\uFE0F The voice reply could not be spoken: {error}",
+  "chat.transcribing": "\u{1F399} Transcribing the audio\u2026",
+  "chat.photoDownloadFailed": "\u26A0\uFE0F Could not download the photo from Telegram ({reason}): send it again",
+  "chat.fileDownloadFailed": "\u26A0\uFE0F Could not download the file from Telegram ({reason}): send it again",
+  "chat.transcribed": "\u{1F399} Heard: \u201C{text}\u201D",
+  "chat.noSpeech": "\u{1F399} No speech found in the audio",
+  "chat.fileNotPlain": "\u26A0\uFE0F {name}: not a plain file (a link or a device), not sending it",
+  "chat.fileTooBig": "\u26A0\uFE0F {name}: {size} MB, over the Telegram limit (50 MB)",
+  "chat.fileSendFailed": "\u26A0\uFE0F Could not send {name}: {error}",
+  "chat.telegramError": "Telegram error",
+  "chat.apiOverloaded": "\u{1F329} Claude is overloaded right now (529). Try again in a few minutes.",
+  "chat.apiAuthentication": "\u{1F511} Claude does not accept the token (authentication error). Perhaps claude_code_oauth_token in the {project}-oncall secret has expired: renew it with claude setup-token.",
+  "chat.apiContextFull": "\u{1F4DA} The context is full: compact it with /compact and try again.",
+  "chat.apiRateLimited": "\u23F3 Too many requests to Claude in a short time. Try again in a minute.",
+  "chat.apiServerError": "\u{1F329} A failure on Anthropic\u2019s side (5xx). It usually passes in a few minutes.",
+  "chat.apiNetwork": "\u{1F4E1} The connection to Claude broke or timed out.",
+  "chat.reasonTimeout": "did not answer in time",
+  "chat.reasonNetwork": "the connection broke",
+  "chat.reasonRateLimit": "too many requests, a limit",
+  "chat.reasonOverloaded": "the service is overloaded",
+  "chat.reasonUnavailable": "the service is temporarily unavailable",
+  "chat.reasonAccessDenied": "no access",
+  "chat.reasonNotFound": "not found",
+  "chat.reasonDiskFull": "out of disk space",
+  "chat.reasonContextFull": "the context is full: compact it with /compact",
+  "chat.reasonUnknown": "internal error",
+  "chat.reasonWithDetails": "{reason} (details in the logs)",
+  "chat.planTitle": "Plan"
+};
+
+// src/i18n/en/ci.ts
+var ci = {
+  "ci.unitTests": "worker unit tests",
+  "ci.sdkContract": "SDK contract (live Claude)",
+  "ci.workerEndToEnd": "worker end to end",
+  "ci.fastLane": "fast lane (live Claude)",
+  "ci.oncallCli": "on-call CLI",
+  "ci.checkRunGreen": "\u{1F501} Check run: the version has not changed (Claude Code {cli}, SDK {sdk}), the tests are green, no PR needed.",
+  "ci.checkRunRed": "\u{1F534} Check run on the current version (Claude Code {cli}, SDK {sdk}): our integrations break. You can give it to the worker: \u201Clook into the run\u201D.",
+  "ci.updateBreaks": "\u{1F534} Claude Code {cli} (SDK {sdk}) breaks our integrations: staying on {fromCli} / {fromSdk}. You can give it to the worker: \u201Clook into the run\u201D.",
+  "ci.prNotOpened": "\u{1F195} Claude Code {cli} (SDK {sdk}): the tests are green, but the PR could not be opened ({outcome}).",
+  "ci.prReadyProject": "\u{1F195} Claude Code {cli} (SDK {sdk}): the tests are green, the PR is ready. Once its checks pass, a merge request comes (\u2705 / \u{1F6AB}); after the merge, a button to publish the worker image.\n{url}",
+  "ci.prReadyTemplate": "\u{1F195} Claude Code {cli} (SDK {sdk}) in the template: the tests are green, the PR is ready. After the merge publish a template release, then subscribed projects get an update PR.\n{url}",
+  "ci.checksFailed": "\u{1F534} Claude Code update: the checks of PR #{number} failed ({failed}), no merge request. You can give it to the worker: \u201Clook into PR #{number}\u201D.\n{url}",
+  "ci.checksTimedOut": "\u23F3 Claude Code update: the checks of PR #{number} did not finish in {minutes} min ({pending}), no merge request. You can give it to the worker: \u201Cmerge request for PR #{number}\u201D.\n{url}",
+  "ci.noChecks": "no checks",
+  "ci.mergeRequestFailed": "\u26A0\uFE0F Claude Code update: dev-ops did not send the merge request for PR #{number}: {error}\n{url}"
+};
+
+// src/constants/botCommands.ts
+var BOT_COMMANDS = [
+  { command: "up", description: "Start the worker (Claude Code)" },
+  { command: "down", description: "Stop the worker, keep the context" },
+  { command: "stop", description: "Stop the current task of the worker at once" },
+  { command: "mode", description: "Worker mode: bypass, auto, manual, plan" },
+  { command: "model", description: "Claude model: the fast lane and the worker apart" },
+  { command: "effort", description: "Effort: low \u2026 max, the fast lane and the worker apart" },
+  {
+    command: "autocompact",
+    description: "Auto-compact: the context window, the fast lane and the worker apart"
+  },
+  { command: "agents", description: "Agents: the main one and subagents, whose messages to show" },
+  { command: "plans", description: "Saved plans (plan mode)" },
+  { command: "compact", description: "Compact the session context [instructions]" },
+  { command: "context", description: "Session context and Claude limits (5 h, week)" },
+  { command: "background", description: "Background tasks of Claude" },
+  { command: "voice", description: "Voice replies: mode, voice, samples" },
+  { command: "language", description: "Chat language: English, Ukrainian" },
+  { command: "status", description: "Status at the top of the chat: show and pin again" },
+  { command: "scheduled", description: "Scheduled tasks (cancel)" },
+  { command: "timezone", description: "Working time zone: a city or Europe/Kyiv" }
+];
+
+// src/i18n/en/menu.ts
+var menu = Object.fromEntries(
+  BOT_COMMANDS.map(({ command: command7, description }) => [`menu.${command7}`, description])
+);
+
+// src/i18n/en/oncall.ts
+var oncall = {
+  "oncall.header": "On-call: {reasons}",
+  "oncall.checksFailed": "the project checks failed",
+  "oncall.failed": "{count} failed",
+  "oncall.flaky": "{count} flaky",
+  "oncall.forced": "run by hand with force_report",
+  "oncall.investigationFailed": "The investigation failed: see the run."
+};
+
+// src/i18n/en/index.ts
+var EN_SECTIONS = {
+  language,
+  failure,
+  voice,
+  settings,
+  keyboards,
+  scheduled,
+  status,
+  commands: commands5,
+  worker,
+  fastLane,
+  chat,
+  ci,
+  menu,
+  oncall
+};
+
+// src/i18n/uk/chat.ts
+var chat2 = {
+  "chat.emptyAnswer": "(\u043F\u043E\u0440\u043E\u0436\u043D\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C)",
+  "chat.giveUpCancelled": "\u231B \u0421\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E",
+  "chat.giveUpTimeout": "\u231B \u0411\u0435\u0437 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 {minutes} \u0445\u0432",
+  "chat.writeAnswer": "\u270F\uFE0F <i>\u041D\u0430\u043F\u0438\u0448\u0438 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0442\u0435\u043A\u0441\u0442\u043E\u043C</i>",
+  "chat.allowedForSession": "\u267E <b>\u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u0434\u043E \u043A\u0456\u043D\u0446\u044F \u0441\u0435\u0441\u0456\u0457</b>",
+  "chat.allowed": "\u2705 <b>\u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E</b>",
+  "chat.declinedWith": "\u274C <b>\u0412\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043E:</b> {answer}",
+  "chat.declined": "\u274C <b>\u0412\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043E</b>",
+  "chat.questionStale": "\u2139\uFE0F \u0426\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0432\u0436\u0435 \u043D\u0435\u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0435",
+  "chat.taintQuestion": "\u0426\u0435\u0439 \u0445\u0456\u0434 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0432 \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0439 \u0442\u0435\u043A\u0441\u0442 ({sources}). \u0412\u0438\u043A\u043E\u043D\u0430\u0442\u0438 \u0434\u0456\u044E: {action}?",
+  "chat.taintHeader": "\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+  "chat.taintYes": "\u0422\u0430\u043A",
+  "chat.taintYesAbout": "\u0412\u0438\u043A\u043E\u043D\u0430\u0442\u0438",
+  "chat.taintNo": "\u041D\u0456",
+  "chat.taintNoAbout": "\u041D\u0435 \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438",
+  "chat.voiceReplyFailed": "\u26A0\uFE0F \u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0443 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u0437\u0432\u0443\u0447\u0438\u0442\u0438: {error}",
+  "chat.transcribing": "\u{1F399} \u0420\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u044E \u0430\u0443\u0434\u0456\u043E\u2026",
+  "chat.photoDownloadFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0444\u043E\u0442\u043E \u0437 Telegram ({reason}): \u043D\u0430\u0434\u0456\u0448\u043B\u0438 \u0439\u043E\u0433\u043E \u0449\u0435 \u0440\u0430\u0437",
+  "chat.fileDownloadFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0444\u0430\u0439\u043B \u0437 Telegram ({reason}): \u043D\u0430\u0434\u0456\u0448\u043B\u0438 \u0439\u043E\u0433\u043E \u0449\u0435 \u0440\u0430\u0437",
+  "chat.transcribed": "\u{1F399} \u0420\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0432: \xAB{text}\xBB",
+  "chat.noSpeech": "\u{1F399} \u0423 \u0430\u0443\u0434\u0456\u043E \u043D\u0435 \u0437\u043D\u0430\u0439\u0448\u043E\u0432 \u043C\u043E\u0432\u0438",
+  "chat.fileNotPlain": "\u26A0\uFE0F {name}: \u043D\u0435 \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u0438\u0439 \u0444\u0430\u0439\u043B (\u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u0447\u0438 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439), \u043D\u0435 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u044E",
+  "chat.fileTooBig": "\u26A0\uFE0F {name}: {size} \u041C\u0411, \u0431\u0456\u043B\u044C\u0448\u0435 \u043B\u0456\u043C\u0456\u0442\u0443 Telegram (50 \u041C\u0411)",
+  "chat.fileSendFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 {name}: {error}",
+  "chat.telegramError": "\u043F\u043E\u043C\u0438\u043B\u043A\u0430 Telegram",
+  "chat.apiOverloaded": "\u{1F329} Claude \u0437\u0430\u0440\u0430\u0437 \u043F\u0435\u0440\u0435\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u0438\u0439 (529). \u0421\u043F\u0440\u043E\u0431\u0443\u0439 \u0437\u0430 \u043A\u0456\u043B\u044C\u043A\u0430 \u0445\u0432\u0438\u043B\u0438\u043D.",
+  "chat.apiAuthentication": "\u{1F511} Claude \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0442\u043E\u043A\u0435\u043D (\u043F\u043E\u043C\u0438\u043B\u043A\u0430 \u0430\u0432\u0442\u0435\u043D\u0442\u0438\u0444\u0456\u043A\u0430\u0446\u0456\u0457). \u041C\u043E\u0436\u043B\u0438\u0432\u043E, \u043F\u0440\u043E\u0442\u0435\u0440\u043C\u0456\u043D\u043E\u0432\u0430\u043D\u0438\u0439 claude_code_oauth_token \u0443 \u0441\u0435\u043A\u0440\u0435\u0442\u0456 {project}-oncall: \u043E\u043D\u043E\u0432\u0438 \u0439\u043E\u0433\u043E \u0447\u0435\u0440\u0435\u0437 claude setup-token.",
+  "chat.apiContextFull": "\u{1F4DA} \u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043F\u0435\u0440\u0435\u043F\u043E\u0432\u043D\u0435\u043D\u0438\u0439: \u0441\u0442\u0438\u0441\u043D\u0438 \u0439\u043E\u0433\u043E \u0447\u0435\u0440\u0435\u0437 /compact \u0456 \u043F\u043E\u0432\u0442\u043E\u0440\u0438.",
+  "chat.apiRateLimited": "\u23F3 \u0417\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u0437\u0430\u043F\u0438\u0442\u0456\u0432 \u0434\u043E Claude \u0437\u0430 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0447\u0430\u0441. \u0421\u043F\u0440\u043E\u0431\u0443\u0439 \u0437\u0430 \u0445\u0432\u0438\u043B\u0438\u043D\u0443.",
+  "chat.apiServerError": "\u{1F329} \u0417\u0431\u0456\u0439 \u043D\u0430 \u0431\u043E\u0446\u0456 Anthropic (5xx). \u0417\u0430\u0437\u0432\u0438\u0447\u0430\u0439 \u043C\u0438\u043D\u0430\u0454 \u0437\u0430 \u043A\u0456\u043B\u044C\u043A\u0430 \u0445\u0432\u0438\u043B\u0438\u043D.",
+  "chat.apiNetwork": "\u{1F4E1} \u041E\u0431\u0440\u0438\u0432 \u0437\u0432'\u044F\u0437\u043A\u0443 \u0437 Claude \u0430\u0431\u043E \u0442\u0430\u0439\u043C\u0430\u0443\u0442.",
+  "chat.reasonTimeout": "\u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u043B\u043E \u0432\u0447\u0430\u0441\u043D\u043E",
+  "chat.reasonNetwork": "\u043E\u0431\u0440\u0438\u0432 \u0437\u0432'\u044F\u0437\u043A\u0443",
+  "chat.reasonRateLimit": "\u0437\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u0437\u0430\u043F\u0438\u0442\u0456\u0432, \u043B\u0456\u043C\u0456\u0442",
+  "chat.reasonOverloaded": "\u0441\u0435\u0440\u0432\u0456\u0441 \u043F\u0435\u0440\u0435\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u0438\u0439",
+  "chat.reasonUnavailable": "\u0441\u0435\u0440\u0432\u0456\u0441 \u0442\u0438\u043C\u0447\u0430\u0441\u043E\u0432\u043E \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
+  "chat.reasonAccessDenied": "\u043D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443",
+  "chat.reasonNotFound": "\u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E",
+  "chat.reasonDiskFull": "\u0437\u0430\u043A\u0456\u043D\u0447\u0438\u043B\u043E\u0441\u044C \u043C\u0456\u0441\u0446\u0435 \u043D\u0430 \u0434\u0438\u0441\u043A\u0443",
+  "chat.reasonContextFull": "\u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043F\u0435\u0440\u0435\u043F\u043E\u0432\u043D\u0435\u043D\u0438\u0439: \u0441\u0442\u0438\u0441\u043D\u0438 \u0439\u043E\u0433\u043E \u0447\u0435\u0440\u0435\u0437 /compact",
+  "chat.reasonUnknown": "\u0432\u043D\u0443\u0442\u0440\u0456\u0448\u043D\u044F \u043F\u043E\u043C\u0438\u043B\u043A\u0430",
+  "chat.reasonWithDetails": "{reason} (\u0434\u0435\u0442\u0430\u043B\u0456 \u0432 \u043B\u043E\u0433\u0430\u0445)",
+  "chat.planTitle": "\u041F\u043B\u0430\u043D"
+};
+
+// src/i18n/uk/ci.ts
+var ci2 = {
+  "ci.unitTests": "\u044E\u043D\u0456\u0442-\u0442\u0435\u0441\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430",
+  "ci.sdkContract": "\u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 SDK (\u0436\u0438\u0432\u0438\u0439 Claude)",
+  "ci.workerEndToEnd": "\u0432\u043E\u0440\u043A\u0435\u0440 end to end",
+  "ci.fastLane": "\u0448\u0432\u0438\u0434\u043A\u0430 \u0441\u043C\u0443\u0433\u0430 (\u0436\u0438\u0432\u0438\u0439 Claude)",
+  "ci.oncallCli": "CLI \u043E\u043D\u043A\u043E\u043B\u0443",
+  "ci.checkRunGreen": "\u{1F501} \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043E\u0447\u043D\u0438\u0439 \u043F\u0440\u043E\u0433\u0456\u043D: \u0432\u0435\u0440\u0441\u0456\u044F \u043D\u0435 \u0437\u043C\u0456\u043D\u0438\u043B\u0430\u0441\u044C (Claude Code {cli}, SDK {sdk}), \u0442\u0435\u0441\u0442\u0438 \u0437\u0435\u043B\u0435\u043D\u0456, PR \u043D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D.",
+  "ci.checkRunRed": "\u{1F534} \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043E\u0447\u043D\u0438\u0439 \u043F\u0440\u043E\u0433\u0456\u043D \u043D\u0430 \u043F\u043E\u0442\u043E\u0447\u043D\u0456\u0439 \u0432\u0435\u0440\u0441\u0456\u0457 (Claude Code {cli}, SDK {sdk}): \u043D\u0430\u0448\u0456 \u0456\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0456\u0457 \u043B\u0430\u043C\u0430\u044E\u0442\u044C\u0441\u044F. \u041C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u0434\u0430\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \xAB\u0440\u043E\u0437\u0431\u0435\u0440\u0438 \u043F\u0440\u043E\u0433\u0456\u043D\xBB.",
+  "ci.updateBreaks": "\u{1F534} Claude Code {cli} (SDK {sdk}) \u043B\u0430\u043C\u0430\u0454 \u043D\u0430\u0448\u0456 \u0456\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0456\u0457: \u043B\u0438\u0448\u0430\u0454\u043C\u043E\u0441\u044C \u043D\u0430 {fromCli} / {fromSdk}. \u041C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u0434\u0430\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \xAB\u0440\u043E\u0437\u0431\u0435\u0440\u0438 \u043F\u0440\u043E\u0433\u0456\u043D\xBB.",
+  "ci.prNotOpened": "\u{1F195} Claude Code {cli} (SDK {sdk}): \u0442\u0435\u0441\u0442\u0438 \u0437\u0435\u043B\u0435\u043D\u0456, \u0430\u043B\u0435 PR \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 ({outcome}).",
+  "ci.prReadyProject": "\u{1F195} Claude Code {cli} (SDK {sdk}): \u0442\u0435\u0441\u0442\u0438 \u0437\u0435\u043B\u0435\u043D\u0456, PR \u0433\u043E\u0442\u043E\u0432\u0438\u0439. \u041A\u043E\u043B\u0438 \u043F\u0440\u043E\u0439\u0434\u0443\u0442\u044C \u0439\u043E\u0433\u043E \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438, \u043F\u0440\u0438\u0439\u0434\u0435 \u0437\u0430\u043F\u0438\u0442 \u043D\u0430 \u043C\u0435\u0440\u0434\u0436 (\u2705 / \u{1F6AB}), \u043F\u0456\u0441\u043B\u044F \u043C\u0435\u0440\u0434\u0436\u0443 \u2014 \u043A\u043D\u043E\u043F\u043A\u0430 \u043F\u0443\u0431\u043B\u0456\u043A\u0430\u0446\u0456\u0457 \u043E\u0431\u0440\u0430\u0437\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0430.\n{url}",
+  "ci.prReadyTemplate": "\u{1F195} Claude Code {cli} (SDK {sdk}) \u0443 \u0448\u0430\u0431\u043B\u043E\u043D\u0456: \u0442\u0435\u0441\u0442\u0438 \u0437\u0435\u043B\u0435\u043D\u0456, PR \u0433\u043E\u0442\u043E\u0432\u0438\u0439. \u041F\u0456\u0441\u043B\u044F \u043C\u0435\u0440\u0434\u0436\u0443 \u043E\u043F\u0443\u0431\u043B\u0456\u043A\u0443\u0439 \u0440\u0435\u043B\u0456\u0437 \u0448\u0430\u0431\u043B\u043E\u043D\u0443, \u0442\u043E\u0434\u0456 \u043F\u0456\u0434\u043F\u0438\u0441\u0430\u043D\u0456 \u043F\u0440\u043E\u0454\u043A\u0442\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u044E\u0442\u044C PR \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F.\n{url}",
+  "ci.checksFailed": "\u{1F534} \u041E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F Claude Code: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 PR #{number} \u0432\u043F\u0430\u043B\u0438 ({failed}), \u0437\u0430\u043F\u0438\u0442\u0443 \u043D\u0430 \u043C\u0435\u0440\u0434\u0436 \u043D\u0435\u043C\u0430. \u041C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u0434\u0430\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \xAB\u0440\u043E\u0437\u0431\u0435\u0440\u0438 PR #{number}\xBB.\n{url}",
+  "ci.checksTimedOut": "\u23F3 \u041E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F Claude Code: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 PR #{number} \u043D\u0435 \u0437\u0430\u043A\u0456\u043D\u0447\u0438\u043B\u0438\u0441\u044C \u0437\u0430 {minutes} \u0445\u0432 ({pending}), \u0437\u0430\u043F\u0438\u0442\u0443 \u043D\u0430 \u043C\u0435\u0440\u0434\u0436 \u043D\u0435\u043C\u0430. \u041C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u0434\u0430\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \xAB\u0437\u0430\u043F\u0438\u0442 \u043D\u0430 \u043C\u0435\u0440\u0434\u0436 PR #{number}\xBB.\n{url}",
+  "ci.noChecks": "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043E\u043A \u043D\u0435\u043C\u0430",
+  "ci.mergeRequestFailed": "\u26A0\uFE0F \u041E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F Claude Code: dev-ops \u043D\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0432 \u0437\u0430\u043F\u0438\u0442 \u043D\u0430 \u043C\u0435\u0440\u0434\u0436 PR #{number}: {error}\n{url}"
+};
+
+// src/i18n/uk/commands.ts
+var commands6 = {
+  "commands.workerFromNextStart": "\u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0441\u0442\u0430\u0440\u0442\u0443",
+  "commands.passedToWorker": "\u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u043E\u0434\u0440\u0430\u0437\u0443",
+  "commands.workerAtNextStart": "\u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u043F\u0440\u0438 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u043C\u0443 \u0441\u0442\u0430\u0440\u0442\u0456",
+  "commands.reasonSettings": "\u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F",
+  "commands.reasonAgents": "\u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 (/agents)",
+  "commands.reasonStopBackground": "\u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u0444\u043E\u043D\u043E\u0432\u0443 \u0437\u0430\u0434\u0430\u0447\u0443",
+  "commands.reasonStop": "\u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443",
+  "commands.reasonCompact": "\u0441\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+  "commands.timeZoneSet": "\u{1F550} \u0422\u0430\u0439\u043C\u0437\u043E\u043D\u0430: {zone}, \u0437\u0430\u0440\u0430\u0437 {time}.",
+  "commands.timeZoneSetPlace": "\u{1F550} \u0422\u0430\u0439\u043C\u0437\u043E\u043D\u0430: {zone} ({place}), \u0437\u0430\u0440\u0430\u0437 {time}.",
+  "commands.seriesMoved": "\u{1F501} \u0420\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 ({count}) \u0442\u0435\u043F\u0435\u0440 \u0437\u0430 \u0446\u0438\u043C \u0447\u0430\u0441\u043E\u043C.",
+  "commands.oncallSchedule": "\u0429\u043E\u0434\u0435\u043D\u043D\u0438\u0439 \u043E\u043D\u043A\u043E\u043B \u043B\u0438\u0448\u0430\u0454\u0442\u044C\u0441\u044F \u0437\u0430 \u0440\u043E\u0437\u043A\u043B\u0430\u0434\u043E\u043C \u0443 terraform (18:00 Europe/Warsaw).",
+  "commands.timeZoneNow": "\u{1F550} \u0420\u043E\u0431\u043E\u0447\u0430 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430: {zone}, \u0437\u0430\u0440\u0430\u0437 {time}.\n/timezone <\u043C\u0456\u0441\u0442\u043E> \u0430\u0431\u043E /timezone Europe/Kyiv \u2014 \u0437\u043C\u0456\u043D\u0438\u0442\u0438",
+  "commands.geocoderDown": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u043D\u0430\u0439\u0442\u0438 \u043C\u0456\u0441\u0442\u043E (\u0433\u0435\u043E\u043A\u043E\u0434\u0435\u0440 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439). \u041C\u043E\u0436\u043D\u0430 \u0432\u043A\u0430\u0437\u0430\u0442\u0438 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0443 \u043D\u0430\u043F\u0440\u044F\u043C\u0443: /timezone Europe/Kyiv",
+  "commands.cityNotFound": "\u{1F50E} \u041D\u0435 \u0437\u043D\u0430\u0439\u0448\u043E\u0432 \xAB{city}\xBB. \u041D\u0430\u043F\u0438\u0448\u0438 \u0456\u043D\u0430\u043A\u0448\u0435 (\u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 \u0430\u043D\u0433\u043B\u0456\u0439\u0441\u044C\u043A\u043E\u044E) \u0430\u0431\u043E /timezone Europe/Kyiv",
+  "commands.wrongCity": "\u{1F501} \u041D\u0435 \u0442\u0435 \u043C\u0456\u0441\u0442\u043E?",
+  "commands.whichCity": "\u{1F50E} \u0417\u043D\u0430\u0439\u0448\u043E\u0432 \u043A\u0456\u043B\u044C\u043A\u0430 \xAB{city}\xBB. \u042F\u043A\u0435 \u043C\u0456\u0441\u0442\u043E?",
+  "commands.outdated": "\u2139\uFE0F \u0426\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0432\u0436\u0435 \u043D\u0435\u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0435",
+  "commands.noPlans": "\u{1F4CB} \u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0438\u0445 \u043F\u043B\u0430\u043D\u0456\u0432 \u043D\u0435\u043C\u0430\u0454 (\u0432\u043E\u043D\u0438 \u0437\u02BC\u044F\u0432\u043B\u044F\u044E\u0442\u044C\u0441\u044F \u0432 \u0440\u0435\u0436\u0438\u043C\u0456 plan: /mode plan)",
+  "commands.plansHeader": "\u{1F4CB} <b>\u041F\u043B\u0430\u043D\u0438</b> (s3: {prefix})",
+  "commands.planGone": "\u2139\uFE0F \u0426\u044C\u043E\u0433\u043E \u043F\u043B\u0430\u043D\u0443 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454 \u0432 \u0441\u043F\u0438\u0441\u043A\u0443: /plans",
+  "commands.since": "\u0437 {time} UTC",
+  "commands.noBackground": "\u{1F9F5} \u0424\u043E\u043D\u043E\u0432\u0438\u0445 \u0437\u0430\u0434\u0430\u0447 \u0443 \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u043D\u0435\u043C\u0430\u0454",
+  "commands.backgroundHeader": "\u{1F9F5} \u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u0432\u043E\u0440\u043A\u0435\u0440\u0430 ({count}):",
+  "commands.asleepNoBackground": "\u{1F9F5} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0441\u043F\u0438\u0442\u044C, \u0444\u043E\u043D\u043E\u0432\u0438\u0445 \u0437\u0430\u0434\u0430\u0447 \u043D\u0435\u043C\u0430\u0454",
+  "commands.asleepBackgroundHeader": "\u{1F9F5} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0441\u043F\u0438\u0442\u044C; \u043D\u0435\u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0456 \u0444\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044C\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0443 ({count}), \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0454 \u0432\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u043F\u0440\u0438 \u0441\u0442\u0430\u0440\u0442\u0456:",
+  "commands.ctxAt": "ctx {percent}% (\u043D\u0430 {time} UTC)",
+  "commands.ctxWindow": " \xB7 \u0432\u0456\u043A\u043D\u043E {window}",
+  "commands.ctxThreshold": ", \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u0437 ~{threshold}",
+  "commands.fiveHours": "5 \u0433\u043E\u0434",
+  "commands.week": "\u0442\u0438\u0436\u0434\u0435\u043D\u044C",
+  "commands.contextWorker": "\u{1F6E0} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440: {ctx}",
+  "commands.contextFastLane": "\u26A1 \u041B\u044F\u043C\u0431\u0434\u0430: {ctx}",
+  "commands.agentsAsleep": "\u{1F916} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0441\u043F\u0438\u0442\u044C: \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u043D\u0435\u043C\u0430\u0454",
+  "commands.noAgents": "\u{1F916} \u0423 \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435\u043C\u0430\u0454 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432",
+  "commands.agentsHeader": "\u{1F916} \u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438 \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u0432\u043E\u0440\u043A\u0435\u0440\u0430 ({count}):",
+  "commands.agentsRetry": "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0435\u0440\u0435\u0434\u0430\u0442\u0438 /agents \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \u0441\u043F\u0440\u043E\u0431\u0443\u0439 \u0449\u0435 \u0440\u0430\u0437, \u0449\u043E\u0431 \u043F\u0435\u0440\u0435\u043C\u043A\u043D\u0443\u0442\u0438\u0441\u044F \u043D\u0430 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430.",
+  "commands.backgroundGone": "\u2139\uFE0F \u0426\u0456\u0454\u0457 \u0444\u043E\u043D\u043E\u0432\u043E\u0457 \u0437\u0430\u0434\u0430\u0447\u0456 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454: /background",
+  "commands.stopBackgroundSent": "\u23F9 \u041F\u0435\u0440\u0435\u0434\u0430\u0432 \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: \u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \xAB{task}\xBB",
+  "commands.workerIdle": "\u2139\uFE0F \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0437\u0430\u0440\u0430\u0437 \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0443\u0454",
+  "commands.compactAsk": "\u{1F5DC} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0441\u043F\u0438\u0442\u044C. \u041F\u0456\u0434\u043D\u044F\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440 \u0456 \u0441\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442?",
+  "commands.compactYes": "\u2705 \u041F\u0456\u0434\u043D\u044F\u0442\u0438 \u0456 \u0441\u0442\u0438\u0441\u043D\u0443\u0442\u0438",
+  "commands.compactNo": "\u2716\uFE0F \u041D\u0456",
+  "commands.compactOutdated": "\u2139\uFE0F \u0426\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0432\u0436\u0435 \u043D\u0435\u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0435: \u043D\u0430\u0434\u0456\u0448\u043B\u0438 /compact \u0449\u0435 \u0440\u0430\u0437",
+  "commands.unknown": "\u2139\uFE0F \u0422\u0430\u043A\u043E\u0457 \u043A\u043E\u043C\u0430\u043D\u0434\u0438 \u043D\u0435 \u0437\u043D\u0430\u044E. \u0404: {commands}"
+};
+
+// src/i18n/uk/failure.ts
+var failure2 = {
+  "failure.critical": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F: {what} ({service})",
+  "failure.degraded": "\u26A0\uFE0F \u041F\u0440\u0430\u0446\u044E\u0454 \u0437 \u043F\u0435\u0440\u0435\u0431\u043E\u044F\u043C\u0438: {reason} ({service})",
+  "failure.saveVoiceSettings": "\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0433\u043E\u043B\u043E\u0441\u0443",
+  "failure.saveLanguage": "\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043C\u043E\u0432\u0443 \u0447\u0430\u0442\u0443",
+  "failure.announceSeries": "\u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0440\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u043E\u0457 \u0437\u0430\u0434\u0430\u0447\u0456",
+  "failure.fastLaneAnswer": "\u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0441\u0442\u0438 \u0432 \u0448\u0432\u0438\u0434\u043A\u0456\u0439 \u0441\u043C\u0443\u0437\u0456",
+  "failure.saveFastLaneSession": "\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0441\u0435\u0441\u0456\u044E \u0448\u0432\u0438\u0434\u043A\u043E\u0457 \u0441\u043C\u0443\u0433\u0438",
+  "failure.handOver": "\u043F\u0435\u0440\u0435\u0434\u0430\u0442\u0438 \u0437\u0430\u0434\u0430\u0447\u0443 \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443",
+  "failure.saveContext": "\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0443 S3",
+  "failure.sessionMessage": "\u043E\u0431\u0440\u043E\u0431\u0438\u0442\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0441\u0435\u0441\u0456\u0457 Claude",
+  "failure.handleMessage": "\u043E\u0431\u0440\u043E\u0431\u0438\u0442\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F"
+};
+
+// src/i18n/uk/fastLane.ts
+var fastLane2 = {
+  "fastLane.transcribeFailed": "\u{1F399} \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0442\u0438 \u0442\u0443\u0442: \u043F\u0435\u0440\u0435\u0434\u0430\u044E \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443",
+  "fastLane.voiceMessageReason": "\u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+  "fastLane.workerStartFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u043D\u044F\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440: \u043D\u0430\u0434\u0456\u0448\u043B\u0438 /up",
+  "fastLane.answerFailed": "\u26A0\uFE0F \u0428\u0432\u0438\u0434\u043A\u0430 \u0441\u043C\u0443\u0433\u0430 \u043D\u0435 \u0437\u043C\u043E\u0433\u043B\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0441\u0442\u0438 (\u0434\u0438\u0432. \u043B\u043E\u0433\u0438)",
+  "fastLane.compactNoSession": "\u{1F5DC} \u041B\u044F\u043C\u0431\u0434\u0430: \u0436\u0438\u0432\u043E\u0457 \u0441\u0435\u0441\u0456\u0457 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435\u043C\u0430\u0454, \u0441\u0442\u0438\u0441\u043A\u0430\u0442\u0438 \u043D\u0456\u0447\u043E\u0433\u043E; \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0430 \u043F\u043E\u0447\u043D\u0435\u0442\u044C\u0441\u044F \u0437\u0456 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E\u0457",
+  "fastLane.compactBusy": "\u23F3 \u041B\u044F\u043C\u0431\u0434\u0430 \u0437\u0430\u0440\u0430\u0437 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454: /compact \u2014 \u043F\u0456\u0441\u043B\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456",
+  "fastLane.stopReason": "\u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443",
+  "fastLane.unavailable": "\u26A0\uFE0F \u0428\u0432\u0438\u0434\u043A\u0430 \u0441\u043C\u0443\u0433\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430: \u043F\u0435\u0440\u0435\u0434\u0430\u044E \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443",
+  "fastLane.attachmentMessage": "\u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0437 \u0432\u043A\u043B\u0430\u0434\u0435\u043D\u043D\u044F\u043C",
+  "fastLane.githubTokenExpired": "\u{1F511} \u0422\u043E\u043A\u0435\u043D GitHub \u0448\u0432\u0438\u0434\u043A\u043E\u0457 \u0441\u043C\u0443\u0433\u0438 (github_read_token \u0443 \u0441\u0435\u043A\u0440\u0435\u0442\u0456 on-call) \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0435 \u043F\u0440\u0430\u0446\u044E\u0454: \u043E\u043D\u043E\u0432\u0438 \u0439\u043E\u0433\u043E, \u0456\u043D\u0430\u043A\u0448\u0435 \u0432\u043E\u043D\u0430 \u043D\u0435 \u0447\u0438\u0442\u0430\u0454 PR, \u043A\u043E\u0434 \u0456 \u043B\u043E\u0433\u0438 CI.",
+  "fastLane.githubTokenExpires": {
+    one: "\u{1F511} \u0422\u043E\u043A\u0435\u043D GitHub \u0448\u0432\u0438\u0434\u043A\u043E\u0457 \u0441\u043C\u0443\u0433\u0438 (github_read_token \u0443 \u0441\u0435\u043A\u0440\u0435\u0442\u0456 on-call) \u0441\u043F\u043B\u0438\u0432\u0430\u0454 {when} (\u0437\u0430 {count} \u0434\u043D.): \u043E\u043D\u043E\u0432\u0438 \u0439\u043E\u0433\u043E \u0437\u0430\u0437\u0434\u0430\u043B\u0435\u0433\u0456\u0434\u044C.",
+    few: "\u{1F511} \u0422\u043E\u043A\u0435\u043D GitHub \u0448\u0432\u0438\u0434\u043A\u043E\u0457 \u0441\u043C\u0443\u0433\u0438 (github_read_token \u0443 \u0441\u0435\u043A\u0440\u0435\u0442\u0456 on-call) \u0441\u043F\u043B\u0438\u0432\u0430\u0454 {when} (\u0437\u0430 {count} \u0434\u043D.): \u043E\u043D\u043E\u0432\u0438 \u0439\u043E\u0433\u043E \u0437\u0430\u0437\u0434\u0430\u043B\u0435\u0433\u0456\u0434\u044C.",
+    many: "\u{1F511} \u0422\u043E\u043A\u0435\u043D GitHub \u0448\u0432\u0438\u0434\u043A\u043E\u0457 \u0441\u043C\u0443\u0433\u0438 (github_read_token \u0443 \u0441\u0435\u043A\u0440\u0435\u0442\u0456 on-call) \u0441\u043F\u043B\u0438\u0432\u0430\u0454 {when} (\u0437\u0430 {count} \u0434\u043D.): \u043E\u043D\u043E\u0432\u0438 \u0439\u043E\u0433\u043E \u0437\u0430\u0437\u0434\u0430\u043B\u0435\u0433\u0456\u0434\u044C.",
+    other: "\u{1F511} \u0422\u043E\u043A\u0435\u043D GitHub \u0448\u0432\u0438\u0434\u043A\u043E\u0457 \u0441\u043C\u0443\u0433\u0438 (github_read_token \u0443 \u0441\u0435\u043A\u0440\u0435\u0442\u0456 on-call) \u0441\u043F\u043B\u0438\u0432\u0430\u0454 {when} (\u0437\u0430 {count} \u0434\u043D.): \u043E\u043D\u043E\u0432\u0438 \u0439\u043E\u0433\u043E \u0437\u0430\u0437\u0434\u0430\u043B\u0435\u0433\u0456\u0434\u044C."
+  },
+  "fastLane.reminderAction": "\u043D\u0430\u0433\u0430\u0434\u0443\u0432\u0430\u043D\u043D\u044F {when}: {text}",
+  "fastLane.stopAction": "\u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 ({reason})",
+  "fastLane.handOverAction": "\u043F\u0435\u0440\u0435\u0434\u0430\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0443: {task}"
+};
+
+// src/i18n/uk/keyboards.ts
+var keyboards2 = {
+  "keyboards.done": "\u2705 \u0413\u043E\u0442\u043E\u0432\u043E",
+  "keyboards.ownAnswer": "\u270F\uFE0F \u0421\u0432\u0456\u0439 \u0432\u0430\u0440\u0456\u0430\u043D\u0442",
+  "keyboards.questionHeader": "\u041F\u0438\u0442\u0430\u043D\u043D\u044F",
+  "keyboards.questionHintMulti": "<i>\u041C\u043E\u0436\u043D\u0430 \u043A\u0456\u043B\u044C\u043A\u0430: \u043F\u043E\u0437\u043D\u0430\u0447 \u0456 \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u0413\u043E\u0442\u043E\u0432\u043E\xBB, \u0430\u0431\u043E \u043D\u0430\u043F\u0438\u0448\u0438 \u0441\u0432\u043E\u044E \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C.</i>",
+  "keyboards.questionHintSingle": "<i>\u041D\u0430\u0442\u0438\u0441\u043D\u0438 \u0432\u0430\u0440\u0456\u0430\u043D\u0442 \u0430\u0431\u043E \u043D\u0430\u043F\u0438\u0448\u0438 \u0441\u0432\u043E\u044E \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C.</i>",
+  "keyboards.planYesAuto": "\u2705 \u0422\u0430\u043A, auto",
+  "keyboards.planYesBypass": "\u{1F680} \u0422\u0430\u043A, bypass",
+  "keyboards.planYesManual": "\u270B \u0422\u0430\u043A, manual",
+  "keyboards.planRevise": "\u270F\uFE0F \u0414\u043E\u043E\u043F\u0440\u0430\u0446\u044E\u0432\u0430\u0442\u0438",
+  "keyboards.allow": "\u2705 \u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438",
+  "keyboards.deny": "\u274C \u0412\u0456\u0434\u0445\u0438\u043B\u0438\u0442\u0438",
+  "keyboards.allowAlways": "\u267E \u0414\u043E\u0437\u0432\u043E\u043B\u044F\u0442\u0438 \u0434\u043E \u043A\u0456\u043D\u0446\u044F \u0441\u0435\u0441\u0456\u0457",
+  "keyboards.modeDefault": "(\u0434\u0435\u0444\u043E\u043B\u0442)",
+  "keyboards.modeCurrent": "\u0420\u0435\u0436\u0438\u043C: {emoji} <b>{mode}</b>",
+  "keyboards.modeHint": "<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /mode bypass | auto | manual | plan</i>",
+  "keyboards.voiceSamples": "\u{1F508} \u0417\u0440\u0430\u0437\u043A\u0438 \u0433\u043E\u043B\u043E\u0441\u0456\u0432",
+  "keyboards.voiceCompare": "\u{1F3A7} \u041F\u043E\u0440\u0456\u0432\u043D\u044F\u0442\u0438 \u043C\u043E\u0434\u0435\u043B\u0456",
+  "keyboards.voiceHeader": "\u{1F50A} \u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456: <b>{mode}</b> \xB7 \u043C\u043E\u0434\u0435\u043B\u044C <b>{model}</b> \xB7 \u0433\u043E\u043B\u043E\u0441 <b>{voice}</b>",
+  "keyboards.voiceHint": "<i>\u0412\u0438\u0431\u0456\u0440 \u043C\u043E\u0434\u0435\u043B\u0456 \u0447\u0438 \u0433\u043E\u043B\u043E\u0441\u0443 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u0454 \u0437\u0440\u0430\u0437\u043E\u043A. \xAB\u041F\u043E\u0440\u0456\u0432\u043D\u044F\u0442\u0438 \u043C\u043E\u0434\u0435\u043B\u0456\xBB \u2014 \u043E\u0434\u043D\u0435 \u0440\u0435\u0447\u0435\u043D\u043D\u044F \u0432\u0441\u0456\u043C\u0430 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438. \u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /voice auto | on | off | samples | compare | &lt;\u0456\u043C\u02BC\u044F&gt;</i>",
+  "keyboards.permissionTitle": "Claude \u0445\u043E\u0447\u0435 \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u0442\u0438 {tool}",
+  "keyboards.permissionSubagent": "<i>\u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442 {agent}</i>",
+  "keyboards.permissionHint": "<i>\u0410\u0431\u043E \u043D\u0430\u043F\u0438\u0448\u0438 \u0442\u0435\u043A\u0441\u0442\u043E\u043C, \u0449\u043E \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u043D\u0430\u0442\u043E\u043C\u0456\u0441\u0442\u044C (\u0446\u0435 \u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0442\u044C \u0434\u0456\u044E).</i>",
+  "keyboards.modelHeader": "\u041C\u043E\u0434\u0435\u043B\u044C",
+  "keyboards.modelHint": "<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /model &lt;\u043D\u0430\u0437\u0432\u0430&gt;</i>",
+  "keyboards.showFor": "{emoji} \u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0434\u043B\u044F: {lane}",
+  "keyboards.compactFastLane": "\u041B\u044F\u043C\u0431\u0434\u0430",
+  "keyboards.scheduledNone": "\u23F0 \u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u0438\u0445 \u0437\u0430\u0434\u0430\u0447 \u043D\u0435\u043C\u0430\u0454. \u041D\u0430\u043F\u0438\u0448\u0438, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434: \xAB\u043E 18:00 \u043F\u0435\u0440\u0435\u0432\u0456\u0440 CI\xBB \u0430\u0431\u043E \xAB\u0449\u043E\u043F\u043E\u043D\u0435\u0434\u0456\u043B\u043A\u0430 \u043E 9 \u043F\u0456\u0434\u0441\u0443\u043C\u0443\u0439 PR\xBB.",
+  "keyboards.scheduledHeader": "\u23F0 <b>\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456</b> ({zone})",
+  "keyboards.cancelSeries": "\u{1F5D1} \u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438 \u0441\u0435\u0440\u0456\u044E {n}",
+  "keyboards.cancelTask": "\u{1F5D1} \u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438 {n}",
+  "keyboards.seriesCreate": "\u{1F50E} \u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 {n}",
+  "keyboards.seriesDrop": "\u2716\uFE0F \u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438 {n}",
+  "keyboards.seriesChange": "\u{1F50E} \u0417\u043C\u0456\u043D\u0438\u0442\u0438 {n}",
+  "keyboards.seriesKeep": "\u2716\uFE0F \u041D\u0435 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 {n}",
+  "keyboards.seriesUnskip": "\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u043F\u0440\u043E\u043F\u0443\u0441\u043A {n}",
+  "keyboards.seriesResume": "\u25B6\uFE0F \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 {n}",
+  "keyboards.seriesPause": "\u23F8 \u041F\u0430\u0443\u0437\u0430 {n}",
+  "keyboards.seriesSkip": "\u23ED \u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u0438 {n}",
+  "keyboards.confirmChange": "\u2705 \u0417\u043C\u0456\u043D\u0438\u0442\u0438",
+  "keyboards.confirmCreate": "\u2705 \u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438",
+  "keyboards.confirmCancel": "\u2716\uFE0F \u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438",
+  "keyboards.backgroundStop": "\u23F9 \u0417\u0443\u043F\u0438\u043D\u0438\u0442\u0438 {n}",
+  "keyboards.restoreHeadOffer": "\u23F8 <b>\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044C\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0443 \u043D\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0438\u0441\u044C</b> (\u0432\u043E\u0440\u043A\u0435\u0440 \u0430\u0431\u043E \u0441\u0435\u0441\u0456\u044F \u0437\u0443\u043F\u0438\u043D\u0438\u043B\u0438\u0441\u044C):",
+  "keyboards.restoreHeadRestore": "\u267B\uFE0F <b>\u0412\u0456\u0434\u043D\u043E\u0432\u043B\u044E\u044E \u0444\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456</b> (\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u0456 \u2713):",
+  "keyboards.restoreHeadNone": "\u{1F6AB} <b>\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 \u043D\u0435 \u0432\u0456\u0434\u043D\u043E\u0432\u043B\u044E\u044E:</b>",
+  "keyboards.restoreSubagent": "\u{1F916} \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442",
+  "keyboards.restoreCommand": "\u043A\u043E\u043C\u0430\u043D\u0434\u0430",
+  "keyboards.restoreTask": "\u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F: <i>{prompt}</i>",
+  "keyboards.restorePurpose": "\u041C\u0435\u0442\u0430 (\u0442\u0432\u043E\u0454 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F): \xAB{purpose}\xBB",
+  "keyboards.restoreStarted": "\u0417\u0430\u043F\u0443\u0449\u0435\u043D\u043E: {when}",
+  "keyboards.restoreQuestion": "\u0412\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438? \u041F\u043E\u0437\u043D\u0430\u0447\u0430\u0439 \u0437\u0430\u0434\u0430\u0447\u0456 \u043A\u043D\u043E\u043F\u043A\u0430\u043C\u0438 \u0430\u0431\u043E \u0432\u0438\u0431\u0435\u0440\u0438 \u0432\u0441\u0435 / \u043D\u0456\u0447\u043E\u0433\u043E.",
+  "keyboards.restoreTaskLabel": "\u0437\u0430\u0434\u0430\u0447\u0430",
+  "keyboards.restorePicked": "\u2705 \u0412\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u0432\u0438\u0431\u0440\u0430\u043D\u0456 ({count})",
+  "keyboards.restoreAll": "\u267B\uFE0F \u0412\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u0432\u0441\u0456",
+  "keyboards.restoreNone": "\u{1F6AB} \u0416\u043E\u0434\u043D\u043E\u0457",
+  "keyboards.unskip": "\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438"
+};
+
+// src/i18n/uk/language.ts
+var language2 = {
+  "language.ownName": "\u0423\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0430",
+  "language.menu": "\u{1F310} \u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: <b>{language}</b>\n<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /language en | uk</i>",
+  "language.changed": "\u{1F310} \u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: {language}",
+  "language.usage": "\u2139\uFE0F /language en | uk",
+  "language.notSaved": "\u26A0\uFE0F \u041C\u043E\u0432\u0430 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0433\u043B\u0430\u0441\u044F: {error}"
+};
+
+// src/i18n/uk/menu.ts
+var menu2 = {
+  "menu.up": "\u041F\u0456\u0434\u043D\u044F\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 (Claude Code)",
+  "menu.down": "\u0417\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430, \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+  "menu.stop": "\u0417\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u043E\u0434\u0440\u0430\u0437\u0443",
+  "menu.mode": "\u0420\u0435\u0436\u0438\u043C \u0432\u043E\u0440\u043A\u0435\u0440\u0430: bypass, auto, manual, plan",
+  "menu.model": "\u041C\u043E\u0434\u0435\u043B\u044C Claude: \u043E\u043A\u0440\u0435\u043C\u043E \u041B\u044F\u043C\u0431\u0434\u0438 \u0456 \u0432\u043E\u0440\u043A\u0435\u0440\u0430",
+  "menu.effort": "Effort: low \u2026 max, \u043E\u043A\u0440\u0435\u043C\u043E \u041B\u044F\u043C\u0431\u0434\u0438 \u0456 \u0432\u043E\u0440\u043A\u0435\u0440\u0430",
+  "menu.autocompact": "\u0410\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442: \u0432\u0456\u043A\u043D\u043E \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443, \u043E\u043A\u0440\u0435\u043C\u043E \u041B\u044F\u043C\u0431\u0434\u0438 \u0456 \u0432\u043E\u0440\u043A\u0435\u0440\u0430",
+  "menu.agents": "\u0410\u0433\u0435\u043D\u0442\u0438: \u043E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0456 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438, \u0447\u0438\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u0438\u0432\u0438\u0442\u0438\u0441\u044C",
+  "menu.plans": "\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u043F\u043B\u0430\u043D\u0438 (\u0440\u0435\u0436\u0438\u043C plan)",
+  "menu.compact": "\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0441\u0456\u0457 [\u0456\u043D\u0441\u0442\u0440\u0443\u043A\u0446\u0456\u044F]",
+  "menu.context": "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0441\u0456\u0457 \u0456 \u043B\u0456\u043C\u0456\u0442\u0438 Claude (5 \u0433\u043E\u0434, \u0442\u0438\u0436\u0434\u0435\u043D\u044C)",
+  "menu.background": "\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 Claude",
+  "menu.voice": "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456: \u0440\u0435\u0436\u0438\u043C, \u0433\u043E\u043B\u043E\u0441, \u0437\u0440\u0430\u0437\u043A\u0438",
+  "menu.language": "\u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443: \u0430\u043D\u0433\u043B\u0456\u0439\u0441\u044C\u043A\u0430, \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0430",
+  "menu.status": "\u0421\u0442\u0430\u0442\u0443\u0441 \u0443\u0433\u043E\u0440\u0456 \u0447\u0430\u0442\u0443: \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0439 \u0437\u0430\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0437\u0430\u043D\u043E\u0432\u043E",
+  "menu.scheduled": "\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 (\u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438)",
+  "menu.timezone": "\u0420\u043E\u0431\u043E\u0447\u0430 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430: \u043D\u0430\u0437\u0432\u0430 \u043C\u0456\u0441\u0442\u0430 \u0430\u0431\u043E Europe/Kyiv"
+};
+
+// src/i18n/uk/oncall.ts
+var oncall2 = {
+  "oncall.header": "On-call: {reasons}",
+  "oncall.checksFailed": "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0432\u043F\u0430\u043B\u0438",
+  "oncall.failed": "{count} \u0432\u043F\u0430\u043B\u0438",
+  "oncall.flaky": "{count} \u0444\u043B\u0435\u0439\u043A\u0456",
+  "oncall.forced": "\u0437\u0430\u043F\u0443\u0441\u043A \u0432\u0440\u0443\u0447\u043D\u0443 \u0437 force_report",
+  "oncall.investigationFailed": "\u0420\u043E\u0437\u0441\u043B\u0456\u0434\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F: \u0434\u0438\u0432. \u043F\u0440\u043E\u0433\u0456\u043D."
+};
+
+// src/i18n/uk/scheduled.ts
+var scheduled2 = {
+  "scheduled.ruleAt": "{rule} \u043E {time}",
+  "scheduled.daily": "\u0449\u043E\u0434\u043D\u044F",
+  "scheduled.everyDays": {
+    one: "\u043A\u043E\u0436\u043D\u0456 {count} \u0434\u0435\u043D\u044C",
+    few: "\u043A\u043E\u0436\u043D\u0456 {count} \u0434\u043D\u0456",
+    many: "\u043A\u043E\u0436\u043D\u0456 {count} \u0434\u043D\u0456\u0432",
+    other: "\u043A\u043E\u0436\u043D\u0456 {count} \u0434\u043D\u044F"
+  },
+  "scheduled.workdays": "\u0449\u043E\u0431\u0443\u0434\u043D\u044F",
+  "scheduled.everyMO": "\u0449\u043E\u043F\u043E\u043D\u0435\u0434\u0456\u043B\u043A\u0430",
+  "scheduled.everyTU": "\u0449\u043E\u0432\u0456\u0432\u0442\u043E\u0440\u043A\u0430",
+  "scheduled.everyWE": "\u0449\u043E\u0441\u0435\u0440\u0435\u0434\u0438",
+  "scheduled.everyTH": "\u0449\u043E\u0447\u0435\u0442\u0432\u0435\u0440\u0433\u0430",
+  "scheduled.everyFR": "\u0449\u043E\u043F'\u044F\u0442\u043D\u0438\u0446\u0456",
+  "scheduled.everySA": "\u0449\u043E\u0441\u0443\u0431\u043E\u0442\u0438",
+  "scheduled.everySU": "\u0449\u043E\u043D\u0435\u0434\u0456\u043B\u0456",
+  "scheduled.dayMO": "\u043F\u043D",
+  "scheduled.dayTU": "\u0432\u0442",
+  "scheduled.dayWE": "\u0441\u0440",
+  "scheduled.dayTH": "\u0447\u0442",
+  "scheduled.dayFR": "\u043F\u0442",
+  "scheduled.daySA": "\u0441\u0431",
+  "scheduled.daySU": "\u043D\u0434",
+  "scheduled.weekly": "\u0449\u043E\u0442\u0438\u0436\u043D\u044F: {days}",
+  "scheduled.everyWeeks": {
+    one: "\u043A\u043E\u0436\u043D\u0456 {count} \u0442\u0438\u0436\u0434\u0435\u043D\u044C: {days}",
+    few: "\u043A\u043E\u0436\u043D\u0456 {count} \u0442\u0438\u0436\u043D\u0456: {days}",
+    many: "\u043A\u043E\u0436\u043D\u0456 {count} \u0442\u0438\u0436\u043D\u0456\u0432: {days}",
+    other: "\u043A\u043E\u0436\u043D\u0456 {count} \u0442\u0438\u0436\u043D\u044F: {days}"
+  },
+  "scheduled.lastDay": "\u0432 \u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u0434\u0435\u043D\u044C",
+  "scheduled.monthDay": "{day}-\u0433\u043E \u0447\u0438\u0441\u043B\u0430",
+  "scheduled.monthly": "\u0449\u043E\u043C\u0456\u0441\u044F\u0446\u044F {day}",
+  "scheduled.everyMonths": {
+    one: "\u043A\u043E\u0436\u043D\u0456 {count} \u043C\u0456\u0441\u044F\u0446\u044C {day}",
+    few: "\u043A\u043E\u0436\u043D\u0456 {count} \u043C\u0456\u0441\u044F\u0446\u0456 {day}",
+    many: "\u043A\u043E\u0436\u043D\u0456 {count} \u043C\u0456\u0441\u044F\u0446\u0456\u0432 {day}",
+    other: "\u043A\u043E\u0436\u043D\u0456 {count} \u043C\u0456\u0441\u044F\u0446\u044F {day}"
+  },
+  "scheduled.yearly": "\u0449\u043E\u0440\u043E\u043A\u0443 {date}",
+  "scheduled.everyYears": {
+    one: "\u043A\u043E\u0436\u043D\u0456 {count} \u0440\u0456\u043A {date}",
+    few: "\u043A\u043E\u0436\u043D\u0456 {count} \u0440\u043E\u043A\u0438 {date}",
+    many: "\u043A\u043E\u0436\u043D\u0456 {count} \u0440\u043E\u043A\u0456\u0432 {date}",
+    other: "\u043A\u043E\u0436\u043D\u0456 {count} \u0440\u043E\u043A\u0443 {date}"
+  },
+  "scheduled.until": "\u0434\u043E {date}",
+  "scheduled.times": {
+    one: "{count} \u0440\u0430\u0437",
+    few: "{count} \u0440\u0430\u0437\u0438",
+    many: "{count} \u0440\u0430\u0437\u0456\u0432",
+    other: "{count} \u0440\u0430\u0437\u0430"
+  },
+  "scheduled.stateDraft": "\u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430, \u0447\u0435\u043A\u0430\u0454 \u2705",
+  "scheduled.statePaused": "\u043D\u0430 \u043F\u0430\u0443\u0437\u0456",
+  "scheduled.lineNext": ", \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 {when}",
+  "scheduled.lineSkipped": ", \u043F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E: {dates}",
+  "scheduled.lineChange": " (\u0437\u043C\u0456\u043D\u0430 \u0447\u0435\u043A\u0430\u0454 \u2705)",
+  "scheduled.confirmUpdateTitle": "\u{1F501} \u0417\u043C\u0456\u043D\u0438\u0442\u0438 \u0440\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443?",
+  "scheduled.confirmNewTitle": "\u{1F501} \u041D\u043E\u0432\u0430 \u0440\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u0430 \u0437\u0430\u0434\u0430\u0447\u0430 (\u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430)",
+  "scheduled.confirmRule": "\u041F\u0440\u0430\u0432\u0438\u043B\u043E: {rule} ({zone})",
+  "scheduled.confirmNext": "\u041D\u0430\u0439\u0431\u043B\u0438\u0436\u0447\u0456: {dates}",
+  "scheduled.confirmNone": "\u043D\u0435\u043C\u0430\u0454",
+  "scheduled.confirmTask": "\u0417\u0430\u0434\u0430\u0447\u0430: {text}",
+  "scheduled.confirmBefore": "\u0411\u0443\u043B\u043E: {rule} \u2014 {text}",
+  "scheduled.confirmEach": "\u041A\u043E\u0436\u0435\u043D \u043F\u043E\u0432\u0442\u043E\u0440 \u043F\u0440\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u044F\u043A \u0442\u0432\u043E\u0454 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F; \u044F\u043A\u0449\u043E \u0446\u0435 \u0440\u043E\u0431\u043E\u0442\u0430 \u0434\u043B\u044F \u0432\u043E\u0440\u043A\u0435\u0440\u0430, \u043A\u043E\u0436\u0435\u043D \u043F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u0454 \u0432\u043E\u0440\u043A\u0435\u0440\u0430.",
+  "scheduled.confirmTainted": "\u26A0\uFE0F \u0426\u0435\u0439 \u0445\u0456\u0434 \u0447\u0438\u0442\u0430\u0432 \u0432\u0435\u0431 / \u043B\u043E\u0433\u0438: \u043F\u0435\u0440\u0435\u0432\u0456\u0440, \u0449\u043E \u0446\u0435 \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u0442\u0432\u043E\u0454 \u043F\u0440\u043E\u0445\u0430\u043D\u043D\u044F.",
+  "scheduled.confirmUpdateNote": "\u0417\u043C\u0456\u043D\u0430 \u0434\u0456\u0454 \u043B\u0438\u0448\u0435 \u043F\u0456\u0441\u043B\u044F \u2705.",
+  "scheduled.confirmDraftNote": "\u0421\u0435\u0440\u0456\u044F \u0437\u0430\u043F\u0440\u0430\u0446\u044E\u0454 \u043B\u0438\u0448\u0435 \u043F\u0456\u0441\u043B\u044F \u2705 \u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 (\u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u0437\u043D\u0438\u043A\u043D\u0435 \u0437\u0430 \u0434\u043E\u0431\u0443).",
+  "scheduled.staleShown": "\u2139\uFE0F \u0421\u0435\u0440\u0456\u044F \u0437\u043C\u0456\u043D\u0438\u043B\u0430\u0441\u044C \u043F\u0456\u0441\u043B\u044F \u0442\u043E\u0433\u043E, \u044F\u043A \u044F \u0457\u0457 \u043F\u043E\u043A\u0430\u0437\u0430\u0432: \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0430\u043D\u043E, \u043E\u0441\u044C \u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0430",
+  "scheduled.staleConflict": "\u2139\uFE0F \u0421\u0435\u0440\u0456\u044F \u0437\u043C\u0456\u043D\u0438\u043B\u0430\u0441\u044C, \u043F\u043E\u043A\u0438 \u0442\u0438 \u043D\u0430\u0442\u0438\u0441\u043A\u0430\u0432: \u043E\u0441\u044C \u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0430",
+  "scheduled.seriesGone": "\u2139\uFE0F \u0426\u0456\u0454\u0457 \u0441\u0435\u0440\u0456\u0457 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454: /scheduled",
+  "scheduled.skipLast": "\u23ED \u041F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u044E \u043F\u043E\u0432\u0442\u043E\u0440 {date}; \u0431\u0456\u043B\u044C\u0448\u0435 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0432 \u043D\u0435\u043C\u0430\u0454, \u0441\u0435\u0440\u0456\u044E \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E",
+  "scheduled.skip": "\u23ED \u041F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u044E \u043F\u043E\u0432\u0442\u043E\u0440 {date}",
+  "scheduled.restored": "\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u0442\u0430\u044E \u043F\u043E\u0432\u0442\u043E\u0440 {date}",
+  "scheduled.restoredNext": "; \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439: {when}",
+  "scheduled.failed": "\u2139\uFE0F \u041D\u0435 \u0432\u0438\u0439\u0448\u043B\u043E: {error}",
+  "scheduled.draftExpired": "\u2139\uFE0F \u0427\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0430 (\u0431\u0456\u043B\u044C\u0448\u0435 \u0434\u043E\u0431\u0438): \u043F\u043E\u043F\u0440\u043E\u0441\u0438 \u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0441\u0435\u0440\u0456\u044E \u0449\u0435 \u0440\u0430\u0437",
+  "scheduled.created": "\u2705 \u0421\u0435\u0440\u0456\u044E \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E: {rule} \u2014 {text}.\n\u041F\u0435\u0440\u0448\u0438\u0439 \u0437\u0430\u043F\u0443\u0441\u043A: {when}",
+  "scheduled.draftDeleted": "\u2716\uFE0F \u0427\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E, \u0441\u0435\u0440\u0456\u0457 \u043D\u0435 \u0431\u0443\u0434\u0435",
+  "scheduled.changed": "\u2705 \u0421\u0435\u0440\u0456\u044E \u0437\u043C\u0456\u043D\u0435\u043D\u043E: {rule} \u2014 {text}",
+  "scheduled.changedNext": ".\n\u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0437\u0430\u043F\u0443\u0441\u043A: {when}",
+  "scheduled.changeCancelled": "\u2716\uFE0F \u0417\u043C\u0456\u043D\u0443 \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E: \u0441\u0435\u0440\u0456\u044F \u044F\u043A \u0431\u0443\u043B\u0430"
+};
+
+// src/i18n/uk/settings.ts
+var settings2 = {
+  "settings.modeAboutBypass": "\u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043E\u043A, \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u0432\u0441\u0435",
+  "settings.modeAboutAuto": "\u043A\u043B\u0430\u0441\u0438\u0444\u0456\u043A\u0430\u0442\u043E\u0440: \u0431\u0435\u0437\u043F\u0435\u0447\u043D\u0435 \u0441\u0430\u043C, \u0440\u0438\u0437\u0438\u043A\u043E\u0432\u0430\u043D\u0435 \u043F\u0438\u0442\u0430\u0454",
+  "settings.modeAboutManual": "\u043A\u043E\u0436\u043D\u0430 \u0434\u0456\u044F \u0437\u0456 \u0437\u043C\u0456\u043D\u0430\u043C\u0438 \u043D\u0430 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+  "settings.modeAboutPlan": "\u0442\u0456\u043B\u044C\u043A\u0438 \u0447\u0438\u0442\u0430\u044E \u0439 \u0430\u043D\u0430\u043B\u0456\u0437\u0443\u044E, \u0432 \u043A\u0456\u043D\u0446\u0456 \u043F\u043B\u0430\u043D",
+  "settings.voiceModeAuto": "\u043D\u0430 \u0442\u0432\u043E\u0457 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0456",
+  "settings.voiceModeOn": "\u043D\u0430 \u043A\u043E\u0436\u043D\u0443 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C",
+  "settings.voiceModeOff": "\u043D\u0456\u043A\u043E\u043B\u0438",
+  "settings.laneFastLane": "\u041B\u044F\u043C\u0431\u0434\u0430 (\u0448\u0432\u0438\u0434\u043A\u0430 \u0441\u043C\u0443\u0433\u0430)",
+  "settings.laneWorker": "\u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440",
+  "settings.modelAboutHaiku": "\u043D\u0430\u0439\u0448\u0432\u0438\u0434\u0448\u0430, \u0434\u043B\u044F \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0445 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0435\u0439",
+  "settings.modelAboutSonnet": "\u0448\u0432\u0438\u0434\u043A\u0430 \u0439 \u0440\u043E\u0437\u0443\u043C\u043D\u0430 (\u0434\u0435\u0444\u043E\u043B\u0442 \u041B\u044F\u043C\u0431\u0434\u0438)",
+  "settings.modelAboutOpus": "\u043D\u0430\u0439\u0441\u0438\u043B\u044C\u043D\u0456\u0448\u0430 (\u0434\u0435\u0444\u043E\u043B\u0442 \u0432\u043E\u0440\u043A\u0435\u0440\u0430)",
+  "settings.modelAboutFable": "\u043D\u0430\u0439\u043D\u043E\u0432\u0456\u0448\u0430 \u043C\u043E\u0434\u0435\u043B\u044C",
+  "settings.autoCompactAuto": "\u0430\u0432\u0442\u043E",
+  "settings.unitThousand": "\u043A",
+  "settings.unitMillion": "\u043C",
+  "settings.autoCompactAutoInForce": "\u0430\u0432\u0442\u043E ({inForce})",
+  "settings.autoCompactPending": "{inForce} (\u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0457 \u0441\u0435\u0441\u0456\u0457: {set})",
+  "settings.autoCompactSmaller": "{set} (\u0434\u0456\u0454 {inForce})",
+  "settings.autoCompactAutoDefault": "\u0430\u0432\u0442\u043E (\u0437\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C Claude Code)",
+  "settings.modelDefault": "\u0437\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C \u043C\u043E\u0434\u0435\u043B\u0456",
+  "settings.nameModel": "\u043C\u043E\u0434\u0435\u043B\u044C",
+  "settings.nameEffort": "effort",
+  "settings.nameMode": "\u0440\u0435\u0436\u0438\u043C",
+  "settings.nameTimeZone": "\u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430",
+  "settings.nameLanguage": "\u043C\u043E\u0432\u0430",
+  "settings.nameVoiceMode": "\u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456",
+  "settings.nameVoiceName": "\u0433\u043E\u043B\u043E\u0441",
+  "settings.nameVoiceModel": "\u043C\u043E\u0434\u0435\u043B\u044C \u0433\u043E\u043B\u043E\u0441\u0443",
+  "settings.nameAutoCompact": "\u0430\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442",
+  "settings.nextSessionFastLane": "\u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0457 \u0441\u0435\u0441\u0456\u0457 \u041B\u044F\u043C\u0431\u0434\u0438",
+  "settings.nextSessionWorker": "\u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0441\u0442\u0430\u0440\u0442\u0443 \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u0432\u043E\u0440\u043A\u0435\u0440\u0430",
+  "settings.modeHeader": "\u26A1 \u041B\u044F\u043C\u0431\u0434\u0430: \u0437\u0430\u0432\u0436\u0434\u0438 \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u0454 (\u0440\u0435\u0436\u0438\u043C\u0456\u0432 \u043D\u0435 \u043C\u0430\u0454).\n\u{1F6E0} \u0420\u0435\u0436\u0438\u043C \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u0432\u043E\u0440\u043A\u0435\u0440\u0430:\n\n",
+  "settings.modelHeader": "{emoji} \u041C\u043E\u0434\u0435\u043B\u044C ({lane})",
+  "settings.effortView": "{emoji} Effort ({lane}): <b>{effort}</b> \xB7 \u043C\u043E\u0434\u0435\u043B\u044C {model}\n<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /effort low | medium | high | xhigh | max | default</i>",
+  "settings.autoCompactHeader": "{emoji} \u0410\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442 ({lane}): <b>{state}</b>",
+  "settings.autoCompactInForce": "\u0414\u0456\u0454 \u0437\u0430\u0440\u0430\u0437: \u0432\u0456\u043A\u043D\u043E {window}",
+  "settings.autoCompactThreshold": ", \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u0437 ~{threshold}",
+  "settings.autoCompactNewValue": "<i>\u041D\u043E\u0432\u0435 \u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454\u0442\u044C\u0441\u044F {when}</i>",
+  "settings.autoCompactHint": "<i>\u0410\u0431\u043E \u0442\u0435\u043A\u0441\u0442\u043E\u043C: /autocompact auto | 400k | 600k | 1m (\u0432\u0456\u0434 100k \u0434\u043E 1m)</i>",
+  "settings.autoCompactButtonAuto": "\u0410\u0432\u0442\u043E",
+  "settings.appliesWhen": "\u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454\u0442\u044C\u0441\u044F {when}",
+  "settings.notSaved": "\u26A0\uFE0F \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0433\u043B\u043E\u0441\u044F: {error}",
+  "settings.modelUsage": "\u2139\uFE0F /model <\u043D\u0430\u0437\u0432\u0430>, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 /model haiku",
+  "settings.autoCompactUsage": "\u2139\uFE0F /autocompact auto | 400k | 600k | 1m (\u0432\u0456\u043A\u043D\u043E \u0432\u0456\u0434 100k \u0434\u043E 1m \u0442\u043E\u043A\u0435\u043D\u0456\u0432)",
+  "settings.modeRefused": "\u26A0\uFE0F \u0420\u0435\u0436\u0438\u043C {mode} \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439: {reason}",
+  "settings.modeSwitchedByClaude": "{emoji} Claude \u043F\u0435\u0440\u0435\u0439\u0448\u043E\u0432 \u0443 \u0440\u0435\u0436\u0438\u043C {mode} (\u0431\u0443\u043B\u043E: {previous}) \xB7 /mode",
+  "settings.modeSet": "{emoji} \u0420\u0435\u0436\u0438\u043C: {mode}",
+  "settings.modeUnknown": "\u2139\uFE0F Claude Code \u043F\u0435\u0440\u0435\u0439\u0448\u043E\u0432 \u0443 \u0440\u0435\u0436\u0438\u043C {mode}, \u044F\u043A\u043E\u0433\u043E \u043D\u0435\u043C\u0430\u0454 \u0432 /mode",
+  "settings.modelRefused": "\u26A0\uFE0F \u041C\u043E\u0434\u0435\u043B\u044C {model} \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0438\u0431\u0440\u0430\u0442\u0438: {reason}",
+  "settings.effortRefused": "\u26A0\uFE0F Effort {level} \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0438: {reason}",
+  "settings.compactGone": "\u2139\uFE0F \u0426\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0432\u0436\u0435 \u043D\u0435\u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0435: \u043D\u0430\u0434\u0456\u0448\u043B\u0438 /compact \u0449\u0435 \u0440\u0430\u0437",
+  "settings.compactWhose": "\u{1F5DC} \u0427\u0438\u0439 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0442\u0438\u0441\u043D\u0443\u0442\u0438?",
+  "settings.compactKeep": "<i>\u0429\u043E \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438: {instructions}</i>",
+  "settings.compactFailed": "\u26A0\uFE0F {prefix}/compact \u043D\u0435 \u0432\u0434\u0430\u0432\u0441\u044F: {reason}",
+  "settings.compactDone": "\u{1F5DC} {prefix}\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0442\u0438\u0441\u043D\u0443\u0442\u043E: {before} \u2192 {after}",
+  "settings.compactPrefixFastLane": "\u041B\u044F\u043C\u0431\u0434\u0430: "
+};
+
+// src/i18n/uk/status.ts
+var status2 = {
+  "status.summaryLimits": "5\u0433 {five} \xB7 \u0442\u0436 {week}",
+  "status.busyTask": "\u{1F535} \u043F\u0440\u0430\u0446\u044E\u0454 \u043D\u0430\u0434 \xAB{task}\xBB",
+  "status.busy": "\u{1F535} \u043F\u0440\u0430\u0446\u044E\u0454 \u043D\u0430\u0434 \u0437\u0430\u0434\u0430\u0447\u0435\u044E",
+  "status.running": "\u{1F7E2} \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u0438\u0439, \u0432\u0456\u043B\u044C\u043D\u0438\u0439",
+  "status.starting": "\u23F3 \u043F\u0456\u0434\u043D\u0456\u043C\u0430\u0454\u0442\u044C\u0441\u044F \u0437 {time}",
+  "status.stopping": "\u{1F634} \u0437\u0430\u0441\u0438\u043D\u0430\u0454, \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0454 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+  "status.stopped": "\u{1F4A4} \u0441\u043F\u0438\u0442\u044C \u0437 {time}",
+  "status.unknown": "\u2754 \u0441\u0442\u0430\u043D \u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439",
+  "status.workerLine": "\u{1F6E0} \u0412\u043E\u0440\u043A\u0435\u0440: {state} \xB7 \u0440\u0435\u0436\u0438\u043C {mode} \xB7 {model} \xB7 effort {effort}",
+  "status.fastLaneLine": "\u26A1 \u041B\u044F\u043C\u0431\u0434\u0430: {model} \xB7 effort {effort}",
+  "status.answerAt": " \xB7 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C {time}",
+  "status.candidate": " \xB7 \u{1F9EA} \u043A\u0430\u043D\u0434\u0438\u0434\u0430\u0442",
+  "status.autoCompactLine": "\u{1F5DC} \u0410\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442: \u0432\u043E\u0440\u043A\u0435\u0440 {worker} \xB7 \u043B\u044F\u043C\u0431\u0434\u0430 {fastLane}",
+  "status.limitsLine": "\u{1F4CA} 5 \u0433\u043E\u0434 \u21BB{five} \xB7 \u0442\u0438\u0436\u0434\u0435\u043D\u044C \u21BB{week}",
+  "status.updated": "\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043E {time}"
+};
+
+// src/i18n/uk/voice.ts
+var voice2 = {
+  "voice.sampleText": "\u041F\u0440\u0438\u0432\u0456\u0442! \u0426\u0435 \u0433\u043E\u043B\u043E\u0441 \u0434\u0435\u0432-\u0432\u043E\u0440\u043A\u0435\u0440\u0430. PR \u0437\u043C\u0435\u0440\u0434\u0436\u0435\u043D\u043E, \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u0437\u0435\u043B\u0435\u043D\u0456, \u043C\u043E\u0436\u043D\u0430 \u0440\u0435\u043B\u0456\u0437\u0438\u0442\u0438.",
+  "voice.nowModel": "\u0422\u0435\u043F\u0435\u0440 \u044F \u0433\u043E\u0432\u043E\u0440\u044E \u043C\u043E\u0434\u0435\u043B\u043B\u044E {label}.",
+  "voice.nowVoice": "\u0422\u0435\u043F\u0435\u0440 \u044F \u0433\u043E\u0432\u043E\u0440\u044E \u0433\u043E\u043B\u043E\u0441\u043E\u043C {name}.",
+  "voice.unclear": "[\u043D\u0435\u0440\u043E\u0437\u0431\u0456\u0440\u043B\u0438\u0432\u043E]",
+  "voice.budgetWarning": "\u{1F7E1} Gemini-\u043E\u0437\u0432\u0443\u0447\u043A\u0430: \u0437\u0430 \u0434\u0430\u043D\u0438\u043C\u0438 Google \u0432\u0438\u0442\u0440\u0430\u0447\u0435\u043D\u043E {spent} \u0437 {budget} \u0446\u044C\u043E\u0433\u043E \u043C\u0456\u0441\u044F\u0446\u044F.",
+  "voice.budgetStale": "\u{1F7E1} Google \u043D\u0435 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u0454 \u0441\u0443\u043C\u0443 \u0431\u044E\u0434\u0436\u0435\u0442\u0443 {budgetName} \u043F\u043E\u043D\u0430\u0434 48 \u0433\u043E\u0434{last}: \u043F\u0435\u0440\u0435\u0432\u0456\u0440, \u0449\u043E \u0431\u044E\u0434\u0436\u0435\u0442 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u0434\u043E \u0442\u043E\u043F\u0456\u043A\u0430 tts-budget, \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0443 {subscription} \u0456 \u0440\u043E\u043B\u044C Pub/Sub Subscriber \u0434\u043B\u044F \u0441\u0435\u0440\u0432\u0456\u0441\u043D\u043E\u0433\u043E \u0430\u043A\u0430\u0443\u043D\u0442\u0430.{error}",
+  "voice.budgetStaleLast": " (\u043E\u0441\u0442\u0430\u043D\u043D\u044F: {spent}, {time})",
+  "voice.geminiOff": "Gemini-\u043E\u0437\u0432\u0443\u0447\u043A\u0443 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E (TTS_MONTHLY_BUDGET_USD = 0)",
+  "voice.usageNone": "Gemini: Google \u0449\u0435 \u043D\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0432 \u0441\u0443\u043C\u0443 \u0431\u044E\u0434\u0436\u0435\u0442\u0443 {budgetName}",
+  "voice.usage": "Gemini \u0446\u044C\u043E\u0433\u043E \u043C\u0456\u0441\u044F\u0446\u044F: {spent} \u0437 {budget} (Google, {hours} \u0433\u043E\u0434 \u0442\u043E\u043C\u0443)",
+  "voice.budgetExhausted": "\u{1F507} \u041B\u0456\u043C\u0456\u0442 Gemini-\u043E\u0437\u0432\u0443\u0447\u043A\u0438 \u0432\u0438\u0447\u0435\u0440\u043F\u0430\u043D\u043E: \u0437\u0430 \u0434\u0430\u043D\u0438\u043C\u0438 Google {spent} \u0437 {budget}. \u0414\u043E \u043A\u0456\u043D\u0446\u044F \u043C\u0456\u0441\u044F\u0446\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u044E \u0433\u043E\u043B\u043E\u0441\u043E\u043C Chirp 3 HD.",
+  "voice.budgetExhaustedReason": "\u043B\u0456\u043C\u0456\u0442 Gemini-\u043E\u0437\u0432\u0443\u0447\u043A\u0438 \u043D\u0430 \u0446\u0435\u0439 \u043C\u0456\u0441\u044F\u0446\u044C \u0432\u0438\u0447\u0435\u0440\u043F\u0430\u043D\u043E",
+  "voice.fallback": "\u2139\uFE0F {model} \u043D\u0435 \u043E\u0437\u0432\u0443\u0447\u0438\u0432 ({error}), \u043E\u0437\u0432\u0443\u0447\u0435\u043D\u043E Chirp 3 HD",
+  "voice.sampleFailed": "\u26A0\uFE0F {name}: {error}",
+  "voice.modelFailed": "\u26A0\uFE0F \u041C\u043E\u0434\u0435\u043B\u044C {label} \u043D\u0435 \u043F\u0440\u0430\u0446\u044E\u0454: {error}",
+  "voice.voiceFailed": "\u26A0\uFE0F \u0413\u043E\u043B\u043E\u0441 {name} \u043D\u0435 \u043F\u0440\u0430\u0446\u044E\u0454: {error}",
+  "voice.commandUsage": "\u2139\uFE0F /voice auto | on | off | samples | <\u0456\u043C\u02BC\u044F \u0433\u043E\u043B\u043E\u0441\u0443>"
+};
+
+// src/i18n/uk/worker.ts
+var worker2 = {
+  "worker.limitFiveHour": "5-\u0433\u043E\u0434\u0438\u043D\u043D\u0438\u0439",
+  "worker.limitWeekly": "\u0442\u0438\u0436\u043D\u0435\u0432\u0438\u0439",
+  "worker.limitWeeklyOpus": "\u0442\u0438\u0436\u043D\u0435\u0432\u0438\u0439 Opus",
+  "worker.limitWeeklySonnet": "\u0442\u0438\u0436\u043D\u0435\u0432\u0438\u0439 Sonnet",
+  "worker.limitOverage": "\u0434\u043E\u0434\u0430\u0442\u043A\u043E\u0432\u043E\u0433\u043E \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u043D\u043D\u044F",
+  "worker.limitPlan": "\u043F\u043B\u0430\u043D\u0443",
+  "worker.resetUnknown": "\u0447\u0430\u0441 \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F \u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439",
+  "worker.resetsAt": "\u0441\u043A\u0438\u043D\u0435\u0442\u044C\u0441\u044F {when} (\u0447\u0435\u0440\u0435\u0437 {until})",
+  "worker.limitWarning": "\u{1F7E1} \u0412\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u043D\u043E {percent}% \u043B\u0456\u043C\u0456\u0442\u0443 Claude ({limit}), {reset}",
+  "worker.limitReached": "\u26D4 \u041B\u0456\u043C\u0456\u0442 Claude \u0432\u0438\u0447\u0435\u0440\u043F\u0430\u043D\u043E{limit}, {reset}. \u041D\u0430\u043F\u0438\u0448\u0438 \u043F\u0456\u0441\u043B\u044F \u0446\u044C\u043E\u0433\u043E; \u043A\u043E\u043C\u0430\u043D\u0434\u0438 \u0431\u043E\u0442\u0430 (/context, /background, /mode \u2026) \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C \u0456 \u0437\u0430\u0440\u0430\u0437.",
+  "worker.noDescription": "(\u0431\u0435\u0437 \u043E\u043F\u0438\u0441\u0443)",
+  "worker.mainAgentButton": "\u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442",
+  "worker.agentsHeader": "\u0410\u0433\u0435\u043D\u0442\u0438: \u0437\u0430\u0440\u0430\u0437 \u0443 \u0447\u0430\u0442\u0456 <b>{shown}</b>",
+  "worker.agentsMain": "\u{1F9E0} \u043E\u0441\u043D\u043E\u0432\u043D\u0438\u0439",
+  "worker.noSubagents": "\n\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435\u043C\u0430\u0454",
+  "worker.agentsHolding": "<i>\u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u0430\u0433\u0435\u043D\u0442\u0430 \u043F\u0440\u0438\u0442\u0440\u0438\u043C\u0443\u044E, \u0434\u043E\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u043C\u043A\u043D\u0435\u0448\u0441\u044F \u043D\u0430\u0437\u0430\u0434; \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0439 \u0434\u043E\u0437\u0432\u043E\u043B\u0438 \u043F\u0440\u0438\u0445\u043E\u0434\u044F\u0442\u044C \u0437\u0430\u0432\u0436\u0434\u0438.</i>",
+  "worker.subagentEnded": "\u2139\uFE0F \u0426\u0435\u0439 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442 \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0432: /agents",
+  "worker.subagent": "\u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442",
+  "worker.agentSteps": "\n(\u043A\u0440\u043E\u043A\u0456\u0432: {count})",
+  "worker.mainAgentHeld": "\u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442. \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456, \u043F\u043E\u043A\u0438 \u0442\u0438 \u0434\u0438\u0432\u0438\u0432\u0441\u044F \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430: {count}",
+  "worker.mainAgent": "\u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442",
+  "worker.viewingAgent": "\u{1F441} \u0422\u0435\u043F\u0435\u0440 \u0443 \u0447\u0430\u0442\u0456 \u{1F916} {name} ({type}). \u0422\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0434\u0430\u044E \u0439\u043E\u043C\u0443. /agents \u2014 \u043F\u0435\u0440\u0435\u043C\u043A\u043D\u0443\u0442\u0438",
+  "worker.agentBrief": "\u{1F4DD} \u0411\u0440\u0438\u0444 \u0432\u0456\u0434 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u0430\u0433\u0435\u043D\u0442\u0430:\n",
+  "worker.agentCompleted": "\u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0432",
+  "worker.agentFailed": "\u0432\u043F\u0430\u0432",
+  "worker.agentStopped": "\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u0438\u0439",
+  "worker.agentTook": "\u0437\u0430 {elapsed}",
+  "worker.agentToolUses": "\u043A\u0440\u043E\u043A\u0456\u0432 {count}",
+  "worker.questionStale": "\u2139\uFE0F \u0426\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0432\u0436\u0435 \u043D\u0435\u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0435",
+  "worker.claudeBusy": "\u23F3 Claude \u0437\u0430\u0440\u0430\u0437 \u043F\u0440\u0430\u0446\u044E\u0454 \u043D\u0430\u0434 \u0437\u0430\u0434\u0430\u0447\u0435\u044E",
+  "worker.claudeFree": "\u{1F4A4} Claude \u0437\u0430\u0440\u0430\u0437 \u0432\u0456\u043B\u044C\u043D\u0438\u0439",
+  "worker.noBackgroundTasks": "\u0424\u043E\u043D\u043E\u0432\u0438\u0445 \u0437\u0430\u0434\u0430\u0447 \u043D\u0435\u043C\u0430\u0454",
+  "worker.backgroundTasks": "\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456: {count}",
+  "worker.backgroundTaskGone": "\u2139\uFE0F \u0426\u0456\u0454\u0457 \u0444\u043E\u043D\u043E\u0432\u043E\u0457 \u0437\u0430\u0434\u0430\u0447\u0456 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454: /background",
+  "worker.backgroundTaskStopped": "\u23F9 \u0424\u043E\u043D\u043E\u0432\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E: {name}",
+  "worker.backgroundTaskStopFailed": "\u{1F534} \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u0444\u043E\u043D\u043E\u0432\u0443 \u0437\u0430\u0434\u0430\u0447\u0443: {reason}",
+  "worker.classifierBlocked": "\u{1F6D1} \u041A\u043B\u0430\u0441\u0438\u0444\u0456\u043A\u0430\u0442\u043E\u0440 auto-\u0440\u0435\u0436\u0438\u043C\u0443 \u0437\u0430\u0431\u043B\u043E\u043A\u0443\u0432\u0430\u0432 \u0434\u0456\u044E{call}{reason}",
+  "worker.classifierReason": "\n\u041F\u0440\u0438\u0447\u0438\u043D\u0430: {reason}",
+  "worker.sessionNotFound": "\u2139\uFE0F \u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0443 \u0441\u0435\u0441\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u0441\u0442\u0430\u0440\u0448\u0430 \u0437\u0430 \u0442\u0438\u0436\u0434\u0435\u043D\u044C?): \u043F\u043E\u0447\u0438\u043D\u0430\u044E \u043D\u043E\u0432\u0443.",
+  "worker.sessionCrashLoop": "\u{1F534} \u0421\u0435\u0441\u0456\u044F Claude \u043F\u0430\u0434\u0430\u0454 \u0437\u043D\u043E\u0432\u0443 \u0456 \u0437\u043D\u043E\u0432\u0443: {reason}",
+  "worker.sessionRestarting": "\u26A0\uFE0F \u0421\u0435\u0441\u0456\u044F Claude \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0430\u0454\u0442\u044C\u0441\u044F: {reason}",
+  "worker.notDeliveredLimit": "{limit}\n\u0426\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0432: \u043D\u0430\u0434\u0456\u0448\u043B\u0438 \u0439\u043E\u0433\u043E \u0449\u0435 \u0440\u0430\u0437 \u043F\u0456\u0441\u043B\u044F \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F.",
+  "worker.emptyMessage": "\u2139\uFE0F \u041D\u0456\u0447\u043E\u0433\u043E \u043F\u0435\u0440\u0435\u0434\u0430\u0442\u0438: \u043F\u043E\u0440\u043E\u0436\u043D\u0454 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+  "worker.forSubagent": "\u{1F4E8} \u0414\u043B\u044F \u{1F916} {name} (\u043F\u0435\u0440\u0435\u0434\u0430\u0454 \u043E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442)",
+  "worker.subagentGenitive": "\u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430",
+  "worker.deliveredMovedToBackground": "\u{1F4E8} \u041F\u0435\u0440\u0435\u0434\u0430\u0432 \u043E\u0434\u0440\u0430\u0437\u0443; \u043F\u043E\u0442\u043E\u0447\u043D\u0456 \u043A\u043E\u043C\u0430\u043D\u0434\u0438 \u043F\u0456\u0448\u043B\u0438 \u0443 \u0444\u043E\u043D",
+  "worker.delivered": "\u{1F4E8} \u041F\u0435\u0440\u0435\u0434\u0430\u0432 \u043E\u0434\u0440\u0430\u0437\u0443",
+  "worker.retryStale": "\u2139\uFE0F \u0426\u0435\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0443\u0436\u0435 \u043D\u0435\u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u0438\u0439",
+  "worker.nothingRunning": "\u2139\uFE0F \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0437\u0430\u0440\u0430\u0437 \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0443\u0454{why}",
+  "worker.turnStopped": "\u23F9 \u041F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E{why}",
+  "worker.compactAfterTurn": "\u23F3 \u0417\u0430\u0440\u0430\u0437 \u0456\u0434\u0435 \u0445\u0456\u0434 Claude: /compact \u2014 \u043F\u0456\u0441\u043B\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456",
+  "worker.fastLaneCompactsItself": "\u26A1 \u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u041B\u044F\u043C\u0431\u0434\u0438 \u0441\u0442\u0438\u0441\u043A\u0430\u0454 \u0441\u0430\u043C\u0430 \u041B\u044F\u043C\u0431\u0434\u0430: \u0437\u0432\u0456\u0434\u0441\u0438 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0434\u043E \u0457\u0457 \u0441\u0435\u0441\u0456\u0457 \u043D\u0435 \u0434\u0456\u0441\u0442\u0430\u0454",
+  "worker.fastLaneNextSession": "\u041B\u044F\u043C\u0431\u0434\u0430 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0457 \u0441\u0432\u043E\u0454\u0457 \u0441\u0435\u0441\u0456\u0457",
+  "worker.fastLaneNextAnswer": "\u041B\u044F\u043C\u0431\u0434\u0430 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0454 \u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0457 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456",
+  "worker.controlApplied": "\u2699\uFE0F \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440: {settings} (\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0432 \u041B\u044F\u043C\u0431\u0434\u0456)",
+  "worker.contextTokens": "\u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442: {used}k \u0437 {max}k \u0442\u043E\u043A\u0435\u043D\u0456\u0432 ({model})",
+  "worker.contextAutoCompact": "\u0430\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442: {state}{threshold}",
+  "worker.contextCompactsFrom": " \xB7 \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u0437 ~{window}",
+  "worker.limitsAfterFirstAnswer": "\u043B\u0456\u043C\u0456\u0442\u0438 \u0437\u02BC\u044F\u0432\u043B\u044F\u0442\u044C\u0441\u044F \u043F\u0456\u0441\u043B\u044F \u043F\u0435\u0440\u0448\u043E\u0457 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 Claude \u0443 \u0446\u044C\u043E\u043C\u0443 \u0437\u0430\u043F\u0443\u0441\u043A\u0443",
+  "worker.working": "\u23F3 \u041F\u0440\u0430\u0446\u044E\u044E\u2026",
+  "worker.workingStep": "\u23F3 \u041F\u0440\u0430\u0446\u044E\u044E\u2026 \u043A\u0440\u043E\u043A {step}\n{what}{background}",
+  "worker.workingBackground": "\n\u0423 \u0444\u043E\u043D\u0456: {count}",
+  "worker.turnSuperseded": "\u21AA\uFE0F \u041F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u043E \u043D\u043E\u0432\u0438\u043C \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F\u043C",
+  "worker.turnStoppedStatus": "\u23F9 \u0417\u0443\u043F\u0438\u043D\u0435\u043D\u043E",
+  "worker.turnLimited": "\u26D4 \u041B\u0456\u043C\u0456\u0442 Claude \u0432\u0438\u0447\u0435\u0440\u043F\u0430\u043D\u043E",
+  "worker.turnFailed": "\u26A0\uFE0F \u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E",
+  "worker.turnDone": "\u2705 \u0413\u043E\u0442\u043E\u0432\u043E",
+  "worker.turnSummary": "{status} \u0437\u0430 {seconds} \u0441, \u043A\u0440\u043E\u043A\u0456\u0432: {steps}{background}",
+  "worker.turnSummaryBackground": "; \u0443 \u0444\u043E\u043D\u0456: {count}",
+  "worker.mainAgentAnswered": "\u{1F4AC} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432: /agents \u2192 \u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442",
+  "worker.turnIncomplete": "\u26A0\uFE0F Claude \u043D\u0435 \u0437\u043C\u0456\u0433 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u0438 \u0445\u0456\u0434: {reason}",
+  "worker.retryButton": "\u{1F501} \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0438",
+  "worker.contextNotSaved": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0443 S3 (\u0434\u0438\u0432. \u043B\u043E\u0433\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430).",
+  "worker.waitingForAnswer": "\u23F3 \u0427\u0435\u043A\u0430\u044E \u043D\u0430 \u0442\u0432\u043E\u044E \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C (\u0432\u0438\u0449\u0435)\u2026",
+  "worker.startFailed": "\u{1F534} \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0432\u0430\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430: {reason}",
+  "worker.readyMode": " \u0420\u0435\u0436\u0438\u043C: {emoji} {mode} (/mode).",
+  "worker.readyEffort": " Effort: {effort}.",
+  "worker.readyRestored": "\u{1F6E0} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0433\u043E\u0442\u043E\u0432\u0438\u0439 ({model}). \u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043E \u0437 \u0441\u0435\u0441\u0456\u0457 \u0432\u0456\u0434 {savedAt}; \u0433\u0456\u043B\u043A\u0430 {branch}{fresh}.",
+  "worker.readyFreshCopy": ", \u0440\u043E\u0431\u043E\u0447\u0430 \u043A\u043E\u043F\u0456\u044F \u0441\u0432\u0456\u0436\u0430",
+  "worker.readyNew": "\u{1F6E0} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0433\u043E\u0442\u043E\u0432\u0438\u0439 ({model}). \u041D\u043E\u0432\u0430 \u0441\u0435\u0441\u0456\u044F; \u0433\u0456\u043B\u043A\u0430 {branch}.",
+  "worker.skippedBeforeUp": "\u2139\uFE0F \u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0432 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u044C, \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u0438\u0445 \u0434\u043E /up: {count}",
+  "worker.workerError": "\u26A0\uFE0F \u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0432\u043E\u0440\u043A\u0435\u0440\u0430: {reason}",
+  "worker.contextSaved": "\u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E",
+  "worker.contextSaveFailed": "\u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u041D\u0415 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 (\u0434\u0438\u0432. \u043B\u043E\u0433\u0438)",
+  "worker.fallingAsleep": "\u{1F634} \u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440 \u0437\u0430\u0441\u0438\u043D\u0430\u0454: {context}",
+  "worker.fallingAsleepIdle": "{text} ({minutes} \u0445\u0432 \u0431\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0441\u0442\u0456)",
+  "worker.fallingAsleepInterrupted": "{text}. \u041F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u043F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u043E",
+  "worker.noPlans": "\u{1F4CB} \u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0438\u0445 \u043F\u043B\u0430\u043D\u0456\u0432 \u043D\u0435\u043C\u0430\u0454 (\u0432\u043E\u043D\u0438 \u0437\u02BC\u044F\u0432\u043B\u044F\u044E\u0442\u044C\u0441\u044F \u0432 \u0440\u0435\u0436\u0438\u043C\u0456 plan: /mode plan)",
+  "worker.plansHeader": "\u{1F4CB} <b>\u041F\u043B\u0430\u043D\u0438</b> (s3: {prefix})\n\n{lines}",
+  "worker.planGone": "\u2139\uFE0F \u0426\u044C\u043E\u0433\u043E \u043F\u043B\u0430\u043D\u0443 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454 \u0432 \u0441\u043F\u0438\u0441\u043A\u0443: /plans",
+  "worker.planMissing": "(Claude \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0432 \u0442\u0435\u043A\u0441\u0442 \u043F\u043B\u0430\u043D\u0443)",
+  "worker.planHeader": "\u{1F4CB} <b>\u041F\u043B\u0430\u043D{version}</b>\n<i>\u{1F4BE} {file} \xB7 /plans</i>",
+  "worker.planQuestion": "\u25B6\uFE0F <b>\u0412\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438 \u0446\u0435\u0439 \u043F\u043B\u0430\u043D?</b>",
+  "worker.planApproved": "\u2705 <b>\u0422\u0430\u043A, {mode}</b>",
+  "worker.planRevise": "\u270F\uFE0F <b>\u0414\u043E\u043E\u043F\u0440\u0430\u0446\u044E\u0432\u0430\u0442\u0438:</b> {answer}",
+  "worker.planWhatToChange": "\u270F\uFE0F <i>\u041D\u0430\u043F\u0438\u0448\u0438, \u0449\u043E \u0437\u043C\u0456\u043D\u0438\u0442\u0438</i>",
+  "worker.timeZoneSet": "\u{1F550} \u0422\u0430\u0439\u043C\u0437\u043E\u043D\u0430: {timeZone}{place}, \u0437\u0430\u0440\u0430\u0437 {time}.\n{moved}\u0429\u043E\u0434\u0435\u043D\u043D\u0438\u0439 \u043E\u043D\u043A\u043E\u043B \u043B\u0438\u0448\u0430\u0454\u0442\u044C\u0441\u044F \u0437\u0430 \u0440\u043E\u0437\u043A\u043B\u0430\u0434\u043E\u043C \u0443 terraform (18:00 Europe/Warsaw).",
+  "worker.timeZoneSeriesMoved": "\u{1F501} \u0420\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 ({count}) \u0442\u0435\u043F\u0435\u0440 \u0437\u0430 \u0446\u0438\u043C \u0447\u0430\u0441\u043E\u043C.\n",
+  "worker.timeZoneCurrent": "\u{1F550} \u0420\u043E\u0431\u043E\u0447\u0430 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430: {timeZone}, \u0437\u0430\u0440\u0430\u0437 {time}.\n/timezone <\u043C\u0456\u0441\u0442\u043E> \u0430\u0431\u043E /timezone Europe/Kyiv \u2014 \u0437\u043C\u0456\u043D\u0438\u0442\u0438",
+  "worker.geocoderDown": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u043D\u0430\u0439\u0442\u0438 \u043C\u0456\u0441\u0442\u043E (\u0433\u0435\u043E\u043A\u043E\u0434\u0435\u0440 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439). \u041C\u043E\u0436\u043D\u0430 \u0432\u043A\u0430\u0437\u0430\u0442\u0438 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0443 \u043D\u0430\u043F\u0440\u044F\u043C\u0443: /timezone Europe/Kyiv",
+  "worker.cityNotFound": "\u{1F50E} \u041D\u0435 \u0437\u043D\u0430\u0439\u0448\u043E\u0432 \xAB{query}\xBB. \u041D\u0430\u043F\u0438\u0448\u0438 \u0456\u043D\u0430\u043A\u0448\u0435 (\u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 \u0430\u043D\u0433\u043B\u0456\u0439\u0441\u044C\u043A\u043E\u044E) \u0430\u0431\u043E /timezone Europe/Kyiv",
+  "worker.wrongCity": "\u{1F501} \u041D\u0435 \u0442\u0435 \u043C\u0456\u0441\u0442\u043E?",
+  "worker.severalCities": "\u{1F50E} \u0417\u043D\u0430\u0439\u0448\u043E\u0432 \u043A\u0456\u043B\u044C\u043A\u0430 \xAB{query}\xBB. \u042F\u043A\u0435 \u043C\u0456\u0441\u0442\u043E?",
+  "worker.whichCity": "\u{1F50E} \u042F\u043A\u0435 \u043C\u0456\u0441\u0442\u043E?",
+  "worker.oncallLoaded": "\u{1F4CE} \u041F\u0456\u0434\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0432 \u0437\u0432\u0456\u0442 \u043E\u043D\u043A\u043E\u043B\u0443: {when}",
+  "worker.crashed": "\u{1F534} \u0412\u043E\u0440\u043A\u0435\u0440 \u0443\u043F\u0430\u0432: {reason}"
+};
+
+// src/i18n/uk/index.ts
+var UK_SECTIONS = {
+  language: language2,
+  failure: failure2,
+  voice: voice2,
+  settings: settings2,
+  keyboards: keyboards2,
+  scheduled: scheduled2,
+  status: status2,
+  commands: commands6,
+  worker: worker2,
+  fastLane: fastLane2,
+  chat: chat2,
+  ci: ci2,
+  menu: menu2,
+  oncall: oncall2
+};
+
+// src/i18n/catalogues.ts
+function mergeSections(sections) {
+  return Object.assign({}, ...Object.values(sections));
+}
+var CATALOGUES = {
+  en: mergeSections(EN_SECTIONS),
+  uk: mergeSections(UK_SECTIONS)
+};
+
+// src/i18n/languages.ts
+function languageName(language3) {
+  return CATALOGUES[language3]["language.ownName"];
+}
+function validLanguage(value) {
+  const text = String(value ?? "").trim().toLowerCase();
+  return LANGUAGES.find(
+    (language3) => [
+      language3,
+      languageName(language3).toLowerCase(),
+      LANGUAGE_PROFILES[language3].englishName.toLowerCase()
+    ].includes(text)
+  ) ?? null;
+}
+
+// src/i18n/Translator.ts
+var PLACEHOLDER_RE = /\{(\w+)\}/g;
+function fill(text, params = {}) {
+  return text.replace(
+    PLACEHOLDER_RE,
+    (whole, name) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole
+  );
+}
+var Translator = class {
+  language = DEFAULT_LANGUAGE;
+  /** The chat language now. */
+  get current() {
+    return this.language;
+  }
+  /** What the language means outside the catalogues: its name for Claude, the locale, the speech codes. */
+  get profile() {
+    return LANGUAGE_PROFILES[this.language];
+  }
+  /** Locale for dates and times in the chat. */
+  get locale() {
+    return this.profile.locale;
+  }
+  /** A language from the settings; anything else (missing, unknown) is the default. */
+  setLanguage(value) {
+    this.language = validLanguage(value) ?? DEFAULT_LANGUAGE;
+  }
+  /** The phrase `key` with its placeholders filled. */
+  t(key, ...args) {
+    return fill(this.entry(key), args[0]);
+  }
+  /** The phrase `key` in the plural form for `count` (`{count}` is the number), its other placeholders filled. */
+  plural(key, count, ...args) {
+    const forms = this.entry(key);
+    const category = new Intl.PluralRules(this.locale).select(count);
+    return fill(forms[category] ?? forms.other, { ...args[0] ?? {}, count });
+  }
+  entry(key) {
+    return CATALOGUES[this.language][key];
+  }
+};
+Translator = __decorateClass([
+  injectable()
+], Translator);
+
 // src/utils/TelegramText.ts
 function splitMessage2(text, limit = TELEGRAM.MAX_LENGTH) {
   const chunks = [];
@@ -44224,8 +45457,9 @@ function htmlToText(html) {
 
 // src/clients/TelegramClient.ts
 var TelegramClient = class {
-  constructor(http, config, loggerFactory) {
+  constructor(http, config, i18n, loggerFactory) {
     this.http = http;
+    this.i18n = i18n;
     this.logger = loggerFactory.create("TelegramClient");
     this.token = config.required("TELEGRAM_BOT_TOKEN");
     this.chatId = config.string("TELEGRAM_CHAT_ID", "");
@@ -44255,7 +45489,7 @@ var TelegramClient = class {
   /** Send a text, split to Telegram's limit; returns the last message sent. */
   async send(text, options = {}) {
     let last;
-    const chunks = splitMessage2(text || TELEGRAM.EMPTY_TEXT);
+    const chunks = splitMessage2(text || this.i18n.t("chat.emptyAnswer"));
     for (const [index, chunk] of chunks.entries()) {
       last = await this.call("sendMessage", {
         text: chunk,
@@ -44455,7 +45689,8 @@ TelegramClient = __decorateClass([
   injectable(),
   __decorateParam(0, inject(HttpClient)),
   __decorateParam(1, inject(Config)),
-  __decorateParam(2, inject(LoggerFactory))
+  __decorateParam(2, inject(Translator)),
+  __decorateParam(3, inject(LoggerFactory))
 ], TelegramClient);
 function isRefusal(error) {
   const cause = error?.cause;
@@ -44529,10 +45764,11 @@ Metrics = __decorateClass([
 
 // src/core/FailureReporter.ts
 var FailureReporter = class {
-  constructor(loggerFactory, metrics, chat, clock) {
+  constructor(loggerFactory, metrics, chat3, clock, i18n) {
     this.metrics = metrics;
-    this.chat = chat;
+    this.chat = chat3;
     this.clock = clock;
+    this.i18n = i18n;
     this.logger = loggerFactory.create("FailureReporter");
   }
   logger;
@@ -44543,37 +45779,43 @@ var FailureReporter = class {
   /** Times of the chat lines sent (the global cap). */
   chatLines = [];
   /** A critical call failed for good: log, count and tell the owner once. */
-  async critical(failure) {
-    this.logAndCount("error", `failed: ${failure.what}`, failure);
+  async critical(failure3) {
+    this.logAndCount("error", `failed: ${failure3.what}`, failure3);
     const now = this.clock.now();
-    const key = `${failure.service}\0${failure.what}`;
+    const key = `${failure3.service}\0${failure3.what}`;
     const sentAt = this.folded.get(key);
     if (sentAt !== void 0 && now - sentAt < FAILURES.FOLD_WINDOW_MS) return;
     this.folded.set(key, now);
-    await this.toChat(failure.service, `\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F: ${failure.what} (${failure.service})`);
+    await this.toChat(
+      failure3.service,
+      this.i18n.t("failure.critical", {
+        what: this.i18n.t(failure3.what),
+        service: failure3.service
+      })
+    );
   }
   /**
    * A critical failure the caller has already told the owner about in its own words (e.g. the fast lane's fail-closed
    * line): logged and counted like a critical one, no second chat line.
    */
-  reported(failure) {
-    this.logAndCount("error", `failed (the owner was told): ${failure.what}`, failure);
+  reported(failure3) {
+    this.logAndCount("error", `failed (the owner was told): ${failure3.what}`, failure3);
   }
   /** The log line (with the service, operation, error and context) and the `Errors` metric of a failure. */
-  logAndCount(level, message, failure) {
+  logAndCount(level, message, failure3) {
     this.logger[level](message, {
-      service: failure.service,
-      operation: failure.operation,
-      error: failure.error,
-      ...failure.context
+      service: failure3.service,
+      operation: failure3.operation,
+      error: failure3.error,
+      ...failure3.context
     });
-    this.metrics.countError(failure.service, failure.operation);
+    this.metrics.countError(failure3.service, failure3.operation);
   }
   /** A best-effort call failed: log and count; one "degraded" line when it keeps failing. */
-  async bestEffortFailed(failure) {
-    this.logAndCount("warn", `best effort failed: ${failure.reason}`, failure);
+  async bestEffortFailed(failure3) {
+    this.logAndCount("warn", `best effort failed: ${failure3.reason}`, failure3);
     const now = this.clock.now();
-    const key = `${failure.service}\0${failure.operation}`;
+    const key = `${failure3.service}\0${failure3.operation}`;
     const entry = this.bestEffort.get(key) ?? { times: [] };
     entry.times = [...entry.times.filter((t2) => now - t2 < FAILURES.DEGRADED_WINDOW_MS), now];
     this.bestEffort.set(key, entry);
@@ -44581,8 +45823,8 @@ var FailureReporter = class {
     if (entry.times.length < FAILURES.DEGRADED_THRESHOLD || recentlyReported) return;
     entry.reportedAt = now;
     await this.toChat(
-      failure.service,
-      `\u26A0\uFE0F \u041F\u0440\u0430\u0446\u044E\u0454 \u0437 \u043F\u0435\u0440\u0435\u0431\u043E\u044F\u043C\u0438: ${failure.reason} (${failure.service})`
+      failure3.service,
+      this.i18n.t("failure.degraded", { reason: failure3.reason, service: failure3.service })
     );
   }
   async toChat(service, text) {
@@ -44607,7 +45849,8 @@ FailureReporter = __decorateClass([
   __decorateParam(0, inject(LoggerFactory)),
   __decorateParam(1, inject(Metrics)),
   __decorateParam(2, inject(ChatNotifier)),
-  __decorateParam(3, inject(Clock))
+  __decorateParam(3, inject(Clock)),
+  __decorateParam(4, inject(Translator))
 ], FailureReporter);
 
 // src/core/BestEffort.ts
@@ -44736,39 +45979,22 @@ function createCoreContainer(env3 = process.env) {
   container.bind(FailureReporter).toSelf();
   container.bind(BestEffort).toSelf();
   container.bind(HttpClient).toSelf();
+  container.bind(Translator).toSelf();
   return container;
 }
 
 // src/services/TelegramSetup.ts
 import { randomBytes } from "node:crypto";
-
-// src/constants/botCommands.ts
-var BOT_COMMANDS = [
-  { command: "up", description: "\u041F\u0456\u0434\u043D\u044F\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 (Claude Code)" },
-  { command: "down", description: "\u0417\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430, \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442" },
-  { command: "stop", description: "\u0417\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u043E\u0434\u0440\u0430\u0437\u0443" },
-  { command: "mode", description: "\u0420\u0435\u0436\u0438\u043C \u0432\u043E\u0440\u043A\u0435\u0440\u0430: bypass, auto, manual, plan" },
-  { command: "model", description: "\u041C\u043E\u0434\u0435\u043B\u044C Claude: \u043E\u043A\u0440\u0435\u043C\u043E \u041B\u044F\u043C\u0431\u0434\u0438 \u0456 \u0432\u043E\u0440\u043A\u0435\u0440\u0430" },
-  { command: "effort", description: "Effort: low \u2026 max, \u043E\u043A\u0440\u0435\u043C\u043E \u041B\u044F\u043C\u0431\u0434\u0438 \u0456 \u0432\u043E\u0440\u043A\u0435\u0440\u0430" },
-  {
-    command: "autocompact",
-    description: "\u0410\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442: \u0432\u0456\u043A\u043D\u043E \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443, \u043E\u043A\u0440\u0435\u043C\u043E \u041B\u044F\u043C\u0431\u0434\u0438 \u0456 \u0432\u043E\u0440\u043A\u0435\u0440\u0430"
-  },
-  { command: "agents", description: "\u0410\u0433\u0435\u043D\u0442\u0438: \u043E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0456 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438, \u0447\u0438\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u0438\u0432\u0438\u0442\u0438\u0441\u044C" },
-  { command: "plans", description: "\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u043F\u043B\u0430\u043D\u0438 (\u0440\u0435\u0436\u0438\u043C plan)" },
-  { command: "compact", description: "\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0441\u0456\u0457 [\u0456\u043D\u0441\u0442\u0440\u0443\u043A\u0446\u0456\u044F]" },
-  { command: "context", description: "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0441\u0456\u0457 \u0456 \u043B\u0456\u043C\u0456\u0442\u0438 Claude (5 \u0433\u043E\u0434, \u0442\u0438\u0436\u0434\u0435\u043D\u044C)" },
-  { command: "background", description: "\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 Claude" },
-  { command: "voice", description: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456: \u0440\u0435\u0436\u0438\u043C, \u0433\u043E\u043B\u043E\u0441, \u0437\u0440\u0430\u0437\u043A\u0438" },
-  { command: "status", description: "\u0421\u0442\u0430\u0442\u0443\u0441 \u0443\u0433\u043E\u0440\u0456 \u0447\u0430\u0442\u0443: \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0439 \u0437\u0430\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0437\u0430\u043D\u043E\u0432\u043E" },
-  { command: "scheduled", description: "\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 (\u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438)" },
-  { command: "timezone", description: "\u0420\u043E\u0431\u043E\u0447\u0430 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430: \u043D\u0430\u0437\u0432\u0430 \u043C\u0456\u0441\u0442\u0430 \u0430\u0431\u043E Europe/Kyiv" }
-];
-
-// src/services/TelegramSetup.ts
 var WEBHOOK_SECRET_BYTES = 32;
 var ALLOWED_UPDATES = ["message", "callback_query"];
 var MAX_CONNECTIONS = 1;
+var MENUS = { en: menu, uk: menu2 };
+function botCommands(language3) {
+  return BOT_COMMANDS.map(({ command: command7 }) => ({
+    command: command7,
+    description: MENUS[language3][`menu.${command7}`]
+  }));
+}
 var TelegramSetup = class {
   constructor(telegram, secrets) {
     this.telegram = telegram;
@@ -44790,6 +46016,12 @@ var TelegramSetup = class {
     );
     print("webhook: set");
     await this.telegram.call("setMyCommands", { commands: BOT_COMMANDS }, { chat: false });
+    for (const language3 of LANGUAGES.filter((code) => code !== DEFAULT_LANGUAGE))
+      await this.telegram.call(
+        "setMyCommands",
+        { commands: botCommands(language3), language_code: language3 },
+        { chat: false }
+      );
     print(`commands: ${BOT_COMMANDS.map(({ command: command7 }) => `/${command7}`).join(", ")}`);
     const info = await this.telegram.call("getWebhookInfo", {}, { chat: false });
     print(

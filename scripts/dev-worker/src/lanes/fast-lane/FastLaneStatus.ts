@@ -1,4 +1,5 @@
 import { Config } from '../../core/Config';
+import { Translator } from '../../i18n/Translator';
 import { inject, injectable } from '../../di/decorators';
 import { StateStore } from '../../clients/StateStore';
 import { MODES, VOICE_MODELS } from '../../constants/chat';
@@ -42,6 +43,7 @@ export class FastLaneStatus implements PinnedStatusSource {
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) private readonly config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('FastLaneStatus');
@@ -143,7 +145,7 @@ export class FastLaneStatus implements PinnedStatusSource {
         handoverAt: record?.fastLane?.handoverAt ?? null,
       }),
     };
-    return renderStatus(record, {
+    return renderStatus(this.i18n, record, {
       timeZone: settings.timeZone,
       modes: MODES,
       voiceModels: VOICE_MODELS,

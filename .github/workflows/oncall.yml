@@ -6,7 +6,8 @@ name: On-call
 # read-only in an isolated user (scripts/oncall/run-agent.sh) when the checks report something, keeps the transcript in
 # the private state bucket and sends the report to the owner's chat. GitHub-hosted runner; AWS rights through GitHub
 # OIDC (the stack's ci role, main only): repository variables AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME,
-# STATE_BUCKET (docs/SETUP.md).
+# STATE_BUCKET, and CHAT_LANGUAGE (en | uk, unset = English: the language of the report; the workflow cannot read the
+# owner's /language) (docs/SETUP.md).
 on:
   workflow_dispatch:
     inputs:
@@ -89,21 +90,9 @@ jobs:
         env:
           FORCE_REPORT: ${{ inputs.force_report || false }}
           CHECKS_OUTCOME: ${{ steps.checks.outcome }}
-        run: |
-          node -e '
-            const fs = require("fs");
-            const file = "oncall/results-summary.json";
-            const r = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { found: false };
-            const reasons = [];
-            if (process.env.CHECKS_OUTCOME !== "success") reasons.push("перевірки проєкту впали");
-            if (Array.isArray(r.failed) && r.failed.length) reasons.push(`${r.failed.length} впали`);
-            if (Array.isArray(r.flaky) && r.flaky.length) reasons.push(`${r.flaky.length} флейкі`);
-            if (Array.isArray(r.reasons)) reasons.push(...r.reasons);
-            if (process.env.FORCE_REPORT === "true") reasons.push("запуск вручну з force_report");
-            console.log(reasons.length ? `report: ${reasons.join(", ")}` : "all good, no report");
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `report=${reasons.length ? "true" : "false"}\n`);
-            fs.writeFileSync("oncall/reasons.txt", reasons.join(", "));
-          '
+          CHAT_LANGUAGE: ${{ vars.CHAT_LANGUAGE }}
+        # oncall/reasons.txt (why it reports, in the chat language) and oncall/language.txt (for the agent)
+        run: node scripts/dev-worker/dist/cli/oncall-report.js decide
 
       - name: Investigate (Claude Code, read-only)
         if: steps.decide.outputs.report == 'true'
@@ -136,11 +125,7 @@ jobs:
         if: steps.decide.outputs.report == 'true'
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CHAT_LANGUAGE: ${{ vars.CHAT_LANGUAGE }}
         run: |
-          {
-            echo "On-call: $(cat oncall/reasons.txt)"
-            echo "$RUN_URL"
-            echo
-            if [ -s oncall/report.txt ]; then cat oncall/report.txt; else echo "Розслідування не вдалося: див. прогін."; fi
-          } > oncall/message.txt
+          node scripts/dev-worker/dist/cli/oncall-report.js message
           node scripts/dev-worker/dist/cli/oncall-telegram-send.js oncall/message.txt

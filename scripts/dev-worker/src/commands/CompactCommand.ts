@@ -2,6 +2,7 @@ import { inject, injectable } from '../di/decorators';
 import type { LaneCode } from '../constants/chat';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import { Translator } from '../i18n/Translator';
 import { Chat } from '../services/Chat';
 import { keepPending } from '../utils/CompactText';
 import { compactKeyboard } from '../utils/Keyboards';
@@ -10,11 +11,10 @@ import { escapeHtml, type ParsedCallback } from '../utils/TelegramFormat';
 /** Callback data kind of the lane switch: `cmp:<lane>[:<token>]`. */
 export const COMPACT_KIND = 'cmp';
 const INSTRUCTIONS_SHOWN = 300;
-const GONE = 'ℹ️ Це питання вже неактуальне: надішли /compact ще раз';
 
 /**
  * `/compact` [instructions] for both parts: the same lane switch as `/model`, `/effort`, `/mode`. The command asks
- * whose context to compact with a button per part (`⚡ Лямбда` / `🛠 Робочий воркер`); the press runs the lane's
+ * whose context to compact with a button per part (`⚡ Fast lane` / `🛠 Worker`); the press runs the lane's
  * `compactLane(lane, instructions)`. The instructions stay with the question (a short token in the button, the text
  * in this process), so a press compacts with them; a question whose instructions are gone is refused rather than
  * compacting without them.
@@ -30,6 +30,7 @@ export class CompactCommand {
 
   constructor(
     @inject(Chat) private readonly chat: Chat,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('CompactCommand');
@@ -39,15 +40,15 @@ export class CompactCommand {
   public async handleCommand(argument?: string): Promise<void> {
     const instructions = String(argument ?? '').trim();
     const token = instructions ? keepPending(this.pending, instructions) : null;
-    const lines = ['🗜 Чий контекст стиснути?'];
+    const lines = [this.i18n.t('settings.compactWhose')];
     if (instructions) {
       const shown =
         instructions.length > INSTRUCTIONS_SHOWN
           ? `${instructions.slice(0, INSTRUCTIONS_SHOWN - 1)}…`
           : instructions;
-      lines.push(`<i>Що зберегти: ${escapeHtml(shown)}</i>`);
+      lines.push(this.i18n.t('settings.compactKeep', { instructions: escapeHtml(shown) }));
     }
-    await this.chat.sayHtml(lines.join('\n'), compactKeyboard(token));
+    await this.chat.sayHtml(lines.join('\n'), compactKeyboard(this.i18n, token));
   }
 
   /** A press of the lane switch (callback data parsed); false for any other button. */
@@ -58,7 +59,7 @@ export class CompactCommand {
     if (kind !== COMPACT_KIND) return false;
     await this.chat.editButtons(messageId);
     if (id !== 'f' && id !== 'w') {
-      await this.chat.say(GONE);
+      await this.chat.say(this.i18n.t('settings.compactGone'));
       return true;
     }
     let instructions = '';
@@ -66,7 +67,7 @@ export class CompactCommand {
       const kept = this.pending.get(value);
       if (kept === undefined) {
         this.logger.info(`compact: instructions of ${value} are gone`);
-        await this.chat.say(GONE);
+        await this.chat.say(this.i18n.t('settings.compactGone'));
         return true;
       }
       instructions = kept;

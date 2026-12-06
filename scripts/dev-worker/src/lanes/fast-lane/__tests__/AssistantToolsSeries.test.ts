@@ -46,11 +46,11 @@ describe('AssistantTools: recurring scheduled tasks', () => {
       text: 'Check PRs',
       repeat: { freq: 'weekly', byWeekday: ['MO'], time: '09:00' },
     });
-    expect(added).toMatch(/^Draft series \d{8}T\d{6}-\d+: щопонеділка о 09:00/);
+    expect(added).toMatch(/^Draft series \d{8}T\d{6}-\d+: every Monday at 09:00/);
     const id = announced[0];
     const key = scheduledKey(id);
     expect(json(key).state).toBe('draft');
-    expect(await tools.scheduleList()).toMatch(/\tseries\tdraft\tщопонеділка о 09:00/);
+    expect(await tools.scheduleList()).toMatch(/\tseries\tdraft\tevery Monday at 09:00/);
     // Pause / skip need an active series
     expect(await tools.schedulePause({ id })).toMatch(/Not paused/);
     // The owner's ✅ (here: written as the button would)

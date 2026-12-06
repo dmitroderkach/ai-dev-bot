@@ -28,6 +28,10 @@ import {
   tableText,
 } from '../TelegramFormat';
 import { EFFORT_LEVELS } from '../../constants/chat';
+import { createTranslator } from '../../test-utils';
+
+const en = createTranslator();
+const uk = createTranslator('uk');
 
 test('inline Markdown becomes Telegram HTML, the rest is escaped', () => {
   assert.equal(
@@ -109,8 +113,9 @@ test('plan: split into messages under the limit with tags never cut', () => {
 });
 
 test('plan title and slug', () => {
-  assert.equal(planTitle('Intro\n## **Add** `modes` to the bot\n'), 'Add modes to the bot');
-  assert.equal(planTitle(''), 'План');
+  assert.equal(planTitle(en, 'Intro\n## **Add** `modes` to the bot\n'), 'Add modes to the bot');
+  assert.equal(planTitle(en, ''), 'Plan');
+  assert.equal(planTitle(uk, ''), 'План');
   assert.equal(
     planSlug('Add modes: /mode & plans!', new Date('2026-11-09T14:05:33Z')),
     '2026-11-09T14-05-add-modes-mode-plans'
@@ -128,25 +133,32 @@ test('question keyboard: options, multi-select marks, own answer; data within 64
       { label: 'B', description: 'second' },
     ],
   };
-  const rows = questionKeyboard('abc123', 1, question, new Set([1])).inline_keyboard;
+  const rows = questionKeyboard(en, 'abc123', 1, question, new Set([1])).inline_keyboard;
   assert.deepEqual(
     rows.map((row) => [row[0].text, row[0].callback_data]),
     [
       ['⬜ A', 'q:abc123:1.0'],
       ['☑️ B', 'q:abc123:1.1'],
-      ['✅ Готово', 'q:abc123:1.done'],
-      ['✏️ Свій варіант', 'q:abc123:1.own'],
+      ['✅ Done', 'q:abc123:1.done'],
+      ['✏️ Own answer', 'q:abc123:1.own'],
     ]
   );
-  assert.match(questionHtml(question, 1, 2), /Which &lt;one&gt;\?/);
-  assert.match(questionHtml(question, 1, 2), /\(2\/2\)/);
-  const single = questionKeyboard('id', 0, { ...question, multiSelect: false }).inline_keyboard;
+  assert.deepEqual(
+    questionKeyboard(uk, 'abc123', 1, question)
+      .inline_keyboard.slice(-2)
+      .map((row) => row[0].text),
+    ['✅ Готово', '✏️ Свій варіант']
+  );
+  assert.match(questionHtml(en, question, 1, 2), /Which &lt;one&gt;\?/);
+  assert.match(questionHtml(en, question, 1, 2), /\(2\/2\)/);
+  assert.match(questionHtml(en, question, 1, 2), /mark them and press “Done”/);
+  const single = questionKeyboard(en, 'id', 0, { ...question, multiSelect: false }).inline_keyboard;
   assert.equal(single.length, 3);
   assert.equal(single[0][0].text, 'A');
   for (const keyboard of [
-    planKeyboard('zzzzzzzz'),
-    permissionKeyboard('zzzzzzzz', true),
-    modeKeyboard('auto'),
+    planKeyboard(en, 'zzzzzzzz'),
+    permissionKeyboard(en, 'zzzzzzzz', true),
+    modeKeyboard(en, 'auto'),
   ]) {
     for (const row of keyboard.inline_keyboard) {
       for (const button of row)
@@ -162,21 +174,29 @@ test('callback data parsing', () => {
 });
 
 test('mode keyboard marks the current mode and the default', () => {
-  const texts = modeKeyboard('plan').inline_keyboard.map((row) => row[0].text);
-  assert.deepEqual(texts, ['🚀 bypass (дефолт)', '🤖 auto', '✋ manual', '✓ 📋 plan']);
+  const texts = modeKeyboard(en, 'plan').inline_keyboard.map((row) => row[0].text);
+  assert.deepEqual(texts, ['🚀 bypass (default)', '🤖 auto', '✋ manual', '✓ 📋 plan']);
+  assert.equal(modeKeyboard(uk, 'plan').inline_keyboard[0][0].text, '🚀 bypass (дефолт)');
 });
 
 test('permission prompt shows the command or the edit as a diff, escaped', () => {
   const bash = permissionHtml(
+    en,
     'Bash',
     { command: 'rm -rf <dir>', description: 'Clean' },
     { title: 'Run it?' }
   );
   assert.match(bash, /<b>Run it\?<\/b>/);
   assert.match(bash, /<pre>rm -rf &lt;dir&gt;<\/pre>/);
-  const editHtml = permissionHtml('Edit', { file_path: '/a.js', old_string: 'x', new_string: 'y' });
+  const editHtml = permissionHtml(en, 'Edit', {
+    file_path: '/a.js',
+    old_string: 'x',
+    new_string: 'y',
+  });
   assert.match(editHtml, /<pre>- x\n\+ y<\/pre>/);
-  assert.equal(permissionKeyboard('i', false).inline_keyboard.length, 1);
+  assert.match(editHtml, /Claude wants to use Edit/);
+  assert.match(permissionHtml(uk, 'Edit'), /Claude хоче використати Edit/);
+  assert.equal(permissionKeyboard(en, 'i', false).inline_keyboard.length, 1);
 });
 
 test('model and effort keyboards', () => {
@@ -192,8 +212,9 @@ test('model and effort keyboards', () => {
       ['✓ Sonnet', 'model:1'],
     ]
   );
-  assert.match(modelText(models, 'sonnet'), /<b>Opus<\/b> <code>opus<\/code>\nMost capable/);
-  const effort = effortKeyboard(['low', 'high'], 'high').inline_keyboard;
+  assert.match(modelText(en, models, 'sonnet'), /<b>Opus<\/b> <code>opus<\/code>\nMost capable/);
+  assert.match(modelText(en, models, 'sonnet'), /^Model: <b>sonnet<\/b>/);
+  const effort = effortKeyboard(en, ['low', 'high'], 'high').inline_keyboard;
   assert.deepEqual(
     effort[0].map((b) => [b.text, b.callback_data]),
     [
@@ -201,15 +222,16 @@ test('model and effort keyboards', () => {
       ['✓ high', 'effort:high'],
     ]
   );
-  assert.equal(effort[1][0].text, 'за замовчуванням моделі');
+  assert.equal(effort[1][0].text, 'model default');
   assert.equal(
-    effortKeyboard(EFFORT_LEVELS, null).inline_keyboard[1][0].text,
+    effortKeyboard(uk, EFFORT_LEVELS, null).inline_keyboard[1][0].text,
     '✓ за замовчуванням моделі'
   );
 });
 
 test('voice keyboard: modes, models two per row, voices three per row, samples and comparison', () => {
   const rows = voiceKeyboard(
+    en,
     ['Aoede', 'Kore', 'Leda', 'Zephyr'],
     'on',
     'Kore',
@@ -238,16 +260,18 @@ test('voice keyboard: modes, models two per row, voices three per row, samples a
       ],
       [['Zephyr', 'voice:name:Zephyr']],
       [
-        ['🔈 Зразки голосів', 'voice:samples'],
-        ['🎧 Порівняти моделі', 'voice:compare'],
+        ['🔈 Voice samples', 'voice:samples'],
+        ['🎧 Compare models', 'voice:compare'],
       ],
     ]
   );
   assert.match(
-    voiceText('on', 'Kore', 'pro'),
-    /<b>on<\/b> · модель <b>Gemini 2\.5 Pro<\/b> · голос <b>Kore<\/b>/
+    voiceText(en, 'on', 'Kore', 'pro'),
+    /<b>on<\/b> · model <b>Gemini 2\.5 Pro<\/b> · voice <b>Kore<\/b>/
   );
-  assert.match(voiceText('on', 'Kore'), /модель <b>Chirp 3 HD<\/b>/);
+  assert.match(voiceText(en, 'on', 'Kore'), /model <b>Chirp 3 HD<\/b>/);
+  assert.match(voiceText(en, 'on', 'Kore'), /<b>auto<\/b>: to your voice messages/);
+  assert.match(voiceText(uk, 'on', 'Kore'), /модель <b>Chirp 3 HD<\/b>/);
 });
 
 test('background restore offer: tasks with command / prompt and purpose; toggles and decisions', () => {
@@ -267,31 +291,39 @@ test('background restore offer: tasks with command / prompt and purpose; toggles
       subagentType: 'general-purpose',
     },
   ];
-  const html = backgroundRestoreHtml(records, { timeZone: 'Europe/Warsaw' });
+  const html = backgroundRestoreHtml(en, records, { timeZone: 'Europe/Warsaw' });
   assert.match(
     html,
-    /<b>1\.<\/b> 💻 Bash · Watch &lt;CI&gt;\n<pre>gh run watch 1<\/pre>\nМета \(твоє повідомлення\): «fix»\nЗапущено: 09\.11, 16:00/
+    /<b>1\.<\/b> 💻 Bash · Watch &lt;CI&gt;\n<pre>gh run watch 1<\/pre>\nPurpose \(your message\): “fix”\nStarted: 09\/11, 16:00/
   );
   assert.match(
     html,
-    /<b>2\.<\/b> 🤖 субагент general-purpose · Review\nЗавдання: <i>Review the worker<\/i>/
+    /<b>2\.<\/b> 🤖 subagent general-purpose · Review\nTask: <i>Review the worker<\/i>/
   );
-  const decided = backgroundRestoreHtml(records, { picked: new Set([1]), decision: 'restore' });
+  assert.match(html, /Restore\?/);
+  assert.match(
+    backgroundRestoreHtml(uk, records, { timeZone: 'Europe/Warsaw' }),
+    /Мета \(твоє повідомлення\): «fix»\nЗапущено: 09\.11, 16:00/
+  );
+  const decided = backgroundRestoreHtml(en, records, {
+    picked: new Set([1]),
+    decision: 'restore',
+  });
   assert.match(decided, /✗ <b>1\.<\/b>/);
   assert.match(decided, /✓ <b>2\.<\/b>/);
-  assert.doesNotMatch(decided, /Відновити\?/);
-  const rows = backgroundRestoreKeyboard('id1', records, new Set([0])).inline_keyboard;
+  assert.doesNotMatch(decided, /Restore\?/);
+  const rows = backgroundRestoreKeyboard(en, 'id1', records, new Set([0])).inline_keyboard;
   assert.deepEqual(
     rows.map((row) => row.map((b) => [b.text, b.callback_data])),
     [
       [['☑️ 1. Watch <CI>', 'bg:id1:0']],
       [['⬜ 2. Review', 'bg:id1:1']],
-      [['✅ Відновити вибрані (1)', 'bg:id1:picked']],
+      [['✅ Restore the picked ones (1)', 'bg:id1:picked']],
       [
-        ['♻️ Відновити всі', 'bg:id1:all'],
-        ['🚫 Жодної', 'bg:id1:none'],
+        ['♻️ Restore all', 'bg:id1:all'],
+        ['🚫 None', 'bg:id1:none'],
       ],
     ]
   );
-  assert.equal(backgroundRestoreKeyboard('id1', records).inline_keyboard.length, 3);
+  assert.equal(backgroundRestoreKeyboard(en, 'id1', records).inline_keyboard.length, 3);
 });

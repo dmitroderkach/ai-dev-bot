@@ -1,0 +1,53 @@
+/**
+ * English: the shared chat services and formatting (services/Chat, Interactions, IncomingAssembler, TaintGate,
+ * VoiceReplies; clients/TelegramClient; utils/TelegramFormat, OwnerErrorText, SessionState). Keys `chat.<name>`.
+ */
+export const chat = {
+  'chat.emptyAnswer': '(empty answer)',
+  'chat.giveUpCancelled': '⌛ Cancelled',
+  'chat.giveUpTimeout': '⌛ No answer for {minutes} min',
+  'chat.writeAnswer': '✏️ <i>Write your answer as text</i>',
+  'chat.allowedForSession': '♾ <b>Allowed until the end of the session</b>',
+  'chat.allowed': '✅ <b>Allowed</b>',
+  'chat.declinedWith': '❌ <b>Declined:</b> {answer}',
+  'chat.declined': '❌ <b>Declined</b>',
+  'chat.questionStale': 'ℹ️ This question is no longer relevant',
+  'chat.taintQuestion': 'This turn read unverified text ({sources}). Run the action: {action}?',
+  'chat.taintHeader': 'Confirmation',
+  'chat.taintYes': 'Yes',
+  'chat.taintYesAbout': 'Run it',
+  'chat.taintNo': 'No',
+  'chat.taintNoAbout': 'Do not run it',
+  'chat.voiceReplyFailed': '⚠️ The voice reply could not be spoken: {error}',
+  'chat.transcribing': '🎙 Transcribing the audio…',
+  'chat.photoDownloadFailed':
+    '⚠️ Could not download the photo from Telegram ({reason}): send it again',
+  'chat.fileDownloadFailed':
+    '⚠️ Could not download the file from Telegram ({reason}): send it again',
+  'chat.transcribed': '🎙 Heard: “{text}”',
+  'chat.noSpeech': '🎙 No speech found in the audio',
+  'chat.fileNotPlain': '⚠️ {name}: not a plain file (a link or a device), not sending it',
+  'chat.fileTooBig': '⚠️ {name}: {size} MB, over the Telegram limit (50 MB)',
+  'chat.fileSendFailed': '⚠️ Could not send {name}: {error}',
+  'chat.telegramError': 'Telegram error',
+  'chat.apiOverloaded': '🌩 Claude is overloaded right now (529). Try again in a few minutes.',
+  'chat.apiAuthentication':
+    '🔑 Claude does not accept the token (authentication error). Perhaps claude_code_oauth_token in the {project}-oncall secret has expired: renew it with claude setup-token.',
+  'chat.apiContextFull': '📚 The context is full: compact it with /compact and try again.',
+  'chat.apiRateLimited': '⏳ Too many requests to Claude in a short time. Try again in a minute.',
+  'chat.apiServerError':
+    '🌩 A failure on Anthropic’s side (5xx). It usually passes in a few minutes.',
+  'chat.apiNetwork': '📡 The connection to Claude broke or timed out.',
+  'chat.reasonTimeout': 'did not answer in time',
+  'chat.reasonNetwork': 'the connection broke',
+  'chat.reasonRateLimit': 'too many requests, a limit',
+  'chat.reasonOverloaded': 'the service is overloaded',
+  'chat.reasonUnavailable': 'the service is temporarily unavailable',
+  'chat.reasonAccessDenied': 'no access',
+  'chat.reasonNotFound': 'not found',
+  'chat.reasonDiskFull': 'out of disk space',
+  'chat.reasonContextFull': 'the context is full: compact it with /compact',
+  'chat.reasonUnknown': 'internal error',
+  'chat.reasonWithDetails': '{reason} (details in the logs)',
+  'chat.planTitle': 'Plan',
+} as const;

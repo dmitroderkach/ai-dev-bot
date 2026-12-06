@@ -4,6 +4,7 @@
  * windows, voice, time zone, scheduled tasks; whoever saw them last). Each lane writes its own section and the shared
  * figures it has, then renders the whole message from the record, so the other lane's last known figures stay.
  */
+import type { Translator } from '../i18n/Translator';
 import type { ProgressRecord } from '../types/progress';
 import { workerLiveness } from './SessionState';
 import { autoCompactState } from './Settings';
@@ -192,6 +193,7 @@ export interface StatusRenderOptions {
  * windows, speech spend); the lanes and the shared lines follow.
  */
 export function renderStatus(
+  i18n: Translator,
   record: StatusRecord | null | undefined,
   {
     timeZone = 'Europe/Warsaw',
@@ -202,7 +204,7 @@ export function renderStatus(
 ): string {
   const time = (iso: string | undefined | null, withDay = false) =>
     iso
-      ? new Date(iso).toLocaleString('uk-UA', {
+      ? new Date(iso).toLocaleString(i18n.locale, {
           timeZone,
           ...(withDay ? { weekday: 'short' } : {}),
           hour: '2-digit',
@@ -239,22 +241,26 @@ export function renderStatus(
     // The pinned bar shows only this line: both lanes' context is here, not only in the lines below
     `${stateEmoji}${mode?.emoji ?? ''} ${worker.model ?? '?'}${ctx(worker.ctx)} · ⚡${fast.model ?? '?'}` +
     `${typeof fast.ctx === 'number' ? ` ctx ${Math.round(fast.ctx)}%` : ''} · ` +
-    `5г ${pct(windows.five_hour?.utilization)} · тж ${pct(windows.seven_day?.utilization)}` +
+    i18n.t('status.summaryLimits', {
+      five: pct(windows.five_hour?.utilization),
+      week: pct(windows.seven_day?.utilization),
+    }) +
     `${shared.speech ? ` · 🔊${shared.speech}` : ''}`;
+  const since = time(worker.since ?? worker.updatedAt);
   const states: Record<string, string> = {
-    busy: worker.task ? `🔵 працює над «${worker.task}»` : '🔵 працює над задачею',
-    running: '🟢 запущений, вільний',
-    starting: `⏳ піднімається з ${time(worker.since ?? worker.updatedAt)}`,
-    stopping: '😴 засинає, зберігає контекст',
-    stopped: `💤 спить з ${time(worker.since ?? worker.updatedAt)}`,
+    busy: worker.task ? i18n.t('status.busyTask', { task: worker.task }) : i18n.t('status.busy'),
+    running: i18n.t('status.running'),
+    starting: i18n.t('status.starting', { time: since }),
+    stopping: i18n.t('status.stopping'),
+    stopped: i18n.t('status.stopped', { time: since }),
   };
-  const workerState = states[String(worker.state)] ?? '❔ стан невідомий';
+  const workerState = states[String(worker.state)] ?? i18n.t('status.unknown');
   const voice = shared.voice;
-  // The window set per lane and the one in force; "(з наступної сесії: …)" while the set one waits for a new session
+  // The window set per lane and the one in force; "(from the next session: …)" while the set one waits for a new one
   const setOf = (lane: LaneFigures, name: 'worker' | 'fastLane') =>
     autoCompactSet && name in autoCompactSet ? autoCompactSet[name] : lane.autoCompactWindow;
   const autoCompact = (lane: LaneFigures, name: 'worker' | 'fastLane') =>
-    autoCompactState(setOf(lane, name), {
+    autoCompactState(i18n, setOf(lane, name), {
       inForce: lane.ctxWindow,
       source: lane.ctxWindowSource,
     }).text;
@@ -267,14 +273,30 @@ export function renderStatus(
   return [
     summary,
     '',
-    `🛠 Воркер: ${workerState} · режим ${worker.mode ?? '?'} · ${worker.model ?? '?'} · effort ${worker.effort ?? 'default'}${ctx(worker.ctx)}${workerCandidate ? ` · 🧪 ${workerCandidate}` : ''}`,
-    `⚡ Лямбда: ${fast.model ?? '?'} · effort ${fast.effort ?? 'default'}${ctx(fast.ctx)}${fast.lastAnswerAt ? ` · відповідь ${time(fast.lastAnswerAt)}` : ''}${fast.candidate ? ' · 🧪 кандидат' : ''}`,
+    i18n.t('status.workerLine', {
+      state: workerState,
+      mode: worker.mode ?? '?',
+      model: worker.model ?? '?',
+      effort: worker.effort ?? 'default',
+    }) +
+      ctx(worker.ctx) +
+      (workerCandidate ? ` · 🧪 ${workerCandidate}` : ''),
+    i18n.t('status.fastLaneLine', { model: fast.model ?? '?', effort: fast.effort ?? 'default' }) +
+      ctx(fast.ctx) +
+      (fast.lastAnswerAt ? i18n.t('status.answerAt', { time: time(fast.lastAnswerAt) }) : '') +
+      (fast.candidate ? i18n.t('status.candidate') : ''),
     ...(showAutoCompact
       ? [
-          `🗜 Автокомпакт: воркер ${autoCompact(worker, 'worker')} · лямбда ${autoCompact(fast, 'fastLane')}`,
+          i18n.t('status.autoCompactLine', {
+            worker: autoCompact(worker, 'worker'),
+            fastLane: autoCompact(fast, 'fastLane'),
+          }),
         ]
       : []),
-    `📊 5 год ↻${reset('five_hour', false)} · тиждень ↻${reset('seven_day', true)}`,
+    i18n.t('status.limitsLine', {
+      five: reset('five_hour', false),
+      week: reset('seven_day', true),
+    }),
     ...(voice
       ? [
           `🔊 ${voice.mode ?? 'auto'} · ${voiceModels[String(voice.model)]?.label ?? voice.model ?? '?'} · ${voice.name ?? '?'}`,

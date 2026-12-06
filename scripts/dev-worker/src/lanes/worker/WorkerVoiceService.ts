@@ -8,6 +8,7 @@ import { TtsClient } from '../../clients/TtsClient';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
+import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { VoiceService } from '../../services/VoiceService';
@@ -33,6 +34,7 @@ export class WorkerVoiceService extends VoiceService {
     @inject(TranscribeClient) transcribeClient: TranscribeClient,
     @inject(OwnerTimeZone) zone: OwnerTimeZone,
     @inject(BestEffort) bestEffort: BestEffort,
+    @inject(Translator) i18n: Translator,
     @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
@@ -49,6 +51,7 @@ export class WorkerVoiceService extends VoiceService {
       transcribeClient,
       zone,
       bestEffort,
+      i18n,
       config,
       loggerFactory
     );

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { TelegramSetup } from '../TelegramSetup';
+import { botCommands, TelegramSetup } from '../TelegramSetup';
 import { SecretsProvider } from '../../clients/SecretsProvider';
 import { TelegramClient } from '../../clients/TelegramClient';
 import { BOT_COMMANDS } from '../../constants/botCommands';
@@ -55,7 +55,13 @@ describe('TelegramSetup', () => {
       { commands: BOT_COMMANDS },
       NO_CHAT
     );
-    expect(telegram.call).toHaveBeenNthCalledWith(3, 'getWebhookInfo', {}, NO_CHAT);
+    expect(telegram.call).toHaveBeenNthCalledWith(
+      3,
+      'setMyCommands',
+      { commands: botCommands('uk'), language_code: 'uk' },
+      NO_CHAT
+    );
+    expect(telegram.call).toHaveBeenNthCalledWith(4, 'getWebhookInfo', {}, NO_CHAT);
     expect(print.mock.calls.map(([line]) => line)).toEqual([
       'webhook secret: already set',
       'webhook: set',
@@ -86,5 +92,15 @@ describe('TelegramSetup', () => {
 
     await expect(setup.run(TARGET, print)).rejects.toThrow('setWebhook');
     expect(telegram.call).toHaveBeenCalledTimes(1);
+  });
+
+  it('the menu of each language: the same commands, English by default, Ukrainian from its catalogue', () => {
+    expect(botCommands('en')).toEqual(BOT_COMMANDS.map((entry) => ({ ...entry })));
+    const uk = botCommands('uk');
+    expect(uk.map(({ command }) => command)).toEqual(BOT_COMMANDS.map(({ command }) => command));
+    expect(uk.find(({ command }) => command === 'up')?.description).toBe(
+      'Підняти воркера (Claude Code)'
+    );
+    expect(BOT_COMMANDS.some(({ command }) => command === 'language')).toBe(true);
   });
 });

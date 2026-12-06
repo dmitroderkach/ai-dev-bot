@@ -1,4 +1,5 @@
 import { Config } from '../../core/Config';
+import { Translator } from '../../i18n/Translator';
 import { inject, injectable } from '../../di/decorators';
 import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
@@ -31,7 +32,7 @@ import { WorkerState } from './WorkerState';
 @injectable()
 export class WorkerStatus implements PinnedStatusSource {
   private statusMessageId: number | null = null;
-  /** When this worker went to sleep (the status's "спить з"). */
+  /** When this worker went to sleep (the pinned status shows it). */
   private sleepingSince: string | null = null;
 
   constructor(
@@ -43,7 +44,8 @@ export class WorkerStatus implements PinnedStatusSource {
     @inject(StateStore) private readonly store: StateStore,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
-    @inject(Config) private readonly config: Config
+    @inject(Config) private readonly config: Config,
+    @inject(Translator) private readonly i18n: Translator
   ) {}
 
   public messageId(): number | null {
@@ -156,7 +158,7 @@ export class WorkerStatus implements PinnedStatusSource {
       file === undefined
         ? null
         : resolveSettings(file, null, { workerModel: settings.workerModel });
-    return renderStatus(record, {
+    return renderStatus(this.i18n, record, {
       timeZone: this.zone.get(),
       modes: MODES,
       voiceModels: VOICE_MODELS,

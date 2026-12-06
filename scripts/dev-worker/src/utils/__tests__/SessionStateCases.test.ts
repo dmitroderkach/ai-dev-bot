@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'vitest';
 import { stubProjectEnv } from '../../test-utils/project-env';
+import { createTranslator } from '../../test-utils';
 
 beforeEach(() => stubProjectEnv());
 import {
@@ -23,6 +24,8 @@ import {
   waitingOn,
   workerStateLine,
 } from '../SessionState';
+
+const english = createTranslator();
 
 /** The value of a call the case expects to give one (a missing value fails the test). */
 const must = <T>(value: T | null | undefined): T => {
@@ -89,18 +92,20 @@ test('restore note: shells run again, subagents resumed by id with the prompt as
 });
 
 test('API errors in plain words: overloaded, auth, context, 429, 5xx, network; others unknown', () => {
-  assert.deepEqual(must(apiErrorKind('API Error: 529 {"type":"overloaded_error"}')).retry, true);
-  assert.match(must(apiErrorKind('API Error: 529 Overloaded')).text, /перевантажений/);
+  const kind = (text: string) => apiErrorKind(english, text);
+  assert.deepEqual(must(kind('API Error: 529 {"type":"overloaded_error"}')).retry, true);
+  assert.match(must(kind('API Error: 529 Overloaded')).text, /overloaded/);
+  assert.equal(must(kind('API Error: 401 authentication_error: invalid token')).retry, false);
+  assert.match(must(kind('Prompt is too long')).text, /compact/);
+  assert.match(must(kind('API Error: 429 rate_limit_error')).text, /Too many requests/);
+  assert.match(must(kind('API Error: 500 {"type":"api_error"}')).text, /5xx/);
+  assert.match(must(kind('Request timed out')).text, /timed out/);
+  assert.equal(kind('Some tool failed: file not found'), null);
+  assert.equal(kind(''), null);
   assert.equal(
-    must(apiErrorKind('API Error: 401 authentication_error: invalid token')).retry,
-    false
+    must(apiErrorKind(createTranslator('uk'), 'API Error: 529 Overloaded')).text,
+    '🌩 Claude зараз перевантажений (529). Спробуй за кілька хвилин.'
   );
-  assert.match(must(apiErrorKind('Prompt is too long')).text, /compact/);
-  assert.match(must(apiErrorKind('API Error: 429 rate_limit_error')).text, /Забагато/);
-  assert.match(must(apiErrorKind('API Error: 500 {"type":"api_error"}')).text, /5xx/);
-  assert.match(must(apiErrorKind('Request timed out')).text, /таймаут/);
-  assert.equal(apiErrorKind('Some tool failed: file not found'), null);
-  assert.equal(apiErrorKind(''), null);
 });
 
 test('time zones: IANA names; geocoding answers to choices with exact names only', () => {

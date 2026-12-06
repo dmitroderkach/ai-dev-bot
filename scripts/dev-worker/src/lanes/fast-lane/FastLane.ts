@@ -1,4 +1,5 @@
 import { mkdirSync, rmSync } from 'node:fs';
+import { Translator } from '../../i18n/Translator';
 import { join } from 'node:path';
 import { inject, injectable } from '../../di/decorators';
 import { QueueClient } from '../../clients/QueueClient';
@@ -23,11 +24,11 @@ import { PinnedStatus } from '../../services/PinnedStatus';
 import { TaintGate } from '../../services/TaintGate';
 import { TypingKeeper } from '../../services/TypingKeeper';
 import { VoiceSettings } from '../../services/VoiceSettings';
-import { VOICE_NOTE, VoiceService } from '../../services/VoiceService';
+import { voiceNote, VoiceService } from '../../services/VoiceService';
 import type { IncomingMessage } from '../../types/chat';
 import type { MetaFile, SettingsFile } from '../../types/settings';
 import type { TelegramMessage } from '../../types/telegram';
-import { stripCallbackPrefix, taskText } from '../../utils/FastLaneCore';
+import { stripCallbackPrefix } from '../../utils/FastLaneCore';
 import { voiceReplyWanted } from '../../utils/SessionState';
 import { resolveSettings, SETTINGS_KEY } from '../../utils/Settings';
 import { parseCallback } from '../../utils/TelegramFormat';
@@ -98,6 +99,7 @@ export class FastLane {
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('FastLane');
@@ -122,7 +124,7 @@ export class FastLane {
           .then(() => this.commands.setShared(patch))
           .catch((error: unknown) =>
             this.failures.critical({
-              what: 'зберегти налаштування голосу',
+              what: 'failure.saveVoiceSettings',
               service: 'S3',
               operation: 'updateObject',
               error,
@@ -152,6 +154,7 @@ export class FastLane {
     const resolved = resolveSettings(own, meta);
     this.state.settings = { ...resolved.fastLane, timeZone: resolved.shared.timeZone };
     this.zone.set(resolved.shared.timeZone);
+    this.i18n.setLanguage(resolved.shared.language);
     this.voiceSettings.load({
       voiceMode: resolved.shared.voiceMode,
       voiceName: resolved.shared.voiceName,
@@ -185,7 +188,7 @@ export class FastLane {
         sent = await this.commands.announceSeries(String(event.id));
       } catch (error) {
         await this.failures.critical({
-          what: 'надіслати підтвердження регулярної задачі',
+          what: 'failure.announceSeries',
           service: error instanceof ExternalServiceError ? error.service : 'fast-lane',
           operation: 'announceSeries',
           error,
@@ -237,7 +240,7 @@ export class FastLane {
           // The message's boundary: logged and counted, and the message goes to the worker as it came (fail closed:
           // its line tells the owner)
           this.failures.reported({
-            what: 'відповісти в швидкій смузі',
+            what: 'failure.fastLaneAnswer',
             service: error instanceof ExternalServiceError ? error.service : 'fast-lane',
             operation: 'deliver',
             error,
@@ -281,7 +284,7 @@ export class FastLane {
         await this.session.save();
       } catch (error) {
         await this.failures.critical({
-          what: 'зберегти сесію швидкої смуги',
+          what: 'failure.saveFastLaneSession',
           service: 'S3',
           operation: 'putObject',
           error,
@@ -357,9 +360,12 @@ export class FastLane {
       if (!audio) throw error;
       // Neither Gemini nor AWS Transcribe could transcribe it: the worker takes the message as it came
       this.logger.warn('fast lane transcription failed, handing the audio over', { error });
-      await this.chat.say('🎙 Не вдалося розпізнати тут: передаю повідомлення робочому воркеру');
-      const result = await this.handOver.handOverRaw(message, 'голосове повідомлення');
-      if (/failed/.test(result)) await this.chat.say('⚠️ Не вдалося підняти воркер: надішли /up');
+      await this.chat.say(this.i18n.t('fastLane.transcribeFailed'));
+      const result = await this.handOver.handOverRaw(
+        message,
+        this.i18n.t('fastLane.voiceMessageReason')
+      );
+      if (/failed/.test(result)) await this.chat.say(this.i18n.t('fastLane.workerStartFailed'));
       return;
     }
     if (!prompt) return;
@@ -381,12 +387,15 @@ export class FastLane {
     const state = this.state;
     if (state.voiceTrigger !== 'voice') state.voiceTrigger = spoken ? 'voice' : 'text';
     if (this.secrets.googleKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
-      prompt = `${prompt}\n\n${VOICE_NOTE}`;
+      prompt = `${prompt}\n\n${voiceNote(this.i18n.profile.englishName)}`;
     }
     if (state.isolationFailed) throw new Error(`isolation self-check: ${state.isolationFailed}`);
     if (!state.turnTiming)
       state.turnTiming = { start: receivedAt, promptReadyMs: Date.now() - receivedAt };
     if (!this.session.exists) await this.session.start();
+    // The owner switched the chat language since the session started: Claude is told once
+    const languageNote = this.session.languageNote();
+    if (languageNote) prompt = `${languageNote}\n\n${prompt}`;
     if (state.compacting) {
       // This lane compacts its session: the message gets its own turn right after
       state.afterCompact.push({ prompt, message });
@@ -415,10 +424,5 @@ export class FastLane {
     if (kind !== 'q' && (await this.commands.handleCallback(messageId, parsed))) return;
     const entry = await this.interactions.pendingForButton(messageId, kind, id);
     if (entry && kind === 'q') await this.interactions.onQuestionButton(entry, value);
-  }
-
-  /** The failed message's task for the worker (a hand-over's reason). */
-  public static reason(message: IncomingMessage): string {
-    return taskText(message.text || 'повідомлення з вкладенням');
   }
 }

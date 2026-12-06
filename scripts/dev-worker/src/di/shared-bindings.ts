@@ -1,6 +1,7 @@
 import { ClaudeSdk } from '../clients/ClaudeSdk';
 import { GeocodingClient } from '../clients/GeocodingClient';
 import { CompactCommand } from '../commands/CompactCommand';
+import { LanguageCommand } from '../commands/LanguageCommand';
 import { SettingsCommands } from '../commands/SettingsCommands';
 import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../core/TelegramChatNotifier';
@@ -37,6 +38,7 @@ export function bindSharedChatServices(container: Container): void {
     VoiceReplies,
     VoiceSettings,
     CompactCommand,
+    LanguageCommand,
     SettingsCommands,
   ]) {
     container.bind(service).toSelf();

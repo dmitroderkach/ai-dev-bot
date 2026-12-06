@@ -6,6 +6,7 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import type { IncomingMessage } from '../types/chat';
 import { Chat } from './Chat';
 import { VoiceService } from './VoiceService';
+import { Translator } from '../i18n/Translator';
 import { ownerReason } from '../utils/OwnerErrorText';
 
 /**
@@ -67,6 +68,7 @@ export class IncomingAssembler {
     @inject(VoiceService) private readonly voice: VoiceService,
     @inject(StateStore) private readonly store: StateStore,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('IncomingAssembler');
@@ -116,7 +118,7 @@ export class IncomingAssembler {
       let statusMs = 0;
       if (spoken) {
         const shownAt = Date.now();
-        await setStatus('🎙 Розпізнаю аудіо…');
+        await setStatus(this.i18n.t('chat.transcribing'));
         statusMs = Date.now() - shownAt;
       }
       const started = Date.now();
@@ -126,7 +128,10 @@ export class IncomingAssembler {
         // The text still goes to Claude; the owner is told the file did not come through
         this.logger.warn('attachment download failed', { error });
         await this.chat.say(
-          `⚠️ Не вдалося завантажити ${attachment.kind === 'photo' ? 'фото' : 'файл'} з Telegram (${ownerReason(error)}): надішли його ще раз`
+          this.i18n.t(
+            attachment.kind === 'photo' ? 'chat.photoDownloadFailed' : 'chat.fileDownloadFailed',
+            { reason: ownerReason(this.i18n, error) }
+          )
         );
         files.push(
           `a ${attachment.kind} that could not be downloaded (${errorText(error)}); the owner was asked to send it again`
@@ -146,7 +151,7 @@ export class IncomingAssembler {
         });
         steps.transcribeMs = Date.now() - mark;
         mark = Date.now();
-        await this.chat.say(text ? `🎙 Розпізнав: «${text}»` : '🎙 У аудіо не знайшов мови');
+        await this.chat.say(this.transcriptLine(text));
         steps.shownMs = Date.now() - mark;
         this.logger.info('voice-in', { timing: 'voice-in', ...steps });
         if (text) parts.push(text);
@@ -177,7 +182,7 @@ export class IncomingAssembler {
               : `a ${attachment.kind} message; its transcript: «${kept}»`
             : fromBot
               ? `your own voice reply (it spoke a summary of your answer sent just before it)`
-              : `a ${attachment.kind} message whose transcript was not kept (it was shown in the chat as "🎙 Розпізнав: …" right after it)`
+              : `a ${attachment.kind} message whose transcript was not kept (it was shown in the chat as its transcript right after it)`
         );
         continue;
       }
@@ -204,6 +209,11 @@ export class IncomingAssembler {
     return parts.join('\n\n');
   }
 
+  /** What the owner sees for a voice message: its transcript, or that it had no speech. */
+  private transcriptLine(text: string): string {
+    return text ? this.i18n.t('chat.transcribed', { text }) : this.i18n.t('chat.noSpeech');
+  }
+
   /** The owner's text plus the transcript of any voice / audio in the message (shown in the chat as for a prompt). */
   public async spokenText(message: IncomingMessage): Promise<string> {
     let text = message.text?.trim() ?? '';
@@ -213,7 +223,7 @@ export class IncomingAssembler {
       const spoken = await this.voice.transcribe(path, attachment.mime_type, {
         seconds: attachment.duration,
       });
-      await this.chat.say(spoken ? `🎙 Розпізнав: «${spoken}»` : '🎙 У аудіо не знайшов мови');
+      await this.chat.say(this.transcriptLine(spoken));
       await this.keepVoiceTranscript(message.message_id, spoken);
       text = [text, spoken].filter(Boolean).join('\n');
     }

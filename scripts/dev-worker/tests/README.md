@@ -13,6 +13,10 @@ Characterization tests of the two lanes of the dev worker (the plan "Refactor of
 - The harness (`harness.ts`) drives the lane only through its public boundaries: the worker through its queue (the owner's messages, button presses, control messages from the fast lane) and SIGTERM; the fast lane through its Lambda handler (`run-fast-lane.mjs`) and its queue.
 - The record (`IntegrationWorld.record()`): the Bot API calls in order (typing indicators and intermediate redraws of the pinned status left out: they depend on timers), the Claude calls (options, prompts, permission decisions, control calls), dev-bot invokes, other outbound calls, the bucket afterwards and the set of keys written. Times, ids, durations, temporary paths and generated callback ids are replaced by placeholders (`normalize`).
 
+## Chat language
+
+The scenarios run in the default chat language, English. The "in Ukrainian" runs (`describe(… in Ukrainian)`) repeat the main scenarios with `state/settings.json` seeded as `{"shared":{"language":"uk"}}`; their fixtures are under `fixtures/<lane>/uk/` and carry the Ukrainian catalogue's texts. The owner's messages and the scripted Claude's answers are test input and stay as they are in both.
+
 ## The scripted Claude
 
 `claude.json`: `{ "sessionId", "turns": [{ "match": "<regex on the prompt>", "steps": [...] }], "contextUsage" }`. Steps: `{ "text" }`, `{ "tool", "input", "result" }` (runs without asking), `{ "ask", "input" }` (through `canUseTool`: questions, permission prompts, `ExitPlanMode`), `{ "mcp", "input" }` (one of the lane's own MCP tools, e.g. `hand_over`), `{ "system": {…} }` / `{ "message": {…} }` (raw stream messages), `{ "waitFor": "interrupt" }`, `{ "throw" }` (the Claude Code process fails), `{ "result" }`. A prompt with no matching turn gets "golden ok".

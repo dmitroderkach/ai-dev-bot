@@ -1,0 +1,116 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🔁 Нова регулярна задача (чернетка)\nПравило: щопонеділка о <hh:mm> (Europe/Warsaw)\nНайближчі: пн, <dd.mm>, <hh:mm>; пн, <dd.mm>, <hh:mm>; пн, <dd.mm>, <hh:mm>\nЗадача: Weekly review of the open pull requests\nКожен повтор приходить як твоє повідомлення; якщо це робота для воркера, кожен повтор запускає воркера.\nСерія запрацює лише після ✅ Створити (чернетка зникне за добу).",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["✅ Створити", "f|series:<task-id>:ok:<id>"],
+          ["✖️ Скасувати", "f|series:<task-id>:no:<id>"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageReplyMarkup",
+      "buttons": []
+    },
+    {
+      "method": "sendMessage",
+      "text": "✅ Серію створено: щопонеділка о <hh:mm> — Weekly review of the open pull requests.\nПерший запуск: пн, <dd.mm>, <hh:mm>"
+    },
+    {
+      "method": "sendMessage",
+      "text": "💤🚀 opus · ⚡sonnet · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: sonnet · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw · 🔁 1\n\nоновлено <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "state/scheduled/<task-id>.json": {
+      "id": "<task-id>",
+      "text": "Weekly review of the open pull requests",
+      "createdAt": "<time>",
+      "state": "active",
+      "repeat": {
+        "freq": "weekly",
+        "interval": 1,
+        "time": "<hh:mm>",
+        "start": "<date>",
+        "byWeekday": ["MO"]
+      },
+      "exceptions": [],
+      "fired": 0,
+      "announcedAt": "<time>",
+      "anchorAt": "<time>",
+      "dueAt": "<time>",
+      "dueDate": "<date>",
+      "dueZone": "Europe/Warsaw"
+    },
+    "state/settings.json": {
+      "shared": {
+        "language": "uk"
+      }
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 1
+      },
+      "statusMessageId": 1002
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "put state/scheduled/<task-id>.json",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "announced": true
+    },
+    {
+      "handled": 1,
+      "wake": true
+    }
+  ]
+}

@@ -1,9 +1,14 @@
 /** Ported from shared-chat.test.mjs (expectations unchanged): the chat pieces both lanes share. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
+import { Translator } from '../../i18n/Translator';
 import { TelegramClient } from '../../clients/TelegramClient';
 import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
+import { Config } from '../../core/Config';
 import { TELEGRAM } from '../../constants/telegram';
 import { createMockLogger, createMockLoggerFactory, createTestContainer } from '../../test-utils';
 import type { TelegramMessage } from '../../types/telegram';
@@ -124,6 +129,53 @@ describe('shared chat: interactions', () => {
   });
 });
 
+describe('shared chat: files', () => {
+  let telegram: MockProxy<TelegramClient>;
+  let chat: Chat;
+  let translator: Translator;
+  let dir: string;
+
+  beforeEach(() => {
+    telegram = mock<TelegramClient>();
+    const container = createTestContainer();
+    container.bind(TelegramClient).toInstance(telegram);
+    container.bind(Config).toInstance(new Config({}));
+    container.bind(Chat).toSelf();
+    chat = container.get(Chat);
+    translator = container.get(Translator);
+    dir = mkdtempSync(join(tmpdir(), 'shared-chat-'));
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('a path that is no plain file is said, not sent; in the chat language', async () => {
+    await chat.sendFile(dir);
+    const name = dir.slice(dir.lastIndexOf('/') + 1);
+    expect(telegram.send).toHaveBeenLastCalledWith(
+      `⚠️ ${name}: not a plain file (a link or a device), not sending it`,
+      expect.anything()
+    );
+    translator.setLanguage('uk');
+    await chat.sendFile(dir);
+    expect(telegram.send).toHaveBeenLastCalledWith(
+      `⚠️ ${name}: не звичайний файл (посилання чи пристрій), не надсилаю`,
+      expect.anything()
+    );
+    expect(telegram.sendFile).not.toHaveBeenCalled();
+  });
+
+  it('an upload Telegram refuses is said in the chat', async () => {
+    const path = join(dir, 'report.txt');
+    writeFileSync(path, 'x');
+    telegram.sendFile.mockRejectedValue(new Error('Bad Request: file is empty'));
+    await chat.sendFile(path);
+    expect(telegram.send).toHaveBeenLastCalledWith(
+      '⚠️ Could not send report.txt: Bad Request: file is empty',
+      expect.anything()
+    );
+  });
+});
+
 describe('shared chat: pinned status', () => {
   it('sends and pins once, then edits; an unchanged body is not sent again', async () => {
     const calls: string[] = [];
@@ -220,8 +272,8 @@ describe('shared chat: incoming', () => {
         statuses.push(line);
       }
     );
-    expect(statuses).toEqual(['🎙 Розпізнаю аудіо…']);
-    expect(said).toEqual(['🎙 Розпізнав: «привіт»']);
+    expect(statuses).toEqual(['🎙 Transcribing the audio…']);
+    expect(said).toEqual(['🎙 Heard: “привіт”']);
     // Where the seconds of a voice message go: one timing line per voice attachment
     const timing = logger.info.mock.calls.find(([message]) => message === 'voice-in')?.[1] as
       Record<string, unknown> | undefined;
@@ -232,5 +284,13 @@ describe('shared chat: incoming', () => {
       'привіт\n\nlook\n\n[The owner attached an image: /inbox/p1. Open it with the Read tool.]'
     );
     expect(await incoming.voiceTranscripts()).toEqual({ [VOICE_MESSAGE_ID]: 'привіт' });
+    // In the chat language
+    container.get<Translator>(Translator).setLanguage('uk');
+    voice.transcribe.mockResolvedValue('');
+    await incoming.spokenText({
+      message_id: VOICE_MESSAGE_ID + 1,
+      attachments: [{ kind: 'voice', file_id: 'v2', mime_type: 'audio/ogg' }],
+    });
+    expect(said.at(-1)).toBe('🎙 У аудіо не знайшов мови');
   });
 });

@@ -1,0 +1,210 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "⏳🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: ⏳ піднімається з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 Робочий воркер готовий (opus). Нова сесія; гілка (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Працюю…"
+    },
+    {
+      "method": "sendMessage",
+      "text": "❓ <b>База</b>\nЯку базу даних беремо?\n\n<b>1. Postgres</b>\nНадійно\n<b>2. SQLite</b>\nПросто\n\n<i>Натисни варіант або напиши свою відповідь.</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["Postgres", "q:<id>:0.0"]],
+        [["SQLite", "q:<id>:0.1"]],
+        [["✏️ Свій варіант", "q:<id>:0.own"]]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "⏳ Чекаю на твою відповідь (вище)…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "❓ <b>База</b>\nЯку базу даних беремо?\n\n<b>1. Postgres</b>\nНадійно\n<b>2. SQLite</b>\nПросто\n\n<i>Натисни варіант або напиши свою відповідь.</i>\n\n✅ <b>Postgres</b>",
+      "parse_mode": "HTML",
+      "buttons": []
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Готово за <dur>, кроків: 1"
+    },
+    {
+      "method": "sendMessage",
+      "text": "Беремо обрану базу."
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 Робочий воркер засинає: контекст збережено"
+    },
+    {
+      "method": "editMessageText",
+      "text": "💤🚀 opus · ⚡? · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з <hh:mm> · режим bypass · opus · effort default\n⚡ Лямбда: ? · effort default\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "вибери базу"
+    },
+    {
+      "kind": "claude-permission",
+      "tool": "AskUserQuestion",
+      "decision": {
+        "behavior": "allow",
+        "updatedInput": {
+          "questions": [
+            {
+              "question": "Яку базу даних беремо?",
+              "header": "База",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Postgres",
+                  "description": "Надійно"
+                },
+                {
+                  "label": "SQLite",
+                  "description": "Просто"
+                }
+              ]
+            }
+          ],
+          "answers": {
+            "Яку базу даних беремо?": "Postgres"
+          }
+        }
+      }
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": false,
+      "stopping": true
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"вибери базу\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Беремо обрану базу.\"}\n",
+    "state/meta.json": {
+      "sessionId": "golden-session-1",
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "language": "uk",
+      "oncallHandled": [],
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "stopped",
+      "turnActive": false,
+      "awaitingAnswer": false,
+      "purpose": null,
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "shared": {
+        "language": "uk",
+        "timeZone": "Europe/Warsaw"
+      },
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass"
+      }
+    },
+    "state/status.json": {
+      "worker": {
+        "state": "stopped",
+        "since": "<time>",
+        "task": null,
+        "mode": "bypass",
+        "model": "opus",
+        "effort": null,
+        "ctx": null,
+        "autoCompactWindow": 1000000,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    },
+    "state/workspace.tar.gz": ""
+  },
+  "s3Written": [
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
+}

@@ -1,3 +1,5 @@
+import type { Language } from '../constants/i18n';
+
 /** The fast lane's own settings (state/settings.json `fastLane`). */
 export interface FastLaneSettings {
   model: string;
@@ -16,6 +18,8 @@ export interface WorkerSettings {
 /** Settings of both lanes (state/settings.json `shared`). */
 export interface SharedSettings {
   timeZone: string;
+  /** The chat language (`/language`; English when none was chosen). */
+  language: Language;
   voiceMode?: string;
   voiceName?: string;
   voiceModel?: string;
@@ -45,6 +49,7 @@ export interface MetaFile {
   voiceMode?: string;
   voiceName?: string;
   voiceModel?: string;
+  language?: string;
   autoCompactWindow?: number | null;
   statusMessageId?: number | null;
   [key: string]: unknown;
@@ -59,6 +64,7 @@ export interface ControlPatch {
   voiceMode?: string;
   voiceName?: string;
   voiceModel?: string;
+  language?: Language;
   stopTask?: string;
   autoCompactWindow?: number | null;
 }
