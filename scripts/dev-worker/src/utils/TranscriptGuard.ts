@@ -74,8 +74,34 @@ const NGRAM_MAX_SHARE = 0.4;
 const MIN_WORDS_FOR_REPEATS = 60;
 
 /**
+ * Time codes the clean-up (TranscriptCleanup.ts) left in: a segment layout it did not recognise when at least
+ * SEGMENT_CODES_MIN of them run up from the start of the audio (the first within SEGMENT_GAP_MAX_SECONDS, each next one
+ * later by at most that). Times said in a sentence ("from 9:00 to 13:00") do not start at the audio's start.
+ */
+const LEFT_CODE = /(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)/gu;
+const SEGMENT_CODES_MIN = 3;
+const SEGMENT_GAP_MAX_SECONDS = 30;
+const SECONDS_PER_MINUTE = 60;
+
+/** The time codes left in a transcript read as a segment layout (seconds from the start, ascending in small steps). */
+function segmentCodesLeft(text: string): number {
+  const seconds = [...text.matchAll(LEFT_CODE)].map(([, first, second, third]) =>
+    third === undefined
+      ? Number(first) * SECONDS_PER_MINUTE + Number(second)
+      : (Number(first) * SECONDS_PER_MINUTE + Number(second)) * SECONDS_PER_MINUTE + Number(third)
+  );
+  if (seconds.length < SEGMENT_CODES_MIN) return 0;
+  const steps = seconds.every((value, i) => {
+    const previous = i === 0 ? 0 : seconds[i - 1];
+    return value >= previous && value - previous <= SEGMENT_GAP_MAX_SECONDS;
+  });
+  return steps ? seconds.length : 0;
+}
+
+/**
  * Why a transcript looks degenerate (a short reason for the log), or null when it looks like speech. `finishReason` is
- * Gemini's (`MAX_TOKENS`: it ran into the bound, so the end is a loop or cut off). The same in every chat language.
+ * Gemini's (`MAX_TOKENS`: it ran into the bound, so the end is a loop or cut off). Run on the cleaned transcript
+ * (cleanTranscript): time codes it could not remove make the transcript degenerate. The same in every chat language.
  */
 export function degenerateTranscript(text: unknown, finishReason?: string): string | null {
   if (finishReason === 'MAX_TOKENS') return 'hit the output token bound';
@@ -83,6 +109,8 @@ export function degenerateTranscript(text: unknown, finishReason?: string): stri
   for (const pattern of META_TEXT) {
     if (pattern.test(value)) return `meta-text (${pattern.source})`;
   }
+  const codes = segmentCodesLeft(value);
+  if (codes) return `${codes} time codes left after the clean-up`;
   const words = value.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
   if (words.length < MIN_WORDS_FOR_REPEATS) return null;
   const counts = new Map<string, number>();

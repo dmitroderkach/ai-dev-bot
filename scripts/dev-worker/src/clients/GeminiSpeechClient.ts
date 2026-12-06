@@ -48,6 +48,8 @@ export class GeminiSpeechClient {
       throw GoogleApiError.from('generateContent', error);
     }
     const candidate = answer.candidates?.[0];
+    // Text parts are pieces of one text (the SDKs' `response.text` joins them with nothing between): a separator
+    // would split words. The time-coded segments of 2026-12-06 were inside the text (code + line break)
     const text = (candidate?.content?.parts ?? [])
       .filter((part) => !part.thought)
       .map((part) => part.text ?? '')
