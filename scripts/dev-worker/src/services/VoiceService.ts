@@ -8,7 +8,7 @@ import { TranscribeClient } from '../clients/TranscribeClient';
 import { TtsClient } from '../clients/TtsClient';
 import { VOICE_MODELS } from '../constants/chat';
 import { GOOGLE } from '../constants/google';
-import { LANGUAGE_PROFILES, languagesFrom, type Language } from '../constants/i18n';
+import { LANGUAGE_PROFILES, LANGUAGES, languagesFrom } from '../constants/i18n';
 import { BestEffort } from '../core/BestEffort';
 import { Config } from '../core/Config';
 import type { Logger } from '../core/Logger';
@@ -26,6 +26,7 @@ import {
   SPEECH_BUDGET_NAME,
   type ReceivedMessage,
 } from '../utils/SessionState';
+import { cleanTranscript } from '../utils/TranscriptCleanup';
 import {
   degenerateTranscript,
   transcriptTimeoutMs,
@@ -78,23 +79,26 @@ const TRANSCRIBE_FORMATS: Record<string, string> = {
 const TRANSCRIBE_MODEL = 'gemini-3.5-flash';
 const TRANSCRIBE_ATTEMPTS = 2;
 /**
- * The Gemini transcription prompt for a chat language (`unclear`: the marker of a word that is not clear, in that
- * language). The speech may be in any supported language whatever the chat language (the owner may speak English in a
- * Ukrainian chat), or a mix: it is written down in the language spoken, never translated; English terms stay as they are.
+ * The Gemini transcription prompt (`unclear`: the marker of a word that is not clear, in the chat language). Otherwise
+ * the same in every chat language: the speech may be in any supported language (named in the registry's order) or a
+ * mix, whatever the chat language; it is written down in the language spoken, never translated, as one continuous text
+ * (a prompt naming the chat language first got time-coded segments back, 2026-12-06: cleanTranscript removes them).
  */
-export function transcribePrompt(language: Language, unclear: string): string {
-  const { mixedSpeech } = LANGUAGE_PROFILES[language];
-  const spoken = languagesFrom(language)
-    .map((code) => LANGUAGE_PROFILES[code].englishName)
-    .join(' or ');
+export function transcribePrompt(unclear: string): string {
+  const spoken = LANGUAGES.map((code) => LANGUAGE_PROFILES[code].englishName).join(', ');
+  const mixed = [...new Set(LANGUAGES.map((code) => LANGUAGE_PROFILES[code].mixedSpeech))].join(
+    '; '
+  );
   return (
-    `Transcribe this voice message word for word, exactly as spoken. It may be in ${spoken}, or a mix of them; ` +
-    'write it in the language spoken, never translate it into another language. It may contain ' +
+    `Transcribe this voice message word for word, exactly as spoken. It may be in any of these languages: ${spoken}, ` +
+    'or a mix of them; write it in the language spoken, never translate it into another language. It may contain ' +
     'English technical terms (PR, CI, merge, Terraform, Docker, Claude, Gemini, Telegram). Strict rules: never ' +
     'add, drop, reorder, replace or "improve" words; never guess what the speaker meant; keep repetitions, slang, ' +
-    `${mixedSpeech} and unfinished sentences as they are; do not translate; write English terms in Latin script; ` +
-    `when a word is not clear, write ${unclear} instead of guessing. Output only the transcript text: no comments, ` +
-    'quotes, labels or timestamps. If there is no speech, output nothing.'
+    `mixed speech (${mixed}) and unfinished sentences as they are; do not translate; write English terms in Latin ` +
+    `script; when a word is not clear, write ${unclear} instead of guessing. Leave out filler sounds (such as "e-e", ` +
+    '"mm", "uh" and their equivalents in the language spoken) but keep every word. Output only the transcript as ' +
+    'plain continuous text: no timestamps or time codes, no speaker labels, no line per segment, never split a word; ' +
+    'no comments, quotes or labels. If there is no speech, output nothing.'
   );
 }
 const BUDGET_SUBSCRIPTION_ID = 'tts-budget-worker';
@@ -136,7 +140,7 @@ const message = (error: unknown): string => String((error as Error)?.message ?? 
  *
  * Speech out is in the chat language (Translator, `/language`): the TTS language code and the Chirp voice, the
  * Gemini-TTS style prompt. Speech in may be in any supported language whatever the chat language: the transcription
- * prompt names them all (the chat language first) and AWS Transcribe identifies the language among them.
+ * prompt names them all (the same prompt in every chat language) and AWS Transcribe identifies the language among them.
  *
  * Env: TRANSCRIBE_LANGUAGE (a regional variant of a supported language for AWS Transcribe, e.g. en-GB; ignored when
  * it is another language), TTS_VOICE, TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); GOOGLE_TTS_API_KEY (GoogleAuth).
@@ -242,7 +246,7 @@ export class VoiceService {
       model: TRANSCRIBE_MODEL,
       parts: [
         { inlineData: { mimeType: mimeType || 'audio/ogg', data: audio.toString('base64') } },
-        { text: transcribePrompt(this.i18n.current, this.i18n.t('voice.unclear')) },
+        { text: transcribePrompt(this.i18n.t('voice.unclear')) },
       ],
       generationConfig: {
         temperature: 0,
@@ -253,9 +257,16 @@ export class VoiceService {
       timeoutMs: transcriptTimeoutMs(length),
       attempts: TRANSCRIBE_ATTEMPTS,
     });
-    const degenerate = degenerateTranscript(result.text, result.finishReason);
+    // Time codes and filler sounds out first (a segmented answer is still the words); then the runaway check
+    const text = cleanTranscript(result.text);
+    if (text !== result.text.trim())
+      this.logger.info('Gemini transcript cleaned (time codes, filler sounds)', {
+        chars: result.text.length,
+        cleanedChars: text.length,
+      });
+    const degenerate = degenerateTranscript(text, result.finishReason);
     if (degenerate) throw new AppRuntimeError(`Gemini transcript looks degenerate: ${degenerate}`);
-    return result.text;
+    return text;
   }
 
   private async transcribeAws(path: string, mimeType?: string): Promise<string> {

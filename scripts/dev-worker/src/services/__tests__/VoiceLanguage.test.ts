@@ -150,23 +150,30 @@ describe('voice in the chat language', () => {
     }
   );
 
-  it.each([
-    ['en', 'It may be in English or ', '[inaudible]'],
-    ['uk', 'It may be in Ukrainian or ', '[нерозбірливо]'],
-  ] as const)(
-    'the Gemini transcription prompt in %s names every supported language, the chat language first',
-    async (language, first, unclear) => {
+  it('the Gemini transcription prompt is the same in every chat language (its unclear marker aside): every supported language in the registry order, no time codes', async () => {
+    const prompts = new Map<Language, string>();
+    for (const [language, unclear] of [
+      ['en', '[inaudible]'],
+      ['uk', '[нерозбірливо]'],
+      ['pl', '[niewyraźnie]'],
+    ] as const) {
       const { voice, gemini, google } = world(language);
       google.serviceAccount.mockReturnValue({ project_id: 'p' } as never);
       await voice.transcribe(file, 'audio/ogg', { seconds: 2 });
       const prompt = promptOf(gemini);
-      expect(prompt).toContain(first);
-      for (const other of LANGUAGES)
-        expect(prompt).toContain(` ${LANGUAGE_PROFILES[other].englishName}`);
-      expect(prompt).toContain('write it in the language spoken, never translate it');
       expect(prompt).toContain(`write ${unclear} instead of guessing`);
+      prompts.set(language, prompt.replace(/write \S+ instead of guessing/u, ''));
     }
-  );
+    expect(new Set(prompts.values()).size).toBe(1);
+    const prompt = prompts.get('uk') ?? '';
+    const names = LANGUAGES.map((code) => LANGUAGE_PROFILES[code].englishName);
+    expect(prompt).toContain(`It may be in any of these languages: ${names.join(', ')}, or a mix`);
+    expect(prompt).toContain('write it in the language spoken, never translate it');
+    expect(prompt).toContain(
+      'plain continuous text: no timestamps or time codes, no speaker labels, no line per segment, never split a word'
+    );
+    expect(prompt).toContain('Leave out filler sounds');
+  });
 
   it.each([
     ['uk', SPEECH.ENGLISH],
@@ -264,22 +271,15 @@ describe('voice in the chat language', () => {
       });
     });
 
-    it('the transcription prompt names it first in its chat, after the chat language in the others', async () => {
-      for (const [language, named] of [
-        [TEST_LANGUAGE.CODE, `It may be in ${TEST_LANGUAGE.ENGLISH_NAME} or English or `],
-        ['en', ` or ${TEST_LANGUAGE.ENGLISH_NAME}, or a mix of them`],
-      ] as const) {
+    it('the transcription prompt names it after the others (the registry order) in every chat language', async () => {
+      for (const language of [TEST_LANGUAGE.CODE, 'en'] as const) {
         const { voice, gemini, google } = world(language);
         google.serviceAccount.mockReturnValue({ project_id: 'p' } as never);
         await voice.transcribe(file, 'audio/ogg', { seconds: 2 });
-        expect(promptOf(gemini)).toContain(named);
+        const prompt = promptOf(gemini);
+        expect(prompt).toContain(`, ${TEST_LANGUAGE.ENGLISH_NAME}, or a mix of them`);
+        expect(prompt).toContain(`${TEST_LANGUAGE.MIXED_SPEECH})`);
       }
-      const { voice, gemini, google } = world(TEST_LANGUAGE.CODE);
-      google.serviceAccount.mockReturnValue({ project_id: 'p' } as never);
-      await voice.transcribe(file, 'audio/ogg', { seconds: 2 });
-      expect(promptOf(gemini)).toContain(
-        `keep repetitions, slang, ${TEST_LANGUAGE.MIXED_SPEECH} and`
-      );
     });
 
     it('AWS Transcribe identifies it among the options', async () => {
