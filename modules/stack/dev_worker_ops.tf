@@ -903,8 +903,6 @@ resource "aws_lambda_function" "dev_ops" {
       CANDIDATES_REPO     = aws_ecr_repository.image_candidates.name
       # The project's own ⚠️ paths of a merge request, next to the template's defaults (dev_ops.py)
       MERGE_SENSITIVE_PATHS = join(",", var.merge_sensitive_paths)
-      # false: a project without CI (variables.tf); the requests say the checks were not required
-      REQUIRE_GREEN_CHECKS = var.require_green_checks ? "true" : "false"
       # The owner's chat language: state/settings.json of this bucket (the only object read there)
       STATE_BUCKET = aws_s3_bucket.dev_worker_state.bucket
     }
@@ -1530,11 +1528,6 @@ resource "aws_codebuild_project" "github_gate" {
         name  = environment_variable.value
         value = ""
       }
-    }
-    # false: a project without CI (variables.tf, require_green_checks); dev-ops asked without reading the checks
-    environment_variable {
-      name  = "REQUIRE_GREEN_CHECKS"
-      value = var.require_green_checks ? "true" : "false"
     }
     # Set by dev-bot: the owner's chat language (github_gate.py's lines)
     environment_variable {

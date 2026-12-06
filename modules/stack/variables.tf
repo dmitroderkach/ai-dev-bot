@@ -271,12 +271,6 @@ variable "claude_code_update_schedule" {
   default     = "cron(0 21 ? * MON *)"
 }
 
-variable "require_green_checks" {
-  description = "Gate requests (dev-ops merge, publish, plan, telegram, release, test) and the gate's merge only once every CI check of the exact commit finished green. false: for a project that has no CI yet; nothing reads the checks then, so a PR with failing tests can be merged, released and published with one ✅ (each request says the checks were not required). Turn it back on once CI runs. A gate change: applied locally."
-  type        = bool
-  default     = true
-}
-
 variable "merge_sensitive_paths" {
   description = "The project's own paths that a merge request (dev-ops merge) marks ⚠️, in addition to the template's (.github/, modules/, terraform/, scripts/dev-worker/, scripts/oncall/, scripts/claude-update/, .cursor/, CLAUDE.md, package*.json): e.g. the build config of what users get. A trailing / marks a directory. A gate change: applied locally."
   type        = list(string)
