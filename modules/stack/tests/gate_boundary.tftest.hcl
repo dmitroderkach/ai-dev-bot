@@ -1,0 +1,467 @@
+# The two permissions boundaries (dev_worker_ops.tf): the project's (aws_iam_policy.project_boundary) and the gate's
+# (aws_iam_policy.gate_boundary). Every role of the module carries one of them; gate-boundary allows nothing outside the
+# project's resources but global reads and the few global actions the gate needs; no role under either boundary can
+# change the boundaries or which role is under which (only the owner's local apply can); a role is created or given
+# rights only with one of the two; and gate-boundary covers every Allow the gate's roles are given, so putting them
+# under it breaks nothing. Their size: modules/stack/tests/boundary_size.tftest.hcl. Offline: the AWS provider is
+# mocked; the ARNs the policies name are known while planning (overrides). Run: terraform -chdir=modules/stack init
+# -backend=false && terraform -chdir=modules/stack test
+
+mock_provider "aws" {
+  override_data {
+    target = data.aws_availability_zones.available
+    values = { names = ["eu-central-1a"] }
+  }
+  override_data {
+    target = data.aws_caller_identity.current
+    values = { account_id = "123456789012" }
+  }
+  # Secrets named by inputs, none of them <project_name>-… (the longest gate-boundary: each by its exact ARN)
+  override_data {
+    target = data.aws_secretsmanager_secret.oncall
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:shared/telegram-oncall-of-several-projects-AbCdEf" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret.dev_worker
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:custom/dev-worker-of-the-example-project-AbCdEf" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret.gate_github_app
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:custom/gate-github-app-of-the-example-project-AbCdEf" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret.project_budget_alert_email
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:shared/budget-alert-email-of-the-team-AbCdEf" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret.github_app_private_key
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:shared/automation-github-app-private-key-AbCdEf" }
+  }
+  # The boundaries' ARNs (the roles name them)
+  override_resource {
+    target          = aws_iam_policy.project_boundary
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary" }
+  }
+  override_resource {
+    target          = aws_iam_policy.gate_boundary
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary" }
+  }
+  # Every other ARN the gate roles' policies name
+  override_resource {
+    target          = aws_s3_bucket.dev_ops
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::example-project-prod-dev-ops-123456789012" }
+  }
+  override_resource {
+    target          = aws_s3_bucket.dev_worker_state
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::example-project-prod-dev-worker-state-123456789012" }
+  }
+  override_resource {
+    target          = aws_cloudwatch_log_group.dev_ops
+    override_during = plan
+    values          = { arn = "arn:aws:logs:eu-central-1:123456789012:log-group:/aws/codebuild/example-project-prod-tf-plan" }
+  }
+  override_resource {
+    target          = aws_sqs_queue.dev_worker_inbox
+    override_during = plan
+    values          = { arn = "arn:aws:sqs:eu-central-1:123456789012:example-project-prod-dev-worker-inbox.fifo" }
+  }
+  override_resource {
+    target          = aws_sqs_queue.fast_lane_inbox
+    override_during = plan
+    values          = { arn = "arn:aws:sqs:eu-central-1:123456789012:example-project-prod-fast-lane-inbox.fifo" }
+  }
+  override_resource {
+    target          = aws_sqs_queue.fast_lane_candidate_inbox
+    override_during = plan
+    values          = { arn = "arn:aws:sqs:eu-central-1:123456789012:example-project-prod-fast-lane-candidate-inbox.fifo" }
+  }
+  override_resource {
+    target          = aws_ecr_repository.image_candidates
+    override_during = plan
+    values          = { arn = "arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-image-candidates" }
+  }
+  override_resource {
+    target          = aws_ecr_repository.dev_worker
+    override_during = plan
+    values          = { arn = "arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-dev-worker" }
+  }
+  override_resource {
+    target          = aws_ecr_repository.dev_worker_candidate
+    override_during = plan
+    values          = { arn = "arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-dev-worker-candidate" }
+  }
+  override_resource {
+    target          = aws_lambda_function.dev_ops
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-dev-ops" }
+  }
+  override_resource {
+    target          = aws_lambda_function.fast_lane
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-fast-lane" }
+  }
+  override_resource {
+    target          = aws_lambda_function.fast_lane_candidate
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-fast-lane-candidate" }
+  }
+  override_resource {
+    target          = aws_ecs_cluster.dev_worker
+    override_during = plan
+    values          = { arn = "arn:aws:ecs:eu-central-1:123456789012:cluster/example-project-prod-dev-worker" }
+  }
+  override_resource {
+    target          = aws_iam_role.dev_worker_execution
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/example-project-prod-dev-worker-execution-role" }
+  }
+  override_resource {
+    target          = aws_iam_role.dev_worker_task
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/example-project-prod-dev-worker-task-role" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.tf_plan
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-tf-plan" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.tf_apply
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-tf-apply" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.image_build
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-image-build" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.image_publish
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-image-publish" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.telegram_setup
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-telegram-setup" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.github_gate
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-github-gate" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.image_candidate
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-image-candidate" }
+  }
+  override_resource {
+    target          = aws_codebuild_project.template_apply
+    override_during = plan
+    values          = { arn = "arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-template-apply" }
+  }
+}
+
+variables {
+  project_name              = "example-project"
+  environment               = "prod"
+  aws_region                = "eu-central-1"
+  github_owner              = "example-owner"
+  github_repo               = "example-project"
+  dev_worker_git_user_name  = "Example Owner"
+  dev_worker_git_user_email = "12345+example-owner@users.noreply.github.com"
+  oncall_enabled            = false
+  template_repository       = "example-owner/ai-dev-bot"
+  template_update_enabled   = true
+  # A runner repository outside the project's names (shared): gate-boundary names it exactly
+  runner_ecr_repository_name = "shared-self-hosted-runner-images"
+  runner_ecr_repository_arn  = "arn:aws:ecr:eu-central-1:123456789012:repository/shared-self-hosted-runner-images"
+}
+
+# (a) Every role of the module is under one of the two boundaries; under gate-boundary exactly the gate's roles by
+# name (modules/stack/lambda/tests/test_template_update_gate.py checks the sources for a role without one)
+run "every_role_has_a_boundary" {
+  command = plan
+  plan_options {
+    target = [
+      aws_iam_role.tf_apply, aws_iam_role.fast_lane, aws_iam_role.oncall_schedule_lambda, aws_iam_role.oncall_scheduler,
+      aws_iam_role.ci, aws_iam_role.image_candidate, aws_iam_role.dev_worker_execution, aws_iam_role.dev_worker_task,
+      aws_iam_role.dev_bot, aws_iam_role.dev_ops_lambda, aws_iam_role.tf_plan, aws_iam_role.image_build,
+      aws_iam_role.image_publish, aws_iam_role.telegram_setup, aws_iam_role.github_gate, aws_iam_role.template_apply,
+    ]
+  }
+
+  assert {
+    condition = alltrue([
+      for role in concat([aws_iam_role.tf_apply, aws_iam_role.fast_lane, aws_iam_role.oncall_schedule_lambda, aws_iam_role.oncall_scheduler], aws_iam_role.ci) :
+      role.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
+    ])
+    error_message = "A role a gated apply may change is not under the project's boundary"
+  }
+
+  assert {
+    condition = alltrue([
+      for role in concat([
+        aws_iam_role.image_candidate, aws_iam_role.dev_worker_execution, aws_iam_role.dev_worker_task, aws_iam_role.dev_bot,
+        aws_iam_role.dev_ops_lambda, aws_iam_role.tf_plan, aws_iam_role.image_build, aws_iam_role.image_publish,
+        aws_iam_role.telegram_setup, aws_iam_role.github_gate
+      ], aws_iam_role.template_apply) :
+      role.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary"
+      && contains(local.gate_bounded_role_arns, "arn:aws:iam::123456789012:role/${role.name}")
+    ])
+    error_message = "A gate role is not under gate-boundary, or not among its names (local.gate_bounded_role_arns)"
+  }
+
+  assert {
+    condition     = length(local.gate_bounded_role_arns) == 11 && !contains(local.gate_bounded_role_arns, "arn:aws:iam::123456789012:role/example-project-prod-tf-apply-role")
+    error_message = "gate-boundary's role names are not the 11 gate roles (tf-apply keeps the project's boundary)"
+  }
+}
+
+run "boundaries_reach" {
+  command = plan
+  plan_options {
+    target = [aws_iam_policy.project_boundary, aws_iam_policy.gate_boundary]
+  }
+
+  # (b) gate-boundary allows only the project's resources (by name; the secrets and the runner repository the inputs
+  # name, exactly), and on "*" only the global reads and these global actions: the ECR login, ECS task definitions (no
+  # resource-level permissions), Cloud Control (acts with the caller's own rights); with a condition, EC2 by the
+  # Project tag, event source mappings of the project's functions and two service-linked roles. Nothing reaches IAM
+  # users, groups, keys or identity providers.
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement : statement.Effect != "Allow" || (
+        try(statement.NotAction, null) == null && try(statement.NotResource, null) == null &&
+        !contains(flatten([statement.Action]), "iam:*") &&
+        alltrue([for resource in flatten([statement.Resource]) : !can(regex("^arn:aws:iam::[^:]*:(user|group|oidc-provider|saml-provider|server-certificate|mfa|sms-mfa)", resource))]) &&
+        (
+          flatten([statement.Resource]) == ["*"]
+          ? (
+            try(statement.Condition, null) == null
+            ? alltrue([for action in flatten([statement.Action]) : contains([
+              "ec2:Describe*", "ecs:Describe*", "ecs:List*", "ecr:Describe*", "lambda:ListLayer*", "lambda:ListEventSourceMappings",
+              "lambda:GetAccountSettings", "iam:Get*", "iam:List*", "sqs:ListQueues", "events:List*", "events:Describe*",
+              "scheduler:List*", "logs:Describe*", "secretsmanager:ListSecrets", "budgets:ViewBudget", "servicecatalog:Get*",
+              "servicecatalog:List*", "resource-groups:Get*", "resource-groups:List*", "tag:Get*", "codebuild:List*",
+              "cloudwatch:Describe*", "cloudwatch:Get*", "cloudwatch:List*", "s3:ListAllMyBuckets", "states:List*", "sns:List*",
+              "dynamodb:List*", "sts:GetCallerIdentity", "cloudformation:GetResource", "cloudformation:GetResourceRequestStatus",
+              "ecr:GetAuthorizationToken", "ecs:RegisterTaskDefinition", "ecs:DeregisterTaskDefinition",
+              "cloudformation:CreateResource", "cloudformation:UpdateResource", "cloudformation:DeleteResource",
+            ], action)])
+            : contains([
+              jsonencode({ StringEquals = { "aws:ResourceTag/Project" = "example-project" } }),
+              jsonencode({ StringEquals = { "aws:RequestTag/Project" = "example-project" } }),
+              jsonencode({ Null = { "ec2:CreateAction" = "false" } }),
+              jsonencode({ ArnLikeIfExists = { "lambda:FunctionArn" = "arn:aws:lambda:*:*:function:example-project-*" } }),
+              jsonencode({ StringEquals = { "iam:AWSServiceName" = ["ecs.amazonaws.com", "appregistry.servicecatalog.amazonaws.com"] } }),
+            ], jsonencode(statement.Condition))
+          )
+          : alltrue([
+            for resource in flatten([statement.Resource]) :
+            can(regex("[:/]example-project-\\*$", resource)) || contains([
+              data.aws_secretsmanager_secret.oncall.arn, data.aws_secretsmanager_secret.dev_worker.arn,
+              data.aws_secretsmanager_secret.gate_github_app.arn, data.aws_secretsmanager_secret.project_budget_alert_email.arn,
+              data.aws_secretsmanager_secret.github_app_private_key.arn, var.runner_ecr_repository_arn,
+            ], resource)
+          ])
+        )
+      )
+    ])
+    error_message = "An Allow of gate-boundary reaches outside the project's resources"
+  }
+
+  # The resources named by inputs get only what the gate does with them: reads of the secrets, the worker's secret
+  # written (telegram-setup's webhook secret), images pushed to the runner repository
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement : statement.Effect != "Allow" || alltrue([
+        for resource in flatten([statement.Resource]) : !contains([
+          data.aws_secretsmanager_secret.oncall.arn, data.aws_secretsmanager_secret.gate_github_app.arn,
+          data.aws_secretsmanager_secret.project_budget_alert_email.arn, data.aws_secretsmanager_secret.github_app_private_key.arn,
+          data.aws_secretsmanager_secret.dev_worker.arn, var.runner_ecr_repository_arn,
+          ], resource) || alltrue([for action in flatten([statement.Action]) : contains([
+            "secretsmanager:Get*", "secretsmanager:Describe*", "secretsmanager:List*", "ecr:*Layer*", "ecr:PutImage",
+            "ecr:BatchGetImage", "ecr:DescribeImages",
+          ], action) || (action == "secretsmanager:PutSecretValue" && resource == data.aws_secretsmanager_secret.dev_worker.arn)
+        ])
+      ])
+    ])
+    error_message = "gate-boundary allows more than reads (and the gate's own writes) on a secret or repository named by an input"
+  }
+
+  # (c) Under gate-boundary a role is created or given rights only with one of the two boundaries, with gate-boundary
+  # only by the gate's role names, and no role's boundary is put or removed at all
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+      statement.Effect == "Deny" && try(statement.Resource, "") == "*"
+      && alltrue([for action in ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:DeleteRolePolicy", "iam:DetachRolePolicy"] : contains(flatten([statement.Action]), action)])
+      && toset(flatten([try(statement.Condition.StringNotEquals["iam:PermissionsBoundary"], [])])) == toset(["arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary", "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary"])
+    ])
+    error_message = "gate-boundary does not deny a role created or given rights without one of the two boundaries"
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+      statement.Effect == "Deny" && try(statement.Resource, "") == "*" && try(statement.Condition, null) == null
+      && alltrue([for action in ["iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary"] : contains(flatten([statement.Action]), action)])
+    ])
+    error_message = "gate-boundary does not deny changing a role's boundary"
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+      statement.Effect == "Deny" && contains(flatten([statement.Action]), "iam:CreateRole")
+      && toset(flatten([try(statement.NotResource, [])])) == toset([for arn in local.gate_bounded_role_arns : replace(arn, ":123456789012:", ":*:")])
+      && try(statement.Condition.StringEquals["iam:PermissionsBoundary"], "") == "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary"
+    ])
+    error_message = "gate-boundary does not keep itself to the gate's role names"
+  }
+
+  # (d) No role under either boundary changes either boundary policy: an unconditional Deny in each boundary covers
+  # each change of a policy on both ARNs (Action, or NotAction leaving it out)
+  assert {
+    condition = alltrue(flatten([
+      for policy in [aws_iam_policy.project_boundary.policy, aws_iam_policy.gate_boundary.policy] : [
+        for action in ["iam:CreatePolicy", "iam:CreatePolicyVersion", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:DeletePolicy", "iam:TagPolicy", "iam:UntagPolicy"] : [
+          for target in ["example-project-prod-permissions-boundary", "example-project-prod-gate-boundary"] : anytrue([
+            for statement in jsondecode(policy).Statement : (
+              statement.Effect == "Deny" && try(statement.Condition, null) == null &&
+              (
+                try(statement.NotAction, null) != null
+                ? !anytrue([for pattern in flatten([statement.NotAction]) : can(regex("^${replace(pattern, "*", ".*")}$", action))])
+                : anytrue([for pattern in flatten([try(statement.Action, [])]) : can(regex("^${replace(pattern, "*", ".*")}$", action))])
+              ) &&
+              anytrue([for resource in flatten([try(statement.Resource, [])]) : can(regex("^${replace(replace(resource, ".", "\\."), "*", ".*")}$", "arn:aws:iam::123456789012:policy/${target}"))])
+            )
+          ])
+        ]
+      ]
+    ]))
+    error_message = "A boundary lets a role under it change one of the boundary policies"
+  }
+
+  # (d) …nor which boundary a role is under: the project's boundary denies putting any other one and removing one, and
+  # every change of a gate role (its boundary included: the gate's role names by prefix, gate_pass_role_arns, dev-*)
+  assert {
+    condition = (
+      anytrue([
+        for statement in jsondecode(aws_iam_policy.project_boundary.policy).Statement :
+        statement.Effect == "Deny" && try(statement.Resource, "") == "*" && contains(flatten([statement.Action]), "iam:PutRolePermissionsBoundary")
+        && try(statement.Condition.StringNotEquals["iam:PermissionsBoundary"], "") == "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
+      ]) &&
+      anytrue([
+        for statement in jsondecode(aws_iam_policy.project_boundary.policy).Statement :
+        statement.Effect == "Deny" && try(statement.Resource, "") == "*" && try(statement.Condition, null) == null && contains(flatten([statement.Action]), "iam:DeleteRolePermissionsBoundary")
+      ]) &&
+      alltrue([
+        for role in local.gate_bounded_role_arns : anytrue([
+          for statement in jsondecode(aws_iam_policy.project_boundary.policy).Statement : (
+            statement.Effect == "Deny" && try(statement.Condition, null) == null &&
+            anytrue([for pattern in flatten([try(statement.Action, [])]) : can(regex("^${replace(pattern, "*", ".*")}$", "iam:PutRolePermissionsBoundary"))]) &&
+            anytrue([for resource in flatten([try(statement.Resource, [])]) : can(regex("^${replace(replace(resource, ".", "\\."), "*", ".*")}$", role))])
+          )
+        ])
+      ])
+    )
+    error_message = "The project's boundary lets a role under it change which boundary a role is under"
+  }
+}
+
+# (f) gate-boundary covers every Allow (action, resource) of the gate roles' own policies (inline, and project_read /
+# project_apply where attached): an Allow of the boundary with the same condition, or none, whose action and resource
+# patterns contain them. The AWS managed policies (AWSLambdaBasicExecutionRole, AmazonECSTaskExecutionRolePolicy: logs
+# and image pulls on "*") are narrowed to the project's log groups and repositories, as the project's boundary does for
+# the fast lane. Narrowed on purpose, listed here: "*" of resource-level actions (the project's resources only:
+# Transcribe jobs named <project>-…, the worker cluster's tasks, metadata reads of ECR, SQS, logs, budgets and CodeBuild,
+# ECS cluster and tags), event source mappings (by the function they map, a broader condition than project_apply's),
+# Lambda tags outside the project (project_apply's event source mapping statement), AppRegistry writes
+# (servicecatalog:*; no gate role uses them), and schedule groups and capacity providers (named by AWS, the module
+# manages none: tf-apply works under the project's boundary without them).
+run "gate_boundary_covers_the_gate_roles" {
+  command = plan
+  plan_options {
+    target = [
+      aws_iam_policy.gate_boundary, aws_iam_policy.project_read, aws_iam_policy.project_apply,
+      aws_iam_role_policy.image_candidate, aws_iam_role_policy.dev_worker_execution_secrets, aws_iam_role_policy.dev_worker_task,
+      aws_iam_role_policy.dev_bot, aws_iam_role_policy.dev_ops_lambda, aws_iam_role_policy.tf_plan, aws_iam_role_policy.image_build,
+      aws_iam_role_policy.image_publish, aws_iam_role_policy.telegram_setup, aws_iam_role_policy.github_gate,
+      aws_iam_role_policy.template_apply,
+    ]
+  }
+
+  assert {
+    condition = length(flatten([
+      for statement in flatten([
+        for policy in [
+          aws_iam_policy.project_read.policy, aws_iam_policy.project_apply.policy, aws_iam_role_policy.image_candidate.policy,
+          aws_iam_role_policy.dev_worker_execution_secrets.policy, aws_iam_role_policy.dev_worker_task.policy,
+          aws_iam_role_policy.dev_bot.policy, aws_iam_role_policy.dev_ops_lambda.policy, aws_iam_role_policy.tf_plan.policy,
+          aws_iam_role_policy.image_build.policy, aws_iam_role_policy.image_publish.policy,
+          aws_iam_role_policy.telegram_setup.policy, aws_iam_role_policy.github_gate.policy,
+          aws_iam_role_policy.template_apply[0].policy,
+        ] : [for statement in jsondecode(policy).Statement : statement if statement.Effect == "Allow"]
+        ]) : [
+        for action in flatten([statement.Action]) : [
+          for resource in flatten([statement.Resource]) : "${action} ${resource}"
+          if !anytrue([
+            for boundary in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+            boundary.Effect == "Allow"
+            && (try(boundary.Condition, null) == null || jsonencode(try(boundary.Condition, null)) == jsonencode(try(statement.Condition, null)))
+            && anytrue([for pattern in flatten([boundary.Action]) : can(regex("^${replace(pattern, "*", ".*")}$", action))])
+            && anytrue([for pattern in flatten([boundary.Resource]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", resource))])
+          ])
+          && !(resource == "*" && contains([
+            "transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob", "transcribe:DeleteTranscriptionJob", "ecs:StopTask",
+            "ecr:List*", "ecr:GetLifecyclePolicy", "ecr:GetRepositoryPolicy", "sqs:GetQueueAttributes", "sqs:GetQueueUrl",
+            "sqs:ListQueueTags", "logs:ListTagsForResource", "logs:ListTagsLogGroup", "budgets:ListTagsForResource",
+            "codebuild:BatchGet*", "ecs:CreateCluster", "ecs:TagResource", "lambda:CreateEventSourceMapping",
+            "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping", "lambda:GetEventSourceMapping", "lambda:ListTags",
+            "lambda:TagResource", "lambda:UntagResource", "servicecatalog:*",
+          ], action))
+          && !can(regex(":(schedule-group/|capacity-provider/|event-source-mapping:)", resource))
+        ]
+      ]
+    ])) == 0
+    # The same expression: the (action, resource) pairs not covered
+    error_message = "gate-boundary does not cover these Allows of the gate roles' policies: ${jsonencode(flatten([
+      for statement in flatten([
+        for policy in [
+          aws_iam_policy.project_read.policy, aws_iam_policy.project_apply.policy, aws_iam_role_policy.image_candidate.policy,
+          aws_iam_role_policy.dev_worker_execution_secrets.policy, aws_iam_role_policy.dev_worker_task.policy,
+          aws_iam_role_policy.dev_bot.policy, aws_iam_role_policy.dev_ops_lambda.policy, aws_iam_role_policy.tf_plan.policy,
+          aws_iam_role_policy.image_build.policy, aws_iam_role_policy.image_publish.policy,
+          aws_iam_role_policy.telegram_setup.policy, aws_iam_role_policy.github_gate.policy,
+          aws_iam_role_policy.template_apply[0].policy,
+        ] : [for statement in jsondecode(policy).Statement : statement if statement.Effect == "Allow"]
+        ]) : [
+        for action in flatten([statement.Action]) : [
+          for resource in flatten([statement.Resource]) : "${action} ${resource}"
+          if !anytrue([
+            for boundary in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+            boundary.Effect == "Allow"
+            && (try(boundary.Condition, null) == null || jsonencode(try(boundary.Condition, null)) == jsonencode(try(statement.Condition, null)))
+            && anytrue([for pattern in flatten([boundary.Action]) : can(regex("^${replace(pattern, "*", ".*")}$", action))])
+            && anytrue([for pattern in flatten([boundary.Resource]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", resource))])
+          ])
+          && !(resource == "*" && contains([
+            "transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob", "transcribe:DeleteTranscriptionJob", "ecs:StopTask",
+            "ecr:List*", "ecr:GetLifecyclePolicy", "ecr:GetRepositoryPolicy", "sqs:GetQueueAttributes", "sqs:GetQueueUrl",
+            "sqs:ListQueueTags", "logs:ListTagsForResource", "logs:ListTagsLogGroup", "budgets:ListTagsForResource",
+            "codebuild:BatchGet*", "ecs:CreateCluster", "ecs:TagResource", "lambda:CreateEventSourceMapping",
+            "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping", "lambda:GetEventSourceMapping", "lambda:ListTags",
+            "lambda:TagResource", "lambda:UntagResource", "servicecatalog:*",
+          ], action))
+          && !can(regex(":(schedule-group/|capacity-provider/|event-source-mapping:)", resource))
+        ]
+      ]
+    ]))}"
+  }
+}

@@ -284,6 +284,10 @@ EN = {
     "template.cause.merge_failed": "github-gate did not merge it ({status}, its log: {log})",
     "template.cause.main_moved": "main is {main}, not exactly the merge {merged} on top of the main that was planned",
     "template.cause.outside": "the plan changes resources outside {module}: {addresses}",
+    "template.cause.boundary": (
+        "the plan changes the permissions boundaries or which boundary a role is under ({addresses}), which only a local "
+        "apply may change"
+    ),
     "template.cause.publish_failed": (
         "the image was not published ({status}, its log: {log}): ask the worker for dev-ops publish dev-worker"
     ),
@@ -618,6 +622,9 @@ UK = {
     "template.cause.merge_failed": "github-gate його не змерджив ({status}, його лог: {log})",
     "template.cause.main_moved": "main — це {main}, а не саме мердж {merged} поверх спланованого main",
     "template.cause.outside": "план змінює ресурси поза {module}: {addresses}",
+    "template.cause.boundary": (
+        "план змінює permissions boundaries або те, під якою межею роль ({addresses}), а це змінює лише локальний apply"
+    ),
     "template.cause.publish_failed": (
         "образ не опубліковано ({status}, його лог: {log}): попроси воркера dev-ops publish dev-worker"
     ),
@@ -951,6 +958,10 @@ PL = {
     "template.cause.merge_failed": "github-gate go nie zmergował ({status}, jego log: {log})",
     "template.cause.main_moved": "main to {main}, a nie dokładnie merge {merged} na zaplanowanym main",
     "template.cause.outside": "plan zmienia zasoby poza {module}: {addresses}",
+    "template.cause.boundary": (
+        "plan zmienia permissions boundaries lub to, pod którą granicą jest rola ({addresses}), a to zmienia tylko "
+        "lokalny apply"
+    ),
     "template.cause.publish_failed": (
         "obraz nie został opublikowany ({status}, jego log: {log}): poproś workera o dev-ops publish dev-worker"
     ),

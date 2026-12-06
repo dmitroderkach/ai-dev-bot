@@ -19,7 +19,7 @@ LAMBDA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 GATE_DIR = os.path.abspath(os.path.join(LAMBDA_DIR, "..", "gate"))
 sys.path[:0] = [GATE_DIR, LAMBDA_DIR]
 import template_apply  # noqa: E402
-from template_apply import Builds, Stop, TemplateApply, Workspace, build_link, resource_changes  # noqa: E402
+from template_apply import Builds, Stop, TemplateApply, Workspace, boundary_changes, build_link, resource_changes  # noqa: E402
 
 del sys.path[:2]
 
@@ -71,6 +71,28 @@ def plan(*addresses, actions=("update",)):
 
 
 NO_CHANGES = plan()
+PROJECT_BOUNDARY = "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
+GATE_BOUNDARY = "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary"
+
+
+def role_change(address, before, after, unknown=False, actions=None):
+    """A role's change in a plan: its permissions boundary `before` (None: a new role) and `after`."""
+    return {
+        "address": address,
+        "mode": "managed",
+        "type": "aws_iam_role",
+        "change": {
+            "actions": list(actions or (("create",) if before is None else ("update",))),
+            "before": None if before is None else {"permissions_boundary": before, "name": "x"},
+            "after": {"permissions_boundary": after, "name": "y"},
+            "after_unknown": {"permissions_boundary": True} if unknown else {},
+        },
+    }
+
+
+def with_outputs(merged):
+    """A plan with the root output of the project's boundary (gate/report.py reads it too)."""
+    return {**merged, "planned_values": {"outputs": {"dev_worker_permissions_boundary": {"value": PROJECT_BOUNDARY}}}}
 
 
 class Repo:
@@ -279,6 +301,23 @@ class Done(Case):
         self.assertTrue(text.startswith("✅ Платформу оновлено до v1.3.0 (з v1.2.0, PR #5):"), text)
         self.assertEqual(self.builds.runs[0][1]["GATE_LANGUAGE"], "uk")
 
+    def test_changes_within_the_boundaries_are_applied(self):
+        """A gate role's other attributes, a new role under the project's boundary, a role removed: no local apply."""
+        self.plans["merged"] = [
+            with_outputs({
+                "resource_changes": [
+                    role_change("module.stack.aws_iam_role.dev_bot", GATE_BOUNDARY, GATE_BOUNDARY),
+                    role_change("module.stack.aws_iam_role.tf_apply", PROJECT_BOUNDARY, PROJECT_BOUNDARY, actions=("delete", "create")),
+                    role_change("module.stack.aws_iam_role.new_feature", None, PROJECT_BOUNDARY),
+                    role_change("module.stack.aws_iam_role.old_feature", PROJECT_BOUNDARY, None, actions=("delete",)),
+                    {"address": "module.stack.aws_iam_role_policy.template_apply[0]", "mode": "managed", "type": "aws_iam_role_policy", "change": {"actions": ["update"]}},
+                ]
+            })
+        ]
+        code, _text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
+
     def test_without_ci_checks_required_a_head_without_checks_goes_on(self):
         self.repo.check_runs = []
         self.env["CI_CHECKS_REQUIRED"] = "false"
@@ -403,6 +442,38 @@ class AfterTheMerge(Case):
         _code, text = self.run_update()
         self.assert_not_applied(text, "the plan changes resources outside module.stack: aws_s3_bucket.other")
         self.assertEqual(self.workspaces["merged"].applied, [])
+
+    def test_a_changed_boundary_is_not_applied(self):
+        """Either boundary policy, or which boundary a role is under, only by the owner's local apply: nothing of the
+        plan is applied, the message has the local apply commands."""
+        cases = {
+            "the project's boundary": plan("module.stack.aws_lambda_function.dev_bot", "module.stack.aws_iam_policy.project_boundary"),
+            "the gate's boundary": with_outputs(plan("module.stack.aws_iam_policy.gate_boundary")),
+            "a gate role moved to the project's boundary": with_outputs(
+                {"resource_changes": [role_change("module.stack.aws_iam_role.dev_bot", GATE_BOUNDARY, PROJECT_BOUNDARY)]}
+            ),
+            "a boundary removed": with_outputs({"resource_changes": [role_change("module.stack.aws_iam_role.tf_plan", GATE_BOUNDARY, None)]}),
+            "a new gate role": with_outputs({"resource_changes": [role_change("module.stack.aws_iam_role.dev_new", None, GATE_BOUNDARY)]}),
+            "a new role without one": with_outputs({"resource_changes": [role_change("module.stack.aws_iam_role.new", None, None)]}),
+            "a boundary not known yet": with_outputs(
+                {"resource_changes": [role_change("module.stack.aws_iam_role.dev_bot", GATE_BOUNDARY, None, unknown=True)]}
+            ),
+        }
+        for name, merged in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                self.plans["merged"] = [merged]
+                code, text = self.run_update()
+                self.assertEqual(code, 1)
+                self.assert_not_applied(text, "the plan changes the permissions boundaries or which boundary a role is under (")
+                self.assertIn("which only a local apply may change", text)
+                self.assertEqual(self.workspaces["merged"].applied, [])
+        self.assertIn("(module.stack.aws_iam_policy.project_boundary)", self.run_case(cases["the project's boundary"]))
+
+    def run_case(self, merged):
+        self.setUp()
+        self.plans["merged"] = [merged]
+        return self.run_update()[1]
 
     def test_a_failed_apply(self):
         self.apply_error = True
@@ -544,6 +615,23 @@ class WorkspaceCommands(unittest.TestCase):
         changes += plan("c", actions=("delete", "create"))["resource_changes"]
         changes.append({"address": "data.x", "mode": "data", "change": {"actions": ["read"]}})
         self.assertEqual(resource_changes({"resource_changes": changes}), ["c"])
+
+    def test_boundary_changes(self):
+        unchanged = plan("module.stack.aws_iam_policy.gate_boundary", "module.stack.aws_iam_policy.project_boundary", actions=("no-op",))
+        self.assertEqual(boundary_changes(with_outputs(unchanged), "module.stack"), [])
+        # The policies by the module's address (another module's policy of that name is not the stack's)
+        self.assertEqual(boundary_changes(plan("module.other.aws_iam_policy.gate_boundary"), "module.stack"), [])
+        self.assertEqual(
+            boundary_changes(plan("module.stack.aws_iam_policy.gate_boundary", actions=("delete",)), "module.stack"),
+            ["module.stack.aws_iam_policy.gate_boundary"],
+        )
+        # Without the project's boundary in the outputs, no new role is known to be under it
+        new_role = {"resource_changes": [role_change("module.stack.aws_iam_role.new", None, PROJECT_BOUNDARY)]}
+        self.assertEqual(boundary_changes(new_role, "module.stack"), ["module.stack.aws_iam_role.new"])
+        self.assertEqual(boundary_changes(with_outputs(new_role), "module.stack"), [])
+        # A replaced role keeps its boundary or is the owner's
+        replaced = role_change("module.stack.aws_iam_role.dev_bot", GATE_BOUNDARY, PROJECT_BOUNDARY, actions=("create", "delete"))
+        self.assertEqual(boundary_changes(with_outputs({"resource_changes": [replaced]}), "module.stack"), ["module.stack.aws_iam_role.dev_bot"])
 
 
 class BuildCommands(unittest.TestCase):

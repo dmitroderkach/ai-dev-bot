@@ -145,6 +145,8 @@ resource "aws_sqs_queue" "dev_worker_inbox" {
 
 resource "aws_iam_role" "dev_worker_execution" {
   name = "${local.name_prefix}-dev-worker-execution-role"
+  # The gate's boundary (dev_worker_ops.tf): this project's resources only
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -178,6 +180,8 @@ resource "aws_iam_role_policy" "dev_worker_execution_secrets" {
 # to the infrastructure and no secret values (but the budget alert e-mail a plan reads): those go through the owner.
 resource "aws_iam_role" "dev_worker_task" {
   name = "${local.name_prefix}-dev-worker-task-role"
+  # The gate's boundary (dev_worker_ops.tf): this project's resources only
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat([{
@@ -323,6 +327,8 @@ resource "aws_ecs_task_definition" "dev_worker" {
 
 resource "aws_iam_role" "dev_bot" {
   name = "${local.name_prefix}-dev-bot-role"
+  # The gate's boundary (dev_worker_ops.tf): this project's resources only
+  permissions_boundary = aws_iam_policy.gate_boundary.arn
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
