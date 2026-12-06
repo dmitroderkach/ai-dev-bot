@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Config } from '../../core/Config';
-import { Translator } from '../../i18n/Translator';
-import { createTestContainer, createTranslator } from '../../test-utils';
-import { CHAT_LANGUAGE_ENV, useChatLanguageFromEnv } from '../ChatLanguageEnv';
+import { createTranslator } from '../../test-utils';
 import { claudeUpdateReportText, type ClaudeUpdateRun } from '../ClaudeUpdateReport';
 
 const GREEN: ClaudeUpdateRun = {
@@ -59,21 +56,11 @@ describe('claudeUpdateReportText', () => {
     expect(claudeUpdateReportText(english, { ...same, UNIT: 'failure' })).toMatch(/^🔴 Check run/);
   });
 
-  it('CHAT_LANGUAGE=uk: the report in Ukrainian', () => {
-    const container = createTestContainer();
-    container.bind(Config).toInstance(new Config({ [CHAT_LANGUAGE_ENV]: 'uk' }));
-    useChatLanguageFromEnv(container);
-    const text = claudeUpdateReportText(container.get<Translator>(Translator), PROJECT_RUN);
+  it('in Ukrainian with the chat language uk', () => {
+    const text = claudeUpdateReportText(createTranslator('uk'), PROJECT_RUN);
     expect(text.split('\n')[0]).toBe(
       '🆕 Claude Code 2.2 (SDK 0.4): тести зелені, PR готовий. Коли пройдуть його перевірки, прийде запит на мердж (✅ / 🚫), після мерджу — кнопка публікації образу воркера.'
     );
     expect(text).toContain('✅ юніт-тести воркера');
-  });
-
-  it('no CHAT_LANGUAGE: English', () => {
-    const container = createTestContainer();
-    container.bind(Config).toInstance(new Config({}));
-    useChatLanguageFromEnv(container);
-    expect(container.get<Translator>(Translator).current).toBe('en');
   });
 });

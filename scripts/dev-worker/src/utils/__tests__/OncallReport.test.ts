@@ -27,7 +27,7 @@ describe('the on-call report texts', () => {
     ).toEqual([]);
   });
 
-  it('in Ukrainian with CHAT_LANGUAGE=uk', () => {
+  it('in Ukrainian with the chat language uk', () => {
     expect(
       oncallReasons(createTranslator('uk'), { failed: [{}] }, { checksOutcome: 'failure' })
     ).toEqual(['перевірки проєкту впали', '1 впали']);

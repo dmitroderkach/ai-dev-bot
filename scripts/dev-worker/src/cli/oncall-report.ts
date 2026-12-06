@@ -6,14 +6,16 @@
  *     language for the investigation agent), appends report=true|false to GITHUB_OUTPUT.
  *   node scripts/dev-worker/dist/cli/oncall-report.js message
  *     writes oncall/message.txt from oncall/reasons.txt, RUN_URL and oncall/report.txt (the agent's answer).
- * Env: CHAT_LANGUAGE (a code of src/constants/i18n.ts LANGUAGES, default en: a workflow cannot read the owner's
- * /language in state/settings.json),
- * CHECKS_OUTCOME, FORCE_REPORT (decide), GITHUB_OUTPUT, RUN_URL (message).
+ * The chat language is the owner's /language, read from state/settings.json in the state bucket with the ci role
+ * (services/ChatLanguageLoader; a missing file or key: the default; a failed read fails the step).
+ * Env: STATE_BUCKET, AWS_REGION, CHECKS_OUTCOME, FORCE_REPORT (decide), GITHUB_OUTPUT, RUN_URL (message).
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { AwsClients } from '../clients/AwsClients';
+import { StateStore } from '../clients/StateStore';
 import { createCoreContainer } from '../di/container-config';
 import { Translator } from '../i18n/Translator';
-import { useChatLanguageFromEnv } from '../utils/ChatLanguageEnv';
+import { ChatLanguageLoader } from '../services/ChatLanguageLoader';
 import {
   oncallLanguageName,
   oncallMessage,
@@ -31,8 +33,11 @@ const MESSAGE = 'oncall/message.txt';
 const readText = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : '');
 
 const container = createCoreContainer(process.env);
-useChatLanguageFromEnv(container);
+container.bind(AwsClients).toSelf();
+container.bind(StateStore).toSelf();
+container.bind(ChatLanguageLoader).toSelf();
 await runCli('oncall-report', container, async () => {
+  await container.get<ChatLanguageLoader>(ChatLanguageLoader).load();
   const i18n = container.get<Translator>(Translator);
   const step = process.argv[2];
   if (step === 'decide') {

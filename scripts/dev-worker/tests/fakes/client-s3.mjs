@@ -1,9 +1,13 @@
 // .mjs, not TypeScript: loader.mjs resolves the SDK to it in the lane process under test (plain node, no TS loader).
 /**
  * Fake @aws-sdk/client-s3 (integration tests): the commands the dev worker sends, against the directory bucket
- * (s3-dir.cjs), with the conditional writes (IfMatch / IfNoneMatch → 412) and NoSuchKey errors of the real API.
+ * (s3-dir.cjs), with the conditional writes (IfMatch / IfNoneMatch → 412) and NoSuchKey errors of the real API. A
+ * scenario may script the failure of a key's reads: $INTEGRATION_ROOT/s3-failures.json, { "<key>": { name, status } }
+ * (e.g. the AccessDenied S3 gives a role without s3:ListBucket for a missing key).
  */
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { record } from './record.mjs';
 
 const require = createRequire(import.meta.url);
@@ -11,6 +15,13 @@ const bucket = require('./s3-dir.cjs');
 
 const failure = (name, status) =>
   Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status } });
+
+/** The scripted read failure of a key, if any. */
+function scriptedFailure(key) {
+  const path = join(process.env.INTEGRATION_ROOT, 's3-failures.json');
+  const scripted = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8'))[key] : undefined;
+  return scripted ? failure(scripted.name, scripted.status) : null;
+}
 
 class Command {
   constructor(input) {
@@ -54,6 +65,8 @@ export class S3Client {
   async send(command) {
     const input = command.input;
     if (command instanceof GetObjectCommand || command instanceof HeadObjectCommand) {
+      const scripted = scriptedFailure(input.Key);
+      if (scripted) throw scripted;
       const object = bucket.get(input.Key);
       if (!object)
         throw failure(command instanceof GetObjectCommand ? 'NoSuchKey' : 'NotFound', 404);

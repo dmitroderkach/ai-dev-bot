@@ -10,6 +10,7 @@ import { createTestContainer } from '../../test-utils';
 import { awsError, createAwsClientsMock, type AwsSends } from './__mocks__/AwsClients.mock';
 
 const BUCKET = 'state-bucket';
+const FORBIDDEN = 403;
 const NOT_FOUND = 404;
 const PRECONDITION_FAILED = 412;
 const SERVER_ERROR = 500;
@@ -42,6 +43,17 @@ describe('StateStore', () => {
   it('gives null for a missing object', async () => {
     sends.s3.mockRejectedValueOnce(awsError('NoSuchKey', NOT_FOUND));
     await expect(store.getJson('k')).resolves.toBeNull();
+  });
+
+  it('AccessDenied is a failure, or a missing object for a reader that may only GetObject the key', async () => {
+    sends.s3.mockRejectedValueOnce(awsError('AccessDenied', FORBIDDEN));
+    await expect(store.getJson('k')).rejects.toBeInstanceOf(StateStoreError);
+    sends.s3.mockRejectedValueOnce(awsError('AccessDenied', FORBIDDEN));
+    await expect(store.getJson('k', { accessDeniedIsMissing: true })).resolves.toBeNull();
+    sends.s3.mockRejectedValueOnce(awsError('InternalError', SERVER_ERROR));
+    await expect(store.getJson('k', { accessDeniedIsMissing: true })).rejects.toBeInstanceOf(
+      StateStoreError
+    );
   });
 
   it('throws StateStoreError for any other failure, with the SDK attempts', async () => {

@@ -33,8 +33,8 @@ interface CheckRuns {
  * sent is logged (the step stays green); a GitHub failure fails the step.
  *
  * Env: PR_URL, GITHUB_REPOSITORY, GITHUB_TOKEN (read-only), NAME_PREFIX, TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID;
- * optional CHECKS_TIMEOUT_MS, CHECKS_POLL_MS. The notes are in the Translator's language (the CLI sets it from
- * CHAT_LANGUAGE).
+ * optional CHECKS_TIMEOUT_MS, CHECKS_POLL_MS. The notes are in the Translator's language (the CLI sets it from the
+ * owner's settings: ChatLanguageLoader).
  */
 @injectable()
 export class ClaudeUpdateMergeRequest {

@@ -41,14 +41,14 @@ export function projectConfig(
   return { repo, repoName, namePrefix, projectName, oncallWorkflow };
 }
 
-/** A system prompt with the chat language filled in ({{CHAT_LANGUAGE}}: its English name, e.g. "Ukrainian"). */
+/** A system prompt with the chat language filled in ({{OWNER_LANGUAGE}}: its English name, e.g. "Ukrainian"). */
 export function withChatLanguage(prompt: string, language: Language): string {
-  return prompt.replaceAll('{{CHAT_LANGUAGE}}', LANGUAGE_PROFILES[language].englishName);
+  return prompt.replaceAll('{{OWNER_LANGUAGE}}', LANGUAGE_PROFILES[language].englishName);
 }
 
 /**
  * A prompt with the project's names filled in: {{REPO}} (owner/name), {{REPO_NAME}}, {{PROJECT}} (projectName),
- * {{NAME_PREFIX}}. Unknown placeholders stay as they are ({{CHAT_LANGUAGE}}: withChatLanguage, at session start).
+ * {{NAME_PREFIX}}. Unknown placeholders stay as they are ({{OWNER_LANGUAGE}}: withChatLanguage, at session start).
  */
 export function renderPrompt(text: string, config: ProjectConfig = projectConfig()): string {
   const values: Record<string, string> = {
