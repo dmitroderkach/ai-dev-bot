@@ -1,4 +1,4 @@
-name: Dev worker publish request
+name: Dev worker publish or plan request
 
 # After a merge that changes the dev worker image's inputs (the worker and fast lane code, its packages, the Dockerfile,
 # the build script; e.g. the weekly Claude Code update PR, claude-code-update.yml), ask the owner to publish the worker
@@ -6,9 +6,15 @@ name: Dev worker publish request
 # owner's ✅ builds and publishes (docs/DEV_WORKER.md, "Infrastructure and images"). dev-ops asks only once every check
 # of main's head finished green, so this waits for them first; a failed check ends it red with no request.
 #
+# A merge that changes the infrastructure (the stack's Terraform: terraform/, modules/stack/) but not the image gets
+# the plan request instead (dev-ops plan: the owner's ✅ Apply, or the local-apply note for a plan that touches the
+# gate). A merge that changes both gets only the publish request: image-publish asks for the plan itself afterwards.
+# A template update's merge (branch template-update) gets neither: template-apply applies and publishes it.
+#
 # The paths are the image's inputs exactly as the gate defines them (modules/stack/lambda/template_pins.py: IMAGE_PATHS,
 # then IMAGE_EXCLUDED_PATHS, IMAGE_EXCLUDED_PARTS and IMAGE_EXCLUDED_SUFFIXES as negations, after the includes: GitHub
-# applies the patterns in order); modules/stack/lambda/tests/test_publish_workflow_paths.py keeps them in sync.
+# applies the patterns in order), then the infrastructure's inputs; modules/stack/lambda/tests/test_publish_workflow_paths.py
+# keeps them in sync.
 on:
   push:
     branches: [main]
@@ -23,6 +29,10 @@ on:
       - '!**/*.test.ts'
       - '!**/*.test.mjs'
       - '!**/*.test.js'
+      - 'terraform/**'
+      - 'modules/stack/**'
+      - '!modules/stack/tests/**'
+      - '!modules/stack/lambda/tests/**'
 
 # id-token: GitHub OIDC for the stack's ci role (it may invoke the dev-ops Lambda; main only); checks, actions: the
 # commit's check runs and the workflow runs they belong to
@@ -54,12 +64,39 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
+      - name: Publish or plan
+        id: request
+        # The files of this push, sorted by the gate's definition of the image's inputs (template_pins.image_files)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${GITHUB_REPOSITORY}$1"; }
+          if api "/commits/${GITHUB_SHA}/pulls" | python3 -c 'import json,sys; sys.exit(0 if any(p["head"]["ref"] == "template-update" for p in json.load(sys.stdin)) else 1)'; then
+            echo "::notice::A template update's merge: template-apply applies and publishes it, no request"
+            echo "action=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          api "/compare/${BEFORE}...${GITHUB_SHA}" > compare.json
+          action=$(python3 - <<'PY'
+          import json, sys
+          sys.path.insert(0, "modules/stack/lambda")
+          import template_pins
+          files = json.load(open("compare.json")).get("files") or []
+          print("publish" if template_pins.image_files(files) else "plan")
+          PY
+          )
+          echo "Request: ${action}"
+          echo "action=${action}" >> "$GITHUB_OUTPUT"
+
       - name: Setup Node.js
+        if: steps.request.outputs.action != 'none'
         uses: actions/setup-node@v5
         with:
           node-version: '24'
 
       - name: Wait until the GitHub API shows this commit as main
+        if: steps.request.outputs.action != 'none'
         # dev-ops reads main through the public API, which serves the previous commit for about a minute after a merge
         env:
           # Authenticated: anonymous API calls share a small per-IP rate limit
@@ -74,6 +111,7 @@ jobs:
           echo "main does not contain $GITHUB_SHA yet"; exit 1
 
       - name: Wait until every other check of main has finished green
+        if: steps.request.outputs.action != 'none'
         # dev-ops' rule (modules/stack/lambda/dev_ops.py, check_runs / checks_of): the check runs of main's head, but
         # those of scheduled or dispatched workflow runs and of this workflow; at least one, all completed as success,
         # neutral or skipped. main is read again each round: dev-ops judges whatever main is when it is asked.
@@ -113,8 +151,8 @@ jobs:
             if (checks.length > 0 && pending.length === 0) {
               if (failed.length > 0) {
                 console.log(
-                  `::error::Checks of ${short} failed: ${failed.join(', ')}. No publish request (dev-ops refuses it); ` +
-                    'once main is green again the worker asks for it: dev-ops publish dev-worker',
+                  `::error::Checks of ${short} failed: ${failed.join(', ')}. No request (dev-ops refuses it); ` +
+                    'once main is green again the worker asks for it (dev-ops publish dev-worker or dev-ops plan)',
                 );
                 process.exit(1);
               }
@@ -126,7 +164,7 @@ jobs:
               process.exit(0);
             }
             if (Date.now() > deadline) {
-              console.log(`::error::Checks of ${short} have not finished in 50 minutes: no publish request`);
+              console.log(`::error::Checks of ${short} have not finished in 50 minutes: no request`);
               process.exit(1);
             }
             console.log(`${short}: waiting for ${pending.length > 0 ? pending.join(', ') : 'its checks to start'}`);
@@ -135,22 +173,27 @@ jobs:
           EOF
 
       - name: Build the dev worker CLIs (the Lambda invoke)
+        if: steps.request.outputs.action != 'none'
         # The TypeScript entries of scripts/dev-worker/src/cli, bundled into scripts/dev-worker/dist/cli
         run: |
           npm ci --prefix scripts/dev-worker --no-audit --no-fund
           npm run build --prefix scripts/dev-worker
 
       - name: AWS credentials (GitHub OIDC, the stack's ci role)
+        if: steps.request.outputs.action != 'none'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Ask the owner to publish the dev worker image
+      - name: Ask the owner to publish the dev worker image, or to apply the plan
+        if: steps.request.outputs.action != 'none'
         env:
           NAME_PREFIX: ${{ vars.NAME_PREFIX }}
+          ACTION: ${{ steps.request.outputs.action }}
         run: |
-          answer="$(node scripts/dev-worker/dist/cli/aws-invoke.js "$NAME_PREFIX-dev-ops" '{"action":"publish","image":"dev-worker"}')"
+          if [ "$ACTION" = publish ]; then request='{"action":"publish","image":"dev-worker"}'; else request='{"action":"plan"}'; fi
+          answer="$(node scripts/dev-worker/dist/cli/aws-invoke.js "$NAME_PREFIX-dev-ops" "$request")"
           echo "$answer"
           # A refusal (e.g. main moved on and its checks still run) sends nothing to the owner: the run fails with it
-          node -e 'const a = JSON.parse(process.argv[1]); if (a.error) { console.log(`::error::dev-ops refused the publish request: ${a.error}`); process.exit(1); }' "$answer"
+          node -e 'const a = JSON.parse(process.argv[1]); if (a.error) { console.log(`::error::dev-ops refused the ${process.argv[2]} request: ${a.error}`); process.exit(1); }' "$answer" "$ACTION"

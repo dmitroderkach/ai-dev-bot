@@ -1,6 +1,7 @@
-"""dev-worker-publish.yml asks for the worker image's publish after a merge that changes the image's inputs: its
-`on.push.paths` must be exactly the gate's definition of those inputs (template_pins.IMAGE_PATHS and the exclusions),
-in GitHub's order (the includes, then the negations).
+"""dev-worker-publish.yml asks for the worker image's publish after a merge that changes the image's inputs, else for
+the plan after a merge that changes the infrastructure: its `on.push.paths` must start with exactly the gate's
+definition of the image's inputs (template_pins.IMAGE_PATHS and the exclusions), in GitHub's order (the includes, then
+the negations), followed by the infrastructure's inputs (INFRA_PATHS).
 
 Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
@@ -31,6 +32,10 @@ def workflow_paths():
             break
         found.append(match.group(1))
     return found
+
+
+# The stack's Terraform and what it deploys (the module's Lambdas, the gate's scripts), without the tests
+INFRA_PATHS = ["terraform/**", "modules/stack/**", "!modules/stack/tests/**", "!modules/stack/lambda/tests/**"]
 
 
 def glob(path):
@@ -65,7 +70,14 @@ def github_matches(name, patterns):
 
 class PublishWorkflowPaths(unittest.TestCase):
     def test_the_paths_are_the_gates_image_inputs_in_order(self):
-        self.assertEqual(workflow_paths(), expected_paths())
+        self.assertEqual(workflow_paths(), expected_paths() + INFRA_PATHS)
+
+    def test_an_infrastructure_change_triggers_the_workflow_and_a_test_does_not(self):
+        patterns = workflow_paths()
+        for name in ["terraform/main.tf", "modules/stack/dev_worker.tf", "modules/stack/lambda/dev_bot.py"]:
+            self.assertTrue(github_matches(name, patterns), name)
+        for name in ["modules/stack/lambda/tests/test_dev_bot.py", "modules/stack/tests/gate_boundary.tftest.hcl"]:
+            self.assertFalse(github_matches(name, patterns), name)
 
     def test_the_paths_select_the_files_the_gate_counts_as_image_inputs(self):
         names = [
@@ -87,7 +99,7 @@ class PublishWorkflowPaths(unittest.TestCase):
             "docs/DEV_WORKER.md",
             "scripts/build-dev-worker-image.sh.bak",
         ]
-        patterns = workflow_paths()
+        patterns = expected_paths()
         self.assertEqual(
             [name for name in names if github_matches(name, patterns)], template_pins.image_files(names)
         )
