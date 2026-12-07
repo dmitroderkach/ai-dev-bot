@@ -6,6 +6,7 @@
  */
 import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
+import { TIME_OF_DAY_TAG } from './clock';
 import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import type { IntegrationEvent, RecordOptions } from './types';
@@ -15,6 +16,11 @@ const READY = /The worker is ready|Робочий воркер готовий/;
 /** The chat language of the "in Ukrainian" runs (state/settings.json, as Settings.ts reads it). */
 const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
 const SCENARIO_TIMEOUT_MS = 90_000;
+/**
+ * A scenario whose record depends on the time of day (a plan limit's reset later today or on another day there): the
+ * time-of-day guard replays it at the late-evening clock (tests/clock.ts).
+ */
+const TIME_OF_DAY_SCENARIO = { tags: [TIME_OF_DAY_TAG], timeout: SCENARIO_TIMEOUT_MS };
 const WAIT_MS = 30_000;
 /** The versions of the status's bottom line: the applied stack, the image published last, this worker's older one. */
 const APPLIED_PLATFORM = 'v1.0.0-rc.11';
@@ -1165,6 +1171,7 @@ describe.concurrent('integration: worker', () => {
 
   it(
     "the plan limit: the owner's turn refused, its continuation scheduled; the next message is queued for it",
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('plan-limit', {
         claude: {
@@ -1195,8 +1202,7 @@ describe.concurrent('integration: worker', () => {
           world.enqueueWorker(message('а тепер?'));
           await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
         },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   it(
@@ -1654,6 +1660,7 @@ describe.concurrent('integration: worker under the plan limit', () => {
 
   it(
     'the 5-hour limit: the line with "✖️ Don\'t continue", no task while the worker is up; the idle stop leaves one at the reset + 1 min',
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('limit-five-hour', {
         env: { IDLE_TIMEOUT_SECONDS: IDLE_SECONDS },
@@ -1678,8 +1685,7 @@ describe.concurrent('integration: worker under the plan limit', () => {
           await world.exited(worker, IDLE_STOP_WAIT_MS);
           expectScheduledAfterReset(world, FIVE_HOUR_RESET_HOURS);
         },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   it(
@@ -1711,6 +1717,7 @@ describe.concurrent('integration: worker under the plan limit', () => {
 
   it(
     '"✖️ Don\'t continue" (the fast lane takes the press): the queue gone, both lanes give the limit line, and the stop leaves no task',
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('limit-cancel', {
         claude: {
@@ -1746,12 +1753,12 @@ describe.concurrent('integration: worker under the plan limit', () => {
           });
           expect(scheduledTasks(world)).toEqual([]);
         },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   it(
     '"✖️ Don\'t continue" while the stopping worker writes the scheduled task (its id reserved, the task write held): the press removes it, the stop sees the cancel; no task',
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('limit-cancel-at-stop', {
         claude: {
@@ -1788,8 +1795,7 @@ describe.concurrent('integration: worker under the plan limit', () => {
           expect(scheduledTasks(world)).toEqual([]);
           expect(sentCount(world, /won't continue by itself/)).toBe(1);
         },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   it(
@@ -1832,6 +1838,7 @@ describe.concurrent('integration: worker under the plan limit', () => {
 
   it(
     '"✖️ Don\'t continue" of the worker\'s line received by the worker (a stack without the fast lane: dev-bot gives it every press): cancelled through the shared record, never the stale-question line; the stop leaves no task',
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('limit-cancel-in-worker', {
         claude: {
@@ -1865,8 +1872,7 @@ describe.concurrent('integration: worker under the plan limit', () => {
           expect(continuationRecord(world)).toMatchObject({ state: 'cancelled', queue: [] });
           expect(scheduledTasks(world)).toEqual([]);
         },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   it(

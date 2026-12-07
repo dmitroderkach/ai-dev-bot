@@ -24,6 +24,12 @@ The scenarios run in the default chat language, English. The "in Ukrainian" runs
 
 The workflows' CLIs (`workflow-language.test.ts`) run the same way, as bundled processes against the S3 fake: their chat language comes from `state/settings.json`; `s3-failures.json` in the scenario's directory scripts a key's read failure (`{ "<key>": { "name", "status" } }`).
 
+## The clock
+
+A record must not depend on when the tests run: the time of day, the date, summer or winter time. So the scenarios never see the wall clock. `clock.ts` pins "now" to an instant (`CLOCKS`, picked by `INTEGRATION_CLOCK`, `morning` by default: Monday 09:40 in the owner's zone, Europe/Warsaw); the harness installs it in the test's own process (a message's date, a seeded reset, Claude Code's limit text) and passes it to every lane process it starts, where `fakes/clock.mjs` (preloaded) does the same. `Date` then counts on from the pinned instant at its real pace (the lanes' timers, debounces and the waits for a reset still work), one timeline for the test file and its lanes. Without the clock, a plan limit's continuation line, "… after the reset (at 11:00)", gains a weekday ("at Sun 00:00") once the reset falls on another day in the owner's zone, so those scenarios failed every evening.
+
+The time-of-day guard (`npm run test:time-of-day`, part of `npm test`): the scenarios tagged `time-of-day` (`TIME_OF_DAY_SCENARIO`: their record depends on the time of day) run again at the `late-evening` clock, Saturday 22:40 in the owner's zone, the night the clocks go back (the 5-hour reset falls on Sunday, the weekly one after the change), against their own fixtures under `fixtures/<lane>/late-evening/`, which differ from the default ones only by that weekday. A lane or a fake that read the wall clock past the pinned one would fail one of the two runs at any time of day. A new scenario whose texts change with the time of day takes the tag and records both fixtures.
+
 ## The scripted Claude
 
 `claude.json`: `{ "sessionId", "turns": [{ "match": "<regex on the prompt>", "steps": [...] }], "contextUsage" }`. Steps: `{ "text" }`, `{ "tool", "input", "result" }` (runs without asking), `{ "ask", "input" }` (through `canUseTool`: questions, permission prompts, `ExitPlanMode`), `{ "mcp", "input" }` (one of the lane's own MCP tools, e.g. `hand_over`), `{ "system": {…} }` / `{ "message": {…} }` (raw stream messages), `{ "waitFor": "interrupt" }`, `{ "throw" }` (the Claude Code process fails), `{ "result" }` (with `isError`: e.g. a plan limit's or an API error's result), `{ "planLimit": { "resetsIn", "type", "endTurn" } }` (a request the plan refused, as Claude Code 2.1.33x reports it: its synthetic message with the exact reset `resetsIn` seconds after the turn started, then the refused result, at once with `endTurn` so that more steps can follow, e.g. a turn Claude Code starts by itself for a background task's notification), `{ "endTurn": true }` (the turn's result, its last text, at once: the steps after it are a turn Claude Code starts by itself). A prompt with no matching turn gets "golden ok". `interrupt()` acts as Claude Code's: without the session's `perTaskStopAffordance` it also stops the running background tasks (a `task_notification` `stopped` each).
@@ -34,6 +40,8 @@ The workflows' CLIs (`workflow-language.test.ts`) run the same way, as bundled p
 cd scripts/dev-worker
 npm run test:integration                       # replay every scenario against the fixtures
 INTEGRATION_UPDATE=1 npm run test:integration       # record the fixtures from the code under test
+npm run test:time-of-day                       # the time-of-day guard: the tagged scenarios at the late-evening clock
+INTEGRATION_UPDATE=1 npm run test:time-of-day       # record their late-evening fixtures
 INTEGRATION_KEEP=1 npx vitest run tests/worker.test.ts -t …  # keep the scenario's directory (its path is in the failure)
 # Against the refactored entry points:
 INTEGRATION_WORKER_ENTRY=../dist/lanes/worker/main.js INTEGRATION_FAST_LANE_ENTRY=../dist/lanes/fast-lane/handler.js npm run test:integration
