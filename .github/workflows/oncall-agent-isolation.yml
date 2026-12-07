@@ -217,10 +217,21 @@ jobs:
           bash scripts/oncall/isolation-test.sh check
 
       - name: Download the artifact oncall
-        uses: actions/download-artifact@v7
-        with:
-          name: oncall
-          path: oncall-artifact
+        # This job's upload replaced the reusable path's artifact of the same name (overwrite), and GitHub may still
+        # list the replaced one for a moment: the newest `oncall` of the run by its id, as the lanes download it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100"
+          for attempt in 1 2 3 4 5 6; do
+            id=$(gh api "$runs" --jq '[.artifacts[] | select(.name == "oncall" and (.expired | not)) | .id] | max // empty')
+            if [ -n "$id" ] && gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > oncall.zip; then
+              mkdir -p oncall-artifact && unzip -q -o oncall.zip -d oncall-artifact && exit 0
+            fi
+            echo "attempt $attempt: the artifact oncall is not downloadable yet"
+            sleep 10
+          done
+          exit 1
 
       - name: The artifact as the lanes read it
         run: |
