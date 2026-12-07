@@ -72,6 +72,9 @@ describe("the template's on-call workflow as both lanes detect its reports", () 
   it('it uploads the artifact the lanes download, without the agent transcript', () => {
     const upload = TEMPLATE_WORKFLOW.slice(TEMPLATE_WORKFLOW.indexOf('actions/upload-artifact'));
     expect(upload).toMatch(new RegExp(`\\n\\s+name: ${ONCALL.ARTIFACT}\\n`));
-    expect(upload).toContain('!oncall/claude-transcript.jsonl');
+    expect(upload).toContain('oncall/report.txt');
+    expect(upload).toContain('oncall/message.txt');
+    expect(upload).not.toMatch(/^\s*oncall\/\s*$/m);
+    expect(upload).not.toContain('claude-transcript');
   });
 });

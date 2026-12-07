@@ -141,8 +141,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: oncall
+          # Only what both lanes read and the chat already saw: in a public repository the artifact is public, and the
+          # checks' own files and the transcript (in the private state bucket) stay out of it
           path: |
-            oncall/
-            !oncall/claude-transcript.jsonl
+            oncall/report.txt
+            oncall/message.txt
+            oncall/reasons.txt
+            oncall/results-summary.json
           retention-days: 14
           if-no-files-found: ignore
