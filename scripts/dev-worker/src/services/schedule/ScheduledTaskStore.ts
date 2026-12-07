@@ -28,6 +28,11 @@ export class ScheduledTaskStore {
     await this.store.put(scheduledKey(task.id), JSON.stringify(task), { ifNoneMatch: '*' });
   }
 
+  /** A task removed (it is not sent any more). */
+  public async remove(id: string): Promise<void> {
+    await this.store.delete(scheduledKey(id));
+  }
+
   /** All records of state/scheduled/ (unreadable ones skipped and logged), one-off and series. */
   public async readAll(): Promise<ScheduledRecord[]> {
     const records: ScheduledRecord[] = [];

@@ -505,7 +505,6 @@ const LIMIT_KEY = 'fast-lane/limit-continuation.json';
 const CONTINUATION_TASK = '20261207T020000-4242';
 const continuation = (extra: Record<string, unknown> = {}) => ({
   state: 'active',
-  mode: 'scheduled',
   limitType: 'five_hour',
   resetsAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600,
   continueAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600 + 60,

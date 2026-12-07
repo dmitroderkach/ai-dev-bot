@@ -23,7 +23,6 @@ const TEXT_MARGIN_SECONDS = 60;
 const TASK_ID = '20261207T100000-42';
 const RECORD: LimitContinuation = {
   state: 'active',
-  mode: 'scheduled',
   limitType: 'five_hour',
   resetsAt: NOW_SECONDS + 3600,
   continueAt: NOW_SECONDS + 3660,
@@ -98,6 +97,22 @@ describe('LimitContinuationStore', () => {
     expect(stored()).toMatchObject({ state: 'done', queue: [] });
     expect(bucket.read(scheduledKey(TASK_ID))).toBeNull();
     expect(await store.claim()).toBeNull();
+  });
+
+  it('attachTask: the task of a stopping worker set on an active record without one; else null, nothing written', async () => {
+    const continueAt = RECORD.resetsAt + TEXT_MARGIN_SECONDS;
+    await store.save({ ...RECORD, taskId: null });
+
+    expect(await store.attachTask(TASK_ID, continueAt)).toMatchObject({
+      taskId: TASK_ID,
+      continueAt,
+    });
+    expect(stored()).toMatchObject({ state: 'active', taskId: TASK_ID, continueAt });
+    // It has one now; a cancelled one gets none
+    expect(await store.attachTask('other', continueAt)).toBeNull();
+    await store.save({ ...RECORD, taskId: null, state: 'cancelled' });
+    expect(await store.attachTask(TASK_ID, continueAt)).toBeNull();
+    expect(stored().taskId).toBeNull();
   });
 
   it('queueing and continuationDue: by the state and the reset (with the margin of a text reset)', () => {

@@ -98,6 +98,22 @@ export class LimitContinuationStore {
   }
 
   /**
+   * The worker stops while the continuation is active: the scheduled task that continues it instead (`continueAt`: its
+   * time). Returns the record after it, or null when none is active any more or it already has a task.
+   */
+  public async attachTask(taskId: string, continueAt: number): Promise<LimitContinuation | null> {
+    let attached: LimitContinuation | null = null;
+    await this.store.update(LIMIT_CONTINUATION.KEY, (text) => {
+      attached = null;
+      const record = text ? parse(text) : null;
+      if (record?.state !== 'active' || record.taskId) return null;
+      attached = { ...record, taskId, continueAt };
+      return JSON.stringify(attached);
+    });
+    return attached;
+  }
+
+  /**
    * "✖️ Don't continue": the active record cancelled, its queue dropped and its scheduled task removed. Returns the record
    * as it was, or null when none was active.
    */

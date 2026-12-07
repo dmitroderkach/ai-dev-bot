@@ -19,14 +19,14 @@ export const worker: SectionOf<typeof en> = {
   'worker.limitReachedContinuing':
     '⛔ Limit Claude wyczerpany{limit}, {reset}. Komendy bota (/context, /background, /mode …) działają już teraz.',
   'worker.limitContinueSteps': {
-    one: '\n⏯ Zadanie zatrzymało się po {count} kroku; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
-    few: '\n⏯ Zadanie zatrzymało się po {count} krokach; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
-    many: '\n⏯ Zadanie zatrzymało się po {count} krokach; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+    one: '\n⏯ Zadanie zatrzymało się po {count} kroku; będzie kontynuowane samo po resecie (o {at}). Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+    few: '\n⏯ Zadanie zatrzymało się po {count} krokach; będzie kontynuowane samo po resecie (o {at}). Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+    many: '\n⏯ Zadanie zatrzymało się po {count} krokach; będzie kontynuowane samo po resecie (o {at}). Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
     other:
-      '\n⏯ Zadanie zatrzymało się po {count} kroku; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+      '\n⏯ Zadanie zatrzymało się po {count} kroku; będzie kontynuowane samo po resecie (o {at}). Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
   },
   'worker.limitContinueRequest':
-    '\n⏯ Przekażę twoją prośbę Claude o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą razem z nią.',
+    '\n⏯ Twoja prośba sama trafi do Claude po resecie (o {at}). Twoje wiadomości do tego czasu trafią do kolejki i pójdą razem z nią.',
   'worker.limitDontContinue': '✖️ Nie kontynuuj',
   'worker.limitQueued': '📥 W kolejce: trafi do Claude o {at}.',
   'worker.limitResumed': '▶️ Limit się zresetował: kontynuuję przerwane zadanie',

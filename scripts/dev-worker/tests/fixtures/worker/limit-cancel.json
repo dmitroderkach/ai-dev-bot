@@ -26,8 +26,8 @@
     },
     {
       "method": "sendMessage",
-      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 2 steps; I'll continue it at <hh:mm>. Your messages until then are queued and go to Claude with it.",
-      "buttons": [[["✖️ Don't continue", "f|lc:<task-id>"]]]
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.",
+      "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
     },
     {
       "method": "sendMessage",
@@ -115,11 +115,10 @@
   "s3": {
     "fast-lane/limit-continuation.json": {
       "state": "cancelled",
-      "mode": "scheduled",
       "limitType": "five_hour",
       "resetsAt": "<epoch>",
       "continueAt": "<epoch>",
-      "taskId": "<task-id>",
+      "taskId": null,
       "steps": 2,
       "createdAt": "<time>",
       "queue": []
@@ -129,7 +128,7 @@
       "turnActive": false,
       "stopping": true
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ The task stopped after 2 steps; I'll continue it at <hh:mm>. Your messages until then are queued and go to Claude with it.\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\"}\n",
     "state/meta.json": {
       "sessionId": "golden-session-1",
       "model": "opus",
@@ -195,14 +194,12 @@
   },
   "s3Written": [
     "delete fast-lane/busy.json",
-    "delete state/scheduled/<task-id>.json",
     "put fast-lane/busy.json",
     "put fast-lane/limit-continuation.json",
     "put state/activity.json",
     "put state/chat-log.jsonl",
     "put state/meta.json",
     "put state/progress.json",
-    "put state/scheduled/<task-id>.json",
     "put state/settings.json",
     "put state/status.json",
     "put state/voice-usage.json",

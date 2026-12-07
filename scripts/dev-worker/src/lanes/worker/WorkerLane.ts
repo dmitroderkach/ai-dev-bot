@@ -168,7 +168,7 @@ export class WorkerLane {
     await this.settings.loadSettingsFile();
     state.workerState = 'running';
     await this.sayReady(restored.workspace);
-    // A task a plan limit interrupted in an earlier run: its limit, its in-process wait
+    // A task a plan limit interrupted in an earlier run: its limit, and this run continues it after the reset
     await this.bestEffort.run(
       { reason: 'limit continuation', service: 'S3', operation: 'getObject' },
       () => this.interrupted.load()
@@ -241,9 +241,17 @@ export class WorkerLane {
     );
   }
 
-  /** The queue's messages for this run: at most once (a message that crashes the worker is not redelivered). */
+  /**
+   * The queue's messages for this run: at most once (a message that crashes the worker is not redelivered). One that
+   * arrives once the worker stops is left in the queue for the next start (dev-bot starts one after the stop).
+   */
   private async receive(): Promise<QueuedMessage[]> {
     const messages = await this.queue.receive(this.queueUrl, 1, WORKER.RECEIVE_WAIT_SECONDS);
+    if (this.state.stopReason) {
+      if (messages.length)
+        this.logger.info('stopping: a message left in the queue for the next start');
+      return [];
+    }
     for (const message of messages) await this.queue.delete(this.queueUrl, message.receiptHandle);
     return messages.map((message) => JSON.parse(message.body) as QueuedMessage);
   }
@@ -313,16 +321,14 @@ export class WorkerLane {
   /**
    * The idle limit: no turn, no background task and no activity for IDLE_TIMEOUT_SECONDS. While Claude's plan limit
    * that refused a turn lasts, only the owner counts: IDLE_TIMEOUT_SECONDS after that turn and the owner's last message
-   * the worker stops, its background tasks with it (their notifications would only wake Claude to be refused again),
-   * unless it waits for a reset that comes before that to continue the owner's task (InterruptedTask).
+   * the worker stops, its background tasks with it (their notifications would only wake Claude to be refused again);
+   * the owner's interrupted task then continues by a scheduled task (InterruptedTask, at the stop).
    */
   private checkLimits(): void {
     const { state } = this;
     if (state.stopReason) return;
     // A voice reply still being made or sent is work too (it would be cut by the stop)
     if (this.pendingVoices.busy()) state.lastActivity = Date.now();
-    // Waiting for a plan limit's reset to continue the owner's task: up until then
-    if (this.interrupted.waiting()) return;
     const limitedSince = this.limits.limitedSince();
     if (limitedSince !== null && !this.pendingVoices.busy()) {
       const since = Math.max(limitedSince, state.lastOwnerActivity);
@@ -376,6 +382,11 @@ export class WorkerLane {
       saved = false;
       this.logger.error('save failed', { error });
     }
+    // The owner's task a plan limit interrupted, not continued yet: a scheduled task continues it after the reset
+    await this.bestEffort.run(
+      { reason: 'limit continuation at the stop', service: 'S3', operation: 'putObject' },
+      () => this.interrupted.scheduleAtStop()
+    );
     // The last progress record of this run: the fast lane knows the worker is gone (it routes and answers by it)
     state.workerState = 'stopped';
     state.turn = null;

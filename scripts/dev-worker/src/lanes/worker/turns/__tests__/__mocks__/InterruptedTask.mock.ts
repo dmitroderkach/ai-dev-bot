@@ -15,9 +15,6 @@ import { InterruptedTask } from '../../InterruptedTask';
 import { RateLimits } from '../../RateLimits';
 import { WorkerState } from '../../../session/WorkerState';
 
-/** IDLE_TIMEOUT_SECONDS of the tests: the default, 10 minutes (the boundary of the in-process wait is 8 min before). */
-export const TEST_IDLE_SECONDS = 600;
-
 /** What an InterruptedTask test works with: the bucket (in memory), the chat, the limits and the state. */
 export interface InterruptedTaskMocks {
   bucket: MemoryS3;
@@ -50,11 +47,9 @@ export function bindInterruptedTaskMocks(
   bestEffort.run.mockImplementation((_call, action) => action());
   mocks.chat.say.mockResolvedValue({ message_id: 1 });
   mocks.limits.sleepNotice.mockReturnValue('');
-  mocks.limits.limitedSince.mockReturnValue(null);
   container.bind(Config).toInstance(
     new Config({
       STATE_BUCKET: 'bucket',
-      IDLE_TIMEOUT_SECONDS: String(TEST_IDLE_SECONDS),
       ...env,
     })
   );

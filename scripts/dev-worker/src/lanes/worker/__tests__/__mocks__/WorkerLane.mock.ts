@@ -40,8 +40,9 @@ export interface WorkerLaneMocks {
   chat: MockProxy<Chat>;
   failures: MockProxy<FailureReporter>;
   bestEffort: MockProxy<BestEffort>;
-  /** The interrupted task's continuation: not waiting for a reset (unless a test says so). */
+  /** The interrupted task's continuation (scheduled at the stop). */
   interrupted: MockProxy<InterruptedTask>;
+  persistence: MockProxy<SessionPersistence>;
 }
 
 /** Bind WorkerLane with every dependency mocked (no plan limit, no pending voice) and return the ones tests drive. */
@@ -56,10 +57,10 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
     failures: mock<FailureReporter>(),
     bestEffort: mock<BestEffort>(),
     interrupted: mock<InterruptedTask>(),
+    persistence: mock<SessionPersistence>(),
   };
   mocks.limits.limitedSince.mockReturnValue(null);
   mocks.pendingVoices.busy.mockReturnValue(false);
-  mocks.interrupted.waiting.mockReturnValue(false);
   container.bind(WorkerState).toInstance(mocks.state);
   container.bind(RateLimits).toInstance(mocks.limits);
   container.bind(InterruptedTask).toInstance(mocks.interrupted);
@@ -75,7 +76,7 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
   container.bind(WorkerStatus).toInstance(mock<WorkerStatus>());
   container.bind(WorkerCommands).toInstance(mocks.commands);
   container.bind(MessageDelivery).toInstance(mock<MessageDelivery>());
-  container.bind(SessionPersistence).toInstance(mock<SessionPersistence>());
+  container.bind(SessionPersistence).toInstance(mocks.persistence);
   container.bind(ClaudeSessionRunner).toInstance(mock<ClaudeSessionRunner>());
   container.bind(BackgroundTasks).toInstance(mock<BackgroundTasks>());
   container.bind(GitHubBroker).toInstance(mock<GitHubBroker>());

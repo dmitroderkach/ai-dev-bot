@@ -46,11 +46,14 @@ export const LIMIT_CONTINUATION = {
   KEY: 'fast-lane/limit-continuation.json',
   /** The owner's messages kept while the limit lasts (later ones get the limit line). */
   QUEUE_MAX: 20,
-  /** The worker that waits for the reset continues this long after it (LIMIT_RESUME_MARGIN_SECONDS overrides it). */
+  /** A running worker continues the task this long after the reset (LIMIT_RESUME_MARGIN_SECONDS overrides it). */
   RESUME_MARGIN_SECONDS: 15,
-  /** The scheduled continuation of a longer limit runs this long after the reset. */
+  /**
+   * The scheduled task a stopping worker leaves runs this long after the reset (or after the stop, when the reset has
+   * passed): the stop is over by then, so dev-bot hands it to the next start.
+   */
   SCHEDULE_MARGIN_SECONDS: 60,
-  /** The callback kind of "✖️ Don't continue" (a fast lane button: `f|lc:<task id or wait>`). */
+  /** The callback kind of "✖️ Don't continue" (a fast lane button: `f|lc:<the limit's reset>`). */
   CALLBACK: 'lc',
   /** The message id dev-bot gives a due scheduled task: this prefix and the task's id. */
   SCHEDULED_MESSAGE_PREFIX: 'scheduled-',

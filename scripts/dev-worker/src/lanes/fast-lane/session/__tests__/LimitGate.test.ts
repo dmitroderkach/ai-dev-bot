@@ -25,7 +25,6 @@ const TASK_ID = '20261207T100000-42';
 /** The worker's continuation of a 5-hour limit: reset at 12:00 UTC (13:00 in Warsaw), continued a minute later. */
 const RECORD: LimitContinuation = {
   state: 'active',
-  mode: 'scheduled',
   limitType: 'five_hour',
   resetsAt: NOW_SECONDS + 2 * HOUR,
   continueAt: NOW_SECONDS + 2 * HOUR + 60,

@@ -26,16 +26,50 @@
     },
     {
       "method": "sendMessage",
-      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 2 steps; I'll continue it at <hh:mm>. Your messages until then are queued and go to Claude with it.",
-      "buttons": [[["✖️ Don't continue", "f|lc:<task-id>"]]]
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.",
+      "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
     },
     {
       "method": "sendMessage",
-      "text": "😴 The worker is going to sleep: context saved (<dur> without activity)"
+      "text": "😴 The worker is going to sleep: context saved",
+      "failed": 429
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved"
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 The worker is ready (opus). Context restored from the session of <date>, <hh:mm>; branch (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "▶️ Limit reset: continuing the interrupted task"
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
     },
     {
       "method": "editMessageText",
-      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw · ⏰ 1\n\nupdated <hh:mm>"
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "Звіт готовий."
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved",
+      "failed": 429
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved"
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [
@@ -63,6 +97,32 @@
     {
       "kind": "claude-control",
       "call": "close"
+    },
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "opus",
+        "permissionMode": "default",
+        "resume": "golden-session-1",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[The plan limit has reset; continue the owner's last task from where you stopped.]\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
     }
   ],
   "lambda": [],
@@ -78,12 +138,23 @@
       "method": "POST",
       "host": "pubsub.googleapis.com",
       "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
     }
   ],
   "s3": {
     "fast-lane/limit-continuation.json": {
-      "state": "active",
-      "mode": "scheduled",
+      "state": "done",
       "limitType": "five_hour",
       "resetsAt": "<epoch>",
       "continueAt": "<epoch>",
@@ -97,7 +168,7 @@
       "turnActive": false,
       "stopping": true
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ The task stopped after 2 steps; I'll continue it at <hh:mm>. Your messages until then are queued and go to Claude with it.\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Звіт готовий.\"}\n",
     "state/meta.json": {
       "sessionId": "golden-session-1",
       "model": "opus",
@@ -118,13 +189,6 @@
       "waitingOn": [],
       "agents": [],
       "lastAnswerAt": "<time>"
-    },
-    "state/scheduled/<task-id>.json": {
-      "id": "<task-id>",
-      "dueAt": "<time>",
-      "timeZone": "Europe/Warsaw",
-      "text": "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
-      "createdAt": "<time>"
     },
     "state/settings.json": {
       "worker": {
@@ -158,7 +222,7 @@
           "name": "Aoede"
         },
         "timeZone": "Europe/Warsaw",
-        "scheduled": 1,
+        "scheduled": 0,
         "series": 0
       },
       "statusMessageId": 1001
@@ -169,6 +233,7 @@
     "state/workspace.tar.gz": ""
   },
   "s3Written": [
+    "delete state/scheduled/<task-id>.json",
     "put fast-lane/limit-continuation.json",
     "put state/activity.json",
     "put state/chat-log.jsonl",

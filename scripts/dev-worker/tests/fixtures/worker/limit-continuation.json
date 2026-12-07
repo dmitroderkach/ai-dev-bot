@@ -84,7 +84,6 @@
   "s3": {
     "fast-lane/limit-continuation.json": {
       "state": "done",
-      "mode": "scheduled",
       "limitType": "five_hour",
       "resetsAt": "<epoch>",
       "continueAt": "<epoch>",

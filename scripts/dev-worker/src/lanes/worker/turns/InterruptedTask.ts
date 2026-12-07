@@ -5,7 +5,6 @@ import { FailureReporter } from '../../../core/FailureReporter';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import type { Logger } from '../../../core/Logger';
 import { LIMIT_CONTINUATION } from '../../../constants/limits';
-import { WORKER } from '../../../constants/worker';
 import { Translator } from '../../../i18n/Translator';
 import { Chat } from '../../../services/chat/Chat';
 import { ClaudeLimitText } from '../../../services/chat/ClaudeLimitText';
@@ -19,7 +18,7 @@ import {
 } from '../../../services/limits/LimitContinuationStore';
 import { ScheduledTaskStore } from '../../../services/schedule/ScheduledTaskStore';
 import type { IncomingMessage } from '../../../types/chat';
-import type { ContinuationMode, LimitContinuation } from '../../../types/limits';
+import type { LimitContinuation } from '../../../types/limits';
 import type { InlineKeyboard } from '../../../types/telegram';
 import { effectiveReset, type ClaudeLimit } from '../../../utils/claude/ClaudeLimits';
 import { prefixCallbacks } from '../../../utils/fast-lane/FastLaneCallbacks';
@@ -42,21 +41,18 @@ const isoSeconds = (seconds: number): string =>
 
 /**
  * The owner's task Claude's plan limit interrupted, continued by itself after the reset (docs/DEV_WORKER.md, "Claude
- * plan limits"). When a limit refuses a shown owner turn, the worker either waits for the reset in-process (it resets
- * at least LIMIT_WAIT_BUFFER_SECONDS before the idle stop: the worker stays up and continues RESUME_MARGIN after it)
- * or schedules a one-off task for SCHEDULE_MARGIN after the reset (visible in /scheduled; it starts the sleeping
- * worker). The record both lanes share (services/limits/LimitContinuationStore) keeps the owner's messages sent
- * meanwhile; they go to Claude with the continuation, after its note, in one turn. "✖️ Don't continue" (a fast lane
- * button) cancels it.
+ * plan limits"). When a limit refuses a shown owner turn, the continuation is active: while the worker runs it
+ * continues the task itself RESUME_MARGIN after the reset; a worker that stops before that (the idle stop, /down, any
+ * orderly stop) leaves a one-off scheduled task for SCHEDULE_MARGIN after the reset (visible in /scheduled; it starts
+ * the sleeping worker). The record both lanes share (services/limits/LimitContinuationStore) keeps the owner's messages
+ * sent meanwhile; they go to Claude with the continuation, after its note, in one turn. "✖️ Don't continue" (a fast
+ * lane button) cancels it.
  *
- * Env: IDLE_TIMEOUT_SECONDS, LIMIT_WAIT_BUFFER_SECONDS, LIMIT_RESUME_MARGIN_SECONDS (the integration tests shorten
- * them).
+ * Env: LIMIT_RESUME_MARGIN_SECONDS (the integration tests set it).
  */
 @injectable()
 export class InterruptedTask {
   private readonly logger: Logger;
-  private readonly idleMs: number;
-  private readonly bufferMs: number;
   private readonly resumeMarginSeconds: number;
   /** The active record this run knows of (read at start or written here); the fast lane may change it meanwhile. */
   private known: LimitContinuation | null = null;
@@ -81,10 +77,6 @@ export class InterruptedTask {
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('InterruptedTask');
-    this.idleMs =
-      config.number('IDLE_TIMEOUT_SECONDS', WORKER.IDLE_TIMEOUT_SECONDS) * MS_PER_SECOND;
-    this.bufferMs =
-      config.number('LIMIT_WAIT_BUFFER_SECONDS', WORKER.LIMIT_WAIT_BUFFER_SECONDS) * MS_PER_SECOND;
     this.resumeMarginSeconds = config.number(
       'LIMIT_RESUME_MARGIN_SECONDS',
       LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS
@@ -92,58 +84,44 @@ export class InterruptedTask {
   }
 
   /**
-   * At start: the continuation an earlier run left active. Its limit still lasts: this run knows it (the owner's
-   * messages are queued, not refused by Claude); one that waits in-process is waited for again.
+   * At start: the continuation an earlier run left active is this run's to continue. Its limit still lasts: this run
+   * knows it (the owner's messages are queued, not refused by Claude) and continues the task after the reset. The limit
+   * is over: its scheduled task (the message that may have started this run) continues it, or, with none, this run at
+   * once.
    */
   public async load(): Promise<void> {
     const record = await this.store.read();
     this.known = record?.state === 'active' ? record : null;
     if (!this.known) return;
-    if (queueing(this.known)) this.limits.restore(recordLimit(this.known));
-    if (this.known.mode === 'wait') this.arm(this.known.continueAt);
-  }
-
-  /** The worker waits in-process for the reset: it stays up (no idle stop) until the task continues. */
-  public waiting(): boolean {
-    return this.timer !== null;
+    const lasts = queueing(this.known);
+    if (lasts) this.limits.restore(recordLimit(this.known));
+    if (lasts || !this.known.taskId) this.arm(this.resumeAt(this.known));
   }
 
   /**
-   * Wait in-process or schedule: the reset comes at least the buffer before the idle stop (IDLE_TIMEOUT_SECONDS after
-   * the refused turn or the owner's last message, whichever is later). A reset exactly at the buffer is scheduled.
-   */
-  public modeFor(resetSeconds: number, now = Date.now()): ContinuationMode {
-    const idleStopAt = Math.max(this.limits.limitedSince() ?? now, this.state.lastOwnerActivity);
-    return resetSeconds * MS_PER_SECOND < idleStopAt + this.idleMs - this.bufferMs
-      ? 'wait'
-      : 'scheduled';
-  }
-
-  /**
-   * A shown owner turn the plan limit refused after `steps` tool steps: its continuation is planned (in-process or a
-   * scheduled task) and the chat line says so, with "✖️ Don't continue". Null when it cannot continue by itself (the
+   * A shown owner turn the plan limit refused after `steps` tool steps: its continuation is active (this run continues
+   * it after the reset) and the chat line says so, with "✖️ Don't continue". Null when it cannot continue by itself (the
    * reset is unknown, or the record could not be written): the turn gets the plain limit line.
    */
   public async onRefusedTurn(steps: number): Promise<ContinuationLine | null> {
     const limit = this.limits.current();
     const reset = effectiveReset(limit);
     if (!limit || !reset) return null;
-    // An earlier refusal of this limit already planned it: kept, with its queue
+    // An earlier refusal of this limit already made it active: kept, with its queue
     let record: LimitContinuation | null = queueing(this.known) ? this.known : null;
     if (!record) {
-      record = await this.plan(limit, reset, steps);
+      record = await this.activate(limit, reset, steps);
       if (!record) return null;
     }
     this.known = record;
-    const id = record.taskId ?? record.mode;
     return {
-      text: `${this.text.refusedLine(limit, { continuing: true })}${this.text.continueLine(steps, record.continueAt)}${record.mode === 'scheduled' ? this.limits.sleepNotice() : ''}`,
+      text: `${this.text.refusedLine(limit, { continuing: true })}${this.text.continueLine(steps, record.resetsAt)}${this.limits.sleepNotice()}`,
       keyboard: prefixCallbacks({
         inline_keyboard: [
           [
             {
               text: this.i18n.t('worker.limitDontContinue'),
-              callback_data: callbackData(LIMIT_CONTINUATION.CALLBACK, id),
+              callback_data: callbackData(LIMIT_CONTINUATION.CALLBACK, String(record.resetsAt)),
             },
           ],
         ],
@@ -151,54 +129,88 @@ export class InterruptedTask {
     };
   }
 
-  /**
-   * The record of a new continuation (with its scheduled task for a longer limit), written; null when it failed.
-   * `reset`: when the limit is surely over (effectiveReset).
-   */
-  private async plan(
+  /** The record of a new continuation, written, and its in-process continuation armed; null when the write failed. */
+  private async activate(
     limit: ClaudeLimit,
     reset: number,
     steps: number
   ): Promise<LimitContinuation | null> {
-    const now = Date.now();
-    const mode = this.modeFor(reset, now);
-    const continueAt =
-      reset +
-      (mode === 'wait' ? this.resumeMarginSeconds : LIMIT_CONTINUATION.SCHEDULE_MARGIN_SECONDS);
-    const taskId = mode === 'scheduled' ? newTaskId(now, Math.random) : null;
     const record: LimitContinuation = {
       state: 'active',
-      mode,
       limitType: limit.type,
       resetsAt: limit.resetsAt ?? reset,
       ...(limit.approximate ? { approximate: true } : {}),
-      continueAt,
-      taskId,
+      continueAt: reset + this.resumeMarginSeconds,
+      taskId: null,
       steps,
-      createdAt: new Date(now).toISOString(),
+      createdAt: new Date().toISOString(),
       queue: [],
     };
     const written = await this.bestEffort.run(
       { reason: 'limit continuation', service: 'S3', operation: 'putObject' },
       async () => {
-        if (taskId)
-          await this.scheduled.add({
-            id: taskId,
-            dueAt: isoSeconds(continueAt),
-            timeZone: this.zone.get(),
-            text: this.i18n.t('worker.limitScheduledTask'),
-            createdAt: isoSeconds(Math.floor(now / MS_PER_SECOND)),
-          });
         await this.store.save(record);
         return true;
       }
     );
     if (!written) return null;
-    this.logger.info(
-      `the interrupted task continues ${mode === 'wait' ? 'in-process' : `by the scheduled task ${taskId}`} at ${isoSeconds(continueAt)}`
-    );
-    if (mode === 'wait') this.arm(continueAt);
+    this.logger.info(`the interrupted task continues at ${isoSeconds(record.continueAt)}`);
+    this.arm(record.continueAt);
     return record;
+  }
+
+  /**
+   * The worker stops (the idle stop, /down, any orderly stop) while the continuation is active: a one-off scheduled task
+   * continues it SCHEDULE_MARGIN after the reset (after now, when the reset has passed), recorded with it so that "✖️
+   * Don't continue" removes it. The margin keeps it from arriving before the stop is over: dev-bot then hands it to the
+   * next start as any message sent while the worker stops.
+   */
+  public async scheduleAtStop(): Promise<void> {
+    this.clear();
+    if (!this.known) return;
+    const record = await this.store.read();
+    this.known = null;
+    if (record?.state !== 'active') return;
+    if (record.taskId) {
+      this.logger.info(`the scheduled task ${record.taskId} continues the interrupted task`);
+      return;
+    }
+    const now = Date.now();
+    const from = Math.max(
+      effectiveReset(recordLimit(record)) ?? record.resetsAt,
+      Math.floor(now / MS_PER_SECOND)
+    );
+    const continueAt = from + LIMIT_CONTINUATION.SCHEDULE_MARGIN_SECONDS;
+    const taskId = newTaskId(now, Math.random);
+    await this.scheduled.add({
+      id: taskId,
+      dueAt: isoSeconds(continueAt),
+      timeZone: this.zone.get(),
+      text: this.i18n.t('worker.limitScheduledTask'),
+      createdAt: isoSeconds(Math.floor(now / MS_PER_SECOND)),
+    });
+    let attached: LimitContinuation | null;
+    try {
+      attached = await this.store.attachTask(taskId, continueAt);
+    } catch (error) {
+      await this.removeTask(taskId);
+      throw error;
+    }
+    if (!attached) {
+      // Cancelled (or continued) meanwhile: the task has nothing to continue
+      await this.removeTask(taskId);
+      return;
+    }
+    this.logger.info(
+      `the interrupted task continues by the scheduled task ${taskId} at ${isoSeconds(continueAt)}`
+    );
+  }
+
+  private async removeTask(taskId: string): Promise<void> {
+    await this.bestEffort.run(
+      { reason: 'limit continuation task removed', service: 'S3', operation: 'deleteObject' },
+      () => this.scheduled.remove(taskId)
+    );
   }
 
   /**
@@ -238,7 +250,12 @@ export class InterruptedTask {
     return false;
   }
 
-  /** The in-process wait: the continuation at `continueAt` (unix seconds). */
+  /** When a running worker continues the record's task (unix seconds): the reset and its margin. */
+  private resumeAt(record: LimitContinuation): number {
+    return (effectiveReset(recordLimit(record)) ?? record.resetsAt) + this.resumeMarginSeconds;
+  }
+
+  /** The in-process continuation at `continueAt` (unix seconds; at once when it has passed). */
   private arm(continueAt: number): void {
     this.clear();
     const delay = Math.max(0, continueAt * MS_PER_SECOND - Date.now());
@@ -250,7 +267,7 @@ export class InterruptedTask {
     this.timer = null;
   }
 
-  /** The in-process wait is over: the task continues (unless the owner pressed "✖️ Don't continue" meanwhile). */
+  /** The reset has come: the task continues (unless the owner pressed "✖️ Don't continue" or the worker stops). */
   private async resumeAtReset(): Promise<void> {
     this.timer = null;
     if (this.state.stopReason) return;

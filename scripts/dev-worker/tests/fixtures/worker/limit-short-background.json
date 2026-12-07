@@ -42,8 +42,8 @@
     },
     {
       "method": "sendMessage",
-      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 2 steps; I'll continue it at <hh:mm>. Your messages until then are queued and go to Claude with it.",
-      "buttons": [[["✖️ Don't continue", "f|lc:wait"]]]
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (2) stop with it; your next message after the reset starts it again.",
+      "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
     },
     {
       "method": "sendMessage",
@@ -123,7 +123,6 @@
   "s3": {
     "fast-lane/limit-continuation.json": {
       "state": "done",
-      "mode": "wait",
       "limitType": "five_hour",
       "resetsAt": "<epoch>",
       "continueAt": "<epoch>",
@@ -149,7 +148,7 @@
       "startedAt": "<time>",
       "sessionId": "golden-session-1"
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"запусти збірку фоном\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Збірка йде у фоні.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ The task stopped after 2 steps; I'll continue it at <hh:mm>. Your messages until then are queued and go to Claude with it.\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Звіт готовий.\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"запусти збірку фоном\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Збірка йде у фоні.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (2) stop with it; your next message after the reset starts it again.\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Звіт готовий.\"}\n",
     "state/meta.json": {
       "sessionId": "golden-session-1",
       "model": "opus",

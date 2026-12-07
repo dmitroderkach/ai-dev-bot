@@ -22,8 +22,8 @@
     },
     {
       "method": "sendMessage",
-      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\n⏯ I'll pass your request to Claude at <hh:mm>. Your messages until then are queued and go with it.",
-      "buttons": [[["✖️ Don't continue", "f|lc:<task-id>"]]]
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.",
+      "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
     },
     {
       "method": "sendMessage",
@@ -83,7 +83,6 @@
   "s3": {
     "fast-lane/limit-continuation.json": {
       "state": "active",
-      "mode": "scheduled",
       "limitType": "five_hour",
       "resetsAt": "<epoch>",
       "continueAt": "<epoch>",
@@ -104,7 +103,7 @@
       "turnActive": false,
       "stopping": true
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ I'll pass your request to Claude at <hh:mm>. Your messages until then are queued and go with it.\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.\"}\n",
     "state/meta.json": {
       "sessionId": "golden-session-1",
       "model": "opus",

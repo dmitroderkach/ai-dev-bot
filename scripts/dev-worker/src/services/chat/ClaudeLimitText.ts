@@ -65,9 +65,12 @@ export class ClaudeLimitText {
     });
   }
 
-  /** "⏯ The task stopped after 3 steps; I'll continue it at 02:01. …" (no steps: the request goes to Claude then). */
-  public continueLine(steps: number, continueAt: number): string {
-    const at = this.atText(continueAt);
+  /**
+   * "⏯ The task stopped after 3 steps; it continues by itself after the reset (at 02:00). …" (no steps: the request goes
+   * to Claude then). `resetsAt`: the limit's reset (unix seconds).
+   */
+  public continueLine(steps: number, resetsAt: number): string {
+    const at = this.atText(resetsAt);
     return steps > 0
       ? this.i18n.plural('worker.limitContinueSteps', steps, { at })
       : this.i18n.t('worker.limitContinueRequest', { at });

@@ -93,17 +93,61 @@ describe('WorkerLane idle stop', () => {
       checkAfter(IDLE_MS);
       expect(mocks.state.stopReason).toBeNull();
     });
+  });
+});
 
-    it("waiting for the reset to continue the owner's task: up until it continues, then the idle rules again", () => {
-      mocks.interrupted.waiting.mockReturnValue(true);
+/** The stop: the session saved, then the owner's interrupted task left to a scheduled task, then the exit. */
+describe('WorkerLane stop', () => {
+  let mocks: WorkerLaneMocks;
+  let lane: WorkerLane;
 
-      checkAfter(IDLE_MS);
-      expect(mocks.state.stopReason).toBeNull();
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    const container = createTestContainer();
+    mocks = bindWorkerLaneMocks(container);
+    lane = container.get(WorkerLane);
+    mocks.bestEffort.run.mockImplementation((_call, action) => action());
+    vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  });
 
-      mocks.interrupted.waiting.mockReturnValue(false);
-      checkAfter(IDLE_MS);
-      expect(mocks.state.stopReason).toBe('idle');
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useRealTimers();
+  });
+
+  it.each(['idle', 'sigterm'] as const)(
+    'a %s stop schedules the continuation after the save, before the exit',
+    async (reason) => {
+      mocks.state.requestStop(reason);
+
+      const stopped = lane.stop();
+      await vi.runAllTimersAsync();
+      await stopped;
+
+      expect(mocks.interrupted.scheduleAtStop).toHaveBeenCalledTimes(1);
+      expect(mocks.persistence.save.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.interrupted.scheduleAtStop.mock.invocationCallOrder[0]
+      );
+      expect(process.exit).toHaveBeenCalledWith(0);
+    }
+  );
+
+  it('a failed schedule is best effort: the stop goes on', async () => {
+    mocks.interrupted.scheduleAtStop.mockRejectedValue(new Error('S3 down'));
+    mocks.bestEffort.run.mockImplementation(async (_call, action) => {
+      try {
+        return await action();
+      } catch {
+        return undefined;
+      }
     });
+    mocks.state.requestStop('idle');
+
+    const stopped = lane.stop();
+    await vi.runAllTimersAsync();
+    await stopped;
+
+    expect(process.exit).toHaveBeenCalledWith(0);
   });
 });
 
@@ -146,6 +190,19 @@ describe('WorkerLane message boundary', () => {
     );
     expect(mocks.chat.say).not.toHaveBeenCalled();
     expect(mocks.failures.reported).not.toHaveBeenCalled();
+  });
+
+  it('a message received once the worker stops stays in the queue for the next start', async () => {
+    mocks.queue.receive.mockReset();
+    mocks.queue.receive.mockImplementation(async () => {
+      mocks.state.requestStop('sigterm');
+      return [{ body: JSON.stringify({ text: 'hi', date: NOW }), receiptHandle: 'r1' }];
+    });
+
+    await lane['loop']();
+
+    expect(mocks.queue.delete).not.toHaveBeenCalled();
+    expect(mocks.commands.handle).not.toHaveBeenCalled();
   });
 
   it('any other failure: the worker error line, reported as before', async () => {

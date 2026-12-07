@@ -16,12 +16,12 @@ export const worker = {
   'worker.limitReachedContinuing':
     '⛔ Claude limit reached{limit}, {reset}. The bot commands (/context, /background, /mode …) work now too.',
   'worker.limitContinueSteps': {
-    one: "\n⏯ The task stopped after {count} step; I'll continue it at {at}. Your messages until then are queued and go to Claude with it.",
+    one: '\n⏯ The task stopped after {count} step; it continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it.',
     other:
-      "\n⏯ The task stopped after {count} steps; I'll continue it at {at}. Your messages until then are queued and go to Claude with it.",
+      '\n⏯ The task stopped after {count} steps; it continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it.',
   },
   'worker.limitContinueRequest':
-    "\n⏯ I'll pass your request to Claude at {at}. Your messages until then are queued and go with it.",
+    '\n⏯ Your request goes to Claude by itself after the reset (at {at}). Your messages until then are queued and go with it.',
   'worker.limitDontContinue': "✖️ Don't continue",
   'worker.limitQueued': '📥 Queued: it goes to Claude at {at}.',
   'worker.limitResumed': '▶️ Limit reset: continuing the interrupted task',

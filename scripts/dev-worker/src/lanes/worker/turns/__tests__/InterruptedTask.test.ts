@@ -5,7 +5,7 @@ import { LimitContinuationStore } from '../../../../services/limits/LimitContinu
 import { createTestContainer, useRealTimers } from '../../../../test-utils';
 import type { IncomingMessage } from '../../../../types/chat';
 import type { LimitContinuation } from '../../../../types/limits';
-import { scheduledKey } from '../../../../utils/schedule/ScheduledRecords';
+import { SCHEDULED_PREFIX, scheduledKey } from '../../../../utils/schedule/ScheduledRecords';
 import { InterruptedTask } from '../InterruptedTask';
 import {
   bindInterruptedTaskMocks,
@@ -18,20 +18,23 @@ const SECONDS_PER_HOUR = 3600;
 /** Monday 2026-12-07, 10:00 UTC: 11:00 in Warsaw (the owner's default zone). */
 const NOW = Date.parse('2026-12-07T10:00:00Z');
 const NOW_SECONDS = NOW / MS_PER_SECOND;
-const minutes = (count: number, seconds = 0): number =>
-  NOW_SECONDS + count * SECONDS_PER_MINUTE + seconds;
-/** A short limit: it resets in 2 minutes (11:02 in Warsaw), well before the idle stop. */
-const SHORT_RESET = minutes(2);
+/** A limit that resets in 2 minutes (11:02 in Warsaw). */
+const SHORT_RESET = NOW_SECONDS + 2 * SECONDS_PER_MINUTE;
 /** The 5-hour limit in 2 hours (13:00 in Warsaw). */
 const FIVE_HOUR_RESET = NOW_SECONDS + 2 * SECONDS_PER_HOUR;
 /** The weekly limit on Thursday 2026-12-10, 07:00 UTC (08:00 in Warsaw). */
 const WEEKLY_RESET = Date.parse('2026-12-10T07:00:00Z') / MS_PER_SECOND;
 const STEPS = 3;
+/** A stop 5 s after the reset, before the running worker's margin (15 s) is over. */
+const STOP_AFTER_RESET_SECONDS = 5;
 const QUEUED: IncomingMessage = { text: 'also add a test', date: NOW_SECONDS, message_id: 7 };
 const SLEEP_NOTICE = '\n💤 sleeps';
 const KEY = LIMIT_CONTINUATION.KEY;
+const RESUMED = '▶️ Limit reset: continuing the interrupted task';
+const SHORT_LINE =
+  '⛔ Claude limit reached (5-hour), resets Mon 11:02 (in 2m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 3 steps; it continues by itself after the reset (at 11:02). Your messages until then are queued and go to Claude with it.';
 
-/** The owner's task a plan limit interrupted: wait or schedule, the line, the queue, the continuation. */
+/** The owner's task a plan limit interrupted: continued in-process, or by a scheduled task once the worker stops. */
 describe('InterruptedTask', () => {
   let mocks: InterruptedTaskMocks;
   let task: InterruptedTask;
@@ -50,7 +53,6 @@ describe('InterruptedTask', () => {
     task.onResume = async (queue) => {
       resumed.push(queue);
     };
-    mocks.state.lastOwnerActivity = NOW;
   }
 
   beforeEach(() => {
@@ -64,6 +66,17 @@ describe('InterruptedTask', () => {
   const record = (): LimitContinuation =>
     JSON.parse(String(mocks.bucket.read(KEY))) as LimitContinuation;
 
+  /** The scheduled task of the record (null: none in the bucket). */
+  const scheduledTask = (): Record<string, unknown> | null => {
+    const taskId = record().taskId;
+    const text = taskId ? mocks.bucket.read(scheduledKey(taskId)) : null;
+    return text ? (JSON.parse(String(text)) as Record<string, unknown>) : null;
+  };
+
+  /** The keys of the scheduled tasks in the bucket. */
+  const scheduledKeys = (): string[] =>
+    [...mocks.bucket.objects.keys()].filter((key) => key.startsWith(SCHEDULED_PREFIX));
+
   /** The limit that refused the turn, as RateLimits gives it. */
   function refusedBy(resetsAt: number, type = 'five_hour', approximate = false): void {
     mocks.limits.current.mockReturnValue({
@@ -71,79 +84,92 @@ describe('InterruptedTask', () => {
       resetsAt,
       ...(approximate ? { approximate } : {}),
     });
-    mocks.limits.limitedSince.mockReturnValue(NOW);
   }
 
-  describe('wait in-process or schedule (the idle stop 10 min after the refused turn, the buffer 2 min)', () => {
-    it.each([
-      ['7:59', minutes(7, 59), 'wait'],
-      ['8:00 (the exact boundary is scheduled)', minutes(8), 'scheduled'],
-      ['9:00', minutes(9), 'scheduled'],
-      ['10:00', minutes(10), 'scheduled'],
-      ['2 hours', FIVE_HOUR_RESET, 'scheduled'],
-    ])('a reset in %s: %s', (_label, reset, mode) => {
-      mocks.limits.limitedSince.mockReturnValue(NOW);
-      expect(task.modeFor(reset)).toBe(mode);
-    });
+  /** Wait until `seconds` (unix) with the in-process timers running. */
+  async function advanceTo(seconds: number): Promise<void> {
+    await vi.advanceTimersByTimeAsync(seconds * MS_PER_SECOND - Date.now());
+  }
 
-    it("counts from the owner's last message when it is later than the refused turn", () => {
-      mocks.limits.limitedSince.mockReturnValue(NOW);
-      mocks.state.lastOwnerActivity = NOW + SECONDS_PER_MINUTE * MS_PER_SECOND;
-      expect(task.modeFor(minutes(8, 59))).toBe('wait');
-      expect(task.modeFor(minutes(9))).toBe('scheduled');
-    });
-
-    it('the buffer comes from LIMIT_WAIT_BUFFER_SECONDS (the idle time from IDLE_TIMEOUT_SECONDS)', () => {
-      build({ IDLE_TIMEOUT_SECONDS: '300', LIMIT_WAIT_BUFFER_SECONDS: '60' });
-      mocks.limits.limitedSince.mockReturnValue(NOW);
-      expect(task.modeFor(minutes(3, 59))).toBe('wait');
-      expect(task.modeFor(minutes(4))).toBe('scheduled');
-    });
-  });
-
-  describe('a short limit: the worker waits and continues by itself', () => {
-    it('the line says when, with ✖️; the record waits; the worker stays up', async () => {
+  describe('a refused owner turn: the continuation is active', () => {
+    it('the line says the task continues by itself after the reset, with ✖️ and the sleep notice; no scheduled task yet', async () => {
       refusedBy(SHORT_RESET);
+      mocks.limits.sleepNotice.mockReturnValue(SLEEP_NOTICE);
 
       const line = await task.onRefusedTurn(STEPS);
 
-      expect(line?.text).toBe(
-        "⛔ Claude limit reached (5-hour), resets Mon 11:02 (in 2m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 3 steps; I'll continue it at 11:02. Your messages until then are queued and go to Claude with it."
-      );
+      expect(line?.text).toBe(`${SHORT_LINE}${SLEEP_NOTICE}`);
       expect(line?.keyboard).toEqual({
-        inline_keyboard: [[{ text: "✖️ Don't continue", callback_data: 'f|lc:wait' }]],
+        inline_keyboard: [[{ text: "✖️ Don't continue", callback_data: `f|lc:${SHORT_RESET}` }]],
       });
-      expect(record()).toMatchObject({
+      expect(record()).toEqual({
         state: 'active',
-        mode: 'wait',
         limitType: 'five_hour',
         resetsAt: SHORT_RESET,
         continueAt: SHORT_RESET + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS,
         taskId: null,
         steps: STEPS,
+        createdAt: '2026-12-07T10:00:00.000Z',
         queue: [],
       });
-      expect(task.waiting()).toBe(true);
-      expect(mocks.limits.sleepNotice).not.toHaveBeenCalled();
     });
 
-    it('at the reset (and its margin) the task continues: "▶️", the record done, the worker free to sleep', async () => {
+    it('the weekly limit, no steps yet: the request goes to Claude after the reset; the line names the day', async () => {
+      refusedBy(WEEKLY_RESET, 'seven_day');
+
+      const line = await task.onRefusedTurn(0);
+
+      expect(line?.text).toContain('⛔ Claude limit reached (weekly), resets Thu 08:00');
+      expect(line?.text).toContain(
+        '⏯ Your request goes to Claude by itself after the reset (at Thu 08:00).'
+      );
+    });
+
+    it("a reset known only from Claude Code's text continues after its margin too (the text's minute is cut down)", async () => {
+      refusedBy(SHORT_RESET, 'five_hour', true);
+      await task.onRefusedTurn(STEPS);
+      expect(record()).toMatchObject({
+        resetsAt: SHORT_RESET,
+        approximate: true,
+        continueAt: SHORT_RESET + SECONDS_PER_MINUTE + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS,
+      });
+    });
+
+    it('in Ukrainian', async () => {
+      i18n.setLanguage('uk');
+      refusedBy(SHORT_RESET);
+      const line = await task.onRefusedTurn(STEPS);
+      expect(line?.text).toBe(
+        '⛔ Ліміт Claude вичерпано (5-годинний), скинеться пн 11:02 (через 2m). Команди бота (/context, /background, /mode …) працюють і зараз.\n⏯ Задача зупинилась після 3 кроків; вона продовжиться сама після скидання (о 11:02). Твої повідомлення до того часу стануть у чергу й підуть до Claude разом із нею.'
+      );
+      expect(line?.keyboard.inline_keyboard[0][0].text).toBe('✖️ Не продовжувати');
+      await task.queue(QUEUED);
+      expect(mocks.chat.say).toHaveBeenCalledWith('📥 У черзі: піде до Claude о 11:02.');
+    });
+  });
+
+  describe('the reset while the worker runs: it continues the task itself', () => {
+    it('at the reset and its margin: "▶️", the note to Claude, the record done', async () => {
       refusedBy(SHORT_RESET);
       await task.onRefusedTurn(STEPS);
 
-      await vi.advanceTimersByTimeAsync(
-        (SHORT_RESET - NOW_SECONDS + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS) * MS_PER_SECOND -
-          MS_PER_SECOND
-      );
+      await advanceTo(SHORT_RESET + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS - 1);
       expect(resumed).toEqual([]);
       await vi.advanceTimersByTimeAsync(MS_PER_SECOND);
 
-      expect(mocks.chat.say).toHaveBeenCalledWith(
-        '▶️ Limit reset: continuing the interrupted task'
-      );
+      expect(mocks.chat.say).toHaveBeenCalledWith(RESUMED);
       expect(resumed).toEqual([[]]);
       expect(record().state).toBe('done');
-      expect(task.waiting()).toBe(false);
+    });
+
+    it('the same for a long limit the worker is still up for (no decision by the reset time)', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+
+      await advanceTo(FIVE_HOUR_RESET + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS);
+
+      expect(resumed).toEqual([[]]);
+      expect(scheduledKeys()).toEqual([]);
     });
 
     it('a message meanwhile is queued (only the queue line) and goes after the continuation note, in one delivery', async () => {
@@ -153,9 +179,6 @@ describe('InterruptedTask', () => {
       expect(await task.queue(QUEUED)).toBe(true);
       expect(mocks.chat.say).toHaveBeenCalledTimes(1);
       expect(mocks.chat.say).toHaveBeenCalledWith('📥 Queued: it goes to Claude at 11:02.');
-      // The decision stays: still waiting in-process, no scheduled task
-      expect(task.waiting()).toBe(true);
-      expect(record().mode).toBe('wait');
 
       await vi.runOnlyPendingTimersAsync();
 
@@ -175,18 +198,18 @@ describe('InterruptedTask', () => {
       await vi.runOnlyPendingTimersAsync();
 
       expect(resumed).toEqual([]);
-      expect(task.waiting()).toBe(false);
       expect(await task.queue(QUEUED)).toBe(false);
     });
 
-    it("a reset known only from Claude Code's text waits its margin too (the text's minute is cut down)", async () => {
-      refusedBy(SHORT_RESET, 'five_hour', true);
+    it('the reset while the worker stops: nothing continues in-process', async () => {
+      refusedBy(SHORT_RESET);
       await task.onRefusedTurn(STEPS);
-      expect(record()).toMatchObject({
-        resetsAt: SHORT_RESET,
-        approximate: true,
-        continueAt: SHORT_RESET + SECONDS_PER_MINUTE + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS,
-      });
+      mocks.state.requestStop('sigterm');
+
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(resumed).toEqual([]);
+      expect(record().state).toBe('active');
     });
 
     it('a failure of the continuation is reported (critical), the worker goes on', async () => {
@@ -203,105 +226,205 @@ describe('InterruptedTask', () => {
         expect.objectContaining({ what: 'failure.limitContinuation', error })
       );
     });
-
-    it('in Ukrainian', async () => {
-      i18n.setLanguage('uk');
-      refusedBy(SHORT_RESET);
-      const line = await task.onRefusedTurn(STEPS);
-      expect(line?.text).toBe(
-        '⛔ Ліміт Claude вичерпано (5-годинний), скинеться пн 11:02 (через 2m). Команди бота (/context, /background, /mode …) працюють і зараз.\n⏯ Задача зупинилась після 3 кроків; продовжу її о 11:02. Твої повідомлення до того часу стануть у чергу й підуть до Claude разом із нею.'
-      );
-      expect(line?.keyboard.inline_keyboard[0][0].text).toBe('✖️ Не продовжувати');
-      await task.queue(QUEUED);
-      expect(mocks.chat.say).toHaveBeenCalledWith('📥 У черзі: піде до Claude о 11:02.');
-    });
   });
 
-  describe('a longer limit: a scheduled task continues it after the idle stop', () => {
-    it('the 5-hour limit: a one-off task at the reset + 1 min, the line with ✖️ and the sleep notice', async () => {
+  describe('the worker stops before the reset: a scheduled task continues it', () => {
+    it('a one-off task at the reset + 1 min, in the record; nothing in-process any more', async () => {
       refusedBy(FIVE_HOUR_RESET);
-      mocks.limits.sleepNotice.mockReturnValue(SLEEP_NOTICE);
+      await task.onRefusedTurn(STEPS);
+      await task.queue(QUEUED);
 
-      const line = await task.onRefusedTurn(STEPS);
+      await task.scheduleAtStop();
 
       const saved = record();
       expect(saved).toMatchObject({
         state: 'active',
-        mode: 'scheduled',
         continueAt: FIVE_HOUR_RESET + LIMIT_CONTINUATION.SCHEDULE_MARGIN_SECONDS,
+        queue: [QUEUED],
       });
-      const scheduled = JSON.parse(String(mocks.bucket.read(scheduledKey(String(saved.taskId)))));
-      expect(scheduled).toEqual({
+      expect(scheduledTask()).toEqual({
         id: saved.taskId,
         dueAt: '2026-12-07T12:01:00Z',
         timeZone: 'Europe/Warsaw',
         text: i18n.t('worker.limitScheduledTask'),
         createdAt: '2026-12-07T10:00:00Z',
       });
-      expect(line?.text).toBe(
-        "⛔ Claude limit reached (5-hour), resets Mon 13:00 (in 2h00m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 3 steps; I'll continue it at 13:01. Your messages until then are queued and go to Claude with it.\n💤 sleeps"
-      );
-      expect(line?.keyboard.inline_keyboard[0][0].callback_data).toBe(`f|lc:${saved.taskId}`);
-      expect(task.waiting()).toBe(false);
+      await vi.runAllTimersAsync();
+      expect(resumed).toEqual([]);
     });
 
-    it('the weekly limit: the scheduled task on its day; the line names the day', async () => {
+    it('the weekly limit: the task on its day', async () => {
       refusedBy(WEEKLY_RESET, 'seven_day');
+      await task.onRefusedTurn(0);
 
-      const line = await task.onRefusedTurn(0);
+      await task.scheduleAtStop();
 
-      const saved = record();
-      expect(JSON.parse(String(mocks.bucket.read(scheduledKey(String(saved.taskId))))).dueAt).toBe(
-        '2026-12-10T07:01:00Z'
-      );
-      expect(line?.text).toContain('⛔ Claude limit reached (weekly), resets Thu 08:00');
-      expect(line?.text).toContain("⏯ I'll pass your request to Claude at Thu 08:01.");
+      expect(scheduledTask()?.dueAt).toBe('2026-12-10T07:01:00Z');
     });
 
-    it('a message during the limit is queued in the record (it survives the worker’s sleep)', async () => {
+    it('the reset already past (the margin not over yet): the task is due a minute after the stop', async () => {
+      refusedBy(SHORT_RESET);
+      await task.onRefusedTurn(STEPS);
+      const stopAt = SHORT_RESET + STOP_AFTER_RESET_SECONDS;
+      vi.setSystemTime(stopAt * MS_PER_SECOND);
+
+      await task.scheduleAtStop();
+
+      expect(record().continueAt).toBe(stopAt + LIMIT_CONTINUATION.SCHEDULE_MARGIN_SECONDS);
+      expect(scheduledTask()?.dueAt).toBe('2026-12-07T10:03:05Z');
+    });
+
+    it('"✖️ Don\'t continue" pressed before the stop: no task', async () => {
       refusedBy(FIVE_HOUR_RESET);
       await task.onRefusedTurn(STEPS);
+      await store.cancel();
 
-      expect(await task.queue(QUEUED)).toBe(true);
-      expect(record().queue).toEqual([QUEUED]);
-      expect(mocks.chat.say).toHaveBeenCalledWith('📥 Queued: it goes to Claude at 13:01.');
+      await task.scheduleAtStop();
+
+      expect(record()).toMatchObject({ state: 'cancelled', taskId: null });
+      expect(scheduledKeys()).toEqual([]);
     });
 
-    it('the scheduled task arriving (the next run): the session continues with the queue; its text never goes on', async () => {
+    it('continued already, or none: no task', async () => {
+      await task.scheduleAtStop();
+      expect([...mocks.bucket.objects.keys()]).toEqual([]);
+
+      refusedBy(SHORT_RESET);
+      await task.onRefusedTurn(STEPS);
+      await vi.runOnlyPendingTimersAsync();
+      await task.scheduleAtStop();
+      expect(record()).toMatchObject({ state: 'done', taskId: null });
+    });
+
+    it('cancelled between the read and the record write: the task removed again', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+      vi.spyOn(store, 'attachTask').mockResolvedValue(null);
+
+      await task.scheduleAtStop();
+
+      expect(scheduledKeys()).toEqual([]);
+    });
+
+    it('the record write failing: the task removed again, the failure passed on', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+      const error = new Error('S3 down');
+      vi.spyOn(store, 'attachTask').mockRejectedValue(error);
+
+      await expect(task.scheduleAtStop()).rejects.toBe(error);
+
+      expect(scheduledKeys()).toEqual([]);
+    });
+
+    it('a run that stops again with the task already set: the same task, no second one', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+      await task.scheduleAtStop();
+      const first = record().taskId;
+      build({}, true);
+      await task.load();
+
+      await task.scheduleAtStop();
+
+      expect(record().taskId).toBe(first);
+      expect(scheduledKeys()).toHaveLength(1);
+    });
+  });
+
+  describe('the next run', () => {
+    /** A continuation left to its scheduled task by a stopped run (with one queued message); its task id. */
+    async function stoppedRun(): Promise<string> {
       refusedBy(FIVE_HOUR_RESET);
       await task.onRefusedTurn(STEPS);
       await task.queue(QUEUED);
-      const taskId = String(record().taskId);
+      await task.scheduleAtStop();
+      return String(record().taskId);
+    }
+
+    const scheduledMessage = (taskId: string): IncomingMessage => ({
+      text: '[Scheduled task …]',
+      message_id: `${LIMIT_CONTINUATION.SCHEDULED_MESSAGE_PREFIX}${taskId}` as never,
+    });
+
+    it('the scheduled task arriving: the session continues with the queue; its text never goes on; once', async () => {
+      const taskId = await stoppedRun();
       vi.setSystemTime((FIVE_HOUR_RESET + SECONDS_PER_MINUTE) * MS_PER_SECOND);
       build({}, true);
       await task.load();
 
-      const handled = await task.beforeDelivery({
-        text: '[Scheduled task …]',
-        message_id: `${LIMIT_CONTINUATION.SCHEDULED_MESSAGE_PREFIX}${taskId}` as never,
-      });
+      expect(await task.beforeDelivery(scheduledMessage(taskId))).toBe(true);
 
-      expect(handled).toBe(true);
       expect(resumed).toEqual([[QUEUED]]);
       expect(record().state).toBe('done');
       expect(mocks.bucket.read(scheduledKey(taskId))).toBeNull();
-      // Arriving again (a retried delivery): nothing more
-      expect(
-        await task.beforeDelivery({
-          message_id: `${LIMIT_CONTINUATION.SCHEDULED_MESSAGE_PREFIX}${taskId}` as never,
-        })
-      ).toBe(true);
+      // Arriving again (a retried delivery), and the run's own timers: nothing more
+      expect(await task.beforeDelivery(scheduledMessage(taskId))).toBe(true);
+      await vi.runAllTimersAsync();
       expect(resumed).toHaveLength(1);
     });
 
+    it('a run started after the reset with the task still to come: it waits for the task (no second continuation)', async () => {
+      await stoppedRun();
+      vi.setSystemTime((FIVE_HOUR_RESET + 1) * MS_PER_SECOND);
+      build({}, true);
+
+      await task.load();
+      await vi.runAllTimersAsync();
+
+      expect(resumed).toEqual([]);
+      expect(mocks.limits.restore).not.toHaveBeenCalled();
+    });
+
     it("the owner's message after the reset, before the scheduled task: the continuation first, then the message", async () => {
+      await stoppedRun();
+      vi.setSystemTime((FIVE_HOUR_RESET + 1) * MS_PER_SECOND);
+      build({}, true);
+      await task.load();
+
+      expect(await task.beforeDelivery({ ...QUEUED, message_id: 8 })).toBe(false);
+      expect(resumed).toEqual([[QUEUED]]);
+    });
+
+    it('a run started while the limit lasts (/up): the limit known again, the run continues the task itself, the task removed', async () => {
+      const taskId = await stoppedRun();
+      build({}, true);
+
+      await task.load();
+
+      expect(mocks.limits.restore).toHaveBeenCalledWith({
+        type: 'five_hour',
+        resetsAt: FIVE_HOUR_RESET,
+      });
+      await advanceTo(FIVE_HOUR_RESET + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS);
+      expect(resumed).toEqual([[QUEUED]]);
+      expect(mocks.bucket.read(scheduledKey(taskId))).toBeNull();
+    });
+
+    it('a run after the reset with no scheduled task (the last run was killed): it continues at once', async () => {
+      refusedBy(SHORT_RESET);
+      await task.onRefusedTurn(STEPS);
+      vi.setSystemTime((SHORT_RESET + SECONDS_PER_MINUTE) * MS_PER_SECOND);
+      build({}, true);
+
+      await task.load();
+      await vi.runAllTimersAsync();
+
+      expect(resumed).toEqual([[]]);
+    });
+
+    it('a cancelled one: nothing', async () => {
       refusedBy(FIVE_HOUR_RESET);
       await task.onRefusedTurn(STEPS);
-      vi.setSystemTime((FIVE_HOUR_RESET + 1) * MS_PER_SECOND);
+      await store.cancel();
+      build({}, true);
 
-      expect(await task.beforeDelivery(QUEUED)).toBe(false);
-      expect(resumed).toEqual([[]]);
-      expect(mocks.bucket.read(scheduledKey(String(record().taskId)))).toBeNull();
+      await task.load();
+      await vi.runAllTimersAsync();
+
+      expect(mocks.limits.restore).not.toHaveBeenCalled();
+      expect(resumed).toEqual([]);
+      expect(await task.queue(QUEUED)).toBe(false);
     });
   });
 
@@ -312,7 +435,7 @@ describe('InterruptedTask', () => {
       expect(mocks.bucket.read(KEY)).toBeNull();
     });
 
-    it('none planned: a message is not queued; an ordinary message reads nothing', async () => {
+    it('none active: a message is not queued; an ordinary message reads nothing', async () => {
       expect(await task.queue(QUEUED)).toBe(false);
       expect(await task.beforeDelivery(QUEUED)).toBe(false);
       expect(mocks.chat.say).not.toHaveBeenCalled();
@@ -326,43 +449,12 @@ describe('InterruptedTask', () => {
       expect(await task.queue(QUEUED)).toBe(false);
     });
 
-    it('a second refusal of the same limit keeps the plan and its queue', async () => {
+    it('a second refusal of the same limit keeps the continuation and its queue', async () => {
       refusedBy(SHORT_RESET);
       await task.onRefusedTurn(STEPS);
       await task.queue(QUEUED);
       await task.onRefusedTurn(1);
       expect(record().queue).toEqual([QUEUED]);
-    });
-  });
-
-  describe('load (a new run)', () => {
-    it('a continuation that waits in-process: its limit known again, the wait armed again', async () => {
-      refusedBy(SHORT_RESET);
-      await task.onRefusedTurn(STEPS);
-      build({}, true);
-
-      await task.load();
-
-      expect(mocks.limits.restore).toHaveBeenCalledWith({
-        type: 'five_hour',
-        resetsAt: SHORT_RESET,
-      });
-      expect(task.waiting()).toBe(true);
-      await vi.runOnlyPendingTimersAsync();
-      expect(resumed).toEqual([[]]);
-    });
-
-    it('a cancelled or finished one: nothing', async () => {
-      refusedBy(FIVE_HOUR_RESET);
-      await task.onRefusedTurn(STEPS);
-      await store.cancel();
-      build({}, true);
-
-      await task.load();
-
-      expect(mocks.limits.restore).not.toHaveBeenCalled();
-      expect(task.waiting()).toBe(false);
-      expect(await task.queue(QUEUED)).toBe(false);
     });
   });
 });

@@ -50,7 +50,6 @@
     },
     "fast-lane/limit-continuation.json": {
       "state": "active",
-      "mode": "scheduled",
       "limitType": "five_hour",
       "resetsAt": "<epoch>",
       "continueAt": "<epoch>",

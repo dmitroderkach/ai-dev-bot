@@ -297,7 +297,6 @@ describe('FastLaneCommands', () => {
   it('"✖️ Don\'t continue" under the worker\'s limit line (lc): the continuation and its scheduled task cancelled', async () => {
     const continuation = {
       state: 'active',
-      mode: 'scheduled',
       limitType: 'five_hour',
       resetsAt: Math.floor((Date.now() + HOUR_MS) / 1000),
       continueAt: Math.floor((Date.now() + HOUR_MS) / 1000) + 60,

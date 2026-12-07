@@ -95,20 +95,23 @@ describe('ClaudeLimitText', () => {
       expect(text.atText(WEEKLY_CONTINUE_AT)).toBe('Thu 09:01');
     });
 
-    it('continueLine: the steps made (plural forms) or the request; the time', () => {
-      expect(text.continueLine(1, CONTINUE_AT)).toBe(
-        "\n⏯ The task stopped after 1 step; I'll continue it at 02:01. Your messages until then are queued and go to Claude with it."
+    it('continueLine: the steps made (plural forms) or the request; it continues by itself after the reset', () => {
+      expect(text.continueLine(1, FIVE_HOUR_RESET)).toBe(
+        '\n⏯ The task stopped after 1 step; it continues by itself after the reset (at 02:00). Your messages until then are queued and go to Claude with it.'
       );
-      expect(text.continueLine(0, WEEKLY_CONTINUE_AT)).toBe(
-        "\n⏯ I'll pass your request to Claude at Thu 09:01. Your messages until then are queued and go with it."
+      expect(text.continueLine(0, WEEKLY_RESET)).toBe(
+        '\n⏯ Your request goes to Claude by itself after the reset (at Thu 09:00). Your messages until then are queued and go with it.'
       );
       i18n.setLanguage('uk');
-      expect(text.continueLine(5, CONTINUE_AT)).toBe(
-        '\n⏯ Задача зупинилась після 5 кроків; продовжу її о 02:01. Твої повідомлення до того часу стануть у чергу й підуть до Claude разом із нею.'
+      expect(text.continueLine(5, FIVE_HOUR_RESET)).toBe(
+        '\n⏯ Задача зупинилась після 5 кроків; вона продовжиться сама після скидання (о 02:00). Твої повідомлення до того часу стануть у чергу й підуть до Claude разом із нею.'
+      );
+      expect(text.continueLine(0, WEEKLY_RESET)).toBe(
+        '\n⏯ Твій запит сам піде до Claude після скидання (о чт 09:00). Твої повідомлення до того часу стануть у чергу й підуть разом із ним.'
       );
       i18n.setLanguage('pl');
-      expect(text.continueLine(2, CONTINUE_AT)).toBe(
-        '\n⏯ Zadanie zatrzymało się po 2 krokach; dokończę je o 02:01. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.'
+      expect(text.continueLine(2, FIVE_HOUR_RESET)).toBe(
+        '\n⏯ Zadanie zatrzymało się po 2 krokach; będzie kontynuowane samo po resecie (o 02:00). Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.'
       );
     });
 
