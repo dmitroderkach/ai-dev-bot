@@ -62,6 +62,11 @@ export interface AgentView {
   stepsMessage: { message_id: number } | null;
   texts: string[];
   sending: Promise<void>;
+  /** Its streamed messages not in the chat yet (sent coalesced, at most once per AGENT_MIRROR_INTERVAL_MS). */
+  pending?: { texts: string[]; steps: string[] };
+  /** The coming send of `pending`, and when the last one went (ms). */
+  flushTimer?: NodeJS.Timeout | null;
+  lastFlushAt?: number;
 }
 
 /** A tool call of the session (the command / prompt of a background task). */

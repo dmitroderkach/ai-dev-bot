@@ -39,6 +39,8 @@ const BRIEF = 'Look at the diff and report problems.';
 const FIRST_TEXT = 'The diff looks fine overall.';
 const SECOND_TEXT = 'One test is missing for the new branch.';
 const HELD_ANSWER = 'The release is ready.';
+/** A long subagent history (more entries than a replay shows). */
+const HISTORY_ENTRIES = 25;
 const BASH_STEP = { name: 'Bash', input: { command: 'npm test' } };
 const READ_STEP = { name: 'Read', input: { file_path: '/home/claude/project/a.ts' } };
 
@@ -461,7 +463,7 @@ describe('AgentsView', () => {
   });
 
   describe('switchView', () => {
-    it('a subagent: its brief, then its texts as messages and its steps in one message edited in place', async () => {
+    it('a subagent: the switch at once; in the background its brief, then its messages in as few chat messages as fit', async () => {
       start();
       history(
         { type: 'user', content: BRIEF },
@@ -472,48 +474,78 @@ describe('AgentsView', () => {
       );
 
       await agents.switchView(TASK);
+      await agents.settled();
 
+      const bash = describeTool(BASH_STEP.name, BASH_STEP.input);
+      const read = describeTool(READ_STEP.name, READ_STEP.input);
       expect(said()).toEqual([
         i18n.t('worker.viewingAgent', { name: DESCRIPTION, type: SUBAGENT_TYPE }),
         `${i18n.t('worker.agentBrief')}${BRIEF}`,
-        `🤖 ${DESCRIPTION}:\n${FIRST_TEXT}`,
-        `🤖 ${DESCRIPTION}:\n${SECOND_TEXT}`,
+        `🤖 ${DESCRIPTION}:\n${FIRST_TEXT}\n\n🔧 ${bash}\n\n🔧 ${read}\n\n🤖 ${DESCRIPTION}:\n${SECOND_TEXT}`,
       ]);
-      const bash = describeTool(BASH_STEP.name, BASH_STEP.input);
-      const read = describeTool(READ_STEP.name, READ_STEP.input);
-      expect(mocks.chat.call).toHaveBeenCalledWith('sendMessage', {
-        text: `🔧 ${DESCRIPTION}\n${bash}`,
-      });
-      expect(mocks.chat.edit).toHaveBeenCalledWith(
-        FIRST_CALL_MESSAGE_ID,
-        `🔧 ${DESCRIPTION}\n${bash}\n${read}`,
-        { redraw: true }
-      );
-      expect(mocks.state.viewing).toMatchObject({
-        taskId: TASK,
-        texts: [FIRST_TEXT, SECOND_TEXT],
-        steps: [],
-        stepsMessage: null,
-      });
+      expect(mocks.chat.call).not.toHaveBeenCalled();
+      expect(mocks.state.viewing).toMatchObject({ taskId: TASK, texts: [FIRST_TEXT, SECOND_TEXT] });
     });
 
-    it('a long brief in parts', async () => {
+    it(`a long history: only its last ${WORKER.AGENT_REPLAY_ENTRIES} messages, packed, after "… K earlier messages"`, async () => {
       start();
-      const brief = 'b'.repeat(WORKER.AGENT_TEXT_MAX + 1);
-      history({ type: 'user', content: [text(brief)] });
+      history(
+        { type: 'user', content: BRIEF },
+        ...Array.from({ length: HISTORY_ENTRIES }, (_, i) => assistant(text(`entry ${i}`)))
+      );
 
       await agents.switchView(TASK);
+      await agents.settled();
 
-      expect(said().slice(1)).toEqual([
-        `${i18n.t('worker.agentBrief')}${'b'.repeat(WORKER.AGENT_TEXT_MAX)}`,
-        'b',
-      ]);
+      const earlier = HISTORY_ENTRIES - WORKER.AGENT_REPLAY_ENTRIES;
+      expect(said()).toHaveLength(3);
+      const replayed = String(said()[2]);
+      expect(replayed.startsWith(i18n.plural('worker.agentEarlier', earlier))).toBe(true);
+      expect(replayed).toContain(`entry ${HISTORY_ENTRIES - 1}`);
+      expect(replayed).toContain(`entry ${earlier}`);
+      expect(replayed).not.toContain(`entry ${earlier - 1}\n`);
+    });
+
+    it('a long brief in full, in parts; long messages split, none cut', async () => {
+      start();
+      const brief = 'b'.repeat(WORKER.AGENT_TEXT_MAX + 1);
+      const long = 'l'.repeat(WORKER.AGENT_TEXT_MAX);
+      history({ type: 'user', content: [text(brief)] }, assistant(text(long)));
+
+      await agents.switchView(TASK);
+      await agents.settled();
+
+      const parts = said().slice(1).map(String);
+      expect(parts.every((part) => part.length <= WORKER.AGENT_TEXT_MAX)).toBe(true);
+      expect(parts.slice(0, 2).join('')).toBe(`${i18n.t('worker.agentBrief')}${brief}`);
+      expect(parts.slice(2).join('')).toBe(`🤖 ${DESCRIPTION}:\n${long}`);
+    });
+
+    it("the message loop never waits for the view's output (Telegram holding every send)", async () => {
+      start();
+      history({ type: 'user', content: BRIEF });
+      agents.keyboard();
+      // Telegram's flood control: no send returns
+      mocks.chat.say.mockReturnValue(new Promise(() => undefined));
+      mocks.chat.sayHtml.mockReturnValue(new Promise(() => undefined));
+
+      await agents.onButton(MESSAGE_ID, 1);
+      expect(mocks.state.viewing?.taskId).toBe(TASK);
+      await agents.report();
+      await agents.onButton(MESSAGE_ID, 0);
+
+      expect(mocks.state.viewing).toBeNull();
+      // The list redraws were tried (skipped under flood control: a redraw)
+      expect(mocks.chat.editHtml).toHaveBeenCalledTimes(2);
     });
 
     it('an unknown subagent with no history read: its id, nothing else', async () => {
-      mocks.bestEffort.run.mockResolvedValueOnce(undefined);
+      mocks.bestEffort.run.mockImplementation(async (call, action) =>
+        call.reason === 'subagent history' ? undefined : action()
+      );
 
       await agents.switchView(TASK);
+      await agents.settled();
 
       expect(said()).toEqual([i18n.t('worker.viewingAgent', { name: TASK, type: 'agent' })]);
     });
@@ -522,79 +554,116 @@ describe('AgentsView', () => {
       mocks.isolation.claudeSh.mockResolvedValue('');
 
       await agents.switchView(TASK);
+      await agents.settled();
 
       expect(mocks.chat.say).toHaveBeenCalledTimes(1);
     });
 
-    it('back to the main agent: the answers held meanwhile follow', async () => {
+    it('back to the main agent: the answers held meanwhile follow, kept for Telegram if it is unavailable', async () => {
       view();
       mocks.state.heldAnswers.push(HELD_ANSWER, SECOND_TEXT);
 
       await agents.switchView(null);
+      await agents.settled();
 
       expect(said()).toEqual([
         i18n.t('worker.mainAgentHeld', { count: 2 }),
         HELD_ANSWER,
         SECOND_TEXT,
       ]);
+      expect(mocks.answers.deliver).toHaveBeenCalledTimes(2);
       expect(mocks.state.heldAnswers).toEqual([]);
     });
   });
 
   describe('onSubagentMessage', () => {
+    /** The coalesced send is due: it goes, and everything queued before it. */
+    const flushed = async (): Promise<void> => {
+      await vi.runOnlyPendingTimersAsync();
+      await agents.settled();
+    };
+
     it('ignored with no subagent in the chat or for another one', async () => {
       agents.onSubagentMessage(streamed(TASK, text(FIRST_TEXT)));
-      const shown = view(OTHER_TASK);
+      view(OTHER_TASK);
       agents.onSubagentMessage(streamed(TASK, text(FIRST_TEXT)));
-      await shown.sending;
+      await flushed();
 
       expect(mocks.chat.say).not.toHaveBeenCalled();
     });
 
-    it('a long text in parts, named on the first one only', async () => {
+    it('texts streamed together go as one message', async () => {
       start();
-      const shown = view();
-      const long = 't'.repeat(WORKER.AGENT_TEXT_MAX + 1);
+      view();
 
-      agents.onSubagentMessage(streamed(TASK, text(long)));
-      await shown.sending;
+      agents.onSubagentMessage(streamed(TASK, text(FIRST_TEXT)));
+      agents.onSubagentMessage(streamed(TASK, text(SECOND_TEXT)));
+      await flushed();
 
-      expect(said()).toEqual([`🤖 ${DESCRIPTION}:\n${'t'.repeat(WORKER.AGENT_TEXT_MAX)}`, 't']);
+      expect(said()).toEqual([`🤖 ${DESCRIPTION}:\n${FIRST_TEXT}\n\n${SECOND_TEXT}`]);
     });
 
-    it(`more than ${WORKER.AGENT_STEPS_SHOWN} steps: the last ones and the count`, async () => {
-      const shown = view();
+    it(`at most one message per ${WORKER.AGENT_MIRROR_INTERVAL_MS} ms: the next ones wait and go together`, async () => {
+      start();
+      view();
+      agents.onSubagentMessage(streamed(TASK, text(FIRST_TEXT)));
+      await flushed();
+
+      agents.onSubagentMessage(streamed(TASK, text(SECOND_TEXT)));
+      agents.onSubagentMessage(streamed(TASK, text(HELD_ANSWER)));
+      await vi.advanceTimersByTimeAsync(WORKER.AGENT_MIRROR_INTERVAL_MS - 1);
+      expect(mocks.chat.say).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await agents.settled();
+
+      expect(said()[1]).toBe(`🤖 ${DESCRIPTION}:\n${SECOND_TEXT}\n\n${HELD_ANSWER}`);
+    });
+
+    it('more than fits in one message: the newest (clipped when it alone is too long), the earlier counted', async () => {
+      start();
+      view();
+      const long = 't'.repeat(WORKER.AGENT_TEXT_MAX + 1);
+
+      agents.onSubagentMessage(streamed(TASK, text(FIRST_TEXT), text(long)));
+      await flushed();
+
+      expect(said()).toEqual([
+        `${i18n.plural('worker.agentEarlier', 1)}\n🤖 ${DESCRIPTION}:\n${'t'.repeat(WORKER.AGENT_TEXT_MAX - 1)}…`,
+      ]);
+    });
+
+    it(`more than ${WORKER.AGENT_STEPS_SHOWN} steps: the last ones and the count, one message edited in place`, async () => {
+      view();
       const steps = Array.from({ length: WORKER.AGENT_STEPS_SHOWN + 1 }, () => toolUse(BASH_STEP));
 
       agents.onSubagentMessage({ agent_id: TASK });
       agents.onSubagentMessage(streamed(TASK, ...steps));
-      await shown.sending;
+      await flushed();
+      agents.onSubagentMessage(streamed(TASK, toolUse(READ_STEP)));
+      await flushed();
 
       const bash = describeTool(BASH_STEP.name, BASH_STEP.input);
-      expect(mocks.chat.call).toHaveBeenCalledWith('sendMessage', {
+      const read = describeTool(READ_STEP.name, READ_STEP.input);
+      expect(mocks.chat.call).toHaveBeenCalledExactlyOnceWith('sendMessage', {
         text: `🔧 ${i18n.t('worker.subagent')}\n${Array(WORKER.AGENT_STEPS_SHOWN).fill(bash).join('\n')}${i18n.t('worker.agentSteps', { count: steps.length })}`,
       });
+      expect(mocks.chat.edit).toHaveBeenCalledWith(
+        FIRST_CALL_MESSAGE_ID,
+        expect.stringContaining(read),
+        { redraw: true }
+      );
     });
 
     it('the owner switched away before it was sent: not shown', async () => {
-      const shown = view();
+      view();
 
       agents.onSubagentMessage(streamed(TASK, text(FIRST_TEXT), toolUse(BASH_STEP)));
       mocks.state.viewing = null;
-      await shown.sending;
+      await flushed();
       agents.onSubagentMessage(streamed(TASK, toolUse(BASH_STEP)));
+      await flushed();
 
       expect(mocks.chat.say).not.toHaveBeenCalled();
-      expect(mocks.chat.call).not.toHaveBeenCalled();
-    });
-
-    it('steps only, then the owner switched away: the steps are not shown', async () => {
-      const shown = view();
-
-      agents.onSubagentMessage(streamed(TASK, toolUse(BASH_STEP)));
-      mocks.state.viewing = view();
-      await shown.sending;
-
       expect(mocks.chat.call).not.toHaveBeenCalled();
     });
   });

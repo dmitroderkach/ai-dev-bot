@@ -79,6 +79,12 @@ export const worker: SectionOf<typeof en> = {
   'worker.viewingAgent':
     '👁 Teraz w czacie 🤖 {name} ({type}). Twoje wiadomości przekazuję jemu. /agents, aby przełączyć',
   'worker.agentBrief': '📝 Brief od głównego agenta:\n',
+  'worker.agentEarlier': {
+    one: '… jeszcze {count} wcześniejsza wiadomość',
+    few: '… jeszcze {count} wcześniejsze wiadomości',
+    many: '… jeszcze {count} wcześniejszych wiadomości',
+    other: '… jeszcze {count} wcześniejszych wiadomości',
+  },
   'worker.agentCompleted': 'skończył',
   'worker.agentFailed': 'padł',
   'worker.agentStopped': 'zatrzymany',

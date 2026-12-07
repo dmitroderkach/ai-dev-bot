@@ -45581,6 +45581,10 @@ var worker = {
   "worker.mainAgent": "\u{1F9E0} Main agent",
   "worker.viewingAgent": "\u{1F441} Now in the chat: \u{1F916} {name} ({type}). I pass your messages to it. /agents to switch",
   "worker.agentBrief": "\u{1F4DD} Brief from the main agent:\n",
+  "worker.agentEarlier": {
+    one: "\u2026 {count} earlier message",
+    other: "\u2026 {count} earlier messages"
+  },
   "worker.agentCompleted": "finished",
   "worker.agentFailed": "failed",
   "worker.agentStopped": "stopped",
@@ -46328,6 +46332,12 @@ var worker2 = {
   "worker.mainAgent": "\u{1F9E0} G\u0142\xF3wny agent",
   "worker.viewingAgent": "\u{1F441} Teraz w czacie \u{1F916} {name} ({type}). Twoje wiadomo\u015Bci przekazuj\u0119 jemu. /agents, aby prze\u0142\u0105czy\u0107",
   "worker.agentBrief": "\u{1F4DD} Brief od g\u0142\xF3wnego agenta:\n",
+  "worker.agentEarlier": {
+    one: "\u2026 jeszcze {count} wcze\u015Bniejsza wiadomo\u015B\u0107",
+    few: "\u2026 jeszcze {count} wcze\u015Bniejsze wiadomo\u015Bci",
+    many: "\u2026 jeszcze {count} wcze\u015Bniejszych wiadomo\u015Bci",
+    other: "\u2026 jeszcze {count} wcze\u015Bniejszych wiadomo\u015Bci"
+  },
   "worker.agentCompleted": "sko\u0144czy\u0142",
   "worker.agentFailed": "pad\u0142",
   "worker.agentStopped": "zatrzymany",
@@ -46948,6 +46958,12 @@ var worker3 = {
   "worker.mainAgent": "\u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442",
   "worker.viewingAgent": "\u{1F441} \u0422\u0435\u043F\u0435\u0440 \u0443 \u0447\u0430\u0442\u0456 \u{1F916} {name} ({type}). \u0422\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0434\u0430\u044E \u0439\u043E\u043C\u0443. /agents \u2014 \u043F\u0435\u0440\u0435\u043C\u043A\u043D\u0443\u0442\u0438",
   "worker.agentBrief": "\u{1F4DD} \u0411\u0440\u0438\u0444 \u0432\u0456\u0434 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u0430\u0433\u0435\u043D\u0442\u0430:\n",
+  "worker.agentEarlier": {
+    one: "\u2026 \u0449\u0435 {count} \u0440\u0430\u043D\u0456\u0448\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+    few: "\u2026 \u0449\u0435 {count} \u0440\u0430\u043D\u0456\u0448\u0456 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+    many: "\u2026 \u0449\u0435 {count} \u0440\u0430\u043D\u0456\u0448\u0438\u0445 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u044C",
+    other: "\u2026 \u0449\u0435 {count} \u0440\u0430\u043D\u0456\u0448\u0438\u0445 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u044C"
+  },
   "worker.agentCompleted": "\u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0432",
   "worker.agentFailed": "\u0432\u043F\u0430\u0432",
   "worker.agentStopped": "\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u0438\u0439",

@@ -29,6 +29,8 @@ const ANSWER_CI = 'CI is green.';
 const TELEGRAM_UNAVAILABLE = 502;
 const TELEGRAM_FLOOD_CONTROL = 429;
 const RETRY_AFTER_SECONDS = 1;
+/** A subagent history longer than a view replays (WORKER.AGENT_REPLAY_ENTRIES). */
+const SUBAGENT_HISTORY_ENTRIES = 25;
 /** The attempts of one call (HttpClient's HTTP.ATTEMPTS). */
 const HTTP_ATTEMPTS = 3;
 /** How many times the answer was sent (failed or not). */
@@ -1308,6 +1310,63 @@ describe.concurrent('integration: worker', () => {
           await world.waitFor('the answer after the wait', (events) => answersSent(events) === 2, {
             process: worker,
           });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "/agents on a subagent with a long history: its brief and its last messages in one message; under Telegram's flood control the next /agents and the switch back are still answered",
+    () =>
+      run('agents-view-history', {
+        claude: {
+          turns: [
+            {
+              match: 'агента фоном',
+              steps: [...BACKGROUND_AGENT_STEPS, { text: 'Агент працює у фоні.' }],
+            },
+          ],
+        },
+        canned: {
+          'subagents.json': {
+            'agent-1': [
+              { type: 'user', message: { content: 'Review the PR and report problems.' } },
+              ...Array.from({ length: SUBAGENT_HISTORY_ENTRIES }, (_, i) => ({
+                type: 'assistant',
+                message: { content: [{ type: 'text', text: `Checked file ${i}.` }] },
+              })),
+            ],
+          },
+          // Telegram's flood control on the replay (the 429s of 2026-12-07: one message per history entry)
+          'telegram.json': {
+            failures: [
+              {
+                method: 'sendMessage',
+                text: `Checked file ${SUBAGENT_HISTORY_ENTRIES - 1}`,
+                status: TELEGRAM_FLOOD_CONTROL,
+                retryAfter: RETRY_AFTER_SECONDS,
+              },
+            ],
+          },
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('запусти агента фоном'));
+          await world.waitForTelegram('sendMessage', /Агент працює у фоні/, { process: worker });
+          world.enqueueWorker(message('/agents'));
+          await world.waitAndPress(/Review the PR/, 'worker', { process: worker });
+          await world.waitFor(
+            'the replay refused by flood control',
+            (events) =>
+              events.some((e) => e.kind === 'telegram' && e.failed === TELEGRAM_FLOOD_CONTROL),
+            { process: worker }
+          );
+          world.enqueueWorker(message('/agents'));
+          world.pressButton(/Main agent/);
+          await world.waitForTelegram('sendMessage', /^🧠 Main agent$/, { process: worker });
+          await world.settle();
+          // One replay message (sent again after the wait), not one per history entry
+          expect(sentCount(world, /Checked file/)).toBe(2);
+          expect(sentCount(world, /Agents: in the chat now/)).toBe(2);
         },
       }),
     SCENARIO_TIMEOUT_MS

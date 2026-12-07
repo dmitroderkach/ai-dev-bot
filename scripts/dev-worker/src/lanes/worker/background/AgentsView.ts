@@ -6,9 +6,10 @@ import { BUTTON_TEXT_MAX } from '../../../constants/chat';
 import { WORKER } from '../../../constants/worker';
 import { Translator } from '../../../i18n/Translator';
 import { Chat } from '../../../services/chat/Chat';
+import { FinalAnswers } from '../../../services/chat/FinalAnswers';
 import { escapeHtml } from '../../../utils/telegram/TelegramFormat';
 import { packageFile } from '../../../utils/PackageFile';
-import { isSubagentStart, withoutRepeated } from '../../../utils/claude/Subagents';
+import { isSubagentStart, packBlocks, withoutRepeated } from '../../../utils/claude/Subagents';
 import type { InlineKeyboard } from '../../../types/telegram';
 import { IsolationRunner } from '../isolation/IsolationRunner';
 import { WorkerActivity } from '../WorkerActivity';
@@ -39,10 +40,13 @@ export class AgentsView {
   private listed: string[] = [];
   /** What the owner saw of a subagent that finished while it was in the chat. */
   private finishedInView: { texts: string[]; at: number } | null = null;
+  /** The view's chat output so far (settled()). */
+  private output: Promise<void> = Promise.resolve();
 
   constructor(
     @inject(WorkerState) private readonly state: WorkerState,
     @inject(Chat) private readonly chat: Chat,
+    @inject(FinalAnswers) private readonly answers: FinalAnswers,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
     @inject(WorkerPaths) private readonly paths: WorkerPaths,
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
@@ -193,10 +197,27 @@ export class AgentsView {
       .join('\n');
   }
 
-  /** `/agents`. */
+  /**
+   * The view's chat output, in order and off the worker's message loop (best effort: a failure or Telegram's flood
+   * control never holds the next message, and the chain never rejects). Resolves when everything queued so far went.
+   */
+  public settled(): Promise<void> {
+    return this.output;
+  }
+
+  /** Queue `action` (chat output of the view) after what is queued already. */
+  private enqueue(reason: string, action: () => Promise<unknown>): Promise<void> {
+    this.output = this.output.then(async () => {
+      await this.bestEffort.run({ reason, service: 'Telegram', operation: 'sendMessage' }, action);
+    });
+    return this.output;
+  }
+
+  /** `/agents`: the list goes out in the background, so the message loop never waits for Telegram for it. */
   public async report(): Promise<void> {
     const keyboard = this.keyboard();
-    await this.chat.sayHtml(this.html(), keyboard);
+    const html = this.html();
+    void this.enqueue('agents list', () => this.chat.sayHtml(html, keyboard));
   }
 
   /** A button of `/agents`: show the main agent (0) or a subagent; the list is redrawn. */
@@ -206,33 +227,46 @@ export class AgentsView {
     } else {
       const taskId = this.listed[index - 1];
       if (!taskId || this.state.agents.get(taskId)?.ended) {
-        await this.chat.say(this.i18n.t('worker.subagentEnded'));
+        void this.enqueue('subagent ended', () =>
+          this.chat.say(this.i18n.t('worker.subagentEnded'))
+        );
       } else if (this.state.viewing?.taskId !== taskId) await this.switchView(taskId);
     }
     // A redraw of the list: skipped while Telegram asks to wait (the next /agents shows it)
     await this.chat.editHtml(messageId, this.html(), this.keyboard(), { redraw: true });
   }
 
-  /** Show one subagent message in the chat: texts as messages, tool calls in one message edited in place. */
-  private async showParts(
-    view: AgentView,
-    { texts, steps }: { texts: string[]; steps: string[] }
-  ): Promise<void> {
-    const name = this.state.agents.get(view.taskId)?.description ?? this.i18n.t('worker.subagent');
-    for (const text of texts) {
-      if (this.state.viewing !== view) return;
+  /** The name a subagent's messages carry in the chat. */
+  private nameOf(view: AgentView): string {
+    return this.state.agents.get(view.taskId)?.description ?? this.i18n.t('worker.subagent');
+  }
+
+  /** One message of a subagent as a block of the chat: its texts, then its tool calls. */
+  private entryBlock(name: string, { texts, steps }: { texts: string[]; steps: string[] }): string {
+    return [
+      ...texts.map((text) => `🤖 ${name}:\n${text}`),
+      ...(steps.length ? [`🔧 ${steps.join('\n🔧 ')}`] : []),
+    ].join('\n\n');
+  }
+
+  /**
+   * A shown subagent's new texts and steps (coalesced since the last send): the texts in one message (the newest that
+   * fit, the earlier ones counted), the steps in one message edited in place.
+   */
+  private async flush(view: AgentView): Promise<void> {
+    view.lastFlushAt = Date.now();
+    const pending = view.pending;
+    view.pending = { texts: [], steps: [] };
+    if (!pending || this.state.viewing !== view) return;
+    const name = this.nameOf(view);
+    if (pending.texts.length) {
       view.stepsMessage = null;
       view.steps = [];
-      view.texts.push(text);
-      // Whole, in parts: the owner wants to read everything it wrote
-      for (let start = 0; start < text.length; start += WORKER.AGENT_TEXT_MAX) {
-        await this.chat.say(
-          `${start ? '' : `🤖 ${name}:\n`}${text.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
-        );
-      }
+      view.texts.push(...pending.texts);
+      await this.chat.say(this.newestText(name, pending.texts));
     }
-    if (!steps.length || this.state.viewing !== view) return;
-    view.steps.push(...steps);
+    if (!pending.steps.length || this.state.viewing !== view) return;
+    view.steps.push(...pending.steps);
     const shown = WORKER.AGENT_STEPS_SHOWN;
     const body = `🔧 ${name}\n${view.steps.slice(-shown).join('\n')}${view.steps.length > shown ? this.i18n.t('worker.agentSteps', { count: view.steps.length }) : ''}`;
     // A redraw: skipped while Telegram asks to wait (the next step shows the newest)
@@ -241,17 +275,52 @@ export class AgentsView {
     else view.stepsMessage = await this.chat.call('sendMessage', { text: body });
   }
 
-  /** A streamed subagent message: shown when that subagent is in the chat, in order. */
+  /** One message of `texts`: as many of the newest as fit (one too long clipped), the earlier ones counted. */
+  private newestText(name: string, texts: string[]): string {
+    const max = WORKER.AGENT_TEXT_MAX;
+    let kept = texts.length;
+    let body = '';
+    while (kept > 0) {
+      const next = texts.slice(kept - 1).join('\n\n');
+      if (body && next.length > max) break;
+      body = next.length > max ? `${next.slice(0, max - 1)}…` : next;
+      kept--;
+    }
+    const earlier = kept ? `${this.i18n.plural('worker.agentEarlier', kept)}\n` : '';
+    return `${earlier}🤖 ${name}:\n${body}`;
+  }
+
+  /** Send the view's pending messages after the coalescing interval (at once when it has passed). */
+  private scheduleFlush(view: AgentView): void {
+    if (view.flushTimer) return;
+    const wait = Math.max(
+      0,
+      (view.lastFlushAt ?? 0) + WORKER.AGENT_MIRROR_INTERVAL_MS - Date.now()
+    );
+    view.flushTimer = setTimeout(() => {
+      view.flushTimer = null;
+      view.sending = this.enqueue('subagent view', () => this.flush(view));
+    }, wait);
+  }
+
+  /** What is pending of the view goes now (its end, a switch away). */
+  private flushNow(view: AgentView): void {
+    if (!view.flushTimer) return;
+    clearTimeout(view.flushTimer);
+    view.flushTimer = null;
+    view.sending = this.enqueue('subagent view', () => this.flush(view));
+  }
+
+  /** A streamed subagent message: shown when that subagent is in the chat, in order, coalesced. */
   public onSubagentMessage(message: Record<string, unknown>): void {
     const view = this.state.viewing;
     if (!view || message.agent_id !== view.taskId) return;
     const parts = contentParts((message.message as { content?: unknown } | undefined)?.content);
-    view.sending = view.sending.then(async () => {
-      await this.bestEffort.run(
-        { reason: 'subagent view', service: 'Telegram', operation: 'sendMessage' },
-        () => this.showParts(view, parts)
-      );
-    });
+    if (!parts.texts.length && !parts.steps.length) return;
+    view.pending ??= { texts: [], steps: [] };
+    view.pending.texts.push(...parts.texts);
+    view.pending.steps.push(...parts.steps);
+    this.scheduleFlush(view);
   }
 
   /** A subagent's messages so far, read with Claude's rights (Claude Code writes its transcript with mode 0600). */
@@ -271,20 +340,29 @@ export class AgentsView {
     return history;
   }
 
-  /** Show a subagent (taskId) or the main agent (null) in the chat. */
+  /**
+   * Show a subagent (taskId) or the main agent (null) in the chat. The switch itself is at once; what it sends (the
+   * switch line, the subagent's replay, the main agent's held answers) goes in the background, so the worker's message
+   * loop never waits for it (a later /agents or switch stays answered, also under Telegram's flood control).
+   */
   public async switchView(taskId: string | null): Promise<void> {
+    const previous = this.state.viewing;
+    if (previous) this.flushNow(previous);
     if (!taskId) {
       this.state.viewing = null;
       const held = this.state.heldAnswers
         .splice(0)
         .map((answer) => this.notAgainAfterView(answer))
         .filter(Boolean);
-      await this.chat.say(
-        held.length
-          ? this.i18n.t('worker.mainAgentHeld', { count: held.length })
-          : this.i18n.t('worker.mainAgent')
-      );
-      for (const answer of held) await this.chat.say(answer);
+      void this.enqueue('back to the main agent', async () => {
+        await this.chat.say(
+          held.length
+            ? this.i18n.t('worker.mainAgentHeld', { count: held.length })
+            : this.i18n.t('worker.mainAgent')
+        );
+        // The held answers are the owner's answers: kept for Telegram if it is unavailable
+        for (const answer of held) await this.answers.deliver(answer, () => this.chat.say(answer));
+      });
       return;
     }
     const agent = this.state.agents.get(taskId);
@@ -296,38 +374,46 @@ export class AgentsView {
       sending: Promise.resolve(),
     };
     this.state.viewing = view;
-    await this.chat.say(
-      this.i18n.t('worker.viewingAgent', {
-        name: agent?.description ?? taskId,
-        type: agent?.type ?? 'agent',
-      })
-    );
-    // Everything from the start, every time: the brief Claude gave it, then its texts and steps in order
-    const history = await this.history(taskId);
-    const brief = briefOf(history.find((m) => m.type === 'user')?.content);
-    // Best effort, and never a rejected chain: the subagent's next messages are sent after it (onSubagentMessage), and
-    // a rejection here left every one of them an unhandled rejection (seen with Telegram's 429s, 2026-12-06)
-    view.sending = view.sending.then(async () => {
-      await this.bestEffort.run(
-        { reason: 'subagent view', service: 'Telegram', operation: 'sendMessage' },
-        () => this.replay(view, brief, history)
+    view.sending = this.enqueue('subagent view', async () => {
+      await this.chat.say(
+        this.i18n.t('worker.viewingAgent', {
+          name: agent?.description ?? taskId,
+          type: agent?.type ?? 'agent',
+        })
       );
+      if (this.state.viewing === view) await this.replay(view, await this.history(taskId));
     });
-    await view.sending;
   }
 
-  /** A subagent in the chat from the start: the brief Claude gave it, then its texts and steps in order. */
-  private async replay(view: AgentView, brief: string, history: HistoryMessage[]): Promise<void> {
-    if (brief && this.state.viewing === view) {
-      for (let start = 0; start < brief.length; start += WORKER.AGENT_TEXT_MAX) {
-        await this.chat.say(
-          `${start ? '' : this.i18n.t('worker.agentBrief')}${brief.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
-        );
-      }
-    }
-    for (const message of history) {
-      if (message.type !== 'assistant' || this.state.viewing !== view) continue;
-      await this.showParts(view, contentParts(message.content));
+  /**
+   * A subagent in the chat from its history: the brief Claude gave it in full, then at most its last
+   * AGENT_REPLAY_ENTRIES messages ("… K earlier messages" before them), packed into as few chat messages as fit.
+   */
+  private async replay(view: AgentView, history: HistoryMessage[]): Promise<void> {
+    const brief = briefOf(history.find((m) => m.type === 'user')?.content);
+    const entries = history
+      .filter((message) => message.type === 'assistant')
+      .map((message) => contentParts(message.content))
+      .filter((parts) => parts.texts.length || parts.steps.length);
+    const shown = entries.slice(-WORKER.AGENT_REPLAY_ENTRIES);
+    const earlier = entries.length - shown.length;
+    const name = this.nameOf(view);
+    const messages = [
+      ...(brief
+        ? packBlocks([`${this.i18n.t('worker.agentBrief')}${brief}`], WORKER.AGENT_TEXT_MAX)
+        : []),
+      ...packBlocks(
+        [
+          ...(earlier ? [this.i18n.plural('worker.agentEarlier', earlier)] : []),
+          ...shown.map((parts) => this.entryBlock(name, parts)),
+        ],
+        WORKER.AGENT_TEXT_MAX
+      ),
+    ];
+    view.texts.push(...shown.flatMap((parts) => parts.texts));
+    for (const text of messages) {
+      if (this.state.viewing !== view) return;
+      await this.chat.say(text);
     }
   }
 
@@ -341,8 +427,9 @@ export class AgentsView {
   private async endView(status: string, taskId: string): Promise<void> {
     const view = this.state.viewing;
     if (!view || view.taskId !== taskId) return;
-    // Never rejects (each part is best effort)
-    await view.sending;
+    // Its last streamed lines first (the chain never rejects: each part is best effort)
+    this.flushNow(view);
+    await this.output;
     const agent = this.state.agents.get(taskId);
     const icon =
       ({ completed: '✅', failed: '🔴', stopped: '⏹' } as Record<string, string>)[status] ?? '⚪';
@@ -360,10 +447,10 @@ export class AgentsView {
     ].filter(Boolean);
     // Its messages are already in the chat: the main agent's next answer does not repeat them
     this.finishedInView = { texts: [...view.texts], at: Date.now() };
-    await this.chat.say(
-      `${icon} 🤖 ${agent?.description ?? this.i18n.t('worker.subagent')} ${verb}${details.length ? ` · ${details.join(', ')}` : ''}`
-    );
+    const line = `${icon} 🤖 ${agent?.description ?? this.i18n.t('worker.subagent')} ${verb}${details.length ? ` · ${details.join(', ')}` : ''}`;
+    void this.enqueue('end of a subagent view', () => this.chat.say(line));
     await this.switchView(null);
+    await this.output;
   }
 
   /** A message from the owner while a subagent is shown: for that subagent (relayed by the main agent). */

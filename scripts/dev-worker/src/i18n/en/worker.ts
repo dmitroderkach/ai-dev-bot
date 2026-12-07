@@ -66,6 +66,10 @@ export const worker = {
   'worker.viewingAgent':
     '👁 Now in the chat: 🤖 {name} ({type}). I pass your messages to it. /agents to switch',
   'worker.agentBrief': '📝 Brief from the main agent:\n',
+  'worker.agentEarlier': {
+    one: '… {count} earlier message',
+    other: '… {count} earlier messages',
+  },
   'worker.agentCompleted': 'finished',
   'worker.agentFailed': 'failed',
   'worker.agentStopped': 'stopped',

@@ -58,3 +58,27 @@ export function isSubagentStart(
     (message.task_type === 'local_agent' || Boolean(message.subagent_type))
   );
 }
+
+/** The blank line between the blocks of one chat message. */
+const BLOCK_JOIN = '\n\n';
+
+/**
+ * Chat messages of at most `max` characters for `blocks`, in order, as few as fit: blocks are joined while they fit, a
+ * block longer than one message goes in parts (nothing is cut off).
+ */
+export function packBlocks(blocks: string[], max: number): string[] {
+  const messages: string[] = [];
+  let current = '';
+  for (const block of blocks) {
+    for (let start = 0; start < block.length; start += max) {
+      const piece = block.slice(start, start + max);
+      if (current && current.length + BLOCK_JOIN.length + piece.length > max) {
+        messages.push(current);
+        current = '';
+      }
+      current = current ? `${current}${BLOCK_JOIN}${piece}` : piece;
+    }
+  }
+  if (current) messages.push(current);
+  return messages;
+}

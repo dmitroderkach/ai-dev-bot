@@ -39,6 +39,13 @@ export const WORKER = {
   /** `/agents`: a subagent's text is sent in parts of this size; the steps message shows the last AGENT_STEPS_SHOWN. */
   AGENT_TEXT_MAX: 3500,
   AGENT_STEPS_SHOWN: 8,
+  /**
+   * `/agents`: a subagent shown from its history replays its brief and at most this many of its last messages, packed
+   * into as few chat messages as fit (one Telegram message per history entry hit its flood control, 2026-12-07).
+   */
+  AGENT_REPLAY_ENTRIES: 10,
+  /** A shown subagent's new messages go to the chat at most once per this interval (coalesced, the newest). */
+  AGENT_MIRROR_INTERVAL_MS: 3000,
   /** A finished subagent's view ends this long after its notification (its last streamed lines are sent first). */
   AGENT_VIEW_END_DELAY_MS: 1000,
   /** What the owner saw of a subagent that finished in view is not repeated by the main agent for this long. */
