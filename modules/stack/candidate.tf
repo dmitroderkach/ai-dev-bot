@@ -15,8 +15,17 @@
 #
 # Gate: this file's repository, executor and policies (dev_worker_gate_addresses), dev-bot's rights (dev_worker.tf). The
 # task definition and the function mirror the worker's and the fast lane's, which are not gate resources either.
+#
+# Only where the worker's code lives in this repository (local.worker_built_here: template_repository empty, the
+# template itself or a project that keeps its own copy of the worker): candidates develop the worker. A project on the
+# template gets its worker from the template's releases and has none of it (no resources, no rights, no environment);
+# its dev-ops `build` / `test` answer that candidates are off here. image-build and the candidates repository
+# (dev_worker_ops.tf) go with it.
 
 locals {
+  # The worker is built from this repository (the gate builds its image and runs telegram-setup from here, not from a
+  # template): the candidate feature exists only then
+  worker_built_here            = var.template_repository == ""
   candidate_fast_lane_function = "${local.name_prefix}-fast-lane-candidate"
   # dev-bot runs it by this ARN (family, no revision), built from the name: see dev_worker_task_definition_arn
   dev_worker_candidate_task_family         = "${local.name_prefix}-dev-worker-candidate"
@@ -35,6 +44,8 @@ locals {
 
 # Approved candidates only: written by image-candidate alone (image-build has no rights here)
 resource "aws_ecr_repository" "dev_worker_candidate" {
+  count = local.worker_built_here ? 1 : 0
+
   name                 = "${local.name_prefix}-dev-worker-candidate"
   image_tag_mutability = "MUTABLE"
   force_delete         = true
@@ -42,7 +53,9 @@ resource "aws_ecr_repository" "dev_worker_candidate" {
 
 # Its own repository, so the worker repository's "keep the last 3 images" never counts a candidate against :latest
 resource "aws_ecr_lifecycle_policy" "dev_worker_candidate" {
-  repository = aws_ecr_repository.dev_worker_candidate.name
+  count = local.worker_built_here ? 1 : 0
+
+  repository = aws_ecr_repository.dev_worker_candidate[0].name
   policy = jsonencode({
     rules = [{
       rulePriority = 1
@@ -60,7 +73,9 @@ resource "aws_ecr_lifecycle_policy" "dev_worker_candidate" {
 
 # Lambda pulls the candidate fast lane's image from here: only for the candidate function
 resource "aws_ecr_repository_policy" "dev_worker_candidate_lambda" {
-  repository = aws_ecr_repository.dev_worker_candidate.name
+  count = local.worker_built_here ? 1 : 0
+
+  repository = aws_ecr_repository.dev_worker_candidate[0].name
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -79,6 +94,8 @@ resource "aws_ecr_repository_policy" "dev_worker_candidate_lambda" {
 
 # The worker's task definition with the approved candidate: same roles, network (dev-bot's RunTask), environment, logs
 resource "aws_ecs_task_definition" "dev_worker_candidate" {
+  count = local.worker_built_here ? 1 : 0
+
   family                   = local.dev_worker_candidate_task_family
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
@@ -88,7 +105,7 @@ resource "aws_ecs_task_definition" "dev_worker_candidate" {
   task_role_arn            = aws_iam_role.dev_worker_task.arn
 
   container_definitions = jsonencode([merge(local.dev_worker_container_definition, {
-    image = "${aws_ecr_repository.dev_worker_candidate.repository_url}:${local.candidate_image_tag}"
+    image = "${aws_ecr_repository.dev_worker_candidate[0].repository_url}:${local.candidate_image_tag}"
   })])
 
   # As the worker's (dev_worker.tf): the family never loses its last revision to a failed apply
@@ -100,6 +117,8 @@ resource "aws_ecs_task_definition" "dev_worker_candidate" {
 # The fast lane's own queue in candidate mode: the regular fast lane keeps reading its queue until a minute of silence,
 # so a shared queue could hand a message to either function
 resource "aws_sqs_queue" "fast_lane_candidate_inbox" {
+  count = local.worker_built_here ? 1 : 0
+
   name                        = "${local.name_prefix}-fast-lane-candidate-inbox.fifo"
   fifo_queue                  = true
   content_based_deduplication = false
@@ -108,6 +127,8 @@ resource "aws_sqs_queue" "fast_lane_candidate_inbox" {
 }
 
 resource "aws_cloudwatch_log_group" "fast_lane_candidate" {
+  count = local.worker_built_here ? 1 : 0
+
   name              = "/aws/lambda/${local.candidate_fast_lane_function}"
   retention_in_days = 14
 }
@@ -115,6 +136,8 @@ resource "aws_cloudwatch_log_group" "fast_lane_candidate" {
 # The fast lane with the approved candidate: created with the published image, moved by image-candidate on ✅
 # (lambda:UpdateFunctionCode to the approved digest in the protected repository), so Terraform does not track its image
 resource "aws_lambda_function" "fast_lane_candidate" {
+  count = local.worker_built_here ? 1 : 0
+
   function_name                  = local.candidate_fast_lane_function
   role                           = aws_iam_role.fast_lane.arn
   package_type                   = "Image"
@@ -135,7 +158,7 @@ resource "aws_lambda_function" "fast_lane_candidate" {
 
   environment {
     variables = merge(aws_lambda_function.fast_lane.environment[0].variables, {
-      QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox.id
+      QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox[0].id
       # The pinned status shows 🧪 for this lane
       CANDIDATE_LANE = "1"
     })
@@ -149,7 +172,9 @@ resource "aws_lambda_function" "fast_lane_candidate" {
 }
 
 resource "aws_lambda_function_event_invoke_config" "fast_lane_candidate" {
-  function_name                = aws_lambda_function.fast_lane_candidate.function_name
+  count = local.worker_built_here ? 1 : 0
+
+  function_name                = aws_lambda_function.fast_lane_candidate[0].function_name
   maximum_retry_attempts       = 0
   maximum_event_age_in_seconds = 300
 }
@@ -157,6 +182,8 @@ resource "aws_lambda_function_event_invoke_config" "fast_lane_candidate" {
 # ------------------------------------------------------------------------------------------------ image-candidate
 
 resource "aws_iam_role" "image_candidate" {
+  count = local.worker_built_here ? 1 : 0
+
   name               = "${local.name_prefix}-image-candidate-role"
   assume_role_policy = local.codebuild_trust
   # The gate's boundary (dev_worker_ops.tf): this project's resources only
@@ -164,8 +191,10 @@ resource "aws_iam_role" "image_candidate" {
 }
 
 resource "aws_iam_role_policy" "image_candidate" {
+  count = local.worker_built_here ? 1 : 0
+
   name = "${local.name_prefix}-image-candidate-policy"
-  role = aws_iam_role.image_candidate.id
+  role = aws_iam_role.image_candidate[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -189,7 +218,7 @@ resource "aws_iam_role_policy" "image_candidate" {
         # Read the approved digests from the candidates repository
         Effect   = "Allow"
         Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability", "ecr:DescribeImages"]
-        Resource = aws_ecr_repository.image_candidates.arn
+        Resource = aws_ecr_repository.image_candidates[0].arn
       },
       {
         # Copy them into the protected repository
@@ -198,13 +227,13 @@ resource "aws_iam_role_policy" "image_candidate" {
           "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload",
           "ecr:PutImage", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:DescribeImages"
         ]
-        Resource = aws_ecr_repository.dev_worker_candidate.arn
+        Resource = aws_ecr_repository.dev_worker_candidate[0].arn
       },
       {
         # The candidate fast lane to the approved digest; then a status redraw (🧪)
         Effect   = "Allow"
         Action   = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction"]
-        Resource = aws_lambda_function.fast_lane_candidate.arn
+        Resource = aws_lambda_function.fast_lane_candidate[0].arn
       },
       {
         # The candidate mode record, next to the gate records
@@ -223,9 +252,11 @@ resource "aws_iam_role_policy" "image_candidate" {
 }
 
 resource "aws_codebuild_project" "image_candidate" {
+  count = local.worker_built_here ? 1 : 0
+
   name          = local.image_candidate_project
   description   = "Dev worker: copies an approved candidate (by digest) into the protected candidate repository and turns candidate mode on (started by dev-bot only, candidate.tf)."
-  service_role  = aws_iam_role.image_candidate.arn
+  service_role  = aws_iam_role.image_candidate[0].arn
   build_timeout = 30
 
   artifacts {
@@ -239,11 +270,11 @@ resource "aws_codebuild_project" "image_candidate" {
 
     environment_variable {
       name  = "SOURCE_REPO"
-      value = aws_ecr_repository.image_candidates.repository_url
+      value = aws_ecr_repository.image_candidates[0].repository_url
     }
     environment_variable {
       name  = "TARGET_REPO"
-      value = aws_ecr_repository.dev_worker_candidate.repository_url
+      value = aws_ecr_repository.dev_worker_candidate[0].repository_url
     }
     environment_variable {
       name  = "FUNCTION"

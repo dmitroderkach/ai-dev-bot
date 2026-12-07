@@ -177,6 +177,10 @@ EN = {
     "ops.image.runner": "The runner runs all of CI: new jobs will run on it.",
     "ops.image.dev-worker": "The worker takes it on the next /up.",
     "ops.build.busy": "An image build is already running (one at a time): try again in a few minutes.",
+    "ops.candidates.off": (
+        "Candidate images are off in this project: its worker comes from the template's releases, and candidates are "
+        "built and tested in the template itself."
+    ),
     "ops.checks.none": "none",
     "ops.checks.pending": "still running: {names}",
     "ops.checks.failed": "failed: {names}",
@@ -530,6 +534,10 @@ UK = {
     "ops.image.runner": "Ранер виконує весь CI: нові джоби підуть уже на ньому.",
     "ops.image.dev-worker": "Воркер візьме його на наступному /up.",
     "ops.build.busy": "Збірка образу вже йде (по одній за раз): спробуй ще раз за кілька хвилин.",
+    "ops.candidates.off": (
+        "Образи-кандидати в цьому проєкті вимкнені: воркер приходить із релізів шаблону, а кандидатів збирають і "
+        "тестують у самому шаблоні."
+    ),
     "ops.checks.none": "перевірок нема",
     "ops.checks.pending": "ще йдуть: {names}",
     "ops.checks.failed": "впали: {names}",
@@ -878,6 +886,10 @@ PL = {
     "ops.image.runner": "Runner wykonuje całe CI: nowe joby pójdą już na nim.",
     "ops.image.dev-worker": "Worker weźmie go przy następnym /up.",
     "ops.build.busy": "Budowanie obrazu już trwa (jedno naraz): spróbuj ponownie za kilka minut.",
+    "ops.candidates.off": (
+        "Obrazy kandydackie są w tym projekcie wyłączone: worker przychodzi z wydań szablonu, a kandydatów buduje się "
+        "i testuje w samym szablonie."
+    ),
     "ops.checks.none": "brak sprawdzeń",
     "ops.checks.pending": "jeszcze trwają: {names}",
     "ops.checks.failed": "nie przeszły: {names}",

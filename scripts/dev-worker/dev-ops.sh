@@ -17,7 +17,9 @@ Usage:
                                         build the image from a branch or commit (default main) into the candidates
                                         repository (neither CI nor the worker runs it); waits, prints the image and
                                         the commit it was built from (recorded for dev-ops test); one build at a
-                                        time: refused while another one runs
+                                        time: refused while another one runs. build and test exist only where the
+                                        worker is built from this repository (the template itself); a project on
+                                        the template answers that candidates are off
   dev-ops publish <runner|dev-worker>   ask the owner to publish :latest built from the current main commit (✅ in
                                         Telegram); the result comes to the chat
   dev-ops telegram                      ask the owner to set the bot up from the current main commit

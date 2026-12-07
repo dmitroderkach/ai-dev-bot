@@ -7,7 +7,8 @@
 #   under the message tf-plan sent; dev-bot checks the pressed message against the gate record tf-plan wrote.
 # - image-build (CodeBuild): builds an image from any branch / commit into the candidates repository, which neither CI
 #   nor the worker runs. Started by the dev-ops Lambda, with the commit it resolved and recorded (candidates/<tag>.json
-#   in the ops bucket: what a test request checks).
+#   in the ops bucket: what a test request checks). Only where the worker is built from this repository
+#   (local.worker_built_here, candidate.tf), like the candidate test path it feeds.
 # - image-publish (CodeBuild): builds an image from a main commit and pushes it as :latest. Started only by dev-bot when
 #   the owner presses ✅ under the request the dev-ops Lambda posted.
 # - telegram-setup (CodeBuild): runs the committed, self-contained bundle of the setup-telegram CLI
@@ -894,12 +895,13 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "dev_ops" {
 }
 
 # One rule per prefix (S3 lifecycle filters cannot exclude a prefix): the runs, the gate records and the candidates'
-# commits expire after two weeks; the gate bundle (gate-bundle/) never does, Terraform replaces it
+# commits (with the candidate feature) expire after two weeks; the gate bundle (gate-bundle/) never does, Terraform
+# replaces it
 resource "aws_s3_bucket_lifecycle_configuration" "dev_ops" {
   bucket = aws_s3_bucket.dev_ops.id
 
   dynamic "rule" {
-    for_each = ["tf-runs", "gate", "candidates"]
+    for_each = concat(["tf-runs", "gate"], local.worker_built_here ? ["candidates"] : [])
     content {
       id     = "${rule.value}-expire-after-two-weeks"
       status = "Enabled"
@@ -962,15 +964,19 @@ resource "aws_s3_object" "gate_bundle" {
   }
 }
 
-# Images built from branches (image-build): checked, never run by CI or the worker
+# Images built from branches (image-build): checked, never run by CI or the worker. With the candidate feature only
 resource "aws_ecr_repository" "image_candidates" {
+  count = local.worker_built_here ? 1 : 0
+
   name                 = "${local.name_prefix}-image-candidates"
   image_tag_mutability = "MUTABLE"
   force_delete         = true
 }
 
 resource "aws_ecr_lifecycle_policy" "image_candidates" {
-  repository = aws_ecr_repository.image_candidates.name
+  count = local.worker_built_here ? 1 : 0
+
+  repository = aws_ecr_repository.image_candidates[0].name
   policy = jsonencode({
     rules = [{
       rulePriority = 1
@@ -987,7 +993,11 @@ resource "aws_ecr_lifecycle_policy" "image_candidates" {
 }
 
 resource "aws_cloudwatch_log_group" "dev_ops" {
-  for_each          = toset(concat([local.tf_plan_project, local.tf_apply_project, local.image_build_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project, local.image_candidate_project], local.template_apply_enabled ? [local.template_apply_project] : []))
+  for_each = toset(concat(
+    [local.tf_plan_project, local.tf_apply_project, local.image_publish_project, local.telegram_setup_project, local.github_gate_project],
+    local.worker_built_here ? [local.image_build_project, local.image_candidate_project] : [],
+    local.template_apply_enabled ? [local.template_apply_project] : [],
+  ))
   name              = "/aws/codebuild/${each.value}"
   retention_in_days = 30
 }
@@ -1018,56 +1028,66 @@ resource "aws_iam_role_policy" "dev_ops_lambda" {
   role = aws_iam_role.dev_ops_lambda.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = "codebuild:StartBuild"
-        Resource = [aws_codebuild_project.tf_plan.arn, aws_codebuild_project.image_build.arn]
-      },
-      {
+    # The candidate feature's statements (build and test requests: image-build, the candidates repository and their
+    # records) only where the worker is built from this repository (local.worker_built_here, candidate.tf)
+    Statement = concat(
+      [
+        {
+          Effect   = "Allow"
+          Action   = "codebuild:StartBuild"
+          Resource = concat([aws_codebuild_project.tf_plan.arn], aws_codebuild_project.image_build[*].arn)
+        },
+      ],
+      [for project in aws_codebuild_project.image_build : {
         # Test requests: the candidate's build succeeded and pushed its images while it ran
         Effect   = "Allow"
         Action   = "codebuild:BatchGetBuilds"
-        Resource = aws_codebuild_project.image_build.arn
-      },
-      {
-        # Publish requests (the message the owner answers)
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*"
-      },
-      {
+        Resource = project.arn
+      }],
+      [
+        {
+          # Publish requests (the message the owner answers)
+          Effect   = "Allow"
+          Action   = "s3:PutObject"
+          Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*"
+        },
+      ],
+      local.worker_built_here ? [{
         # The commit each candidate was built from (build writes it, test reads it); nobody else writes the ops bucket
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:GetObject"]
         Resource = "${aws_s3_bucket.dev_ops.arn}/candidates/*"
-      },
-      {
-        # Template update requests: what the worker image and the bot last ran from (published/*.json, written by
-        # image-publish and telegram-setup)
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${aws_s3_bucket.dev_ops.arn}/published/*"
-      },
-      {
-        # Bot token and chat for the requests; github_read_token for the GitHub API (dev_ops.py)
-        Effect   = "Allow"
-        Action   = "secretsmanager:GetSecretValue"
-        Resource = data.aws_secretsmanager_secret.oncall.arn
-      },
-      {
+      }] : [],
+      [
+        {
+          # Template update requests: what the worker image and the bot last ran from (published/*.json, written by
+          # image-publish and telegram-setup)
+          Effect   = "Allow"
+          Action   = "s3:GetObject"
+          Resource = "${aws_s3_bucket.dev_ops.arn}/published/*"
+        },
+        {
+          # Bot token and chat for the requests; github_read_token for the GitHub API (dev_ops.py)
+          Effect   = "Allow"
+          Action   = "secretsmanager:GetSecretValue"
+          Resource = data.aws_secretsmanager_secret.oncall.arn
+        },
+      ],
+      [for repository in aws_ecr_repository.image_candidates : {
         # Test requests (candidate.tf): the candidate's digests, shown to the owner and recorded with the request
         Effect   = "Allow"
         Action   = "ecr:DescribeImages"
-        Resource = aws_ecr_repository.image_candidates.arn
-      },
-      {
-        # The owner's chat language (/language: the worker's settings file), for the requests and tf-plan's report
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json"
-      }
-    ]
+        Resource = repository.arn
+      }],
+      [
+        {
+          # The owner's chat language (/language: the worker's settings file), for the requests and tf-plan's report
+          Effect   = "Allow"
+          Action   = "s3:GetObject"
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json"
+        },
+      ],
+    )
   })
 }
 
@@ -1110,14 +1130,11 @@ resource "aws_lambda_function" "dev_ops" {
   timeout          = 30
 
   environment {
-    variables = {
-      TF_PLAN_PROJECT     = aws_codebuild_project.tf_plan.name
-      IMAGE_BUILD_PROJECT = aws_codebuild_project.image_build.name
-      OPS_BUCKET          = aws_s3_bucket.dev_ops.bucket
-      ONCALL_SECRET_ARN   = data.aws_secretsmanager_secret.oncall.arn
-      GITHUB_REPO         = "${var.github_owner}/${var.github_repo}"
-      CANDIDATES_REPO_URL = aws_ecr_repository.image_candidates.repository_url
-      CANDIDATES_REPO     = aws_ecr_repository.image_candidates.name
+    variables = merge({
+      TF_PLAN_PROJECT   = aws_codebuild_project.tf_plan.name
+      OPS_BUCKET        = aws_s3_bucket.dev_ops.bucket
+      ONCALL_SECRET_ARN = data.aws_secretsmanager_secret.oncall.arn
+      GITHUB_REPO       = "${var.github_owner}/${var.github_repo}"
       # The project's own ⚠️ paths of a merge request, next to the template's defaults (dev_ops.py)
       MERGE_SENSITIVE_PATHS = join(",", var.merge_sensitive_paths)
       # The menu of a telegram request: from the template at the pinned version when the project is on it
@@ -1130,7 +1147,15 @@ resource "aws_lambda_function" "dev_ops" {
       # The template update request (template_merge): the files whose pins its PR moves; empty without template
       # updates (template_merge refuses then)
       TEMPLATE_UPDATE_FILES = local.template_apply_enabled ? join(",", local.template_update_files) : ""
-    }
+      },
+      # Build and test requests (the candidate feature, candidate.tf): unset without it, and dev-ops answers that
+      # candidates are off here
+      local.worker_built_here ? {
+        IMAGE_BUILD_PROJECT = aws_codebuild_project.image_build[0].name
+        CANDIDATES_REPO_URL = aws_ecr_repository.image_candidates[0].repository_url
+        CANDIDATES_REPO     = aws_ecr_repository.image_candidates[0].name
+      } : {}
+    )
   }
 }
 
@@ -1346,14 +1371,18 @@ resource "aws_codebuild_project" "tf_apply" {
 # ------------------------------------------------------------------------------------------------ images
 
 resource "aws_iam_role" "image_build" {
+  count = local.worker_built_here ? 1 : 0
+
   name                 = "${local.name_prefix}-image-build-role"
   assume_role_policy   = local.codebuild_trust
   permissions_boundary = aws_iam_policy.gate_boundary.arn
 }
 
 resource "aws_iam_role_policy" "image_build" {
+  count = local.worker_built_here ? 1 : 0
+
   name = "${local.name_prefix}-image-build-policy"
-  role = aws_iam_role.image_build.id
+  role = aws_iam_role.image_build[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -1374,16 +1403,18 @@ resource "aws_iam_role_policy" "image_build" {
           "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload",
           "ecr:PutImage", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:DescribeImages"
         ]
-        Resource = aws_ecr_repository.image_candidates.arn
+        Resource = aws_ecr_repository.image_candidates[0].arn
       }
     ]
   })
 }
 
 resource "aws_codebuild_project" "image_build" {
+  count = local.worker_built_here ? 1 : 0
+
   name          = local.image_build_project
   description   = "Dev worker: builds an image from a branch / commit into the candidates repository (dev_worker_ops.tf)."
-  service_role  = aws_iam_role.image_build.arn
+  service_role  = aws_iam_role.image_build[0].arn
   build_timeout = 60
   # One build at a time (a second StartBuild is refused: dev-ops answers "a build is already running")
   concurrent_build_limit = 1
@@ -1400,7 +1431,7 @@ resource "aws_codebuild_project" "image_build" {
 
     environment_variable {
       name  = "ECR_REPO"
-      value = aws_ecr_repository.image_candidates.name
+      value = aws_ecr_repository.image_candidates[0].name
     }
     # Set by the dev-ops Lambda (REF: the commit it resolved and recorded)
     environment_variable {

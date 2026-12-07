@@ -231,14 +231,15 @@ resource "aws_iam_role_policy" "dev_worker_task" {
         Resource = aws_lambda_function.dev_ops.arn
       },
       {
-        # Candidate mode (candidate.tf) is decided in the ops bucket, never by the worker: no writes there, and none to
-        # the old state/ place of the record either (defence in depth; nothing reads it)
+        # The gate's records are in the ops bucket, candidate mode's too (candidate.tf), never written by the worker; and
+        # with the candidate feature none to the old state/ place of its record either (defence in depth; nothing reads
+        # it)
         Effect = "Deny"
         Action = ["s3:PutObject", "s3:DeleteObject"]
-        Resource = [
-          "${aws_s3_bucket.dev_worker_state.arn}/state/candidate.json",
-          "${aws_s3_bucket.dev_ops.arn}/*",
-        ]
+        Resource = concat(
+          local.worker_built_here ? ["${aws_s3_bucket.dev_worker_state.arn}/state/candidate.json"] : [],
+          ["${aws_s3_bucket.dev_ops.arn}/*"],
+        )
       },
       {
         # Whatever else gets attached: no secret values
@@ -350,13 +351,17 @@ resource "aws_iam_role_policy" "dev_bot" {
   role = aws_iam_role.dev_bot.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    # Candidate mode's rights (candidate.tf) only where the worker is built from this repository (local.worker_built_here)
+    Statement = concat([
       {
         Effect = "Allow"
         Action = ["ecs:RunTask"]
         # The candidate one only in candidate mode, after the owner's ✅ (candidate.tf)
         # By name (locals): a replaced task definition leaves this policy unchanged
-        Resource = ["${local.dev_worker_task_definition_arn}:*", "${local.dev_worker_candidate_task_definition_arn}:*"]
+        Resource = concat(
+          ["${local.dev_worker_task_definition_arn}:*"],
+          local.worker_built_here ? ["${local.dev_worker_candidate_task_definition_arn}:*"] : [],
+        )
       },
       {
         # propagateTags: tagging the task it starts (the account requires ecs:TagResource for tags on create)
@@ -390,127 +395,129 @@ resource "aws_iam_role_policy" "dev_bot" {
       {
         Effect   = "Allow"
         Action   = ["lambda:InvokeFunction"]
-        Resource = [aws_lambda_function.fast_lane.arn, aws_lambda_function.fast_lane_candidate.arn]
+        Resource = concat([aws_lambda_function.fast_lane.arn], aws_lambda_function.fast_lane_candidate[*].arn)
       },
-      {
-        # Candidate mode (candidate.tf): the candidate fast lane's queue; the record in the ops bucket (written by
-        # image-candidate, extended and removed here); the protected candidate tag's digest, checked before each start
+      ],
+      # Candidate mode (candidate.tf): the candidate fast lane's queue; the record in the ops bucket (written by
+      # image-candidate, extended and removed here); the protected candidate tag's digest, checked before each start
+      [for queue in aws_sqs_queue.fast_lane_candidate_inbox : {
         Effect   = "Allow"
         Action   = ["sqs:SendMessage"]
-        Resource = aws_sqs_queue.fast_lane_candidate_inbox.arn
-      },
-      {
+        Resource = queue.arn
+      }],
+      local.worker_built_here ? [{
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${aws_s3_bucket.dev_ops.arn}/${local.candidate_record_key}"
-      },
-      {
+      }] : [],
+      [for repository in aws_ecr_repository.dev_worker_candidate : {
         Effect   = "Allow"
         Action   = "ecr:DescribeImages"
-        Resource = aws_ecr_repository.dev_worker_candidate.arn
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue"]
-        Resource = [data.aws_secretsmanager_secret.oncall.arn, data.aws_secretsmanager_secret.dev_worker.arn]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/meta.json"
-      },
-      {
-        # Routing: while the worker is in a turn (its progress record), messages go to the fast lane
-        Effect = "Allow"
-        Action = ["s3:GetObject"]
-        Resource = [
-          "${aws_s3_bucket.dev_worker_state.arn}/state/progress.json",
-          # The fast lane's marker while it handles a message: later messages follow it there, in order
-          "${aws_s3_bucket.dev_worker_state.arn}/fast-lane/busy.json",
-        ]
-      },
-      {
-        # A worker task started here: the progress record says it is being started (the pinned status shows it)
-        Effect   = "Allow"
-        Action   = ["s3:PutObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/progress.json"
-      },
-      {
-        # Idle watchdog: the worker's activity, and the last answer already warned about
-        Effect   = "Allow"
-        Action   = ["s3:GetObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/activity.json"
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/idle-alert.json"
-      },
-      {
-        # Start requested while a stopped worker was still saving its session (consumed on its STOPPED event)
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/pending-start.json"
-      },
-      {
-        # Hand-overs of the fast lane (dev_bot.py hand_over): the task is read from here, never from the invocation
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/fast-lane/handover/*"
-      },
-      {
-        # Scheduled tasks of the owner (written by both lanes): due ones are read and sent; a one-off task is removed, a
-        # recurring series rewritten with its next occurrence (removed after its last; unconfirmed drafts after a day)
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/scheduled/*"
-      },
-      {
-        # The owner's current working time zone (both lanes' /timezone): a series runs at its wall-clock time there;
-        # the chat language (/language): the language of dev-bot's lines and of the gate builds it starts
-        Effect = "Allow"
-        Action = "s3:GetObject"
-        Resource = [
-          "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json",
-          "${aws_s3_bucket.dev_worker_state.arn}/state/meta.json",
-        ]
-      },
-      {
-        Effect    = "Allow"
-        Action    = "s3:ListBucket"
-        Resource  = aws_s3_bucket.dev_worker_state.arn
-        Condition = { StringLike = { "s3:prefix" = ["state/scheduled/*"] } }
-      },
-      {
-        # Gate (dev_worker_ops.tf): what the owner is asked to approve, and the answer, written once
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*.decision.json"
-      },
-      {
-        # Alarms (alarms.tf): a notification is said in the chat only when the alarm itself is in that state
-        Effect   = "Allow"
-        Action   = "cloudwatch:DescribeAlarms"
-        Resource = "arn:aws:cloudwatch:${var.aws_region}:${data.aws_caller_identity.current.account_id}:alarm:${local.alarm_name_prefix}*"
-      },
-      {
-        # Alarms: one marker per state change said in the chat, written once (If-None-Match), so a replay says nothing
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/alarms/*"
-      },
-      {
-        # Only on the owner's ✅; template-apply only for a template update request (the only role allowed to start it)
-        Effect   = "Allow"
-        Action   = "codebuild:StartBuild"
-        Resource = concat([aws_codebuild_project.tf_apply.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn, aws_codebuild_project.github_gate.arn, aws_codebuild_project.image_candidate.arn], aws_codebuild_project.template_apply[*].arn)
-      }
-    ]
+        Resource = repository.arn
+      }],
+      [
+        {
+          Effect   = "Allow"
+          Action   = ["secretsmanager:GetSecretValue"]
+          Resource = [data.aws_secretsmanager_secret.oncall.arn, data.aws_secretsmanager_secret.dev_worker.arn]
+        },
+        {
+          Effect   = "Allow"
+          Action   = ["s3:GetObject"]
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/meta.json"
+        },
+        {
+          # Routing: while the worker is in a turn (its progress record), messages go to the fast lane
+          Effect = "Allow"
+          Action = ["s3:GetObject"]
+          Resource = [
+            "${aws_s3_bucket.dev_worker_state.arn}/state/progress.json",
+            # The fast lane's marker while it handles a message: later messages follow it there, in order
+            "${aws_s3_bucket.dev_worker_state.arn}/fast-lane/busy.json",
+          ]
+        },
+        {
+          # A worker task started here: the progress record says it is being started (the pinned status shows it)
+          Effect   = "Allow"
+          Action   = ["s3:PutObject"]
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/progress.json"
+        },
+        {
+          # Idle watchdog: the worker's activity, and the last answer already warned about
+          Effect   = "Allow"
+          Action   = ["s3:GetObject"]
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/activity.json"
+        },
+        {
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject"]
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/idle-alert.json"
+        },
+        {
+          # Start requested while a stopped worker was still saving its session (consumed on its STOPPED event)
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/pending-start.json"
+        },
+        {
+          # Hand-overs of the fast lane (dev_bot.py hand_over): the task is read from here, never from the invocation
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:DeleteObject"]
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/fast-lane/handover/*"
+        },
+        {
+          # Scheduled tasks of the owner (written by both lanes): due ones are read and sent; a one-off task is removed, a
+          # recurring series rewritten with its next occurrence (removed after its last; unconfirmed drafts after a day)
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/scheduled/*"
+        },
+        {
+          # The owner's current working time zone (both lanes' /timezone): a series runs at its wall-clock time there;
+          # the chat language (/language): the language of dev-bot's lines and of the gate builds it starts
+          Effect = "Allow"
+          Action = "s3:GetObject"
+          Resource = [
+            "${aws_s3_bucket.dev_worker_state.arn}/state/settings.json",
+            "${aws_s3_bucket.dev_worker_state.arn}/state/meta.json",
+          ]
+        },
+        {
+          Effect    = "Allow"
+          Action    = "s3:ListBucket"
+          Resource  = aws_s3_bucket.dev_worker_state.arn
+          Condition = { StringLike = { "s3:prefix" = ["state/scheduled/*"] } }
+        },
+        {
+          # Gate (dev_worker_ops.tf): what the owner is asked to approve, and the answer, written once
+          Effect   = "Allow"
+          Action   = "s3:GetObject"
+          Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*"
+        },
+        {
+          Effect   = "Allow"
+          Action   = "s3:PutObject"
+          Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*.decision.json"
+        },
+        {
+          # Alarms (alarms.tf): a notification is said in the chat only when the alarm itself is in that state
+          Effect   = "Allow"
+          Action   = "cloudwatch:DescribeAlarms"
+          Resource = "arn:aws:cloudwatch:${var.aws_region}:${data.aws_caller_identity.current.account_id}:alarm:${local.alarm_name_prefix}*"
+        },
+        {
+          # Alarms: one marker per state change said in the chat, written once (If-None-Match), so a replay says nothing
+          Effect   = "Allow"
+          Action   = "s3:PutObject"
+          Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/alarms/*"
+        },
+        {
+          # Only on the owner's ✅; template-apply only for a template update request (the only role allowed to start it)
+          Effect   = "Allow"
+          Action   = "codebuild:StartBuild"
+          Resource = concat([aws_codebuild_project.tf_apply.arn, aws_codebuild_project.image_publish.arn, aws_codebuild_project.telegram_setup.arn, aws_codebuild_project.github_gate.arn], aws_codebuild_project.image_candidate[*].arn, aws_codebuild_project.template_apply[*].arn)
+        }
+    ])
   })
 }
 
@@ -551,7 +558,7 @@ resource "aws_lambda_function" "dev_bot" {
   layers = [aws_lambda_layer_version.lambda_deps.arn]
 
   environment {
-    variables = {
+    variables = merge({
       CLUSTER_ARN         = aws_ecs_cluster.dev_worker.arn
       TASK_DEFINITION_ARN = local.dev_worker_task_definition_arn
       CONTAINER_NAME      = local.dev_worker_container
@@ -572,19 +579,23 @@ resource "aws_lambda_function" "dev_bot" {
       GITHUB_GATE_PROJECT    = local.github_gate_project
       # Template updates (template-apply): empty when off
       TEMPLATE_APPLY_PROJECT = local.template_apply_enabled ? local.template_apply_project : ""
-      # Candidate mode (candidate.tf); names, not resources, where the candidate function's environment names dev-bot
-      # and for the task definitions (replaced on every worker change: dev_worker_task_definition_arn)
-      CANDIDATE_TASK_DEFINITION_ARN = local.dev_worker_candidate_task_definition_arn
-      CANDIDATE_FAST_LANE_FUNCTION  = local.candidate_fast_lane_function
-      CANDIDATE_FAST_LANE_QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox.id
-      CANDIDATE_REPO                = aws_ecr_repository.dev_worker_candidate.name
-      CANDIDATE_IMAGE_TAG           = local.candidate_image_tag
-      CANDIDATE_RECORD_KEY          = local.candidate_record_key
-      IMAGE_CANDIDATE_PROJECT       = aws_codebuild_project.image_candidate.name
       # Alarms (alarms.tf): the topic that delivers them and this project's alarm names (a name, not the resource)
       ALARM_TOPIC_ARN   = var.alarms_enabled ? local.alarm_topic_arn : ""
       ALARM_NAME_PREFIX = local.alarm_name_prefix
-    }
+      },
+      # Candidate mode (candidate.tf), only where the worker is built from this repository (local.worker_built_here):
+      # unset, dev-bot has no candidate mode. Names, not resources, where the candidate function's environment names
+      # dev-bot and for the task definitions (replaced on every worker change: dev_worker_task_definition_arn)
+      local.worker_built_here ? {
+        CANDIDATE_TASK_DEFINITION_ARN = local.dev_worker_candidate_task_definition_arn
+        CANDIDATE_FAST_LANE_FUNCTION  = local.candidate_fast_lane_function
+        CANDIDATE_FAST_LANE_QUEUE_URL = aws_sqs_queue.fast_lane_candidate_inbox[0].id
+        CANDIDATE_REPO                = aws_ecr_repository.dev_worker_candidate[0].name
+        CANDIDATE_IMAGE_TAG           = local.candidate_image_tag
+        CANDIDATE_RECORD_KEY          = local.candidate_record_key
+        IMAGE_CANDIDATE_PROJECT       = aws_codebuild_project.image_candidate[0].name
+      } : {}
+    )
   }
 }
 

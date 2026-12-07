@@ -114,6 +114,22 @@ mock_provider "aws" {
     override_during = plan
     values          = { arn = "arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-fast-lane-candidate" }
   }
+  # The fast lane's policy (the candidate test path's rights: run "a_project_on_the_template_has_no_candidate_feature")
+  override_resource {
+    target          = aws_lambda_function.dev_bot
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-dev-bot" }
+  }
+  override_resource {
+    target          = aws_cloudwatch_log_group.fast_lane
+    override_during = plan
+    values          = { arn = "arn:aws:logs:eu-central-1:123456789012:log-group:/aws/lambda/example-project-prod-fast-lane" }
+  }
+  override_resource {
+    target          = aws_cloudwatch_log_group.fast_lane_candidate
+    override_during = plan
+    values          = { arn = "arn:aws:logs:eu-central-1:123456789012:log-group:/aws/lambda/example-project-prod-fast-lane-candidate" }
+  }
   override_resource {
     target          = aws_ecs_cluster.dev_worker
     override_during = plan
@@ -211,10 +227,9 @@ run "every_role_has_a_boundary" {
   assert {
     condition = alltrue([
       for role in concat([
-        aws_iam_role.image_candidate, aws_iam_role.dev_worker_execution, aws_iam_role.dev_worker_task, aws_iam_role.dev_bot,
-        aws_iam_role.dev_ops_lambda, aws_iam_role.tf_plan, aws_iam_role.image_build, aws_iam_role.image_publish,
-        aws_iam_role.telegram_setup, aws_iam_role.github_gate
-      ], aws_iam_role.template_apply) :
+        aws_iam_role.dev_worker_execution, aws_iam_role.dev_worker_task, aws_iam_role.dev_bot, aws_iam_role.dev_ops_lambda,
+        aws_iam_role.tf_plan, aws_iam_role.image_publish, aws_iam_role.telegram_setup, aws_iam_role.github_gate
+      ], aws_iam_role.image_candidate, aws_iam_role.image_build, aws_iam_role.template_apply) :
       role.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary"
       && contains(local.gate_bounded_role_arns, "arn:aws:iam::123456789012:role/${role.name}")
     ])
@@ -421,14 +436,14 @@ run "gate_boundary_covers_the_gate_roles" {
   assert {
     condition = length(flatten([
       for statement in flatten([
-        for policy in [
-          aws_iam_policy.project_read.policy, aws_iam_policy.project_apply.policy, aws_iam_role_policy.image_candidate.policy,
+        for policy in concat([
+          aws_iam_policy.project_read.policy, aws_iam_policy.project_apply.policy,
           aws_iam_role_policy.dev_worker_execution_secrets.policy, aws_iam_role_policy.dev_worker_task.policy,
           aws_iam_role_policy.dev_bot.policy, aws_iam_role_policy.dev_ops_lambda.policy, aws_iam_role_policy.tf_plan.policy,
-          aws_iam_role_policy.image_build.policy, aws_iam_role_policy.image_publish.policy,
-          aws_iam_role_policy.telegram_setup.policy, aws_iam_role_policy.github_gate.policy,
-          aws_iam_role_policy.template_apply[0].policy,
-        ] : [for statement in jsondecode(policy).Statement : statement if statement.Effect == "Allow"]
+          aws_iam_role_policy.image_publish.policy, aws_iam_role_policy.telegram_setup.policy,
+          aws_iam_role_policy.github_gate.policy,
+          ], aws_iam_role_policy.image_candidate[*].policy, aws_iam_role_policy.image_build[*].policy,
+        aws_iam_role_policy.template_apply[*].policy) : [for statement in jsondecode(policy).Statement : statement if statement.Effect == "Allow"]
         ]) : [
         for action in flatten([statement.Action]) : [
           for resource in flatten([statement.Resource]) : "${action} ${resource}"
@@ -454,14 +469,14 @@ run "gate_boundary_covers_the_gate_roles" {
     # The same expression: the (action, resource) pairs not covered
     error_message = "gate-boundary does not cover these Allows of the gate roles' policies: ${jsonencode(flatten([
       for statement in flatten([
-        for policy in [
-          aws_iam_policy.project_read.policy, aws_iam_policy.project_apply.policy, aws_iam_role_policy.image_candidate.policy,
+        for policy in concat([
+          aws_iam_policy.project_read.policy, aws_iam_policy.project_apply.policy,
           aws_iam_role_policy.dev_worker_execution_secrets.policy, aws_iam_role_policy.dev_worker_task.policy,
           aws_iam_role_policy.dev_bot.policy, aws_iam_role_policy.dev_ops_lambda.policy, aws_iam_role_policy.tf_plan.policy,
-          aws_iam_role_policy.image_build.policy, aws_iam_role_policy.image_publish.policy,
-          aws_iam_role_policy.telegram_setup.policy, aws_iam_role_policy.github_gate.policy,
-          aws_iam_role_policy.template_apply[0].policy,
-        ] : [for statement in jsondecode(policy).Statement : statement if statement.Effect == "Allow"]
+          aws_iam_role_policy.image_publish.policy, aws_iam_role_policy.telegram_setup.policy,
+          aws_iam_role_policy.github_gate.policy,
+          ], aws_iam_role_policy.image_candidate[*].policy, aws_iam_role_policy.image_build[*].policy,
+        aws_iam_role_policy.template_apply[*].policy) : [for statement in jsondecode(policy).Statement : statement if statement.Effect == "Allow"]
         ]) : [
         for action in flatten([statement.Action]) : [
           for resource in flatten([statement.Resource]) : "${action} ${resource}"
@@ -605,5 +620,137 @@ run "without_the_oncall_only_the_listed_files" {
   assert {
     condition     = aws_lambda_function.dev_ops.environment[0].variables.TEMPLATE_UPDATE_FILES == "terraform/stack.tf"
     error_message = "Without the on-call the update files are the listed ones, once each"
+  }
+}
+
+# (d) The candidate test path (candidate.tf, image-build) develops the worker itself: it exists only where the worker is
+# built from this repository (local.worker_built_here: template_repository empty, the template's own stack). A project
+# on the template (this file's variables) has none of it: no resource, no right, no environment variable. The
+# boundaries do not depend on it (the gate's role names stay, so the update that removes it is no boundary change).
+run "a_project_on_the_template_has_no_candidate_feature" {
+  command = plan
+
+  assert {
+    condition = alltrue([for count in [
+      length(aws_ecr_repository.dev_worker_candidate), length(aws_ecr_lifecycle_policy.dev_worker_candidate),
+      length(aws_ecr_repository_policy.dev_worker_candidate_lambda), length(aws_ecs_task_definition.dev_worker_candidate),
+      length(aws_sqs_queue.fast_lane_candidate_inbox), length(aws_cloudwatch_log_group.fast_lane_candidate),
+      length(aws_lambda_function.fast_lane_candidate), length(aws_lambda_function_event_invoke_config.fast_lane_candidate),
+      length(aws_iam_role.image_candidate), length(aws_iam_role_policy.image_candidate), length(aws_codebuild_project.image_candidate),
+      length(aws_ecr_repository.image_candidates), length(aws_ecr_lifecycle_policy.image_candidates),
+      length(aws_iam_role.image_build), length(aws_iam_role_policy.image_build), length(aws_codebuild_project.image_build),
+    ] : count == 0])
+    error_message = "A project on the template has a resource of the candidate test path"
+  }
+
+  assert {
+    condition = !anytrue([
+      for policy in [
+        aws_iam_role_policy.dev_bot.policy, aws_iam_role_policy.dev_ops_lambda.policy, aws_iam_role_policy.fast_lane.policy,
+        aws_iam_role_policy.dev_worker_task.policy,
+      ] : strcontains(policy, "candidate") || strcontains(policy, "image-build")
+    ])
+    error_message = "A policy of a project on the template grants or denies something of the candidate test path"
+  }
+
+  assert {
+    condition = (
+      length([for name in keys(aws_lambda_function.dev_bot.environment[0].variables) : name if strcontains(name, "CANDIDATE")]) == 0
+      && length([for name in keys(aws_lambda_function.dev_ops.environment[0].variables) : name if strcontains(name, "CANDIDATE") || name == "IMAGE_BUILD_PROJECT"]) == 0
+      && length([for name in keys(aws_lambda_function.fast_lane.environment[0].variables) : name if strcontains(name, "CANDIDATE")]) == 0
+    )
+    error_message = "dev-bot, dev-ops or the fast lane of a project on the template has a candidate environment variable"
+  }
+
+  assert {
+    condition = (
+      !contains(keys(aws_cloudwatch_log_group.dev_ops), "example-project-prod-image-build")
+      && !contains(keys(aws_cloudwatch_log_group.dev_ops), "example-project-prod-image-candidate")
+      && !contains([for rule in aws_s3_bucket_lifecycle_configuration.dev_ops.rule : rule.id], "candidates-expire-after-two-weeks")
+    )
+    error_message = "A project on the template keeps the candidate builds' log groups or the candidates' expiry rule"
+  }
+
+  # Unchanged by the feature: the gate's role names (template-apply's rights on them delete the two roles in the update
+  # that removes them; gate-boundary names them, so removing the names would be a boundary change)
+  assert {
+    condition = alltrue([for name in ["image-build", "image-candidate"] :
+      contains(local.gate_bounded_role_arns, "arn:aws:iam::123456789012:role/example-project-prod-${name}-role")
+    ]) && length(local.gate_bounded_role_arns) == 11
+    error_message = "The gate's role names depend on the candidate feature (a boundary change for every project)"
+  }
+}
+
+run "the_template_has_the_candidate_feature" {
+  command = plan
+  variables {
+    template_repository     = ""
+    template_update_enabled = false
+  }
+
+  assert {
+    condition = alltrue([for count in [
+      length(aws_ecr_repository.dev_worker_candidate), length(aws_ecr_lifecycle_policy.dev_worker_candidate),
+      length(aws_ecr_repository_policy.dev_worker_candidate_lambda), length(aws_ecs_task_definition.dev_worker_candidate),
+      length(aws_sqs_queue.fast_lane_candidate_inbox), length(aws_cloudwatch_log_group.fast_lane_candidate),
+      length(aws_lambda_function.fast_lane_candidate), length(aws_lambda_function_event_invoke_config.fast_lane_candidate),
+      length(aws_iam_role.image_candidate), length(aws_iam_role_policy.image_candidate), length(aws_codebuild_project.image_candidate),
+      length(aws_ecr_repository.image_candidates), length(aws_ecr_lifecycle_policy.image_candidates),
+      length(aws_iam_role.image_build), length(aws_iam_role_policy.image_build), length(aws_codebuild_project.image_build),
+    ] : count == 1])
+    error_message = "The template's own stack lacks a resource of the candidate test path"
+  }
+
+  assert {
+    condition = alltrue([for name in ["CANDIDATE_TASK_DEFINITION_ARN", "CANDIDATE_FAST_LANE_FUNCTION", "CANDIDATE_FAST_LANE_QUEUE_URL", "CANDIDATE_REPO", "CANDIDATE_IMAGE_TAG", "CANDIDATE_RECORD_KEY", "IMAGE_CANDIDATE_PROJECT"] :
+      contains(keys(aws_lambda_function.dev_bot.environment[0].variables), name)
+      ]) && alltrue([for name in ["IMAGE_BUILD_PROJECT", "CANDIDATES_REPO_URL", "CANDIDATES_REPO"] :
+      contains(keys(aws_lambda_function.dev_ops.environment[0].variables), name)
+    ])
+    error_message = "dev-bot or dev-ops of the template's own stack lacks a candidate environment variable"
+  }
+
+  assert {
+    condition = (
+      strcontains(aws_iam_role_policy.dev_bot.policy, "example-project-prod-dev-worker-candidate")
+      && strcontains(aws_iam_role_policy.dev_bot.policy, "gate/candidate.json")
+      && strcontains(aws_iam_role_policy.dev_ops_lambda.policy, "example-project-prod-image-build")
+      && strcontains(aws_iam_role_policy.dev_ops_lambda.policy, "candidates/*")
+      && strcontains(aws_iam_role_policy.fast_lane.policy, "fast-lane-candidate-inbox")
+      && strcontains(aws_iam_role_policy.dev_worker_task.policy, "state/candidate.json")
+    )
+    error_message = "A policy of the template's own stack lacks its candidate statement"
+  }
+
+  assert {
+    condition = alltrue([
+      for role in concat(aws_iam_role.image_candidate, aws_iam_role.image_build) :
+      role.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary"
+    ])
+    error_message = "A candidate build's role is not under gate-boundary"
+  }
+
+  # gate-boundary covers the candidate roles' policies and the candidate statements of dev-bot and dev-ops (the rule of
+  # gate_boundary_covers_the_gate_roles, for the policies that differ in this stack)
+  assert {
+    condition = length(flatten([
+      for statement in flatten([
+        for policy in concat(aws_iam_role_policy.image_candidate[*].policy, aws_iam_role_policy.image_build[*].policy, [aws_iam_role_policy.dev_bot.policy, aws_iam_role_policy.dev_ops_lambda.policy]) :
+        [for statement in jsondecode(policy).Statement : statement if statement.Effect == "Allow"]
+        ]) : [
+        for action in flatten([statement.Action]) : [
+          for resource in flatten([statement.Resource]) : "${action} ${resource}"
+          if !anytrue([
+            for boundary in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+            boundary.Effect == "Allow"
+            && (try(boundary.Condition, null) == null || jsonencode(try(boundary.Condition, null)) == jsonencode(try(statement.Condition, null)))
+            && anytrue([for pattern in flatten([boundary.Action]) : can(regex("^${replace(pattern, "*", ".*")}$", action))])
+            && anytrue([for pattern in flatten([boundary.Resource]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", resource))])
+          ])
+          && !(resource == "*" && contains(["ecs:StopTask", "ecs:TagResource"], action))
+        ]
+      ]
+    ])) == 0
+    error_message = "gate-boundary does not cover an Allow of the candidate test path"
   }
 }

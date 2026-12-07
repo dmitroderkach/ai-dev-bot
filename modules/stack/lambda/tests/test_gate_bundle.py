@@ -126,7 +126,7 @@ class Sources(unittest.TestCase):
     def test_it_is_a_gate_address_and_never_expires(self):
         self.assertIn('"aws_s3_object.gate_bundle"', block(source(OPS), "gate_addresses = ["))
         lifecycle = block(source(OPS), 'resource "aws_s3_bucket_lifecycle_configuration" "dev_ops"')
-        prefixes = re.search(r"for_each = \[(.*?)\]", lifecycle).group(1)
+        prefixes = re.search(r"for_each = (.*?)\n", lifecycle).group(1)
         self.assertNotIn("gate-bundle", prefixes)
         # The rule for every object only aborts uploads
         everything = lifecycle[lifecycle.index("filter {}") :]

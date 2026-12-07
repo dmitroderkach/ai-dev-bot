@@ -24,7 +24,9 @@ which copies the approved digests into the protected candidate repository, moves
 record into the ops bucket (gate/candidate.json); while it is on, worker starts use the candidate task definition (its
 protected tag checked against the record first) and the fast lane's messages go to the candidate function. Off on /down
 once a candidate worker has started (the record's `started` mark, or a running / stopping task of the candidate task
-definition family; a /down before that keeps it), or an hour without a worker.
+definition family; a /down before that keeps it), or an hour without a worker. Only where the worker is built from this
+repository (CANDIDATE_* set; the template's own stack): elsewhere candidate() is always None and a test request is
+refused.
 
 - SNS (alarms.tf): a CloudWatch alarm of the project changed its state; one plain-words line goes to the chat, checked
   against the alarm itself and said once per state change (alarm_line).
@@ -1115,7 +1117,11 @@ def start_gated_build(record):
             "TAG_SHA": record["tag_sha"],
         }
     elif record["kind"] == "test":
-        # Candidate mode (candidate.tf): image-candidate copies exactly these digests into the protected repository
+        # Candidate mode (candidate.tf): image-candidate copies exactly these digests into the protected repository.
+        # Only where the worker is built from this repository: elsewhere there is no image-candidate (and no candidate
+        # mode), and a test request left from before is refused
+        if not IMAGE_CANDIDATE_PROJECT:
+            raise ValueError("candidate tests are off in this project (its worker comes from the template's releases)")
         project = IMAGE_CANDIDATE_PROJECT
         env = {
             "TAG": record["tag"],

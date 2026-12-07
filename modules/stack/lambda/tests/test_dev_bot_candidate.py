@@ -522,5 +522,116 @@ class DevOpsTest(unittest.TestCase):
         self.clients["ecr"].describe_images.assert_not_called()
 
 
+# A project on the template (template_repository set): no candidate test path (candidate.tf, image-build), so dev-bot and
+# dev-ops get none of its environment (modules/stack/tests/gate_boundary.tftest.hcl checks the module side)
+CANDIDATE_ENV = {name for name in BOT_ENV if name.startswith("CANDIDATE_")} | {"IMAGE_CANDIDATE_PROJECT"}
+PROJECT_BOT_ENV = {name: value for name, value in BOT_ENV.items() if name not in CANDIDATE_ENV}
+PROJECT_OPS_ENV = {
+    "TF_PLAN_PROJECT": "plan",
+    "OPS_BUCKET": "ops",
+    "ONCALL_SECRET_ARN": "oncall",
+    "GITHUB_REPO": "example-owner/example-project",
+}
+
+
+class DevBotWithoutCandidates(unittest.TestCase):
+    """dev-bot of a project on the template: no candidate mode, whatever a record says; a test request is refused."""
+
+    def setUp(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for name in CANDIDATE_ENV:
+                os.environ.pop(name, None)
+            self.bot, self.clients = load("dev_bot", PROJECT_BOT_ENV)
+        self.bot.say = mock.MagicMock(name="say")
+        self.bot.bot_api = mock.MagicMock(name="bot_api")
+        self.bot.config = mock.MagicMock(return_value={"chat_id": "1", "webhook_secret": "s"})
+        self.state = StateBucket(self.clients["s3"])
+        self.bot._candidate_cache.clear()
+        # A record in the ops bucket (left from before, or written by anyone): it means nothing here
+        self.state.objects[RECORD] = json.dumps(candidate_record(until_offset=-60)).encode()
+
+    def test_no_candidate_mode_and_the_regular_routes(self):
+        self.assertIsNone(self.bot.candidate())
+        self.assertEqual((self.bot.fast_lane_function(), self.bot.fast_lane_queue()), ("fast-lane", "fast-lane-queue"))
+        self.bot.to_fast_lane({"text": "hi"}, "1", "m1")
+        self.assertEqual(self.clients["sqs"].send_message.call_args.kwargs["QueueUrl"], "fast-lane-queue")
+        self.assertEqual(self.clients["lambda"].invoke.call_args.kwargs["FunctionName"], "fast-lane")
+
+    def test_starts_down_and_the_tick_never_touch_candidates(self):
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t"}], "failures": []}
+        self.bot.mark_starting = mock.MagicMock()
+        self.assertTrue(self.bot.start_worker(100))
+        call = self.clients["ecs"].run_task.call_args.kwargs
+        self.assertEqual(call["taskDefinition"], WORKER_TD)
+        self.assertEqual([e["name"] for e in call["overrides"]["containerOverrides"][0]["environment"]], ["UP_AT"])
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.candidate_tick()
+        self.bot.down()
+        self.clients["ecr"].describe_images.assert_not_called()
+        # Neither read nor removed: the record is not this stack's
+        read = [call.kwargs.get("Key") for call in self.clients["s3"].get_object.call_args_list]
+        self.assertNotIn("gate/candidate.json", read)
+        self.assertIsNotNone(self.state.candidate())
+        self.assertFalse(any("🧪" in str(c.args[0]) for c in self.bot.say.call_args_list))
+
+    def test_a_test_request_is_refused_without_starting_anything(self):
+        request = {
+            "kind": "test",
+            "id": "11111111-1111-1111-1111-111111111111",
+            "sha": DIGEST,
+            "message_id": 7,
+            "text": "🧪 …",
+            "reply_markup": {},
+            "created_at": int(time.time()),
+            "tag": TAG,
+            "digest": DIGEST,
+            "lambda_digest": LAMBDA_DIGEST,
+        }
+        self.state.objects[("ops", f"gate/{request['id']}.json")] = json.dumps(request).encode()
+        query = {"id": "q", "message": {"message_id": 7, "text": "🧪 …", "chat": {"id": 1}}, "from": {"id": 2}}
+        with mock.patch("builtins.print"):
+            result = self.bot.gate(query, request["id"], "ok")
+        self.assertEqual(result["body"], "start failed")
+        self.clients["codebuild"].start_build.assert_not_called()
+        replies = [c.args[1]["text"] for c in self.bot.bot_api.call_args_list if c.args[0] == "sendMessage"]
+        self.assertEqual(len(replies), 1)
+        self.assertTrue(replies[0].startswith("🔴 Could not start: "), replies)
+        # The decision stays written (once): the same button never starts anything later either
+        self.assertIn(("ops", f"gate/{request['id']}.decision.json"), self.state.objects)
+
+
+class DevOpsWithoutCandidates(unittest.TestCase):
+    """dev-ops of a project on the template: build and test answer that candidates are off here, and start nothing."""
+
+    def setUp(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for name in ("IMAGE_BUILD_PROJECT", "CANDIDATES_REPO_URL", "CANDIDATES_REPO"):
+                os.environ.pop(name, None)
+            self.ops, self.clients = load("dev_ops", PROJECT_OPS_ENV)
+        self.ops.ask_owner = mock.MagicMock(return_value="request-id")
+        self.ops.github = mock.MagicMock(name="github")
+
+    def test_build_and_test_answer_that_candidates_are_off(self):
+        for event in (
+            {"action": "build", "image": "dev-worker", "ref": "main"},
+            {"action": "build", "image": "runner"},
+            {"action": "test", "image": "dev-worker", "tag": TAG},
+        ):
+            with self.subTest(event=event):
+                result = self.ops.handler(event, None)
+                self.assertEqual(result["candidates"], "off")
+                self.assertTrue(result["error"].startswith("Candidate images are off in this project"), result)
+        self.clients["codebuild"].start_build.assert_not_called()
+        self.clients["ecr"].describe_images.assert_not_called()
+        self.clients["s3"].put_object.assert_not_called()
+        self.ops.github.assert_not_called()
+        self.ops.ask_owner.assert_not_called()
+
+    def test_in_ukrainian(self):
+        self.ops._language_cache["value"] = "uk"
+        result = self.ops.build_image({"image": "dev-worker"})
+        self.assertTrue(result["error"].startswith("Образи-кандидати в цьому проєкті вимкнені"), result)
+
+
 if __name__ == "__main__":
     unittest.main()
