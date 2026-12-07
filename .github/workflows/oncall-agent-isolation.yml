@@ -87,6 +87,8 @@ jobs:
       artifacts: isolation-checks
       public-files: results-summary.json
       timeout-minutes: 20
+      # The fake bucket (a directory: isolation-test.sh) takes any name
+      state-bucket: isolation-test-state-bucket
 
   language:
     # The early chat language without a stack: English, nothing read
