@@ -123,12 +123,15 @@ resource "aws_security_group" "worker" {
 
 # ------------------------------------------------------------------------------------------------ Lambda dependencies
 
-# Layer zip with `python/` at the archive root (AWS Lambda Python layer layout); lambda/build-layer.sh fills it first.
+# Layer zip with `python/` at the archive root (AWS Lambda Python layer layout); lambda/build-layer.sh fills it first,
+# from the wheel files lambda/requirements.txt pins by sha256, extracted as stored (nothing installed): the same tree on
+# every host.
 data "archive_file" "lambda_deps_layer" {
   type        = "zip"
   source_dir  = "${path.module}/lambda/layer"
   output_path = "${path.module}/lambda/deps-layer.zip"
-  # Same zip on every machine (with lambda/build-layer.sh): a plan in CodeBuild matches one made locally
+  # Same zip for the same tree on every machine: the provider stores the files' paths and bytes only (no directory
+  # entries, a zero timestamp) and this mode instead of the host's umask, so a plan in CodeBuild matches one made locally
   output_file_mode = "0666"
 }
 
