@@ -5,8 +5,15 @@ import { PubSubClient } from '../../../clients/google/PubSubClient';
 import { StateStore } from '../../../clients/aws/StateStore';
 import { BestEffort } from '../../../core/BestEffort';
 import { Config } from '../../../core/Config';
+import type { Logger } from '../../../core/Logger';
+import { LoggerFactory } from '../../../core/LoggerFactory';
+import { GOOGLE } from '../../../constants/google';
 import { Translator } from '../../../i18n/Translator';
-import { createTestContainer } from '../../../test-utils';
+import {
+  createMockLogger,
+  createMockLoggerFactory,
+  createTestContainer,
+} from '../../../test-utils';
 import type { PubSubMessage, ServiceAccountKey } from '../../../types/google';
 import type { SpeechUsage } from '../../../types/progress';
 import { SPEECH_BUDGET_NAME } from '../../../utils/voice/SpeechBudget';
@@ -31,7 +38,17 @@ const ACCOUNT: ServiceAccountKey = {
   token_uri: 'https://oauth2.example/token',
   project_id: 'speech-project',
 };
-const SUBSCRIPTION = 'projects/speech-project/subscriptions/tts-budget-worker';
+const SUBSCRIPTION = `projects/speech-project/subscriptions/${GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT}`;
+const CUSTOM_SUBSCRIPTION_ID = 'tts-budget-second-bot';
+const PUBSUB_ID_MAX = 255;
+/** Not Pub/Sub subscription ids: too short, a digit first, a space, Google's reserved prefix, too long. */
+const INVALID_SUBSCRIPTION_IDS = [
+  'ab',
+  '1tts',
+  'tts budget',
+  'goog-tts',
+  't'.repeat(PUBSUB_ID_MAX + 1),
+];
 const GEMINI_MODEL = 'flash';
 const PULL_FAILURE = 'pubsub down';
 
@@ -73,6 +90,7 @@ describe('GeminiSpeechBudget', () => {
   let settings: VoiceSettings;
   let i18n: Translator;
   let saved: SpeechUsage | null;
+  let logger: MockProxy<Logger>;
 
   function build(env: Record<string, string> = {}): void {
     const container = createTestContainer();
@@ -93,6 +111,8 @@ describe('GeminiSpeechBudget', () => {
     });
     google.serviceAccount.mockReturnValue(ACCOUNT);
     pubsub.pull.mockResolvedValue([]);
+    logger = createMockLogger();
+    container.bind(LoggerFactory).toInstance(createMockLoggerFactory(logger));
     container.bind(Config).toInstance(new Config({ TTS_MONTHLY_BUDGET_USD: '10', ...env }));
     container.bind(Chat).toInstance(chat);
     container.bind(StateStore).toInstance(store);
@@ -128,7 +148,9 @@ describe('GeminiSpeechBudget', () => {
     await real.pullSpeechBudgetIfDue();
     const first = pulls.length;
     expect(first).toBeGreaterThanOrEqual(1);
-    expect(pulls.every((url) => url.includes('/subscriptions/tts-budget-worker'))).toBe(true);
+    expect(
+      pulls.every((url) => url.includes(`/subscriptions/${GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT}`))
+    ).toBe(true);
     await real.pullSpeechBudgetIfDue();
     expect(pulls.length).toBe(first);
   });
@@ -220,6 +242,54 @@ describe('GeminiSpeechBudget', () => {
     pubsub.pull.mockRejectedValue(new Error(PULL_FAILURE));
     await expect(budget.pullSpeechBudget()).resolves.toBeUndefined();
     expect(budget['lastBudgetError']).toBe(PULL_FAILURE);
+  });
+
+  describe('the subscription (TTS_BUDGET_SUBSCRIPTION)', () => {
+    it.each<Record<string, string>>([{}, { TTS_BUDGET_SUBSCRIPTION: '' }])(
+      'unset or empty: the default (%o)',
+      async (env) => {
+        build(env);
+        await budget.pullSpeechBudget();
+        expect(pubsub.pull).toHaveBeenCalledWith(
+          SUBSCRIPTION,
+          expect.any(Number),
+          expect.any(Number)
+        );
+        expect(logger.warn).not.toHaveBeenCalled();
+      }
+    );
+
+    it('a custom one: pulled, acknowledged and named in the stale-data note', async () => {
+      build({ TTS_BUDGET_SUBSCRIPTION: CUSTOM_SUBSCRIPTION_ID });
+      const custom = `projects/speech-project/subscriptions/${CUSTOM_SUBSCRIPTION_ID}`;
+      settings.load({ voiceModel: GEMINI_MODEL });
+      saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
+      pubsub.pull.mockResolvedValueOnce([notification(OK_USD, 'a1', String(saved.updatedAt))]);
+
+      await budget.pullSpeechBudget();
+
+      expect(pubsub.pull).toHaveBeenCalledWith(custom, expect.any(Number), expect.any(Number));
+      expect(pubsub.acknowledge).toHaveBeenCalledWith(custom, ['a1']);
+      expect(chat.say.mock.calls[0][0]).toContain(CUSTOM_SUBSCRIPTION_ID);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it.each(INVALID_SUBSCRIPTION_IDS)(
+      'an invalid one (%s): warned, the default used',
+      async (id) => {
+        build({ TTS_BUDGET_SUBSCRIPTION: id });
+        await budget.pullSpeechBudget();
+        expect(pubsub.pull).toHaveBeenCalledWith(
+          SUBSCRIPTION,
+          expect.any(Number),
+          expect.any(Number)
+        );
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('TTS_BUDGET_SUBSCRIPTION'),
+          expect.objectContaining({ value: id })
+        );
+      }
+    );
   });
 
   describe('speechUsage', () => {

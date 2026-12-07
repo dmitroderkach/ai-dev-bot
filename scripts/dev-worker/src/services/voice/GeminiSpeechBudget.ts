@@ -3,6 +3,7 @@ import { GoogleAuth } from '../../clients/google/GoogleAuth';
 import { PubSubClient } from '../../clients/google/PubSubClient';
 import { StateStore } from '../../clients/aws/StateStore';
 import { VOICE_MODELS } from '../../constants/chat';
+import { GOOGLE } from '../../constants/google';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import type { Logger } from '../../core/Logger';
@@ -23,7 +24,6 @@ import { OwnerTimeZone } from '../chat/OwnerTimeZone';
 import { VoiceSettings } from './VoiceSettings';
 
 const SPEECH_USAGE_KEY = 'state/voice-usage.json';
-const BUDGET_SUBSCRIPTION_ID = 'tts-budget-worker';
 /** Pull Google's budget figure this often (and before a Gemini reply when the last pull is older). */
 export const BUDGET_PULL_MS = 15 * 60 * 1000;
 /** At most this many pulls in a row to empty the subscription's backlog (100 messages each). */
@@ -46,12 +46,16 @@ const message = (error: unknown): string => String((error as Error)?.message ?? 
  * pulled regularly and before a Gemini reply, kept in the state bucket (merged with the other lane's), with the 80%
  * warning, the stale-data note and the "spent" line said once each.
  *
- * Env: TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); GOOGLE_TTS_API_KEY (GoogleAuth).
+ * Env: TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); TTS_BUDGET_SUBSCRIPTION (the pull subscription's id in the
+ * service account's project; unset, empty or invalid: GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT); GOOGLE_TTS_API_KEY
+ * (GoogleAuth).
  */
 @injectable()
 export class GeminiSpeechBudget {
   private readonly logger: Logger;
   private readonly geminiSpeechOff: boolean;
+  /** The budget's Pub/Sub subscription id (in the service account's project). */
+  private readonly subscriptionId: string;
   private lastBudgetPull = 0;
   private lastBudgetError = '';
   /** The Gemini figure changed (the lane refreshes its pinned status). */
@@ -71,6 +75,21 @@ export class GeminiSpeechBudget {
   ) {
     this.logger = loggerFactory.create('GeminiSpeechBudget');
     this.geminiSpeechOff = Number.parseFloat(config.string('TTS_MONTHLY_BUDGET_USD', '')) === 0;
+    this.subscriptionId = this.budgetSubscription(config);
+  }
+
+  /** TTS_BUDGET_SUBSCRIPTION when it is a valid Pub/Sub subscription id; otherwise the default (an invalid one warned). */
+  private budgetSubscription(config: Config): string {
+    const id = config.string('TTS_BUDGET_SUBSCRIPTION', GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT);
+    if (GOOGLE.BUDGET_SUBSCRIPTION_PATTERN.test(id)) return id;
+    this.logger.warn(
+      'TTS_BUDGET_SUBSCRIPTION is not a Pub/Sub subscription id: the default is used',
+      {
+        value: id,
+        default: GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT,
+      }
+    );
+    return GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT;
   }
 
   /**
@@ -106,7 +125,7 @@ export class GeminiSpeechBudget {
     const account = this.google.serviceAccount();
     if (!account || this.geminiSpeechOff) return;
     this.lastBudgetPull = Date.now();
-    const subscription = `projects/${account.project_id}/subscriptions/${BUDGET_SUBSCRIPTION_ID}`;
+    const subscription = `projects/${account.project_id}/subscriptions/${this.subscriptionId}`;
     const received: ReceivedMessage[] = [];
     try {
       // One pull returns only part of the backlog: pull until the subscription is empty, then keep the newest figure
@@ -192,7 +211,7 @@ export class GeminiSpeechBudget {
                   time: this.zone.time(new Date(usage.updatedAt)),
                 })
               : '',
-            subscription: BUDGET_SUBSCRIPTION_ID,
+            subscription: this.subscriptionId,
             error: this.lastBudgetError ? `\n${this.lastBudgetError}` : '',
           }),
           { silent: true }
