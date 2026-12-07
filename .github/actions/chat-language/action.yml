@@ -1,0 +1,59 @@
+name: Chat language
+description: >-
+  The owner's chat language as a step of a project's job (docs/ONCALL.md, "Agent runs in a project"): the code and the
+  English name, for the project's own texts (the reason in oncall/decision, oncall/message-extra.txt) before the agent run.
+
+# The same source as everything else: /language's shared.language in state/settings.json of the state bucket (no file or
+# key: English; a failed read fails the step). AWS: the stack's ci role through the job's GitHub OIDC token
+# (aws-credentials: oidc; no role: English, without AWS) or the runner's own credentials (aws-credentials: runner), in
+# the step's own process only (scripts/oncall/agent-run.sh language).
+inputs:
+  aws-credentials:
+    description: "`oidc` (aws-role-arn with the job's GitHub OIDC token; empty role: English, without AWS) or `runner` (the runner's own credentials)"
+    default: oidc
+  aws-role-arn:
+    description: "The stack's ci role (module output ci_role_arn), with aws-credentials: oidc"
+    default: ''
+  aws-region:
+    description: "The stack's region (empty: the runner's AWS_REGION)"
+    default: ''
+  state-bucket:
+    description: "The worker's state bucket (module output state_bucket)"
+    default: ''
+  isolation-test:
+    description: "The template's own test (oncall-agent-isolation.yml): the fake state bucket. Never in a project"
+    default: 'false'
+outputs:
+  language:
+    description: "The chat language's code (en, uk, pl)"
+    value: ${{ steps.language.outputs.language || 'en' }}
+  name:
+    description: "The chat language's English name (English, Ukrainian, Polish)"
+    value: ${{ steps.language.outputs.name || 'English' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Node.js
+      id: node
+      shell: bash
+      run: |
+        major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+        if ((major >= 24)); then echo "setup=false"; else echo "setup=true"; fi >>"$GITHUB_OUTPUT"
+
+    - name: Node.js 24
+      if: steps.node.outputs.setup == 'true'
+      uses: actions/setup-node@v5
+      with:
+        node-version: '24'
+
+    - name: Chat language
+      id: language
+      shell: bash
+      env:
+        AGENT_AWS_CREDENTIALS: ${{ inputs.aws-credentials }}
+        AGENT_AWS_ROLE_ARN: ${{ inputs.aws-role-arn }}
+        AGENT_AWS_REGION: ${{ inputs.aws-region }}
+        AGENT_STATE_BUCKET: ${{ inputs.state-bucket }}
+        AGENT_ISOLATION_TEST: ${{ inputs.isolation-test }}
+      run: bash "$GITHUB_ACTION_PATH/../../../scripts/oncall/agent-run.sh" language

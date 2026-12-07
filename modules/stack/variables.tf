@@ -338,7 +338,7 @@ variable "oncall_transcript_retention_days" {
 }
 
 variable "ci_oidc_enabled" {
-  description = "Deprecated (1.0.0): the `<prefix>-ci-role` of the project's workflows on GitHub-hosted runners (the template's agent run, the Claude Code update, the publish request; main of the project repository only) is always created now. False only keeps its old effect on the account's GitHub OIDC provider: the stack does not create it and reads the existing one (as with create_github_oidc_provider = false). Drop it, or replace it with create_github_oidc_provider = false: the plan stays the same."
+  description = "GitHub OIDC provider (see create_github_oidc_provider) and the `<prefix>-ci-role` for the project's workflows on GitHub-hosted runners (the template's agent run and chat language, the publish request; main / schedule / workflow_dispatch of the project repository only). False: no CI role, no policy, no OIDC provider; the project gives those workflows AWS rights its own way (e.g. a self-hosted runner's credentials: the agent run's `aws-credentials: runner`, docs/ONCALL.md)."
   type        = bool
   default     = true
 }

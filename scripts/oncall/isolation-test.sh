@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
-# The isolation test of the agent run (.github/workflows/agent-run.yml with `isolation-test: true`, called by
-# .github/workflows/oncall-agent-isolation.yml; docs/ONCALL.md, "Agent isolation"): the whole run with a fake Claude
-# token and no AWS or Telegram. Run from the root of the checkout, in the agent run's job.
+# The isolation test of the agent run (the action .github/actions/agent-run with `isolation-test: true`, as steps of one
+# job and through the wrapper .github/workflows/agent-run.yml, both in .github/workflows/oncall-agent-isolation.yml;
+# docs/ONCALL.md, "Agent isolation"): the whole run with a fake Claude token and no AWS or Telegram. Run from the root
+# of the checkout, in the job that runs the action.
 #
 #   setup
 #     The fakes of the integration tests (scripts/dev-worker/tests/fakes): the CLIs that would talk to S3 and Telegram
 #     get them through NODE_OPTIONS (AGENT_RUN_FAKES; the state bucket is a directory with the owner's /language set to
 #     Ukrainian, Telegram records what it got), and the token proxy forwards to a stand-in of the Anthropic API on this
 #     machine (anthropic-api.mjs: a scripted Read of the marker, a Read of /proc that must be denied, then an answer
-#     that leaks the token). Writes the job's fake secrets and those settings to GITHUB_ENV.
+#     that leaks the token). The fake on-call secret goes to $INTEGRATION_ROOT/oncall-secret.json (agent-run.sh reads it
+#     there instead of Secrets Manager), those settings to GITHUB_ENV.
 #   check
 #     What must hold after the run: the isolation self-checks passed; the agent's copy has the inputs and no .git; its
 #     tools are Read, Grep, Glob; every API request reached the stand-in with the real (fake) token only, never the
 #     placeholder; the agent read the marker through its tool and was denied /proc; the leaked token is gone from the
 #     transcript, the report, the message, Telegram and the state bucket; the message went to Telegram in Ukrainian with
-#     the line for the dev worker; the transcript is in the state bucket.
+#     the line for the dev worker; the transcript is in the state bucket; the secrets never reached the job's
+#     environment (what the project's own steps see) or a file command (GITHUB_ENV, GITHUB_OUTPUT).
 set -euo pipefail
 
 TEMPLATE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 FAKES=$TEMPLATE_DIR/scripts/dev-worker/tests/fakes
 ROOT=${RUNNER_TEMP:?}/agent-run-fakes
 FAKE_TOKEN=sk-ant-oat01-fake-token-for-the-isolation-check
+FAKE_BOT_TOKEN=123456:fake-bot-token-for-the-isolation-check
 AGENT_WORK=/home/oncall-agent/work
 MARKER=agent-run-marker-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:-1}
 
@@ -40,10 +44,11 @@ setup() {
     sleep 0.2
   done
   [[ -s $ROOT/anthropic.port ]] || fail "the Anthropic stand-in did not start: $(cat "$ROOT/anthropic.log")"
+  # The fake on-call secret, where the agent run reads it in this test instead of Secrets Manager: like the real one,
+  # it must never reach the job's environment
+  jq -n --arg claude "$FAKE_TOKEN" --arg bot "$FAKE_BOT_TOKEN" \
+    '{claude_code_oauth_token: $claude, telegram_bot_token: $bot, telegram_chat_id: "4242"}' >"$ROOT/oncall-secret.json"
   {
-    echo "CLAUDE_CODE_OAUTH_TOKEN=$FAKE_TOKEN"
-    echo "TELEGRAM_BOT_TOKEN=123456:fake-bot-token-for-the-isolation-check"
-    echo "TELEGRAM_CHAT_ID=4242"
     echo "AWS_REGION=eu-central-1"
     echo "INTEGRATION_ROOT=$ROOT"
     echo "AGENT_RUN_FAKES=--import $FAKES/preload.mjs"
@@ -89,6 +94,15 @@ check() {
   [[ $sent == *"marker=$MARKER"* ]] || fail "Telegram did not get the report"
   [[ $sent == *'Розбери онкол-прогін'* ]] || fail "the message is not in the chat language (Ukrainian) or has no line for the dev worker"
   [[ $sent == "$(head -1 oncall/message.txt)"* ]] || fail "Telegram got another text than oncall/message.txt"
+
+  # The secrets stayed in the agent run's own processes: not in this step's environment (the job's, as every later step
+  # of the project sees it), not in a file command of any step so far (GITHUB_ENV, GITHUB_OUTPUT), not in oncall/
+  local value
+  for value in "$FAKE_TOKEN" "$FAKE_BOT_TOKEN"; do
+    if env | grep -qF "$value"; then fail "a secret is in the job's environment"; fi
+    if grep -rqF "$value" "$(dirname "${GITHUB_ENV:?}")"; then fail "a secret went into a file command"; fi
+    if grep -rqF "$value" oncall; then fail "a secret is in a file under oncall/"; fi
+  done
   echo "isolation test: passed"
 }
 

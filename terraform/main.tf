@@ -69,6 +69,18 @@ module "stack" {
   dev_worker_tts_budget_subscription = "tts-budget-worker-ai-dev-bot"
 }
 
+# Temporary, this stack only: 1.0.0-rc.13 (applied here at 02714ac) created the CI role and its policy without count;
+# the module has count again, so they go back to index 0 with no change. Remove after the owner's next local apply
+moved {
+  from = module.stack.aws_iam_role.ci
+  to   = module.stack.aws_iam_role.ci[0]
+}
+
+moved {
+  from = module.stack.aws_iam_role_policy.ci
+  to   = module.stack.aws_iam_role_policy.ci[0]
+}
+
 # The gate reads these two from the root plan (gate/report.py): keep them under these names
 output "dev_worker_gate_addresses" {
   value = module.stack.dev_worker_gate_addresses

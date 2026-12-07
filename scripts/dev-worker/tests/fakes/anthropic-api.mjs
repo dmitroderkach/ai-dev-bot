@@ -1,6 +1,6 @@
 // .mjs, not TypeScript: a standalone server (plain node, no TS loader), started by the agent run's isolation test.
 /**
- * A stand-in of the Anthropic Messages API for the isolation test of the agent run (`.github/workflows/agent-run.yml`
+ * A stand-in of the Anthropic Messages API for the isolation test of the agent run (`.github/actions/agent-run`
  * with `isolation-test: true`, called by `.github/workflows/oncall-agent-isolation.yml`; docs/ONCALL.md): the token proxy
  * forwards Claude Code's requests here instead of api.anthropic.com (ANTHROPIC_PROXY_UPSTREAM, loopback only), so a real
  * Claude Code runs a real tool round trip with a fake token. Every request is recorded (record.mjs, kind "anthropic")

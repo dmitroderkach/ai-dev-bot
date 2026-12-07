@@ -13,7 +13,7 @@ export const CLAUDE_UPDATE = {
   WORKER_DIR: 'scripts/dev-worker',
   WORKER_PACKAGE_JSON: 'scripts/dev-worker/package.json',
   WORKER_PACKAGE_LOCK: 'scripts/dev-worker/package-lock.json',
-  CLI_PIN_FILE: '.github/workflows/agent-run.yml',
+  CLI_PIN_FILE: '.github/actions/agent-run/action.yml',
   /** The update PR's branch: this prefix and the Claude Code version. */
   BRANCH_PREFIX: 'deps/claude-code-',
   /** The commit author of the template without a stack (UPDATE_PR_AUTHOR overrides it). */

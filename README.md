@@ -47,7 +47,7 @@ Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), 
 | `scripts/dev-worker/`    | the worker and the fast lane (TypeScript, DI, one client per service), their prompts and tests                  |
 | `scripts/claude-update/` | the weekly Claude Code update job's end-to-end check (its CLIs are in `scripts/dev-worker/src/cli/`)            |
 | `scripts/oncall/`        | the agent run's isolated agent, its rules and its isolation test (CLIs: `scripts/dev-worker/src/cli/oncall/`)   |
-| `.github/workflows/`     | CI, the worker image, the update job, and the agent run projects call (`agent-run.yml`; GitHub-hosted runners)  |
+| `.github/`               | CI, the worker image, the update job, and the agent run projects use (`actions/agent-run`, `agent-run.yml`)     |
 | `docs/`                  | setup, the worker, the workflow overview, the on-call, architecture decisions                                   |
 
 ## Docs
@@ -55,7 +55,7 @@ Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), 
 - [SETUP.md](docs/SETUP.md): the owner's checklist for a new project.
 - [AI_DEV_WORKFLOW.md](docs/AI_DEV_WORKFLOW.md): the overview and the safety model.
 - [DEV_WORKER.md](docs/DEV_WORKER.md): the worker, the fast lane and the gate in detail.
-- [ONCALL.md](docs/ONCALL.md): agent runs in a project (the on-call: the reusable `agent-run.yml` and its contract) and the Claude Code update job.
+- [ONCALL.md](docs/ONCALL.md): agent runs in a project (the on-call: the template's actions `agent-run` and `chat-language`, the reusable workflows around them, and the contract) and the Claude Code update job.
 - [TEMPLATE_UPDATES.md](docs/TEMPLATE_UPDATES.md): how a new template version reaches the projects (publish a release; a subscribed project gets one request in the chat and its ✅ does the rest).
 - [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md): why it is built this way.
 

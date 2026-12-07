@@ -11,9 +11,11 @@ export const ONCALL = {
   /** Jobs read per run to tell whether its report reached the chat. */
   JOBS_PER_PAGE: 50,
   /**
-   * The steps of an on-call run that post to the chat: the template's agent run (`.github/workflows/agent-run.yml`,
-   * which the project's on-call workflow calls) "Send the report" and "Report on-call failure" (a test reads the
-   * workflow), and "Send to Telegram" of an older project's own on-call workflow.
+   * The steps of an on-call run that post to the chat: "Send the report" and "Report on-call failure", the steps that
+   * run the template's action `.github/actions/agent-run` (mode send / failure), in the reusable workflow
+   * `.github/workflows/agent-run.yml` or in the project's own on-call job, which must name them so (steps inside an
+   * action are not in the jobs API; a test reads both workflows), and "Send to Telegram" of an older project's own
+   * on-call workflow.
    */
   CHAT_STEPS: ['Send the report', 'Send to Telegram', 'Report on-call failure'],
   /** The run's artifact with the report (report.txt, message.txt, the project's public files; never the transcript). */

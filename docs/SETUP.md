@@ -125,14 +125,14 @@ Say hello to the bot: the fast lane answers, and a longer task starts the worker
 | `NAME_PREFIX`        | `<prefix>` (`terraform output -raw name_prefix`)                                                          |
 | `STATE_BUCKET`       | `terraform output -raw state_bucket` (on-call transcripts; the chat language, from `state/settings.json`) |
 
-No AWS keys or tokens go into repository secrets: the scheduled workflows get AWS credentials from GitHub OIDC (`<prefix>-ci-role`, trusted only for runs of `main`) and read their secrets from Secrets Manager. Without `AWS_CI_ROLE_ARN` the workflows that need the stack skip with a notice.
+No AWS keys or tokens go into repository secrets: the scheduled workflows get AWS credentials from GitHub OIDC (`<prefix>-ci-role`, trusted only for runs of `main`) and read their secrets from Secrets Manager. Without `AWS_CI_ROLE_ARN` the workflows that need the stack skip with a notice. A project with `ci_oidc_enabled = false` has no ci role (`ci_role_arn` is empty): its on-call job runs on its own runner with that runner's credentials (`aws-credentials: runner`, [ONCALL.md](ONCALL.md), "AWS credentials", which lists the rights that runner's role needs), and the publish request after a merge (`dev-worker-publish.yml`) skips: ask through the dev worker (`dev-ops publish dev-worker`, `dev-ops plan`).
 
 ## 7a. The on-call (optional, with `oncall_enabled`)
 
 Copy from `examples/project/` of the template ([ONCALL.md](ONCALL.md), "Agent runs in a project"):
 
-- `.github/workflows/oncall.yml` (the module's `oncall_workflow`): the project's checks job and the template's agent run, called by the template's tag (`uses: <owner>/ai-dev-bot/.github/workflows/agent-run.yml@vX.Y.Z`, the same version as the module source; the template update moves both). It passes the variables above to the agent run as inputs.
-- `scripts/oncall/project-checks.sh`: replace the checks with what the project watches; whatever it is, it leaves `oncall/decision` (`report=yes|no`, `reason=…`) and its results as an artifact.
+- `.github/workflows/oncall.yml` (the module's `oncall_workflow`): the project's checks job, then one on-call job whose steps are the project's own and the template's actions, called by the template's tag (`uses: <owner>/ai-dev-bot/.github/actions/agent-run@vX.Y.Z` and `…/actions/chat-language@vX.Y.Z`, the same version as the module source; the template update moves them all). It passes the variables above to the actions as inputs; keep the step names `Send the report` and `Report on-call failure` (the lanes look for them).
+- `scripts/oncall/project-checks.sh`: replace the checks with what the project watches; whatever it is, its results reach the on-call job as an artifact and its decision step leaves `oncall/decision` (`report=yes|no`, `reason=…`).
 - `scripts/oncall/instructions.md`: what the agent should read and look for; the template adds the rules (read only, untrusted inputs, the chat language, the report's shape).
 
 Nothing else of the template: the agent run, its isolation, the prompt's rules, Claude Code's pin and the delivery stay in the template. Try it with a manual run (`force_report`): the report comes to the chat, the transcript lands in the state bucket (`oncall/<run id>/`).

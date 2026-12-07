@@ -3,10 +3,12 @@ name: On-call
 # The example project's daily on-call (docs/ONCALL.md, "Agent runs in a project"): a project copies this file to
 # .github/workflows/oncall.yml (the module's oncall_workflow), with scripts/oncall/project-checks.sh and
 # scripts/oncall/instructions.md, and replaces the checks with its own. EventBridge Scheduler dispatches it on main
-# (modules/stack/oncall_schedule.tf, oncall_enabled). Its own jobs run the checks and decide; the template's agent run
-# (agent-run.yml, called by the template's tag, which the template update moves) investigates, keeps the transcript and
-# sends the report. The checks job gets no AWS rights and no secret: only the agent run's job has them. Repository
-# variables (docs/SETUP.md, step 7): AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME, STATE_BUCKET.
+# (modules/stack/oncall_schedule.tf, oncall_enabled). The project's own check jobs run first (here one: `checks`), with
+# no AWS rights and no secret; then ONE on-call job runs, step by step, the project's steps (# project) and the
+# template's composite actions (# template), called by the template's tag, which the template update moves. The step
+# names "Send the report" and "Report on-call failure" are the ones both lanes look for: keep them. Repository variables
+# (docs/SETUP.md, step 7): AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME, STATE_BUCKET. A project with
+# ci_oidc_enabled = false runs the on-call job on its own runner (runs-on) with `aws-credentials: runner` and no role.
 on:
   workflow_dispatch:
     inputs:
@@ -17,26 +19,14 @@ on:
 
 permissions:
   contents: read
-  # The agent run's GitHub OIDC (the stack's ci role) and its read of this run's artifacts; the checks job asks for
-  # neither
-  id-token: write
-  actions: read
 
 concurrency:
   group: oncall
   cancel-in-progress: false
 
 jobs:
-  # The owner's chat language early, for the project's own texts (the reason in oncall/decision)
-  language:
-    uses: dmitroderkach/ai-dev-bot/.github/workflows/chat-language.yml@v1.0.0
-    with:
-      aws-role-arn: ${{ vars.AWS_CI_ROLE_ARN }}
-      aws-region: ${{ vars.AWS_REGION }}
-      state-bucket: ${{ vars.STATE_BUCKET }}
-
+  # project: the checks, without AWS rights; their results as an artifact for the on-call job
   checks:
-    needs: language
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -52,13 +42,12 @@ jobs:
 
       - name: Project checks
         env:
-          CHAT_LANGUAGE: ${{ needs.language.outputs.language }}
           # One command per line (scripts/oncall/project-checks.sh)
           ONCALL_CHECKS: |
             npm ci --no-audit --no-fund && npm test
-        run: bash scripts/oncall/project-checks.sh
+        run: bash scripts/oncall/project-checks.sh checks
 
-      - name: Keep the results (for the agent run)
+      - name: Keep the results (for the on-call job)
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -66,17 +55,71 @@ jobs:
           path: oncall/
           retention-days: 7
 
-  agent:
+  oncall:
     # Also when the checks job broke: without its decision the run reports that
     needs: checks
     if: always()
-    uses: dmitroderkach/ai-dev-bot/.github/workflows/agent-run.yml@v1.0.0
-    with:
-      instructions: scripts/oncall/instructions.md
-      artifacts: oncall-checks
-      report: ${{ inputs.force_report && 'always' || 'decision' }}
-      public-files: results-summary.json
-      aws-role-arn: ${{ vars.AWS_CI_ROLE_ARN }}
-      aws-region: ${{ vars.AWS_REGION }}
-      oncall-secret: ${{ vars.ONCALL_SECRET_NAME }}
-      state-bucket: ${{ vars.STATE_BUCKET }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The template's actions: the stack's ci role through GitHub OIDC (not needed with aws-credentials: runner)
+      id-token: write
+    steps:
+      # project
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # project: the check job's results into oncall/ (missing: the agent run reports that the checks left no decision)
+      - name: Download the checks' results
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: oncall-checks
+          path: oncall
+
+      # template: the owner's chat language for the project's own texts
+      - name: Chat language
+        id: language
+        uses: dmitroderkach/ai-dev-bot/.github/actions/chat-language@v1.0.0
+        with:
+          aws-role-arn: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          state-bucket: ${{ vars.STATE_BUCKET }}
+
+      # project: the decision with its reason in the chat language (oncall/decision), the fallback lines
+      - name: Decide
+        env:
+          CHAT_LANGUAGE: ${{ steps.language.outputs.language }}
+        run: bash scripts/oncall/project-checks.sh decide
+
+      # template: the language, the decision, Claude Code (read-only, isolated), the transcript to the state bucket
+      - name: Agent run
+        id: agent
+        if: ${{ !cancelled() }}
+        uses: dmitroderkach/ai-dev-bot/.github/actions/agent-run@v1.0.0
+        with:
+          instructions: scripts/oncall/instructions.md
+          report: ${{ inputs.force_report && 'always' || 'decision' }}
+          public-files: results-summary.json
+          aws-role-arn: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          oncall-secret: ${{ vars.ONCALL_SECRET_NAME }}
+          state-bucket: ${{ vars.STATE_BUCKET }}
+
+      # template: the report to the owner's chat, the artifact `oncall` (the step name: the lanes look for it)
+      - name: Send the report
+        id: send
+        if: ${{ !cancelled() && steps.agent.outputs.report == 'true' }}
+        uses: dmitroderkach/ai-dev-bot/.github/actions/agent-run@v1.0.0
+        with:
+          mode: send
+
+      # template: the notice that the run broke before its report went out (the step name: the lanes look for it)
+      - name: Report on-call failure
+        if: ${{ failure() && steps.send.outcome != 'success' }}
+        uses: dmitroderkach/ai-dev-bot/.github/actions/agent-run@v1.0.0
+        with:
+          mode: failure

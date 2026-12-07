@@ -202,7 +202,7 @@ run "every_role_has_a_boundary" {
 
   assert {
     condition = alltrue([
-      for role in [aws_iam_role.tf_apply, aws_iam_role.fast_lane, aws_iam_role.oncall_schedule_lambda, aws_iam_role.oncall_scheduler, aws_iam_role.ci] :
+      for role in concat([aws_iam_role.tf_apply, aws_iam_role.fast_lane, aws_iam_role.oncall_schedule_lambda, aws_iam_role.oncall_scheduler], aws_iam_role.ci) :
       role.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
     ])
     error_message = "A role a gated apply may change is not under the project's boundary"
@@ -487,71 +487,54 @@ run "gate_boundary_covers_the_gate_roles" {
   }
 }
 
-# (c) The CI role comes with the module (ci_oidc.tf; the template's agent run needs it), whatever ci_oidc_enabled says:
-# a project that had it off (youtube-pip) gets the role with the template update, and template-apply may create it
-# with the gate's rights: a new role under the project's boundary by a <project>-* name (project_apply's
-# ProjectRoleRights, ProjectRoles for its tags; gate-boundary allows everything on the project's roles), the same
-# boundary checked by template_apply.boundary_changes; no boundary changes. GitHub's OIDC provider is read, never
-# created then: no boundary allows creating one (gate-boundary reaches no identity provider: "boundaries_reach").
-run "the_ci_role_comes_with_the_module" {
+# (c) The CI role is the project's choice (ci_oidc.tf, ci_oidc_enabled): opted out, the plan has no CI role, no policy
+# and no OIDC provider (neither created nor read), so a template update never brings them; by default the role and its
+# policy exist under the project's boundary and trust the provider the stack creates, or the account's existing one
+# with create_github_oidc_provider = false.
+run "an_opted_out_stack_has_no_ci_role" {
   command = plan
   variables {
     ci_oidc_enabled = false
   }
   plan_options {
-    target = [aws_iam_role.ci, aws_iam_role_policy.ci, aws_iam_policy.project_apply, aws_iam_policy.gate_boundary]
+    target = [aws_iam_role.ci, aws_iam_role_policy.ci, aws_iam_openid_connect_provider.github, data.aws_iam_openid_connect_provider.github]
   }
 
   assert {
-    condition     = aws_iam_role.ci.name == "example-project-prod-ci-role" && aws_iam_role.ci.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
-    error_message = "The CI role is not created under the project's boundary"
+    condition     = length(aws_iam_role.ci) == 0 && length(aws_iam_role_policy.ci) == 0
+    error_message = "With ci_oidc_enabled = false the plan must have no CI role and no CI policy"
   }
 
   assert {
-    condition     = length(aws_iam_openid_connect_provider.github) == 0 && length(data.aws_iam_openid_connect_provider.github) == 1
-    error_message = "With ci_oidc_enabled = false the stack must read the account's OIDC provider, not create it"
+    condition     = length(aws_iam_openid_connect_provider.github) == 0 && length(data.aws_iam_openid_connect_provider.github) == 0
+    error_message = "With ci_oidc_enabled = false the stack must neither create nor read the GitHub OIDC provider"
   }
 
   assert {
-    condition     = jsondecode(aws_iam_role.ci.assume_role_policy).Statement[0].Principal.Federated == "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
-    error_message = "The CI role does not trust the account's OIDC provider"
-  }
-
-  # template-apply's rights (project_apply): create the role and put its policy, with the project's boundary, on its name
-  assert {
-    condition = anytrue([
-      for statement in jsondecode(aws_iam_policy.project_apply.policy).Statement :
-      statement.Effect == "Allow"
-      && length(setsubtract(["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy"], flatten([statement.Action]))) == 0
-      && can(regex("^${replace(statement.Resource, "*", ".*")}$", "arn:aws:iam::123456789012:role/${aws_iam_role.ci.name}"))
-      && try(statement.Condition.StringEquals["iam:PermissionsBoundary"], "") == aws_iam_role.ci.permissions_boundary
-    ])
-    error_message = "project_apply does not let template-apply create the CI role and its policy"
-  }
-
-  assert {
-    condition = anytrue([
-      for statement in jsondecode(aws_iam_policy.project_apply.policy).Statement :
-      statement.Effect == "Allow" && contains(flatten([statement.Action]), "iam:TagRole")
-      && can(regex("^${replace(statement.Resource, "*", ".*")}$", "arn:aws:iam::123456789012:role/${aws_iam_role.ci.name}"))
-    ])
-    error_message = "project_apply does not let template-apply tag the CI role (default_tags)"
-  }
-
-  assert {
-    condition = anytrue([
-      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
-      statement.Effect == "Allow" && statement.Action == "*"
-      && contains(flatten([statement.Resource]), "arn:aws:iam::*:role/example-project-*")
-    ])
-    error_message = "gate-boundary does not let template-apply reach the CI role"
+    condition     = output.ci_role_arn == ""
+    error_message = "With ci_oidc_enabled = false the output ci_role_arn must be empty"
   }
 }
 
 run "a_stack_creates_the_oidc_provider_by_default" {
   command = plan
   plan_options {
-    target = [aws_iam_role.ci]
+    target = [aws_iam_role.ci, aws_iam_role_policy.ci]
+  }
+
+  assert {
+    condition     = length(aws_iam_role.ci) == 1 && length(aws_iam_role_policy.ci) == 1
+    error_message = "By default the stack has the CI role and its policy"
+  }
+
+  assert {
+    condition     = aws_iam_role.ci[0].name == "example-project-prod-ci-role" && aws_iam_role.ci[0].permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
+    error_message = "The CI role is not under the project's boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role_policy.ci[0].name == "example-project-prod-ci-policy"
+    error_message = "The CI policy is not the role's"
   }
 
   assert {
@@ -572,6 +555,11 @@ run "an_account_with_the_oidc_provider" {
   assert {
     condition     = length(aws_iam_openid_connect_provider.github) == 0 && length(data.aws_iam_openid_connect_provider.github) == 1
     error_message = "create_github_oidc_provider = false must read the account's OIDC provider"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.ci[0].assume_role_policy).Statement[0].Principal.Federated == "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+    error_message = "The CI role does not trust the account's OIDC provider"
   }
 }
 

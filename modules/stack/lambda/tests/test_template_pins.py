@@ -113,7 +113,8 @@ class PinBump(unittest.TestCase):
         self.assertEqual(pin_bump(TEMPLATE, FILES, modified("terraform/main.tf"), base, head), ("v1.2.0", "v1.3.0"))
 
 
-# A project's workflow that calls the template's reusable workflows (docs/ONCALL.md, "Agent runs in a project")
+# A project's workflow that calls the template's reusable workflows and runs its composite actions as steps of its own
+# on-call job (docs/ONCALL.md, "Agent runs in a project")
 CALLER = (
     "jobs:\n"
     "  language:\n"
@@ -122,7 +123,14 @@ CALLER = (
     "    uses: 'example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0'\n"
     "  other:\n"
     "    uses: example-owner/other/.github/workflows/agent-run.yml@v1.2.0\n"
+    "  oncall:\n"
+    "    steps:\n"
+    "      - uses: example-owner/ai-dev-bot/.github/actions/chat-language@v1.2.0\n"
+    "      - name: Send the report\n"
+    "        uses: \"example-owner/ai-dev-bot/.github/actions/agent-run@v1.2.0\"\n"
+    "      - uses: example-owner/other/.github/actions/agent-run@v1.2.0\n"
 )
+PINNED = 4
 CALLER_FILE = ".github/workflows/oncall.yml"
 
 
@@ -130,14 +138,17 @@ class WorkflowPins(unittest.TestCase):
     """The `uses:` pin of the template's reusable workflows: found, rewritten and bumped like the module source."""
 
     def test_found_and_rewritten_with_the_other_pins(self):
-        self.assertEqual(template_pins.find_pins(CALLER, TEMPLATE), ["v1.2.0", "v1.2.0"])
+        self.assertEqual(template_pins.find_pins(CALLER, TEMPLATE), ["v1.2.0"] * PINNED)
         self.assertEqual(template_pins.module_pins(CALLER, TEMPLATE), [])
         for version in ("v1.3.0-rc.1", "v1.3.0"):
             rewritten = template_pins.rewrite_pins(CALLER, TEMPLATE, version)
-            self.assertEqual(template_pins.find_pins(rewritten, TEMPLATE), [version, version])
+            self.assertEqual(template_pins.find_pins(rewritten, TEMPLATE), [version] * PINNED)
             self.assertIn(f"agent-run.yml@{version}'", rewritten)
-            # Another repository's workflow keeps its pin
+            self.assertIn(f"actions/chat-language@{version}\n", rewritten)
+            self.assertIn(f'actions/agent-run@{version}"', rewritten)
+            # Another repository's workflow and action keep their pins
             self.assertIn("example-owner/other/.github/workflows/agent-run.yml@v1.2.0", rewritten)
+            self.assertIn("example-owner/other/.github/actions/agent-run@v1.2.0", rewritten)
 
     def test_only_the_template_itself_at_a_version(self):
         others = [
@@ -147,15 +158,22 @@ class WorkflowPins(unittest.TestCase):
             "uses: xexample-owner/ai-dev-bot/.github/workflows/agent-run.yml@v9.0.0",
             "uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@main",
             "uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@" + "a" * 40,
-            "uses: example-owner/ai-dev-bot/.github/actions/x@v9.0.0",
             "uses: ./.github/workflows/agent-run.yml",
+            "uses: someone/ai-dev-bot/.github/actions/agent-run@v9.0.0",
+            "uses: attacker/example-owner/ai-dev-bot/.github/actions/agent-run@v9.0.0",
+            "uses: example-owner/ai-dev-bot/.github/actions/agent-run@main",
+            "uses: example-owner/ai-dev-bot/.github/actions/agent-run/sub@v9.0.0",
+            "uses: ./.github/actions/agent-run",
         ]
         for text in others:
             self.assertEqual(template_pins.find_pins(text, TEMPLATE), [], text)
         # Not inside a longer version (the same end rule as the module source)
-        text = "uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0-beta\n"
-        self.assertEqual(template_pins.find_pins(text, TEMPLATE), [])
-        self.assertEqual(template_pins.rewrite_pins(text, TEMPLATE, "v1.3.0"), text)
+        for text in (
+            "uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0-beta\n",
+            "uses: example-owner/ai-dev-bot/.github/actions/agent-run@v1.2.0-beta\n",
+        ):
+            self.assertEqual(template_pins.find_pins(text, TEMPLATE), [])
+            self.assertEqual(template_pins.rewrite_pins(text, TEMPLATE, "v1.3.0"), text)
 
     def test_a_pure_bump_with_the_caller_workflow(self):
         files = ["terraform/main.tf", CALLER_FILE]
