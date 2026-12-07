@@ -1346,6 +1346,269 @@ class StatusVersions(FlowCase):
         self.lambdas.invoke.assert_called_once()
 
 
+APPLIED_COMMIT = "c" * 40
+OLDER_COMMIT = "0" * 40
+FOLLOWUPS_KEY = "state/template-followups.json"
+TELEGRAM = {"action": "telegram"}
+PUBLISH = {"action": "publish", "image": "dev-worker"}
+IMAGE_FILE = "scripts/dev-worker/src/lanes/worker/Worker.ts"
+MENU_FILE = "scripts/dev-worker/src/constants/botCommands.ts"
+
+
+def request_id(number):
+    return f"00000000-0000-4000-8000-{number:012d}"
+
+
+class FollowupDevOps(FakeDevOps):
+    """dev-ops answering with UUID request ids, as dev_ops.py does."""
+
+    def __call__(self, event):
+        answer = super().__call__(event)
+        return {"request_id": request_id(len(self.events))} if "request_id" in answer else answer
+
+
+class Followups(FlowCase):
+    """After an apply that did not publish (the owner's local apply): main pins the applied version, and the scheduler
+    asks dev-ops itself for the bot setup and the image publish where the template changed their inputs since what they
+    last ran from; one request at a time, each at most once per version."""
+
+    def setUp(self):
+        super().setUp()
+        mock.patch.dict(os.environ, {"TEMPLATE_APPLY_PROJECT": "example-prod-template-apply"}).start()
+        self.dev_ops = FollowupDevOps()
+        mock.patch.object(self.mod, "_invoke_dev_ops", self.dev_ops).start()
+        self.codebuild = mock.MagicMock()
+        self.codebuild.list_builds_for_project.return_value = {"ids": ["example-prod-template-apply:1"]}
+        self.codebuild.batch_get_builds.return_value = {"builds": [{"buildStatus": "SUCCEEDED"}]}
+        mock.patch.object(self.mod, "_codebuild_client", self.codebuild).start()
+        mock.patch("builtins.print").start()
+
+    def github(self, compare_files=(), **kwargs):
+        """main pins v1.2.0, the applied version, and no newer release exists: the update flow is idle."""
+        tags = {"v1.2.0": ("commit", APPLIED_COMMIT, "identical")}
+        return FakeGitHub(self.mod, [release("v1.2.0")], compare_files=compare_files, tags=tags, **kwargs)
+
+    def published(self, step, commit, tag):
+        key = {"image": "published/dev-worker.json", "telegram": "published/telegram.json"}[step]
+        record = {"step": step, "template": TEMPLATE, "tag": tag, "commit": commit}
+        self.ops.put_object(Bucket="ops-bucket", Key=key, Body=json.dumps(record).encode())
+
+    def decide(self, number, decision):
+        body = json.dumps({"decision": decision, "at": self.now}).encode()
+        self.ops.put_object(Bucket="ops-bucket", Key=f"gate/{request_id(number)}.decision.json", Body=body)
+
+    def record(self):
+        stored = self.s3.objects.get(FOLLOWUPS_KEY)
+        return json.loads(stored[0]) if stored else None
+
+    def test_without_records_the_bot_setup_then_the_image_one_at_a_time(self):
+        github = self.github()
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["followups"]), ("up-to-date", "telegram-sent"))
+        self.assertEqual(self.dev_ops.events, [TELEGRAM])
+        record = self.record()
+        self.assertEqual((record["version"], record["tag_sha"], record["steps"]), ("v1.2.0", APPLIED_COMMIT, ["telegram", "image"]))
+
+        # Undecided: the image waits, whatever the schedule
+        self.now += 600
+        self.assertEqual(self.run_with(github)["followups"], "telegram-waiting")
+        # ✅, the build still runs: still waiting
+        self.decide(1, "ok")
+        self.now += 60
+        self.assertEqual(self.run_with(github)["followups"], "telegram-waiting")
+        # The build succeeded (its record moved to the applied commit): the image now
+        self.published("telegram", APPLIED_COMMIT, "v1.2.0")
+        self.now += 60
+        self.assertEqual(self.run_with(github)["followups"], "image-sent")
+        self.assertEqual(self.dev_ops.events, [TELEGRAM, PUBLISH])
+        self.assertEqual(self.chat.texts, [])
+
+        # 🚫 under the publish: done, never asked again for this version
+        self.decide(2, "no")
+        for _ in range(3):
+            self.now += 3 * HOUR
+            self.assertEqual(self.run_with(github)["followups"], "done")
+        self.assertEqual(len(self.dev_ops.events), 2)
+
+    def test_an_older_record_with_changed_inputs_runs_only_that_step(self):
+        self.published("telegram", OLDER_COMMIT, "v1.1.0")
+        self.published("image", OLDER_COMMIT, "v1.1.0")
+        github = self.github(compare_files=[IMAGE_FILE, "docs/SETUP.md"])
+        self.assertEqual(self.run_with(github)["followups"], "image-sent")
+        self.assertEqual(self.dev_ops.events, [PUBLISH])
+        self.assertEqual(self.record()["steps"], ["image"])
+        # One compare over the span, from the recorded commit to the applied tag's
+        compares = [call[1] for call in github.calls if f"/compare/{OLDER_COMMIT}..." in call[1]]
+        self.assertEqual(compares, [f"/repos/{TEMPLATE}/compare/{OLDER_COMMIT}...{APPLIED_COMMIT}"])
+
+    def test_unchanged_inputs_ask_for_nothing(self):
+        self.published("telegram", OLDER_COMMIT, "v1.1.0")
+        self.published("image", OLDER_COMMIT, "v1.1.0")
+        github = self.github(compare_files=["docs/SETUP.md", "modules/stack/alarms.tf"])
+        self.assertEqual(self.run_with(github)["followups"], "done")
+        self.assertEqual(self.dev_ops.events, [])
+        self.assertEqual(self.record()["steps"], [])
+        # Decided once per version: later runs read neither GitHub's compare nor the records
+        calls = len(github.calls)
+        self.assertEqual(self.run_with(github)["followups"], "done")
+        self.assertFalse([call for call in github.calls[calls:] if "/compare/" in call[1]])
+
+    def test_records_at_the_applied_version_ask_for_nothing(self):
+        self.published("telegram", APPLIED_COMMIT, "v1.2.0")
+        self.published("image", APPLIED_COMMIT, "v1.2.0")
+        self.assertEqual(self.run_with(self.github())["followups"], "done")
+        self.assertEqual(self.dev_ops.events, [])
+
+    def test_a_step_done_meanwhile_is_not_asked_for(self):
+        self.published("telegram", OLDER_COMMIT, "v1.1.0")
+        github = self.github(compare_files=[MENU_FILE])
+        self.codebuild.batch_get_builds.return_value = {"builds": [{"buildStatus": "IN_PROGRESS"}]}
+        self.assertEqual(self.run_with(github)["followups"], "telegram-held")
+        # The running template-apply published and set the bot up itself
+        self.published("telegram", APPLIED_COMMIT, "v1.2.0")
+        self.published("image", APPLIED_COMMIT, "v1.2.0")
+        self.codebuild.batch_get_builds.return_value = {"builds": [{"buildStatus": "SUCCEEDED"}]}
+        self.assertEqual(self.run_with(github)["followups"], "done")
+        self.assertEqual(self.dev_ops.events, [])
+
+    def test_never_while_template_apply_runs_or_its_builds_cannot_be_read(self):
+        self.codebuild.batch_get_builds.return_value = {"builds": [{"buildStatus": "IN_PROGRESS"}]}
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-held")
+        self.codebuild.list_builds_for_project.side_effect = RuntimeError("throttled")
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-held")
+        self.assertEqual(self.dev_ops.events, [])
+        self.codebuild.list_builds_for_project.side_effect = None
+        self.codebuild.batch_get_builds.return_value = {"builds": [{"buildStatus": "FAILED"}]}
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-sent")
+
+    def test_never_while_the_update_request_is_open(self):
+        # The request to update to v1.3.0 went out half an hour ago: the follow-ups of v1.2.0 wait for it
+        self.put_record(requests={"merge": {"key": "a" * 40, "sent_at": self.now - 1800, "count": 1, "id": "r"}})
+        github = FakeGitHub(
+            self.mod,
+            [release("v1.3.0")],
+            open_prs=[OPEN_PR],
+            branch_file=AT_RELEASE,
+            check_runs=[run("lint")],
+            tags={"v1.2.0": ("commit", APPLIED_COMMIT, "identical")},
+        )
+        result = self.run_with(github)
+        self.assertEqual((result["step"], result["followups"]), ("merge-waiting", "telegram-held"))
+        self.assertEqual(self.dev_ops.events, [])
+        # Its hour is over (undecided or 🚫): the follow-ups go
+        self.now += HOUR
+        self.assertEqual(self.run_with(github)["followups"], "telegram-sent")
+
+    def test_the_update_request_waits_for_an_open_follow_up(self):
+        self.put_record()
+        self.s3.put_object(
+            Bucket="state-bucket",
+            Key=FOLLOWUPS_KEY,
+            Body=json.dumps(
+                {
+                    "version": "v1.2.0",
+                    "tag_sha": APPLIED_COMMIT,
+                    "steps": ["image"],
+                    "requests": {"image": {"id": request_id(9), "sent_at": self.now - 600}},
+                }
+            ).encode(),
+        )
+        green = [run("lint")]
+        github = FakeGitHub(
+            self.mod,
+            [release("v1.3.0")],
+            open_prs=[OPEN_PR],
+            branch_file=AT_RELEASE,
+            check_runs=green,
+            tags={"v1.2.0": ("commit", APPLIED_COMMIT, "identical")},
+        )
+        result = self.run_with(github)
+        self.assertEqual((result["step"], result["followups"]), ("merge-held", "image-waiting"))
+        self.assertEqual(self.dev_ops.events, [])
+        # ✅ under the publish: image-publish asks for the fast lane's plan after it published; the update request
+        # waits for that one too, then goes
+        self.decide(9, "ok")
+        self.published("image", APPLIED_COMMIT, "v1.2.0")
+        self.now += HOUR
+        self.assertEqual(self.run_with(github)["step"], "merge-held")
+        self.now += HOUR
+        result = self.run_with(github)
+        self.assertEqual((result["step"], result["followups"]), ("merge-sent", "done"))
+        self.assertEqual(self.dev_ops.events, [UPDATE])
+
+    def test_an_unanswered_request_is_not_sent_again_but_the_next_step_goes(self):
+        github = self.github()
+        self.assertEqual(self.run_with(github)["followups"], "telegram-sent")
+        # Expired without a decision: closed; the image goes, the bot setup is not asked for again
+        self.now += HOUR
+        self.assertEqual(self.run_with(github)["followups"], "image-sent")
+        self.now += 4 * HOUR
+        self.assertEqual(self.run_with(github)["followups"], "done")
+        self.assertEqual(self.dev_ops.events, [TELEGRAM, PUBLISH])
+
+    def test_a_newer_applied_version_is_planned_again(self):
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-sent")
+        os.environ["MODULE_VERSION"] = "v1.3.0"
+        github = FakeGitHub(
+            self.mod, [release("v1.3.0")], main_version="v1.3.0", tags={"v1.3.0": ("commit", "d" * 40, "identical")}
+        )
+        self.now += 6 * HOUR
+        self.assertEqual(self.run_with(github)["followups"], "telegram-sent")
+        self.assertEqual(self.record()["version"], "v1.3.0")
+        self.assertEqual(self.dev_ops.events, [TELEGRAM, TELEGRAM])
+
+    def test_waiting_for_main_s_checks_asks_again_silently(self):
+        self.dev_ops.error, self.dev_ops.checks = "main@abc checks are not green: still running: lint", "pending"
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-checks")
+        self.assertNotIn("telegram", self.record()["requests"])
+        self.dev_ops.error = self.dev_ops.checks = None
+        self.now += 60
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-sent")
+        self.assertEqual(self.chat.texts, [])
+
+    def test_a_refusal_is_told_once_and_tried_again_an_hour_later(self):
+        self.dev_ops.error, self.dev_ops.checks = "main@abc checks are not green: failed: tests", "failed"
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-refused")
+        self.now += 60
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-refused")
+        self.assertEqual(len(self.dev_ops.events), 1)
+        self.now += HOUR
+        self.assertEqual(self.run_with(self.github())["followups"], "telegram-refused")
+        self.assertEqual(len(self.dev_ops.events), 2)
+        self.assertEqual(len(self.chat.texts), 1)
+        self.assertTrue(self.chat.texts[0].startswith("⚠️ Template v1.2.0: could not send the bot setup request: "))
+
+    def test_overlapping_runs_ask_once(self):
+        github = self.github()
+        store = self.mod._state_store()
+        self.assertEqual(self.run_with(github)["followups"], "telegram-sent")
+        # A run that read the record before the first one claimed the request loses the conditional write
+        stale = {"version": "v1.2.0", "tag_sha": APPLIED_COMMIT, "steps": ["telegram", "image"], "requests": {}}
+        stored = types.SimpleNamespace(value=stale, etag='"etag-old"')
+        real_read = store.read
+        with mock.patch.object(store, "read", side_effect=lambda key: stored if key == FOLLOWUPS_KEY else real_read(key)):
+            self.assertEqual(self.run_with(github), {"status": "busy"})
+        self.assertEqual(self.dev_ops.events, [TELEGRAM])
+
+    def test_nothing_until_main_pins_the_applied_version(self):
+        # Merged, not applied: template-apply's (or the owner's local apply)
+        github = FakeGitHub(self.mod, [release("v1.3.0")], main_version="v1.3.0")
+        self.assertNotIn("followups", self.run_with(github))
+        self.assertEqual((self.dev_ops.events, self.record()), ([], None))
+
+    def test_template_updates_off_means_no_follow_ups(self):
+        with mock.patch.dict(os.environ, {"TEMPLATE_APPLY_PROJECT": ""}):
+            result = self.run_with(self.github())
+        self.assertEqual(result, {"status": "up-to-date", "current": "v1.2.0"})
+        self.assertEqual((self.dev_ops.events, self.record()), ([], None))
+        self.codebuild.list_builds_for_project.assert_not_called()
+
+    def test_an_unreadable_tag_asks_for_nothing_and_records_nothing(self):
+        github = self.github(tag_error=True)
+        self.assertEqual(self.run_with(github)["followups"], "unreadable")
+        self.assertEqual((self.dev_ops.events, self.record()), ([], None))
+
+
 class Dispatch(unittest.TestCase):
     def test_a_workflow_event_still_dispatches(self):
         mod = load_scheduler()

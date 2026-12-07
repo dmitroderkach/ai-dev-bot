@@ -88,8 +88,12 @@ resource "aws_lambda_function" "oncall_schedule" {
       ONCALL_SECRET_ARN = data.aws_secretsmanager_secret.oncall.arn
       DEV_OPS_FUNCTION  = aws_lambda_function.dev_ops.function_name
       MODULE_VERSION    = local.module_version
-      # What the worker image and the bot last ran from (published/*.json): the update PR says which steps run
+      # What the worker image and the bot last ran from (published/*.json): the update PR says which steps run; the
+      # owner's decisions under the follow-up requests (gate/<id>.decision.json)
       OPS_BUCKET = aws_s3_bucket.dev_ops.bucket
+      # Follow-ups of an apply that did not publish (lambda/oncall_schedule.py, Followups): never while template-apply
+      # runs; empty (template updates off): no follow-ups
+      TEMPLATE_APPLY_PROJECT = local.template_apply_enabled ? local.template_apply_project : ""
       # After an apply: the fast lane redraws the pinned status with the new platform version (its refresh_status)
       FAST_LANE_FUNCTION = local.fast_lane_function
     }
@@ -117,7 +121,7 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
@@ -152,6 +156,20 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/template-update.json"
       },
       {
+        # Follow-ups of an apply that did not publish: their record (what was planned and asked for the applied
+        # version), next to the update flow's
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject"]
+        Resource = "${aws_s3_bucket.dev_worker_state.arn}/state/template-followups.json"
+      },
+      {
+        # Follow-ups: the owner's decision under each of their requests (written by dev-bot; the next request waits
+        # for it), read only
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.dev_ops.arn}/gate/*.decision.json"
+      },
+      {
         # Template update flow: what the worker image and the bot last ran from (published/*.json in the ops bucket,
         # written by image-publish and telegram-setup; the project's boundary keeps that bucket read-only)
         Effect   = "Allow"
@@ -177,7 +195,14 @@ resource "aws_iam_role_policy" "oncall_schedule_lambda" {
         Action   = "lambda:InvokeFunction"
         Resource = aws_lambda_function.fast_lane.arn
       }
-    ]
+      ],
+      # Follow-ups: whether template-apply runs (it publishes and sets the bot up itself), read only; the name, not the
+      # resource (a gate resource)
+      local.template_apply_enabled ? [{
+        Effect   = "Allow"
+        Action   = ["codebuild:ListBuildsForProject", "codebuild:BatchGetBuilds"]
+        Resource = "arn:aws:codebuild:${var.aws_region}:${local.account_id}:project/${local.template_apply_project}"
+    }] : [])
   })
 }
 

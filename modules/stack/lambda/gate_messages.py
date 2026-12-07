@@ -255,6 +255,9 @@ EN = {
     "update.rc.stopped": "⛔ Template {version}: {what}. I stopped the update and send no more requests. {todo}",
     "update.failed": "⚠️ Template {version}: could not send {label}: {reason}. I will try again on my own.",
     "update.label.request": "the update request for PR #{number}",
+    # The follow-ups of an apply that did not publish (oncall_schedule.py, Followups)
+    "update.label.telegram": "the bot setup request",
+    "update.label.image": "the worker image publish request",
     # ------------------------------------------------------------------ template-apply (gate/template_apply.py)
     "template.done": "✅ Platform updated to {version} (from {current}, PR #{number}):",
     "template.done.applied": "• the infrastructure applied: {summary}",
@@ -278,7 +281,8 @@ EN = {
     ),
     "template.not_applied": (
         "🔴 Platform update to {version}: PR #{number} is merged, but the infrastructure is not applied: {cause}. "
-        "Log: {log}\nApply it locally from the root of the project repository:\n{commands}"
+        "Log: {log}\nApply it locally from the root of the project repository:\n{commands}\nAfter the local apply I ask "
+        "for the rest myself where it is needed: the bot setup, then the worker image publish, one request at a time."
     ),
     "template.partly": (
         "🟡 Platform updated to {version} (PR #{number} merged, the infrastructure applied), but {cause}. Log: {log}"
@@ -609,6 +613,8 @@ UK = {
     "update.rc.stopped": "⛔ Шаблон {version}: {what}. Оновлення зупинив, запитів більше не надсилаю. {todo}",
     "update.failed": "⚠️ Шаблон {version}: не вдалося надіслати {label}: {reason}. Спробую ще раз сам.",
     "update.label.request": "запит на оновлення з PR #{number}",
+    "update.label.telegram": "запит на налаштування бота",
+    "update.label.image": "запит на публікацію образу воркера",
     # ------------------------------------------------------------------ template-apply (gate/template_apply.py)
     "template.done": "✅ Платформу оновлено до {version} (з {current}, PR #{number}):",
     "template.done.applied": "• інфраструктуру застосовано: {summary}",
@@ -631,7 +637,8 @@ UK = {
     ),
     "template.not_applied": (
         "🔴 Оновлення платформи до {version}: PR #{number} змерджено, але інфраструктуру не застосовано: {cause}. "
-        "Лог: {log}\nЗастосуй локально з кореня репозиторію проєкту:\n{commands}"
+        "Лог: {log}\nЗастосуй локально з кореня репозиторію проєкту:\n{commands}\nПісля локального застосування "
+        "решту попрошу сам, де треба: налаштування бота, потім публікацію образу воркера, по одному запиту."
     ),
     "template.partly": (
         "🟡 Платформу оновлено до {version} (PR #{number} змерджено, інфраструктуру застосовано), але {cause}. "
@@ -961,6 +968,8 @@ PL = {
     "update.rc.stopped": "⛔ Szablon {version}: {what}. Aktualizację zatrzymałem, więcej próśb nie wysyłam. {todo}",
     "update.failed": "⚠️ Szablon {version}: nie udało się wysłać: {label}: {reason}. Spróbuję znowu sam.",
     "update.label.request": "prośba o aktualizację z PR #{number}",
+    "update.label.telegram": "prośba o konfigurację bota",
+    "update.label.image": "prośba o publikację obrazu workera",
     # ------------------------------------------------------------------ template-apply (gate/template_apply.py)
     "template.done": "✅ Platforma zaktualizowana do {version} (z {current}, PR #{number}):",
     "template.done.applied": "• infrastruktura zastosowana: {summary}",
@@ -983,7 +992,9 @@ PL = {
     ),
     "template.not_applied": (
         "🔴 Aktualizacja platformy do {version}: PR #{number} zmergowany, ale infrastruktura nie jest zastosowana: "
-        "{cause}. Log: {log}\nZastosuj lokalnie z katalogu głównego repozytorium projektu:\n{commands}"
+        "{cause}. Log: {log}\nZastosuj lokalnie z katalogu głównego repozytorium projektu:\n{commands}\nPo lokalnym "
+        "zastosowaniu o resztę poproszę sam, gdzie trzeba: konfigurację bota, potem publikację obrazu workera, po jednej "
+        "prośbie."
     ),
     "template.partly": (
         "🟡 Platforma zaktualizowana do {version} (PR #{number} zmergowany, infrastruktura zastosowana), ale {cause}. "
