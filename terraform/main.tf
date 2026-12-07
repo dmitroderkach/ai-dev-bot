@@ -57,12 +57,16 @@ module "stack" {
   automation_github_app_id              = "6073596"
   automation_github_app_installation_id = "189389011"
 
-  # No on-call yet (it needs scripts/oncall/project-checks.sh); the template's own Claude Code update runs from here
+  # The template has no on-call of its own (a project's on-call calls the template's agent run: docs/ONCALL.md); the
+  # template's own Claude Code update runs from here
   oncall_enabled             = false
   claude_code_update_enabled = true
 
   # The template does not subscribe to its own releases
   template_update_enabled = false
+
+  # The Gemini speech budget's pull subscription: youtube-pip shares the GCP project and pulls the default one
+  dev_worker_tts_budget_subscription = "tts-budget-worker-ai-dev-bot"
 }
 
 # The gate reads these two from the root plan (gate/report.py): keep them under these names

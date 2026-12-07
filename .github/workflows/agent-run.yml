@@ -1,0 +1,259 @@
+name: Agent run
+
+# The template's Claude agent for a project's CI (docs/ONCALL.md, "Agent runs in a project"). A project's workflow
+# calls it by the template's tag after its own check jobs:
+#   uses: dmitroderkach/ai-dev-bot/.github/workflows/agent-run.yml@vX.Y.Z
+# and the template update moves that pin (the caller workflow is the module's oncall_workflow: modules/stack). The
+# project's jobs decide (oncall/decision) and leave their results as artifacts; this job reads the owner's chat
+# language, lets Claude Code investigate read-only in an isolated user, keeps the transcript in the private state
+# bucket, sends the report (or a notice that the run broke) to the owner's chat and keeps the artifact `oncall` both
+# lanes read (scripts/dev-worker/src/constants/oncall.ts: the artifact, the step names "Send the report" and "Report
+# on-call failure"). The secrets (the Claude token, the bot) exist only in this job, never in the project's.
+# Everything of the template it runs (the CLIs, run-agent.sh, the prompt, the settings) comes from the template at the
+# called ref (job.workflow_repository / job.workflow_sha), never from the project's repository.
+on:
+  workflow_call:
+    inputs:
+      instructions:
+        description: "The project's instructions for the agent (a Markdown file of the project repository): what its checks are, where their results are, what to look for. Appended to the template's rules (scripts/oncall/agent-prompt.md); {{LANGUAGE}} is the chat language's name"
+        type: string
+        required: true
+      artifacts:
+        description: 'Artifacts of this run the agent reads, one per line: `name` (into oncall/) or `name=path` (into oncall/<path>). One of them carries oncall/decision'
+        type: string
+        default: ''
+      report:
+        description: 'When the agent runs and the report goes out: `decision` (oncall/decision of the project: report=yes; no decision reports too) or `always`'
+        type: string
+        default: decision
+      public-files:
+        description: 'Files under oncall/ (paths relative to it, one per line) kept in the public artifact `oncall` next to the report'
+        type: string
+        default: ''
+      title:
+        description: "The message's first words (empty: `On-call` in the chat language)"
+        type: string
+        default: ''
+      runs-on:
+        description: 'The runner: a label or a JSON array of labels. The isolation needs passwordless sudo (GitHub-hosted Ubuntu has it)'
+        type: string
+        default: ubuntu-24.04
+      timeout-minutes:
+        description: "The job's timeout"
+        type: number
+        default: 30
+      aws-role-arn:
+        description: "The stack's ci role (module output ci_role_arn; GitHub OIDC, main only). Empty: no stack, the job skips with a notice"
+        type: string
+        default: ''
+      aws-region:
+        description: "The stack's region"
+        type: string
+        default: ''
+      oncall-secret:
+        description: 'The on-call secret (module input oncall_secret_name, default `<project>-oncall`): the Claude token and the chat'
+        type: string
+        default: ''
+      state-bucket:
+        description: "The worker's state bucket (module output state_bucket): the chat language, the agent's transcript"
+        type: string
+        default: ''
+      isolation-test:
+        description: "The template's own test (oncall-agent-isolation.yml): fakes instead of AWS, Telegram and the Anthropic API. Never in a project"
+        type: boolean
+        default: false
+    outputs:
+      report:
+        description: 'true when the run reported (the agent ran and the message was due)'
+        value: ${{ jobs.agent.outputs.report }}
+      sent:
+        description: 'true when the report reached the chat (a caller keeps its state only then)'
+        value: ${{ jobs.agent.outputs.sent }}
+      investigated:
+        description: "The investigation's outcome: success, failure or skipped"
+        value: ${{ jobs.agent.outputs.investigated }}
+      language:
+        description: "The chat language's code (en, uk, pl)"
+        value: ${{ jobs.agent.outputs.language }}
+
+jobs:
+  no-stack:
+    # A project without a deployed stack (no ci role yet): nothing to do, and no red run
+    if: inputs.aws-role-arn == '' && !inputs.isolation-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: No stack
+        run: |
+          echo "::notice::Skipped: no aws-role-arn (the stack's ci role, docs/SETUP.md, step 7)"
+
+  agent:
+    if: inputs.aws-role-arn != '' || inputs.isolation-test
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      id-token: write
+      # The project's artifacts of this run (agent-run-files.sh place)
+      actions: read
+    outputs:
+      report: ${{ steps.decide.outputs.report == 'true' }}
+      sent: ${{ steps.send.outcome == 'success' }}
+      investigated: ${{ steps.investigate.outcome || 'skipped' }}
+      language: ${{ steps.language.outputs.language }}
+    env:
+      # The template checkout (untracked inside the project's: never in the agent's copy, which is git archive HEAD)
+      TEMPLATE: .agent-run
+      CLI: .agent-run/scripts/dev-worker/dist/cli
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: ${{ inputs.title }}
+
+    steps:
+      - name: Checkout the project
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Checkout the template at the called ref
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-run
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Build the template's CLIs
+        env:
+          WORKFLOW_REF: ${{ job.workflow_ref }}
+        run: |
+          echo "agent run: the template at $WORKFLOW_REF ($(git -C "$TEMPLATE" rev-parse HEAD))"
+          npm ci --prefix "$TEMPLATE/scripts/dev-worker" --no-audit --no-fund
+          npm run build --prefix "$TEMPLATE/scripts/dev-worker"
+
+      - name: Isolation test fakes
+        if: inputs.isolation-test
+        run: bash "$TEMPLATE/scripts/oncall/isolation-test.sh" setup
+
+      - name: AWS credentials (GitHub OIDC, the stack's ci role)
+        if: '!inputs.isolation-test'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.aws-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+
+      - name: Secrets of the job (the on-call secret)
+        # Masked in the log; only main runs get the role (its trust policy), never a pull request
+        if: '!inputs.isolation-test'
+        env:
+          SECRET_ID: ${{ inputs.oncall-secret }}
+        run: |
+          json="$(aws secretsmanager get-secret-value --secret-id "$SECRET_ID" --query SecretString --output text)"
+          for key in claude_code_oauth_token telegram_bot_token telegram_chat_id; do
+            value="$(jq -r --arg k "$key" '.[$k] // empty' <<<"$json")"
+            [ -n "$value" ] && echo "::add-mask::$value"
+            echo "${key^^}=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Chat language
+        # The owner's /language (state/settings.json of the state bucket, read with the ci role); oncall/language.txt
+        # for the agent
+        id: language
+        env:
+          STATE_BUCKET: ${{ inputs.state-bucket }}
+          NODE_OPTIONS: ${{ env.AGENT_RUN_FAKES }}
+        run: |
+          mkdir -p oncall
+          node "$CLI/oncall-report.js" language
+
+      - name: The project's artifacts under oncall/
+        # Each by its name from this run's artifacts (actions: read)
+        if: inputs.artifacts != ''
+        env:
+          ARTIFACTS: ${{ inputs.artifacts }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$TEMPLATE/scripts/oncall/agent-run-files.sh" place
+
+      - name: Decide
+        id: decide
+        env:
+          REPORT_MODE: ${{ inputs.report }}
+          CHAT_LANGUAGE: ${{ steps.language.outputs.language }}
+        run: node "$CLI/oncall-report.js" decide
+
+      - name: Investigate (Claude Code, read-only)
+        id: investigate
+        if: steps.decide.outputs.report == 'true'
+        continue-on-error: true
+        env:
+          CHAT_LANGUAGE: ${{ steps.language.outputs.language }}
+          INSTRUCTIONS: ${{ inputs.instructions }}
+        run: |
+          set -o pipefail
+          node "$CLI/oncall-report.js" prompt "$TEMPLATE/scripts/oncall/agent-prompt.md" "$INSTRUCTIONS" "$RUNNER_TEMP/agent-prompt.md"
+          # Its own Linux user with only its Claude token (through a proxy), a copy of the repository and the inputs,
+          # read-only tools, no network or shell (run-agent.sh; docs/ONCALL.md, "Agent isolation")
+          status=0
+          bash "$TEMPLATE/scripts/oncall/run-agent.sh" @anthropic-ai/claude-code@2.1.337 "$RUNNER_TEMP/agent-prompt.md" \
+            oncall/claude-transcript.jsonl 2>&1 | tee "$RUNNER_TEMP/run-agent.log" || status=$?
+          # Secret values out of its output first, whatever happened; then its final answer is the report
+          node "$CLI/oncall-scrub-secrets.js" oncall/claude-transcript.jsonl
+          node "$CLI/oncall-transcript.js" oncall/claude-transcript.jsonl oncall/report.txt
+          exit "$status"
+
+      - name: Keep the transcript (private state bucket)
+        # Tool results hold whole files and logs, and a project repository is public: never an artifact
+        if: steps.decide.outputs.report == 'true' && hashFiles('oncall/claude-transcript.jsonl') != ''
+        continue-on-error: true
+        env:
+          STATE_BUCKET: ${{ inputs.state-bucket }}
+          NODE_OPTIONS: ${{ env.AGENT_RUN_FAKES }}
+        run: node "$CLI/oncall-s3-put.js" oncall/claude-transcript.jsonl "${{ github.run_id }}/claude-transcript.jsonl"
+
+      - name: Send the report
+        id: send
+        if: steps.decide.outputs.report == 'true'
+        env:
+          CHAT_LANGUAGE: ${{ steps.language.outputs.language }}
+          NODE_OPTIONS: ${{ env.AGENT_RUN_FAKES }}
+        run: |
+          node "$CLI/oncall-report.js" message
+          node "$CLI/oncall-telegram-send.js" oncall/message.txt
+
+      - name: Report on-call failure
+        # The run broke before its report went out (a checkout, the build, AWS, the language, the decision, Telegram):
+        # still tell the owner, so a silent failure never reads as all good. English when the language step failed
+        if: failure()
+        env:
+          CHAT_LANGUAGE: ${{ steps.language.outputs.language }}
+          NODE_OPTIONS: ${{ env.AGENT_RUN_FAKES }}
+        run: |
+          mkdir -p oncall
+          node "$CLI/oncall-report.js" failure oncall/failure.txt
+          node "$CLI/oncall-telegram-send.js" oncall/failure.txt
+
+      - name: Stage the report (artifact oncall)
+        if: always() && (steps.decide.outputs.report == 'true' || failure())
+        env:
+          PUBLIC_FILES: ${{ inputs.public-files }}
+        run: bash "$TEMPLATE/scripts/oncall/agent-run-files.sh" stage "$RUNNER_TEMP/oncall-public"
+
+      - name: Keep the report (artifact oncall)
+        # What both lanes read (scripts/dev-worker/src/constants/oncall.ts ARTIFACT): the worker downloads it for "take
+        # the fix", the fast lane's oncall_reports reads its report.txt. In a public repository the artifact is public:
+        # only what the chat already saw and the files the project names; the transcript stays in the state bucket
+        if: always() && (steps.decide.outputs.report == 'true' || failure())
+        uses: actions/upload-artifact@v7
+        with:
+          name: oncall
+          path: ${{ runner.temp }}/oncall-public/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Isolation test checks
+        if: always() && inputs.isolation-test
+        run: bash "$TEMPLATE/scripts/oncall/isolation-test.sh" check

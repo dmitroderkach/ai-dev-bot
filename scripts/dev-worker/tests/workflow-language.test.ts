@@ -1,6 +1,7 @@
 /**
- * The chat language of the workflows' CLIs (oncall.yml, claude-code-update.yml), end to end: the bundled CLI runs as a
- * process against the S3 fake, as the workflow step runs it with the ci role, and speaks the owner's /language from
+ * The chat language of the workflows' CLIs (agent-run.yml, chat-language.yml, claude-code-update.yml), end to end:
+ * the bundled CLI runs as a process against the S3 fake, as the workflow step runs it with the ci role (the agent
+ * run's later steps take the language step's code instead), and speaks the owner's /language from
  * state/settings.json (services/ChatLanguageLoader): no file or no key: the default language; any failed read
  * (AccessDenied too: the ci role may list that key, so a missing one is NoSuchKey) fails the step, naming the object
  * and the cause.
@@ -43,10 +44,6 @@ describe('the chat language of the workflow CLIs', () => {
     world = new IntegrationWorld();
     work = join(world.root, 'home');
     mkdirSync(join(work, 'oncall'), { recursive: true });
-    writeFileSync(
-      join(work, 'oncall', 'results-summary.json'),
-      JSON.stringify({ found: true, failed: [{}] })
-    );
   });
 
   afterEach(() => world.cleanup());
@@ -70,37 +67,37 @@ describe('the chat language of the workflow CLIs', () => {
 
   const oncallFile = (name: string) => readFileSync(join(work, 'oncall', name), 'utf8');
 
-  describe('oncall-report decide (the on-call report and the agent)', () => {
-    it("the owner's /language: Ukrainian reasons, Ukrainian for the agent", () => {
+  describe('oncall-report language (the agent run and chat-language.yml)', () => {
+    it("the owner's /language: its code for the project's jobs, its name for the agent", () => {
       world.seedS3(SETTINGS_KEY, UK_SETTINGS);
-      const result = run('oncall-report.js', ['decide'], { CHECKS_OUTCOME: 'success' });
+      const result = run('oncall-report.js', ['language']);
       expect(result.status).toBe(0);
       expect(oncallFile('language.txt')).toBe(ukrainian.profile.englishName);
-      expect(oncallFile('reasons.txt')).toBe(ukrainian.t('oncall.failed', { count: 1 }));
-      expect(readFileSync(join(work, 'github-output'), 'utf8')).toBe('report=true\n');
+      expect(readFileSync(join(work, 'github-output'), 'utf8')).toBe(
+        `language=uk\nname=${ukrainian.profile.englishName}\n`
+      );
     });
 
     it('no settings file: English', () => {
-      expect(run('oncall-report.js', ['decide'], { CHECKS_OUTCOME: 'success' }).status).toBe(0);
+      expect(run('oncall-report.js', ['language']).status).toBe(0);
       expect(oncallFile('language.txt')).toBe(english.profile.englishName);
-      expect(oncallFile('reasons.txt')).toBe(english.t('oncall.failed', { count: 1 }));
     });
 
     it('settings without a language: English', () => {
       world.seedS3(SETTINGS_KEY, { shared: { timeZone: 'Europe/Kyiv' } });
-      expect(run('oncall-report.js', ['decide'], { CHECKS_OUTCOME: 'success' }).status).toBe(0);
+      expect(run('oncall-report.js', ['language']).status).toBe(0);
       expect(oncallFile('language.txt')).toBe(english.profile.englishName);
     });
 
     it('AccessDenied (a permission problem: a missing key is NoSuchKey for the ci role) fails the step', () => {
       failRead(SETTINGS_KEY, ACCESS_DENIED);
-      expect(run('oncall-report.js', ['decide'], { CHECKS_OUTCOME: 'success' }).status).toBe(1);
+      expect(run('oncall-report.js', ['language']).status).toBe(1);
     });
 
     it('any other failed read fails the step, naming the object and the cause', () => {
       world.seedS3(SETTINGS_KEY, UK_SETTINGS);
       failRead(SETTINGS_KEY, INTERNAL_ERROR);
-      const result = run('oncall-report.js', ['decide'], { CHECKS_OUTCOME: 'success' });
+      const result = run('oncall-report.js', ['language']);
       expect(result.status).toBe(1);
       expect(logOf(result)).toContain(SETTINGS_URI);
       expect(logOf(result)).toContain(INTERNAL_ERROR.name);
@@ -108,22 +105,46 @@ describe('the chat language of the workflow CLIs', () => {
     });
 
     it('no state bucket fails the step', () => {
-      const result = run('oncall-report.js', ['decide'], {
-        CHECKS_OUTCOME: 'success',
-        STATE_BUCKET: '',
-      });
+      const result = run('oncall-report.js', ['language'], { STATE_BUCKET: '' });
       expect(result.status).toBe(1);
       expect(logOf(result)).toContain('STATE_BUCKET');
     });
   });
 
-  it('oncall-report message: in the owner’s /language', () => {
-    world.seedS3(SETTINGS_KEY, UK_SETTINGS);
-    writeFileSync(join(work, 'oncall', 'reasons.txt'), 'x');
-    expect(
-      run('oncall-report.js', ['message'], { RUN_URL: CLAUDE_UPDATE_RUN.RUN_URL }).status
-    ).toBe(0);
-    expect(oncallFile('message.txt')).toContain(ukrainian.t('oncall.investigationFailed'));
+  describe("the later steps speak the language step's code, without reading the bucket", () => {
+    beforeEach(() => failRead(SETTINGS_KEY, INTERNAL_ERROR));
+
+    it('decide: no decision of the project reports, in the chat language', () => {
+      expect(run('oncall-report.js', ['decide'], { CHAT_LANGUAGE: 'uk' }).status).toBe(0);
+      expect(oncallFile('reasons.txt')).toBe(ukrainian.t('oncall.noDecision'));
+      expect(readFileSync(join(work, 'github-output'), 'utf8')).toBe('report=true\n');
+    });
+
+    it("decide: the project's reasons as it wrote them; report=no is all good", () => {
+      writeFileSync(join(work, 'oncall', 'decision'), 'report=yes\nreason=2 тести впали\n');
+      expect(run('oncall-report.js', ['decide'], { CHAT_LANGUAGE: 'uk' }).status).toBe(0);
+      expect(oncallFile('reasons.txt')).toBe('2 тести впали');
+      writeFileSync(join(work, 'oncall', 'decision'), 'report=no\n');
+      expect(run('oncall-report.js', ['decide']).status).toBe(0);
+      expect(readFileSync(join(work, 'github-output'), 'utf8')).toBe('report=true\nreport=false\n');
+    });
+
+    it('decide: a decision nobody can read fails the step', () => {
+      writeFileSync(join(work, 'oncall', 'decision'), 'all good\n');
+      expect(run('oncall-report.js', ['decide']).status).toBe(1);
+    });
+
+    it('message and the failure notice: in the chat language, with the line for the dev worker', () => {
+      writeFileSync(join(work, 'oncall', 'reasons.txt'), 'x');
+      const env = { CHAT_LANGUAGE: 'uk', RUN_URL: CLAUDE_UPDATE_RUN.RUN_URL };
+      expect(run('oncall-report.js', ['message'], env).status).toBe(0);
+      expect(oncallFile('message.txt')).toContain(ukrainian.t('oncall.investigationFailed'));
+      expect(oncallFile('message.txt')).toContain(
+        ukrainian.t('oncall.followUp', { url: CLAUDE_UPDATE_RUN.RUN_URL })
+      );
+      expect(run('oncall-report.js', ['failure', 'oncall/failure.txt'], env).status).toBe(0);
+      expect(oncallFile('failure.txt')).toContain(ukrainian.t('oncall.failureBody'));
+    });
   });
 
   describe('claude-update-report', () => {

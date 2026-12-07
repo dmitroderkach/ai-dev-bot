@@ -44,8 +44,8 @@ output "oncall_schedule_function_name" {
 }
 
 output "ci_role_arn" {
-  description = "Role of the project's main-branch workflows on GitHub-hosted runners (empty when ci_oidc_enabled is false): the repository variable AWS_CI_ROLE_ARN."
-  value       = var.ci_oidc_enabled ? aws_iam_role.ci[0].arn : ""
+  description = "Role of the project's main-branch workflows on GitHub-hosted runners (the template's agent run, docs/ONCALL.md): the repository variable AWS_CI_ROLE_ARN, or the agent run's input aws-role-arn."
+  value       = aws_iam_role.ci.arn
 }
 
 output "project_boundary_arn" {

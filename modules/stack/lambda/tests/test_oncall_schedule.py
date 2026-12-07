@@ -551,6 +551,48 @@ class TemplateUpdate(FlowCase):
         self.assertIn("**Gate change**", pr["body"])
         self.assertIn("one update request", pr["body"])
 
+    def test_a_caller_workflow_is_pushed_with_the_workflows_permission(self):
+        """The project's on-call workflow pins the template's agent run (docs/ONCALL.md): it moves with the module
+        source, and only a push that changes a workflow asks the App for Workflows: write."""
+        caller = "jobs:\n  agent:\n    uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0\n"
+        workflow = ".github/workflows/oncall.yml"
+        tokens = []
+
+        class CallerGitHub(FakeGitHub):
+            def __call__(self, path, token=None, method="GET", body=None):
+                if method != "GET":
+                    tokens.append((method, path, token))
+                if path == f"/repos/{PROJECT}/contents/{workflow}?ref=main":
+                    self.calls.append((method, path, body))
+                    return encoded(self.workflow_text)
+                return super().__call__(path, token, method, body)
+
+        self.token.side_effect = lambda permissions=None: (
+            "workflows-token" if (permissions or {}).get("workflows") else "app-token"
+        )
+        with mock.patch.dict(os.environ, {"TEMPLATE_UPDATE_FILES": f"terraform/main.tf,{workflow}"}):
+            github = CallerGitHub(self.mod, [release("v1.2.0"), release("v1.3.0")])
+            github.workflow_text = caller
+            result = self.run_with(github)
+            self.assertEqual(result["status"], "opened")
+            tree = github.find("POST", f"/repos/{PROJECT}/git/trees")[0][2]["tree"]
+            self.assertEqual([entry["path"] for entry in tree], ["terraform/main.tf", workflow])
+            self.assertIn("agent-run.yml@v1.3.0", tree[1]["content"])
+            self.token.assert_any_call({"contents": "write", "pull_requests": "write", "workflows": "write"})
+            pushed = [token for method, path, token in tokens if "/git/" in path]
+            self.assertEqual(set(pushed), {"workflows-token"})
+
+            # A workflow without template pins is not part of the push: no Workflows permission asked for
+            tokens.clear()
+            self.token.reset_mock()
+            self.s3.objects.clear()
+            github = CallerGitHub(self.mod, [release("v1.2.0"), release("v1.3.0")])
+            github.workflow_text = "jobs:\n  checks:\n    runs-on: ubuntu-latest\n"
+            self.assertEqual(self.run_with(github)["status"], "opened")
+            tree = github.find("POST", f"/repos/{PROJECT}/git/trees")[0][2]["tree"]
+            self.assertEqual([entry["path"] for entry in tree], ["terraform/main.tf"])
+            self.token.assert_called_once_with({"contents": "write", "pull_requests": "write"})
+
     def test_prereleases_on_moves_the_pins_to_a_release_candidate(self):
         github = FakeGitHub(
             self.mod,

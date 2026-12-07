@@ -6,14 +6,14 @@ export const CLAUDE_UPDATE = {
   /** Same rule as dev-ops checks_of: a skipped job decided it has nothing to run. */
   CHECK_OK: ['success', 'neutral', 'skipped'] as readonly string[],
   MS_PER_MINUTE: 60_000,
-  /** The pinned packages: the Agent SDK of the dev worker, Claude Code of the on-call. */
+  /** The pinned packages: the Agent SDK of the dev worker, Claude Code of the agent run. */
   SDK_PACKAGE: '@anthropic-ai/claude-agent-sdk',
   CLI_PACKAGE: '@anthropic-ai/claude-code',
-  /** Where the pins live (repository paths): the worker's package files, the on-call workflow (the bump edits both). */
+  /** Where the pins live (repository paths): the worker's package files, the agent run (the bump edits both). */
   WORKER_DIR: 'scripts/dev-worker',
   WORKER_PACKAGE_JSON: 'scripts/dev-worker/package.json',
   WORKER_PACKAGE_LOCK: 'scripts/dev-worker/package-lock.json',
-  CLI_PIN_FILE: '.github/workflows/oncall.yml',
+  CLI_PIN_FILE: '.github/workflows/agent-run.yml',
   /** The update PR's branch: this prefix and the Claude Code version. */
   BRANCH_PREFIX: 'deps/claude-code-',
   /** The commit author of the template without a stack (UPDATE_PR_AUTHOR overrides it). */
