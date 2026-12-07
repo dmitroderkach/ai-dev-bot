@@ -18,6 +18,7 @@ import { IsolationRunner } from '../../isolation/IsolationRunner';
 import { MessageDelivery } from '../../session/MessageDelivery';
 import { RateLimits } from '../../turns/RateLimits';
 import { InterruptedTask } from '../../turns/InterruptedTask';
+import { TurnTracker } from '../../turns/TurnTracker';
 import { SessionPersistence } from '../../session/SessionPersistence';
 import { WorkerActivity } from '../../WorkerActivity';
 import { WorkerCommands } from '../../chat/WorkerCommands';
@@ -64,6 +65,7 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
   container.bind(WorkerState).toInstance(mocks.state);
   container.bind(RateLimits).toInstance(mocks.limits);
   container.bind(InterruptedTask).toInstance(mocks.interrupted);
+  container.bind(TurnTracker).toInstance(mock<TurnTracker>());
   container.bind(PendingWork).toInstance(mocks.pendingVoices);
   container
     .bind(Config)

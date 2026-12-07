@@ -1343,6 +1343,30 @@ describe.concurrent('integration: worker', () => {
   );
 
   it(
+    'Telegram fails a step edit (502) and the turn ends while its retry waits: the retry is given up, the final status is the last edit',
+    () =>
+      run('telegram-step-retry', {
+        claude: {
+          turns: [{ match: 'how is CI', steps: [...REPORT_STEPS, { text: ANSWER_CI }] }],
+        },
+        canned: {
+          'telegram.json': {
+            failures: [
+              { method: 'editMessageText', text: 'Working… step', status: TELEGRAM_UNAVAILABLE },
+            ],
+          },
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('how is CI'));
+          await world.waitFor('the answer', (events) => answersSent(events) === 1, {
+            process: worker,
+          });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
     "/agents on a subagent with a long history: its brief and its last messages in one message; under Telegram's flood control the next /agents and the switch back are still answered",
     () =>
       run('agents-view-history', {

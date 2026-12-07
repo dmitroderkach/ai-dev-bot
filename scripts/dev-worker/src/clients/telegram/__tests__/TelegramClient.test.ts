@@ -119,6 +119,27 @@ describe('TelegramClient', () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
+  it('a redraw no longer wanted (its turn ended) is not retried: false, no outage', async () => {
+    let wanted = true;
+    clock.sleep.mockImplementation(async () => {
+      wanted = false;
+    });
+    const spy = stubFetch([{ status: UNAVAILABLE }, ok(true)]);
+    await expect(
+      telegram.edit(MESSAGE_ID, 'step 4', { redraw: true, stillWanted: () => wanted })
+    ).resolves.toBe(false);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(gate.outageSince).toBeNull();
+  });
+
+  it('an edit that is not a redraw ignores stillWanted: it fails as usual after its retries', async () => {
+    stubFetch(Array.from({ length: HTTP.ATTEMPTS }, () => ({ status: UNAVAILABLE })));
+    await expect(
+      telegram.edit(MESSAGE_ID, 'done', { stillWanted: () => false })
+    ).rejects.toBeInstanceOf(TelegramApiError);
+    expect(gate.outageSince).not.toBeNull();
+  });
+
   it('throws TelegramApiError after the last attempt, without the token in the message', async () => {
     stubFetch(Array.from({ length: HTTP.ATTEMPTS }, () => ({ status: UNAVAILABLE })));
     const error = await telegram.send('x').catch((e: unknown) => e);

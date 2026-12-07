@@ -23,6 +23,15 @@ export interface WorkerMeta {
 export interface TurnState {
   progress: { message_id: number } | null;
   progressSent?: Promise<{ message_id: number } | null>;
+  /**
+   * The redraws of "⏳ Working…" on their way (a step, the wait for the owner's answer), one after another; unset when
+   * none is. The turn's end waits for them, so its final status is the last edit.
+   */
+  redraws?: Promise<void>;
+  /** How many redraws were asked for: only the newest one still waiting goes. */
+  redrawsAsked?: number;
+  /** The turn ended: no redraw goes any more (nor a retry of one). */
+  finished?: boolean;
   started: number;
   steps: number;
   lastEdit: number;

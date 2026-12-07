@@ -151,6 +151,20 @@ describe('HttpClient', () => {
     expect(error).toMatchObject({ cause, attempts: HTTP.ATTEMPTS });
   });
 
+  it('gives a retry up once the caller no longer wants the answer (stillWanted, asked after the wait)', async () => {
+    const fetchSpy = stubFetch([{ status: STATUS.UNAVAILABLE }, { status: STATUS.OK }]);
+    let wanted = true;
+    clock.sleep.mockImplementation(async () => {
+      wanted = false;
+    });
+    const error = await http
+      .request({ ...REQUEST, stillWanted: () => wanted })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({ status: STATUS.UNAVAILABLE, attempts: 1 });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('makes a single attempt when attempts is 1', async () => {
     const fetchSpy = stubFetch([{ status: STATUS.UNAVAILABLE }]);
     await expect(http.request({ ...REQUEST, attempts: 1 })).rejects.toBeInstanceOf(HttpError);

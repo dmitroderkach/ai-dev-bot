@@ -12,6 +12,11 @@ export interface HttpRequest {
   attempts?: number;
   /** false: a timeout ends the call at once (a slow answer would be as slow again); other failures keep retrying. */
   retryOnTimeout?: boolean;
+  /**
+   * Asked before each retry: false gives the call up at once (the last failure is thrown), e.g. a redraw a newer state
+   * replaced or whose turn ended. Unset: every attempt goes.
+   */
+  stillWanted?: () => boolean;
   /** Statuses returned as a response instead of thrown (e.g. 404 of a lookup). */
   acceptStatuses?: readonly number[];
   /** Read the body as bytes (HttpResponse.bytes; body stays empty), e.g. a file download. */

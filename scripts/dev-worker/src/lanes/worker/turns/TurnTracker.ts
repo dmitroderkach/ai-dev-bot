@@ -138,21 +138,52 @@ export class TurnTracker {
     if (!current.progress || now - current.lastEdit < WORKER.PROGRESS_EDIT_INTERVAL_MS) return;
     current.lastEdit = now;
     const count = this.state.backgroundTasks.size;
-    const messageId = current.progress.message_id;
-    void this.bestEffort.run(
-      { reason: 'turn progress step', service: 'Telegram', operation: 'editMessageText' },
-      // A redraw: skipped while Telegram asks to wait (the next step or the turn's end shows the newest)
-      () =>
-        this.chat.edit(
-          messageId,
-          this.i18n.t('worker.workingStep', {
-            step: current.steps,
-            what,
-            background: count ? this.i18n.t('worker.workingBackground', { count }) : '',
-          }),
-          { redraw: true }
-        )
+    this.redrawProgress(
+      current,
+      'turn progress step',
+      this.i18n.t('worker.workingStep', {
+        step: current.steps,
+        what,
+        background: count ? this.i18n.t('worker.workingBackground', { count }) : '',
+      })
     );
+  }
+
+  /** Something waits for the owner: "⏳ Working…" of the running turn points at the question. */
+  public showWaiting(): void {
+    const current = this.state.turn;
+    if (current)
+      this.redrawProgress(
+        current,
+        'turn progress: waiting',
+        this.i18n.t('worker.waitingForAnswer')
+      );
+  }
+
+  /**
+   * Redraw "⏳ Working…" of the turn: one edit after another, only the newest one still waiting, none once the turn
+   * ended, and a retry of one given up then (Telegram slow or failing: a late step edit must never land on the final
+   * status, which the turn's end edits in only after these). A redraw: skipped while Telegram asks to wait (the next
+   * one or the turn's end shows the newest).
+   */
+  private redrawProgress(current: TurnState, reason: string, text: string): void {
+    const progress = current.progress;
+    if (!progress) return;
+    const asked = (current.redrawsAsked ?? 0) + 1;
+    current.redrawsAsked = asked;
+    const stillWanted = (): boolean => !current.finished && current.redrawsAsked === asked;
+    const send = async (): Promise<void> => {
+      if (!stillWanted()) return;
+      await this.bestEffort.run({ reason, service: 'Telegram', operation: 'editMessageText' }, () =>
+        this.chat.edit(progress.message_id, text, { redraw: true, stillWanted })
+      );
+    };
+    // Nothing on its way: it goes at once; otherwise after the one Telegram has not answered yet
+    const queued = current.redraws ? current.redraws.then(send) : send();
+    current.redraws = queued;
+    void queued.then(() => {
+      if (current.redraws === queued) current.redraws = undefined;
+    });
   }
 
   /** Edit "⏳ Working…" (best effort: the answer itself follows). */
@@ -192,6 +223,7 @@ export class TurnTracker {
   public async finishTurn(result: TurnResult): Promise<void> {
     const { state } = this;
     const current = state.turn ?? { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
+    current.finished = true;
     state.turn = null;
     state.currentStep = null;
     this.activity.scheduleProgress();
@@ -239,6 +271,9 @@ export class TurnTracker {
         : null;
     const continuation = current.owner || announceLimit ? begun : null;
     const background = state.backgroundTasks.size;
+    // A step edit Telegram has not answered yet lands first: the final status is always the last edit (seen live,
+    // 2026-12-07: a slow step edit landed after it and the turn stayed at "⏳ Working… step 1")
+    if (current.redraws) await current.redraws;
     if (current.progress && limited) {
       await this.dropProgress(current.progress.message_id);
     } else if (current.progress) {

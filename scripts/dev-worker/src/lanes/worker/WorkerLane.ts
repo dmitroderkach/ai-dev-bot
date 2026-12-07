@@ -24,6 +24,7 @@ import { IsolationRunner } from './isolation/IsolationRunner';
 import { MessageDelivery, type QueuedMessage } from './session/MessageDelivery';
 import { InterruptedTask } from './turns/InterruptedTask';
 import { RateLimits } from './turns/RateLimits';
+import { TurnTracker } from './turns/TurnTracker';
 import { SessionPersistence } from './session/SessionPersistence';
 import { WorkerActivity } from './WorkerActivity';
 import { WorkerCommands } from './chat/WorkerCommands';
@@ -75,6 +76,7 @@ export class WorkerLane {
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
     @inject(RateLimits) private readonly limits: RateLimits,
     @inject(InterruptedTask) private readonly interrupted: InterruptedTask,
+    @inject(TurnTracker) private readonly turns: TurnTracker,
     @inject(GitHubBroker) private readonly broker: GitHubBroker,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -121,15 +123,7 @@ export class WorkerLane {
     // worker) and "⏳ Working…" points at the question
     this.interactions.onWaiting = () => {
       this.activity.scheduleProgress();
-      const progress = this.state.turn?.progress;
-      if (progress)
-        void this.bestEffort.run(
-          { reason: 'turn progress: waiting', service: 'Telegram', operation: 'editMessageText' },
-          () =>
-            this.chat.edit(progress.message_id, this.i18n.t('worker.waitingForAnswer'), {
-              redraw: true,
-            })
-        );
+      this.turns.showWaiting();
     };
   }
 
