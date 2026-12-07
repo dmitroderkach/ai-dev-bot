@@ -552,9 +552,13 @@ class TemplateUpdate(FlowCase):
         self.assertIn("one update request", pr["body"])
 
     def test_a_caller_workflow_is_pushed_with_the_workflows_permission(self):
-        """The project's on-call workflow pins the template's agent run (docs/ONCALL.md): it moves with the module
-        source, and only a push that changes a workflow asks the App for Workflows: write."""
-        caller = "jobs:\n  agent:\n    uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0\n"
+        """The project's on-call workflow pins the template's agent run, the reusable workflow or the composite action
+        (docs/ONCALL.md): it moves with the module source, and only a push that changes a workflow asks the App for
+        Workflows: write."""
+        caller = (
+            "jobs:\n  agent:\n    uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0\n"
+            "  oncall:\n    steps:\n      - uses: example-owner/ai-dev-bot/.github/actions/agent-run@v1.2.0\n"
+        )
         workflow = ".github/workflows/oncall.yml"
         tokens = []
 
@@ -578,6 +582,7 @@ class TemplateUpdate(FlowCase):
             tree = github.find("POST", f"/repos/{PROJECT}/git/trees")[0][2]["tree"]
             self.assertEqual([entry["path"] for entry in tree], ["terraform/main.tf", workflow])
             self.assertIn("agent-run.yml@v1.3.0", tree[1]["content"])
+            self.assertIn("actions/agent-run@v1.3.0", tree[1]["content"])
             self.token.assert_any_call({"contents": "write", "pull_requests": "write", "workflows": "write"})
             pushed = [token for method, path, token in tokens if "/git/" in path]
             self.assertEqual(set(pushed), {"workflows-token"})

@@ -73,6 +73,15 @@ jobs:
           grep -qx 'reason=1 з 2 перевірок впали' oncall/decision
           jq -e '.total == 2 and (.failed | length) == 1 and .failed[0].exit == 3' oncall/results-summary.json
           grep -q broken oncall/fallback.txt
+          # Split, as the example's workflow runs it: the checks in their job, the decision in the on-call job
+          rm -rf oncall
+          ONCALL_CHECKS=$'false' bash "$check" checks
+          test ! -e oncall/decision
+          CHAT_LANGUAGE=pl bash "$check" decide
+          grep -qx 'reason=1 z 1 sprawdzeń nie przeszło' oncall/decision
+          rm -rf oncall
+          bash "$check" decide
+          test ! -e oncall/decision
       - name: Type check (scripts/dev-worker, TypeScript)
         working-directory: scripts/dev-worker
         run: npm run type-check

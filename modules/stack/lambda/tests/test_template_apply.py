@@ -386,22 +386,35 @@ class Done(Case):
         self.assertEqual(code, 0)
         self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
 
-    def test_the_ci_role_arrives_with_the_update(self):
-        """1.0.0: the CI role no longer hangs on ci_oidc_enabled (modules/stack/ci_oidc.tf). A project that had it off
-        gets the role (gate addresses) and its policy with the update, the account's OIDC provider read, not created:
-        applied by template-apply, no local apply."""
+    def test_a_move_without_a_change_is_no_change(self):
+        """A resource only moved to another address (a moved block, Terraform's implied move when count comes back:
+        the CI role of a 1.0.0-rc.13 stack back to aws_iam_role.ci[0]) is a no-op: nothing to apply, no stop, even for a
+        gate address."""
+        for record in self.records.values():
+            record.update(commit=TAG, tag="v1.3.0")
         self.plans["merged"] = [
             with_outputs({
                 "resource_changes": [
-                    role_change("module.stack.aws_iam_role.ci", None, PROJECT_BOUNDARY),
-                    {"address": "module.stack.aws_iam_role_policy.ci", "mode": "managed", "type": "aws_iam_role_policy", "change": {"actions": ["create"]}},
-                    {"address": "module.stack.data.aws_iam_openid_connect_provider.github[0]", "mode": "data", "type": "aws_iam_openid_connect_provider", "change": {"actions": ["read"]}},
+                    {
+                        "address": "module.stack.aws_iam_role.ci[0]",
+                        "previous_address": "module.stack.aws_iam_role.ci",
+                        "mode": "managed",
+                        "type": "aws_iam_role",
+                        "change": {"actions": ["no-op"], "before": {"permissions_boundary": PROJECT_BOUNDARY}, "after": {"permissions_boundary": PROJECT_BOUNDARY}},
+                    },
+                    {
+                        "address": "module.stack.aws_iam_role_policy.ci[0]",
+                        "previous_address": "module.stack.aws_iam_role_policy.ci",
+                        "mode": "managed",
+                        "type": "aws_iam_role_policy",
+                        "change": {"actions": ["no-op"]},
+                    },
                 ]
             })
         ]
         code, _text = self.run_update()
         self.assertEqual(code, 0)
-        self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
+        self.assertEqual(self.workspaces["merged"].applied, [])
 
     def test_without_ci_checks_required_a_head_without_checks_goes_on(self):
         self.repo.check_runs = []

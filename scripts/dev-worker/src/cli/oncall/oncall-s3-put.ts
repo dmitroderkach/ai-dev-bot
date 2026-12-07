@@ -1,6 +1,6 @@
 /**
  * On-call (docs/ONCALL.md, "Agent isolation"): upload a file to the dev worker's private state bucket (STATE_BUCKET:
- * agent-run.yml's input state-bucket) under oncall/; the stack's ci role may only put objects there. Used for the agent's
+ * the agent run's input state-bucket) under oncall/; the stack's ci role may only put objects there. Used for the agent's
  * transcript, which holds tool results (bundles, logs) and stays out of the public artifacts.
  * Usage: node scripts/dev-worker/dist/cli/oncall-s3-put.js <file> <key under oncall/>
  * Env: STATE_BUCKET, AWS_REGION (default AWS.DEFAULT_REGION).
@@ -22,7 +22,7 @@ await runCli('oncall-s3-put', container, async () => {
   const [file, key] = process.argv.slice(2);
   if (!file || !key) throw new Error('usage: oncall-s3-put <file> <key under oncall/>');
   if (!process.env.STATE_BUCKET)
-    throw new Error('STATE_BUCKET is not set (agent-run.yml input state-bucket)');
+    throw new Error('STATE_BUCKET is not set (the agent run input state-bucket)');
   await container
     .get<StateStore>(StateStore)
     .put(`oncall/${key}`, readFileSync(file), { contentType: 'application/x-ndjson' });

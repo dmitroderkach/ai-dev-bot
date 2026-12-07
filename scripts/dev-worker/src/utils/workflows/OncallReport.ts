@@ -1,5 +1,5 @@
 /**
- * The agent run's texts (docs/ONCALL.md, "Agent runs in a project"; .github/workflows/agent-run.yml): the project's
+ * The agent run's texts (docs/ONCALL.md, "Agent runs in a project"; .github/actions/agent-run): the project's
  * decision, why the run reports, the agent's prompt, its report out of the transcript, and the message frame, in the
  * chat language. The project's own texts (its reasons, its sections, its raw results) come as it wrote them.
  */
@@ -12,7 +12,7 @@ export interface OncallDecision {
   reasons: string[];
 }
 
-/** When an agent run reports (agent-run.yml input `report`). */
+/** When an agent run reports (the agent run's input `report`). */
 export type ReportMode = 'decision' | 'always';
 
 export const REPORT_MODES: readonly ReportMode[] = ['decision', 'always'];
@@ -77,7 +77,7 @@ export function oncallTitle(i18n: Translator, title: string | undefined): string
   return title?.trim() || i18n.t('oncall.title');
 }
 
-/** What goes into the report message (agent-run.yml, "Send the report"). */
+/** What goes into the report message (the agent run, "Send the report"). */
 export interface OncallMessageParts {
   title: string;
   reasons: string;
@@ -110,7 +110,7 @@ export function oncallMessage(i18n: Translator, parts: OncallMessageParts): stri
     .join('\n\n');
 }
 
-/** The notice that the run broke before its report went out (agent-run.yml, "Report on-call failure"). */
+/** The notice that the run broke before its report went out (the agent run, "Report on-call failure"). */
 export function oncallFailureMessage(
   i18n: Translator,
   { title, runUrl }: { title: string; runUrl: string }

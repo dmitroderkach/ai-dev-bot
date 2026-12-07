@@ -1,0 +1,139 @@
+name: Agent run
+description: >-
+  The template's Claude agent as steps of a project's own job (docs/ONCALL.md, "Agent runs in a project"): investigate,
+  then send the report, or the notice that the run broke. Everything it runs comes from the template at the pinned ref.
+
+# A project's on-call job runs it three times, after its own steps, under these step names (both lanes find the report
+# by them: scripts/dev-worker/src/constants/oncall.ts CHAT_STEPS; steps inside an action are not in the jobs API):
+#
+#   - name: Agent run
+#     id: agent
+#     if: ${{ !cancelled() }}
+#     uses: <template>/.github/actions/agent-run@vX.Y.Z
+#     with: { instructions: …, aws-role-arn: … }        # the settings, once: the later parts reuse them
+#   - name: Send the report
+#     id: send
+#     if: ${{ !cancelled() && steps.agent.outputs.report == 'true' }}
+#     uses: <template>/.github/actions/agent-run@vX.Y.Z
+#     with: { mode: send }
+#   - name: Report on-call failure
+#     if: ${{ failure() && steps.send.outcome != 'success' }}
+#     uses: <template>/.github/actions/agent-run@vX.Y.Z
+#     with: { mode: failure }
+#
+# The secrets (the Claude token, the bot) are read inside each part's own process (scripts/oncall/agent-run.sh): never
+# into GITHUB_ENV or an output, so the project's steps before and after never see them. The AWS credentials too: the
+# stack's ci role through the job's GitHub OIDC token (aws-credentials: oidc, id-token: write) or the runner's own
+# (aws-credentials: runner: a self-hosted runner of a project with ci_oidc_enabled = false).
+inputs:
+  mode:
+    description: '`investigate` (the agent run: language, the artifacts, the decision, Claude Code, the transcript), `send` (the report to the chat; artifact `oncall`) or `failure` (the notice that the run broke; artifact `oncall`)'
+    default: investigate
+  instructions:
+    description: "The project's instructions for the agent (a Markdown file of the project's checkout): appended to the template's rules (scripts/oncall/agent-prompt.md); {{LANGUAGE}} is the chat language's name. investigate"
+    default: ''
+  artifacts:
+    description: 'Artifacts of this run the agent reads, one per line: `name` (into oncall/) or `name=path` (into oncall/<path>). Empty: the project put its files in oncall/ itself. investigate'
+    default: ''
+  report:
+    description: '`decision` (oncall/decision of the project: report=yes; no decision reports too) or `always`. investigate'
+    default: decision
+  public-files:
+    description: 'Files under oncall/ (paths relative to it, one per line) kept in the public artifact `oncall` next to the report'
+    default: ''
+  title:
+    description: "The message's first words (empty: `On-call` in the chat language)"
+    default: ''
+  aws-credentials:
+    description: "`oidc`: assume aws-role-arn (the stack's ci role, module output ci_role_arn) with the job's GitHub OIDC token (id-token: write; empty role: no stack, the run skips with a notice). `runner`: the credentials the runner already has (a self-hosted runner; aws-role-arn stays empty)"
+    default: oidc
+  aws-role-arn:
+    description: "The stack's ci role (module output ci_role_arn), with aws-credentials: oidc"
+    default: ''
+  aws-region:
+    description: "The stack's region (empty: the runner's AWS_REGION)"
+    default: ''
+  oncall-secret:
+    description: 'The on-call secret (module input oncall_secret_name, default `<project>-oncall`): the Claude token and the chat'
+    default: ''
+  state-bucket:
+    description: "The worker's state bucket (module output state_bucket): the chat language, the agent's transcript"
+    default: ''
+  github-token:
+    description: "Reads this run's artifacts (actions: read)"
+    default: ${{ github.token }}
+  isolation-test:
+    description: "The template's own test (oncall-agent-isolation.yml): fakes instead of AWS, Telegram and the Anthropic API. Never in a project"
+    default: 'false'
+outputs:
+  report:
+    description: 'true when the report is due (investigate)'
+    value: ${{ steps.run.outputs.report }}
+  investigated:
+    description: "The investigation's outcome: success, failure or skipped (investigate)"
+    value: ${{ steps.run.outputs.investigated }}
+  language:
+    description: "The chat language's code: en, uk, pl (investigate)"
+    value: ${{ steps.run.outputs.language }}
+
+runs:
+  using: composite
+  steps:
+    # Every step says when it runs (!cancelled()): the job may have failed before (the failure part runs then)
+    - name: Node.js
+      id: node
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+        if ((major >= 24)); then echo "setup=false"; else echo "setup=true"; fi >>"$GITHUB_OUTPUT"
+
+    - name: Node.js 24
+      id: setup
+      if: ${{ !cancelled() && steps.node.outputs.setup == 'true' }}
+      uses: actions/setup-node@v5
+      with:
+        node-version: '24'
+
+    - name: Agent run (${{ inputs.mode }})
+      id: run
+      if: ${{ !cancelled() && steps.setup.outcome != 'failure' }}
+      shell: bash
+      env:
+        AGENT_INSTRUCTIONS: ${{ inputs.instructions }}
+        AGENT_ARTIFACTS: ${{ inputs.artifacts }}
+        AGENT_REPORT: ${{ inputs.report }}
+        AGENT_PUBLIC_FILES: ${{ inputs.public-files }}
+        AGENT_TITLE: ${{ inputs.title }}
+        AGENT_AWS_CREDENTIALS: ${{ inputs.aws-credentials }}
+        AGENT_AWS_ROLE_ARN: ${{ inputs.aws-role-arn }}
+        AGENT_AWS_REGION: ${{ inputs.aws-region }}
+        AGENT_ONCALL_SECRET: ${{ inputs.oncall-secret }}
+        AGENT_STATE_BUCKET: ${{ inputs.state-bucket }}
+        AGENT_ISOLATION_TEST: ${{ inputs.isolation-test }}
+        # The Claude Code the agent runs (the weekly update bumps this pin: claude-code-update.yml)
+        AGENT_CLAUDE_CODE: '@anthropic-ai/claude-code@2.1.337'
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        MODE: ${{ inputs.mode }}
+      run: bash "$GITHUB_ACTION_PATH/../../../scripts/oncall/agent-run.sh" "$MODE"
+
+    # The public artifact both lanes read (scripts/dev-worker/src/constants/oncall.ts ARTIFACT): the worker downloads
+    # it for "take the fix", the fast lane's oncall_reports reads its report.txt. In a public repository it is public:
+    # only what the chat saw and the files the project names; the transcript stays in the state bucket
+    - name: Stage the report (artifact oncall)
+      id: stage
+      if: ${{ !cancelled() && inputs.mode != 'investigate' }}
+      shell: bash
+      env:
+        AGENT_PUBLIC_FILES: ${{ inputs.public-files }}
+      run: bash "$GITHUB_ACTION_PATH/../../../scripts/oncall/agent-run.sh" stage
+
+    - name: Keep the report (artifact oncall)
+      if: ${{ !cancelled() && inputs.mode != 'investigate' && steps.stage.outcome == 'success' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: oncall
+        path: ${{ runner.temp }}/oncall-public/
+        retention-days: 14
+        if-no-files-found: ignore
+        overwrite: true

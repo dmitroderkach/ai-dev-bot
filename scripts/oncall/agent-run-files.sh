@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The files of an agent run (.github/workflows/agent-run.yml; docs/ONCALL.md, "Agent runs in a project"). Run from the
+# The files of an agent run (scripts/oncall/agent-run.sh; docs/ONCALL.md, "Agent runs in a project"). Run from the
 # root of the project's checkout.
 #
 #   place

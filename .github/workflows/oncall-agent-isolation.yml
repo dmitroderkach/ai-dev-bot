@@ -1,17 +1,22 @@
 name: On-call agent isolation
 
-# The agent run end to end on a PR that changes it (docs/ONCALL.md, "Agent isolation"): a tiny project job leaves a
-# decision and a marker as an artifact, then the reusable workflow agent-run.yml runs from this PR's commit exactly as
-# a project calls it, with `isolation-test: true` (scripts/oncall/isolation-test.sh): fakes instead of AWS and Telegram,
+# The agent run end to end on a PR that changes it (docs/ONCALL.md, "Agent isolation"), both ways a project runs it:
+# a tiny project job leaves a decision and a marker as an artifact, then the reusable workflow agent-run.yml runs from
+# this PR's commit exactly as a project calls it; after it (the artifact `oncall` is one per run), one job runs the
+# composite actions as its steps around the project's own (`one-job`, the shape of examples/project's on-call job). Both
+# with `isolation-test: true` (scripts/oncall/isolation-test.sh): fakes instead of AWS and Telegram,
 # and the token proxy forwards to a stand-in of the Anthropic API, so the pinned Claude Code (the version the weekly
 # update bumps in agent-run.yml) runs a real tool round trip with a fake token. Inside the agent run's job: the
 # isolation self-checks, the agent's copy and tool set, the denied /proc, the scrub of a leaked token, the message in the
-# chat language (the fake bucket's /language: Ukrainian) and the transcript in the state bucket; here, after it, its
-# outputs and the public artifact `oncall` as the lanes read it.
+# chat language (the fake bucket's /language: Ukrainian), the transcript in the state bucket and the secrets never in
+# the job's environment or a file command; here, after it, its outputs and the public artifact `oncall` as the lanes
+# read it.
 on:
   pull_request:
     paths:
       - '.github/workflows/agent-run.yml'
+      - '.github/workflows/chat-language.yml'
+      - '.github/actions/**'
       - '.github/workflows/oncall-agent-isolation.yml'
       - 'scripts/oncall/**'
       - 'scripts/dev-worker/src/cli/oncall/**'
@@ -132,3 +137,107 @@ jobs:
           test ! -e oncall-artifact/claude-transcript.jsonl
           test ! -e oncall-artifact/marker.txt
           grep -q 'leak=\[redacted\]' oncall-artifact/report.txt
+
+  one-job:
+    # The same run as steps of one job: the template's actions (# template) around the project's own steps (# project),
+    # as examples/project/.github/workflows/oncall.yml has them. After the reusable path: the artifact `oncall` is one
+    # per run
+    needs: outputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Isolation test fakes
+        run: bash scripts/oncall/isolation-test.sh setup
+
+      # template
+      - name: Chat language
+        id: language
+        uses: ./.github/actions/chat-language
+        with:
+          state-bucket: isolation-test-state-bucket
+          isolation-test: 'true'
+
+      # project: the example's check, its reason in the chat language, and the marker the agent must read
+      - name: Project checks
+        env:
+          CHAT_LANGUAGE: ${{ steps.language.outputs.language }}
+          ONCALL_CHECKS: |
+            true
+            test -f README.md
+            false
+        run: |
+          bash examples/project/scripts/oncall/project-checks.sh
+          echo "agent-run-marker-${{ github.run_id }}-${{ github.run_attempt }}" > oncall/marker.txt
+          grep -qx 'reason=1 з 3 перевірок впали' oncall/decision
+
+      # template
+      - name: Agent run
+        id: agent
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/agent-run
+        with:
+          instructions: examples/project/scripts/oncall/instructions.md
+          public-files: results-summary.json
+          state-bucket: isolation-test-state-bucket
+          isolation-test: 'true'
+
+      # template
+      - name: Send the report
+        id: send
+        if: ${{ !cancelled() && steps.agent.outputs.report == 'true' }}
+        uses: ./.github/actions/agent-run
+        with:
+          mode: send
+
+      # template
+      - name: Report on-call failure
+        if: ${{ failure() && steps.send.outcome != 'success' }}
+        uses: ./.github/actions/agent-run
+        with:
+          mode: failure
+
+      # project: a step after the agent run sees no secret (isolation-test.sh check)
+      - name: After the agent run
+        if: always()
+        env:
+          LANGUAGE: ${{ steps.language.outputs.language }}
+          NAME: ${{ steps.language.outputs.name }}
+          REPORT: ${{ steps.agent.outputs.report }}
+          INVESTIGATED: ${{ steps.agent.outputs.investigated }}
+          SENT: ${{ steps.send.outcome }}
+        run: |
+          echo "language=$LANGUAGE ($NAME) report=$REPORT investigated=$INVESTIGATED send=$SENT"
+          test "$LANGUAGE" = uk && test "$NAME" = Ukrainian
+          test "$REPORT" = true && test "$INVESTIGATED" = success && test "$SENT" = success
+          bash scripts/oncall/isolation-test.sh check
+
+      - name: Download the artifact oncall
+        # This job's upload replaced the reusable path's artifact of the same name (overwrite), and GitHub may still
+        # list the replaced one for a moment: the newest `oncall` of the run by its id, as the lanes download it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100"
+          for attempt in 1 2 3 4 5 6; do
+            id=$(gh api "$runs" --jq '[.artifacts[] | select(.name == "oncall" and (.expired | not)) | .id] | max // empty')
+            if [ -n "$id" ] && gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > oncall.zip; then
+              mkdir -p oncall-artifact && unzip -q -o oncall.zip -d oncall-artifact && exit 0
+            fi
+            echo "attempt $attempt: the artifact oncall is not downloadable yet"
+            sleep 10
+          done
+          exit 1
+
+      - name: The artifact as the lanes read it
+        run: |
+          ls -lR oncall-artifact
+          test -s oncall-artifact/report.txt
+          test -s oncall-artifact/message.txt
+          test -s oncall-artifact/results-summary.json
+          test ! -e oncall-artifact/claude-transcript.jsonl
+          grep -q "agent-run-marker-${{ github.run_id }}-${{ github.run_attempt }}" oncall-artifact/report.txt

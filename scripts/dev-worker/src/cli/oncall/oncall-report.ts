@@ -1,6 +1,6 @@
 /**
- * The agent run's texts (docs/ONCALL.md, "Agent runs in a project"; .github/workflows/agent-run.yml and
- * chat-language.yml), in the owner's chat language. Run from the root of the project's checkout.
+ * The agent run's texts (docs/ONCALL.md, "Agent runs in a project"; scripts/oncall/agent-run.sh, run by
+ * the actions agent-run and chat-language), in the owner's chat language. Run from the root of the project's checkout.
  * Usage:
  *   node <template>/scripts/dev-worker/dist/cli/oncall-report.js language
  *     reads the owner's /language (state/settings.json in the state bucket, with the ci role: services/ChatLanguageLoader;

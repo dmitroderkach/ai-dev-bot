@@ -1,5 +1,5 @@
 /**
- * The agent run (docs/ONCALL.md, .github/workflows/agent-run.yml): the agent's report out of its stream-json transcript
+ * The agent run (docs/ONCALL.md, .github/actions/agent-run): the agent's report out of its stream-json transcript
  * (the text of its last `result` event), written to the report file; no result (the agent did not get that far): no
  * file, and the message says the investigation failed (or shows the project's raw results).
  * Usage: node <template>/scripts/dev-worker/dist/cli/oncall-transcript.js <transcript.jsonl> <report.txt>

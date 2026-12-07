@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent of an agent run as its own Linux user (docs/ONCALL.md, "Agent isolation"; .github/workflows/agent-run.yml).
+# The agent of an agent run as its own Linux user (docs/ONCALL.md, "Agent isolation"; scripts/oncall/agent-run.sh).
 # The agent reads data the project's checks produced, possibly from untrusted sources (web pages, third-party output),
 # so a prompt injection there must find nothing worth stealing:
 # - it runs as `oncall-agent`, not as the runner's user: the runner's processes (/proc/<pid>/environ with the
@@ -18,7 +18,7 @@
 # Usage: <template>/scripts/oncall/run-agent.sh <claude code npm spec> <prompt file> <transcript out>
 # Env: CLAUDE_CODE_OAUTH_TOKEN (the proxy's only). Runs as the runner's user (passwordless sudo), from the root of the
 # project's checkout, with node on PATH. Everything of the template (the proxy, the settings) comes from the template
-# checkout this script is in (agent-run.yml: the template at the called ref), never from the project's repository; the
+# checkout this script is in (the agent run action's own copy at its ref), never from the project's repository; the
 # proxy is built there (dist/cli).
 set -euo pipefail
 

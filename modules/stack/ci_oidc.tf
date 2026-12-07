@@ -7,47 +7,32 @@
 # on-call gets it as the project's main. The rights are the narrow ones these jobs need: the on-call secret (the
 # Claude token and the chat), invoking the scheduler (an App token for the update PR) and dev-ops (it posts the owner's
 # ✅ requests), writing the agent's transcript into the state bucket, and reading the owner's chat settings
-# (state/settings.json: the chat language of the jobs' lines, the one source of it).
+# (state/settings.json: the chat language of the jobs' lines, the one source of it). The same rights are what a
+# runner's own credentials need when the project opts out (below).
 #
-# The role exists in every stack: the template's agent run (.github/workflows/agent-run.yml, the projects' on-call)
-# needs it, so it comes with the module, never with a project input (a project's own PR that creates it would change
-# the gate and need the owner's local apply; with the module, a template update brings it and template-apply applies
-# it: a new role under the project's boundary, named <prefix>-*, which project_apply may create).
+# The role is the project's choice (ci_oidc_enabled, default true), never the module's: false means no CI role, no
+# policy and no OIDC provider (neither created nor read), and a template update never brings them. Such a project gives
+# its workflows AWS rights its own way (e.g. a self-hosted runner with a role of its own): the agent run then uses the
+# runner's credentials (docs/ONCALL.md, "Agent runs in a project"). Turning it on or off changes the gate: the owner
+# applies it locally.
 #
 # GitHub's OIDC provider is one per AWS account (token.actions.githubusercontent.com), shared by every project there,
 # and creating it widens IAM: only the owner's local apply can (no boundary allows iam:CreateOpenIDConnectProvider).
-# A stack creates it with create_github_oidc_provider (the default, the first project of an account) and otherwise
-# reads the account's existing one. ci_oidc_enabled = false (deprecated: it no longer turns the role off) means the
-# same as create_github_oidc_provider = false: such a stack never created the provider, so it reads it too and its
-# role arrives with the template update. The CI role and its policy are part of the gate (dev_worker_ops.tf
+# With the role on, a stack creates it with create_github_oidc_provider (the default, the first project of an account)
+# and otherwise reads the account's existing one. The CI role and its policy are part of the gate (dev_worker_ops.tf
 # gate_addresses: tf-plan offers no ✅ Apply for a plan that changes them): a change of its trust or rights in a
 # project's own PR is applied by the owner locally.
 
-locals {
-  create_github_oidc_provider = var.ci_oidc_enabled && var.create_github_oidc_provider
-}
-
 data "aws_iam_openid_connect_provider" "github" {
-  count = local.create_github_oidc_provider ? 0 : 1
+  count = var.ci_oidc_enabled && !var.create_github_oidc_provider ? 1 : 0
   url   = "https://token.actions.githubusercontent.com"
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
-  count           = local.create_github_oidc_provider ? 1 : 0
+  count           = var.ci_oidc_enabled && var.create_github_oidc_provider ? 1 : 0
   url             = "https://token.actions.githubusercontent.com"
   client_id_list  = ["sts.amazonaws.com"]
   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
-}
-
-# The role and its policy had count = ci_oidc_enabled ? 1 : 0 before 1.0.0
-moved {
-  from = aws_iam_role.ci[0]
-  to   = aws_iam_role.ci
-}
-
-moved {
-  from = aws_iam_role_policy.ci[0]
-  to   = aws_iam_role_policy.ci
 }
 
 locals {
@@ -58,10 +43,13 @@ locals {
   ci_oidc_subjects = [
     "${var.github_oidc_subject_prefix != "" ? var.github_oidc_subject_prefix : "repo:${var.github_owner}/${var.github_repo}"}:ref:refs/heads/${var.oncall_branch}"
   ]
-  github_oidc_provider_arn = local.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+  github_oidc_provider_arn = var.ci_oidc_enabled ? (
+    var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+  ) : ""
 }
 
 resource "aws_iam_role" "ci" {
+  count                = var.ci_oidc_enabled ? 1 : 0
   name                 = "${local.name_prefix}-ci-role"
   permissions_boundary = aws_iam_policy.project_boundary.arn
 
@@ -83,8 +71,9 @@ resource "aws_iam_role" "ci" {
 }
 
 resource "aws_iam_role_policy" "ci" {
-  name = "${local.name_prefix}-ci-policy"
-  role = aws_iam_role.ci.id
+  count = var.ci_oidc_enabled ? 1 : 0
+  name  = "${local.name_prefix}-ci-policy"
+  role  = aws_iam_role.ci[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
