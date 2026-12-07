@@ -23,6 +23,7 @@ Read the version in `package.json` **before** this step: the changelog link need
 
 - Add a `## [X.Y.Z] - YYYY-MM-DD` section at the top (after the intro, before the previous version); the date from `date +%Y-%m-%d`.
 - Describe the changes from `git diff main` under `### Added`, `### Changed`, `### Fixed`, `### Removed`. Call out what consumers of the Terraform module must do (new required inputs, renamed outputs, `moved` blocks, a gate change that needs a local apply).
+- Follow-up fixes of a feature new in this version fold into its entry; `Fixed` only for what an earlier release shipped (`release-flow.mdc`, step 0).
 
 ## 3. Add the version link at the end of CHANGELOG.md
 

@@ -7,6 +7,15 @@ alwaysApply: true
 
 When the user says **"залий зміни і створи реліз"** (or equivalent: deploy changes, create release), follow this flow in order. The version is already bumped (Bump Version Flow, `bump-version.mdc`).
 
+## 0. The version's CHANGELOG section
+
+The changelog is for people upgrading from the previous release: it describes what ships, not how it got there. Before the release (before the commit below; for a version that went through pre-releases, as the last change on main before the final tag), rewrite the version's section:
+
+- A feature introduced in this version and fixed again before the release (in a later commit, PR or pre-release of the same version) is **one entry describing its final behaviour**: fold every follow-up fix into the feature's entry, never a feature line plus `Fixed` lines for intermediate states nobody upgrading ever had.
+- `### Fixed` only for defects in something an earlier release already shipped (check the previous tag's code and CHANGELOG when unsure: `git show v<previous>:CHANGELOG.md`).
+- Keep it readable: grouped by area, concise entries, no PR-by-PR history.
+- Check the upgrade notes against the final state of the module: new inputs with their defaults, changed defaults, removed or renamed inputs, the local applies the owner needs, anything the first run after the upgrade does once.
+
 ## 1. Commit
 
 - Create a commit from **staged files only** (`git add` is assumed done by the user).
