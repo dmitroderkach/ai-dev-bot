@@ -3,7 +3,11 @@ import type { TextKey } from '../i18n/catalogues';
 /** What did not happen: a phrase of the `failure` catalogue section (the chat line "⚠️ Failed: <what> (<service>)"). */
 export type FailureWhat = Exclude<
   Extract<TextKey, `failure.${string}`>,
-  'failure.critical' | 'failure.degraded'
+  | 'failure.critical'
+  | 'failure.degraded'
+  | 'failure.telegramOutage'
+  | 'failure.telegramHeld'
+  | 'failure.telegramDropped'
 >;
 
 /** A call whose failure means the owner loses something (an answer, a gate request, a save, a voice message…). */

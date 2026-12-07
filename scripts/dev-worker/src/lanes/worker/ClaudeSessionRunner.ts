@@ -271,7 +271,12 @@ export class ClaudeSessionRunner {
         this.interactions.abortAll();
         state.compacting = null;
         state.agents.clear();
-        if (state.viewing) await this.agents.switchView(null);
+        // Back to the main agent: best effort (a failure here must not end the loop that resumes the session)
+        if (state.viewing)
+          await this.bestEffort.run(
+            { reason: 'back to the main agent', service: 'Telegram', operation: 'sendMessage' },
+            () => this.agents.switchView(null)
+          );
         // The turn is gone with the session: the watchdog must not take it for one still running
         this.activity.publishActivity(false);
         if (resumeId && /no conversation found/i.test(errorText(error, Infinity))) {

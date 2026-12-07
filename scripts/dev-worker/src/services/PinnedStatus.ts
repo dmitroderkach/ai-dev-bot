@@ -4,7 +4,9 @@ import { BestEffort } from '../core/BestEffort';
 import { Config } from '../core/Config';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import { TelegramGate } from '../core/TelegramGate';
 import { Translator } from '../i18n/Translator';
+import { messageGone } from '../utils/TelegramErrors';
 import { OwnerTimeZone } from './OwnerTimeZone';
 
 /** Debounce of scheduled status updates (STATUS_DEBOUNCE_MS overrides it: the integration tests shorten it). */
@@ -23,8 +25,10 @@ export interface PinnedStatusSource {
 
 /**
  * The pinned status of the chat (both lanes): a message pinned at the top of the chat with the session's settings and
- * limits, edited in place (silently) when they change; a lost or unpinned one is replaced. Updates run one after
- * another; a failed one is logged (the next update repairs it: best effort by nature).
+ * limits, edited in place (silently) when they change. Only a message that is gone or can no longer be edited (Telegram
+ * says so) is replaced by a new pinned one; any other failure (flood control, a 5xx, a timeout) keeps the message and
+ * the next update edits it. While Telegram asks to wait (TelegramGate) a redraw is not sent: one update follows the
+ * pause and shows the newest text. Updates run one after another; a failed one is logged (best effort by nature).
  */
 @injectable()
 export class PinnedStatus {
@@ -32,6 +36,8 @@ export class PinnedStatus {
   private readonly scheduleDelayMs: number;
   private source: PinnedStatusSource | null = null;
   private timer: NodeJS.Timeout | null = null;
+  /** The update after Telegram's flood-control pause (one for any number of skipped redraws). */
+  private afterPause: NodeJS.Timeout | null = null;
   private lastBody: string | null = null;
   private updating: Promise<void> = Promise.resolve();
 
@@ -39,6 +45,7 @@ export class PinnedStatus {
     @inject(TelegramClient) private readonly telegram: TelegramClient,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(TelegramGate) private readonly gate: TelegramGate,
     @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
@@ -97,6 +104,18 @@ export class PinnedStatus {
   /** Drop a scheduled update (the lane is stopping and updates the status itself). */
   public cancelScheduled(): void {
     if (this.timer) clearTimeout(this.timer);
+    if (this.afterPause) clearTimeout(this.afterPause);
+    this.afterPause = null;
+  }
+
+  /** A redraw skipped while Telegram asks to wait: one update once the pause is over (it shows the newest text). */
+  private afterTelegramPause(): void {
+    if (this.afterPause || this.source?.stopping?.()) return;
+    this.afterPause = setTimeout(() => {
+      this.afterPause = null;
+      void this.update();
+    }, this.gate.pausedForMs() + this.scheduleDelayMs);
+    this.afterPause.unref?.();
   }
 
   private async run(sleeping: boolean, fresh: boolean): Promise<void> {
@@ -109,17 +128,25 @@ export class PinnedStatus {
       source.setMessageId(null);
     }
     if (body === this.lastBody && source.messageId()) return;
+    // A redraw while Telegram asks to wait: after the pause (the stop's and /status's own update wait it out)
+    const redraw = !sleeping && !fresh;
+    if (redraw && this.gate.pausedForMs()) {
+      this.afterTelegramPause();
+      return;
+    }
     const time = this.zone.time(new Date(), { hour: '2-digit', minute: '2-digit' });
     const text = `${body}\n\n${this.i18n.t('status.updated', { time })}`;
     const id = source.messageId();
     if (id) {
       try {
-        await this.telegram.edit(id, text);
-        this.lastBody = body;
+        if (await this.telegram.edit(id, text, { redraw })) this.lastBody = body;
+        else this.afterTelegramPause();
         return;
       } catch (error) {
-        // A lost or unpinned message: a new one is sent and pinned instead
-        this.logger.info('status edit failed, sending a new one', { error });
+        // Flood control, a 5xx, a timeout: the message stays, the next update edits it (no second pinned status)
+        if (!messageGone(error)) throw error;
+        // A message that is gone or can no longer be edited: a new one is sent and pinned instead
+        this.logger.info('status message gone, sending a new one', { error });
       }
     }
     const sent = await this.telegram.send(text, { silent: true });

@@ -8,6 +8,7 @@ import type { Logger } from '../../core/Logger';
 import { DEFAULT_MODE, MODES } from '../../constants/chat';
 import { WORKER } from '../../constants/worker';
 import { ChatLog } from '../../services/ChatLog';
+import { FinalAnswers } from '../../services/FinalAnswers';
 import { Interactions } from '../../services/Interactions';
 import { PinnedStatus } from '../../services/PinnedStatus';
 import { VoiceReplies } from '../../services/VoiceReplies';
@@ -61,6 +62,7 @@ export class TurnTracker {
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(ChatLog) private readonly chatLog: ChatLog,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
+    @inject(FinalAnswers) private readonly answers: FinalAnswers,
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
@@ -128,6 +130,7 @@ export class TurnTracker {
     const messageId = current.progress.message_id;
     void this.bestEffort.run(
       { reason: 'turn progress step', service: 'Telegram', operation: 'editMessageText' },
+      // A redraw: skipped while Telegram asks to wait (the next step or the turn's end shows the newest)
       () =>
         this.chat.edit(
           messageId,
@@ -135,7 +138,8 @@ export class TurnTracker {
             step: current.steps,
             what,
             background: count ? this.i18n.t('worker.workingBackground', { count }) : '',
-          })
+          }),
+          { redraw: true }
         )
     );
   }
@@ -307,19 +311,31 @@ export class TurnTracker {
         answer: answer.slice(0, WORKER.ERROR_MEDIUM),
       });
     let answerMessageId: number | null = null;
+    // Telegram unavailable through the retries: the answer is kept and sent once it answers again
     if (apiError?.retry && state.lastPrompt) {
       const id = this.interactions.newPendingId();
       state.retryPrompts.set(id, state.lastPrompt);
-      await this.chat.call('sendMessage', {
-        text: `${label}${message}`,
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: this.i18n.t('worker.retryButton'), callback_data: callbackData('retry', id) }],
-          ],
-        },
-      });
-    } else if (message)
-      answerMessageId = (await this.chat.say(`${label}${message}`))?.message_id ?? null;
+      await this.answers.deliver(`${label}${message}`, () =>
+        this.chat.call('sendMessage', {
+          text: `${label}${message}`,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: this.i18n.t('worker.retryButton'),
+                  callback_data: callbackData('retry', id),
+                },
+              ],
+            ],
+          },
+        })
+      );
+    } else if (message) {
+      const sent = await this.answers.deliver(`${label}${message}`, () =>
+        this.chat.say(`${label}${message}`)
+      );
+      answerMessageId = sent?.message_id ?? null;
+    }
     if (message) void this.chatLog.append('worker', message);
     this.pinned.scheduleUpdate();
     this.answered();

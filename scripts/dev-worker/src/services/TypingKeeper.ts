@@ -42,7 +42,7 @@ export class TypingKeeper {
     if (this.interactions.waitingForOwner()) return;
     void this.bestEffort.run(
       { reason: 'typing indicator', service: 'Telegram', operation: 'sendChatAction' },
-      () => this.chat.call('sendChatAction', { action: 'typing' })
+      () => this.chat.typing()
     );
   }
 }

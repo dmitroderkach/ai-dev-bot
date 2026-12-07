@@ -8,7 +8,7 @@ import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
-import type { RecordOptions } from './types';
+import type { IntegrationEvent, RecordOptions } from './types';
 
 /** The worker's start line, in English (the default) or Ukrainian (the scenarios run in that chat language). */
 const READY = /The worker is ready|Робочий воркер готовий/;
@@ -23,6 +23,22 @@ const RUNNING_WORKER = 'v1.0.0-rc.9';
 const IDLE_SECONDS = '1';
 /** The idle stop: the idle time, then the next idle check (LIMITS_CHECK_MS, shortened by the harness) and the save. */
 const IDLE_STOP_WAIT_MS = 20_000;
+
+/** Telegram failing the answer (tests/fakes/fetch.mjs, telegram.json): unavailable, or its flood control. */
+const ANSWER_CI = 'CI is green.';
+const TELEGRAM_UNAVAILABLE = 502;
+const TELEGRAM_FLOOD_CONTROL = 429;
+const RETRY_AFTER_SECONDS = 1;
+/** The attempts of one call (HttpClient's HTTP.ATTEMPTS). */
+const HTTP_ATTEMPTS = 3;
+/** How many times the answer was sent (failed or not). */
+const answersSent = (events: IntegrationEvent[]): number =>
+  events.filter(
+    (e) =>
+      e.kind === 'telegram' &&
+      e.method === 'sendMessage' &&
+      String((e.body as Record<string, unknown> | undefined)?.text ?? '').includes(ANSWER_CI)
+  ).length;
 
 /** A seeded project directory of Claude Code's transcripts (as the worker saves them). */
 const TRANSCRIPTS_DIR = 'transcripts/-home-worker-example-project';
@@ -1037,6 +1053,72 @@ describe.concurrent('integration: worker', () => {
           world.enqueueWorker(message('онови залежності'));
           await world.waitAndPress(/Retry/, 'worker', { process: worker });
           await world.waitForTelegram('sendMessage', /Залежності оновлено/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'Telegram unavailable when the answer goes out (502 on every attempt): kept; once Telegram answers again, one line naming Telegram and the answer',
+    () =>
+      run('telegram-outage', {
+        claude: { turns: [{ match: 'how is CI', steps: [{ text: ANSWER_CI }] }] },
+        canned: {
+          'telegram.json': {
+            failures: [
+              {
+                method: 'sendMessage',
+                text: ANSWER_CI,
+                status: TELEGRAM_UNAVAILABLE,
+                times: HTTP_ATTEMPTS,
+              },
+            ],
+          },
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('how is CI'));
+          await world.waitFor(
+            'the answer failed on every attempt',
+            (events) => answersSent(events) === HTTP_ATTEMPTS,
+            { process: worker }
+          );
+          // Telegram is back: the owner's next command is answered, the outage line and the kept answer follow
+          world.enqueueWorker(message('/background'));
+          await world.waitForTelegram('sendMessage', /Telegram was unavailable/, {
+            process: worker,
+          });
+          await world.waitFor(
+            'the kept answer',
+            (events) => answersSent(events) === HTTP_ATTEMPTS + 1,
+            { process: worker }
+          );
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "Telegram's flood control on the answer (429, retry_after): it waits and sends it once",
+    () =>
+      run('telegram-flood-control', {
+        claude: { turns: [{ match: 'how is CI', steps: [{ text: ANSWER_CI }] }] },
+        canned: {
+          'telegram.json': {
+            failures: [
+              {
+                method: 'sendMessage',
+                text: ANSWER_CI,
+                status: TELEGRAM_FLOOD_CONTROL,
+                retryAfter: RETRY_AFTER_SECONDS,
+              },
+            ],
+          },
+        },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('how is CI'));
+          await world.waitFor('the answer after the wait', (events) => answersSent(events) === 2, {
+            process: worker,
+          });
         },
       }),
     SCENARIO_TIMEOUT_MS

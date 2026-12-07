@@ -14,6 +14,7 @@ import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
 import { Chat } from '../../services/Chat';
 import { ChatLog } from '../../services/ChatLog';
 import { ClaudeLimitText } from '../../services/ClaudeLimitText';
+import { FinalAnswers } from '../../services/FinalAnswers';
 import { Interactions } from '../../services/Interactions';
 import { PinnedStatus } from '../../services/PinnedStatus';
 import { TaintGate } from '../../services/TaintGate';
@@ -111,6 +112,7 @@ export class FastLaneSession {
     @inject(ChatLog) private readonly chatLog: ChatLog,
     @inject(ClaudeLimitText) private readonly limitText: ClaudeLimitText,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
+    @inject(FinalAnswers) private readonly answers: FinalAnswers,
     @inject(TypingKeeper) private readonly typing: TypingKeeper,
     @inject(TaintGate) private readonly taint: TaintGate,
     @inject(HandOverService) private readonly handOver: HandOverService,
@@ -411,13 +413,16 @@ export class FastLaneSession {
     }
     state.turnHandovers = { ...NO_HANDOVERS };
     let answerMessageId: number | null = null;
+    // Telegram unavailable through the retries: the answer is kept and sent once it answers again (the session goes on)
     if (shown) {
-      answerMessageId = (await this.chat.say(shown))?.message_id ?? null;
+      answerMessageId =
+        (await this.answers.deliver(shown, () => this.chat.say(shown)))?.message_id ?? null;
       if (state.turnTiming) state.turnTiming.answerSentMs = Date.now() - state.turnTiming.start;
       state.lastAnswerAt = new Date().toISOString();
       await this.chatLog.append('fast-lane', shown);
     } else if (failed) {
-      await this.chat.say(this.i18n.t('fastLane.answerFailed'));
+      const failedLine = this.i18n.t('fastLane.answerFailed');
+      await this.answers.deliver(failedLine, () => this.chat.say(failedLine));
     }
     if (state.turnTiming) {
       const { start: _start, ...fields } = state.turnTiming;

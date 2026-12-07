@@ -7,7 +7,7 @@ import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { Translator } from '../i18n/Translator';
 import { TELEGRAM } from '../constants/telegram';
-import type { InlineKeyboard, TelegramMessage } from '../types/telegram';
+import type { EditOptions, InlineKeyboard, TelegramMessage } from '../types/telegram';
 
 const MEGABYTE = 1048576;
 
@@ -52,18 +52,27 @@ export class Chat {
     return this.telegram.sendHtml(html, this.keyboard(replyMarkup));
   }
 
-  /** Replace a message's text (clipped to Telegram's limit). */
-  public async edit(messageId: number, text: string): Promise<void> {
-    await this.telegram.edit(messageId, text);
+  /**
+   * Replace a message's text (clipped to Telegram's limit). `redraw`: it only shows the newest state, so it is skipped
+   * (false) while Telegram asks to wait (flood control).
+   */
+  public async edit(messageId: number, text: string, options: EditOptions = {}): Promise<boolean> {
+    return this.telegram.edit(messageId, text, options);
   }
 
-  /** Replace an HTML message's text (and its buttons: none unless given). */
+  /** Replace an HTML message's text (and its buttons: none unless given); `redraw` as in `edit`. */
   public async editHtml(
     messageId: number,
     html: string,
-    replyMarkup?: InlineKeyboard
-  ): Promise<void> {
-    await this.telegram.editHtml(messageId, html, this.keyboard(replyMarkup));
+    replyMarkup?: InlineKeyboard,
+    options: EditOptions = {}
+  ): Promise<boolean> {
+    return this.telegram.editHtml(messageId, html, this.keyboard(replyMarkup), options);
+  }
+
+  /** "typing…" in the chat (skipped while Telegram asks to wait). */
+  public async typing(): Promise<void> {
+    await this.telegram.chatAction('typing');
   }
 
   /** Replace a message's buttons (none unless given). */

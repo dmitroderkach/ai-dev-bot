@@ -3,6 +3,7 @@ import { QueueClient } from '../../../../clients/QueueClient';
 import { BestEffort } from '../../../../core/BestEffort';
 import { Config } from '../../../../core/Config';
 import { FailureReporter } from '../../../../core/FailureReporter';
+import { TelegramOutage } from '../../../../core/TelegramOutage';
 import type { Container } from '../../../../di/container';
 import { Chat } from '../../../../services/Chat';
 import { GeminiSpeechBudget } from '../../../../services/GeminiSpeechBudget';
@@ -33,6 +34,11 @@ export interface WorkerLaneMocks {
   state: WorkerState;
   limits: MockProxy<RateLimits>;
   pendingVoices: MockProxy<PendingWork>;
+  queue: MockProxy<QueueClient>;
+  commands: MockProxy<WorkerCommands>;
+  chat: MockProxy<Chat>;
+  failures: MockProxy<FailureReporter>;
+  bestEffort: MockProxy<BestEffort>;
 }
 
 /** Bind WorkerLane with every dependency mocked (no plan limit, no pending voice) and return the ones tests drive. */
@@ -41,6 +47,11 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
     state: new WorkerState(),
     limits: mock<RateLimits>(),
     pendingVoices: mock<PendingWork>(),
+    queue: mock<QueueClient>(),
+    commands: mock<WorkerCommands>(),
+    chat: mock<Chat>(),
+    failures: mock<FailureReporter>(),
+    bestEffort: mock<BestEffort>(),
   };
   mocks.limits.limitedSince.mockReturnValue(null);
   mocks.pendingVoices.busy.mockReturnValue(false);
@@ -51,12 +62,12 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
     .bind(Config)
     .toInstance(new Config({ IDLE_TIMEOUT_SECONDS: String(TEST_IDLE_SECONDS) }));
   container.bind(WorkerPaths).toInstance(mock<WorkerPaths>());
-  container.bind(Chat).toInstance(mock<Chat>());
-  container.bind(QueueClient).toInstance(mock<QueueClient>());
+  container.bind(Chat).toInstance(mocks.chat);
+  container.bind(QueueClient).toInstance(mocks.queue);
   container.bind(WorkerActivity).toInstance(mock<WorkerActivity>());
   container.bind(WorkerSettings).toInstance(mock<WorkerSettings>());
   container.bind(WorkerStatus).toInstance(mock<WorkerStatus>());
-  container.bind(WorkerCommands).toInstance(mock<WorkerCommands>());
+  container.bind(WorkerCommands).toInstance(mocks.commands);
   container.bind(MessageDelivery).toInstance(mock<MessageDelivery>());
   container.bind(SessionPersistence).toInstance(mock<SessionPersistence>());
   container.bind(ClaudeSessionRunner).toInstance(mock<ClaudeSessionRunner>());
@@ -67,8 +78,9 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
   container.bind(Interactions).toInstance(mock<Interactions>());
   container.bind(GeminiSpeechBudget).toInstance(mock<GeminiSpeechBudget>());
   container.bind(VoiceSettings).toInstance(mock<VoiceSettings>());
-  container.bind(FailureReporter).toInstance(mock<FailureReporter>());
-  container.bind(BestEffort).toInstance(mock<BestEffort>());
+  container.bind(FailureReporter).toInstance(mocks.failures);
+  container.bind(TelegramOutage).toInstance(mock<TelegramOutage>());
+  container.bind(BestEffort).toInstance(mocks.bestEffort);
   container.bind(WorkerLane).toSelf();
   return mocks;
 }

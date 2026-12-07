@@ -6,6 +6,7 @@ import { FailureReporter } from '../../../../core/FailureReporter';
 import type { Container } from '../../../../di/container';
 import { Chat } from '../../../../services/Chat';
 import { ChatLog } from '../../../../services/ChatLog';
+import { FinalAnswers } from '../../../../services/FinalAnswers';
 import { IncomingAssembler } from '../../../../services/IncomingAssembler';
 import { Interactions } from '../../../../services/Interactions';
 import { PinnedStatus } from '../../../../services/PinnedStatus';
@@ -67,6 +68,7 @@ export function bindWorkerTurnMocks(container: Container): WorkerTurnMocks {
     ChatLog,
     PinnedStatus,
     FailureReporter,
+    FinalAnswers,
   ])
     container.bind(token).toInstance(mock());
   container.bind(TurnTracker).toSelf();

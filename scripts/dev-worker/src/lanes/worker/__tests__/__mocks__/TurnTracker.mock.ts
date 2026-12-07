@@ -2,8 +2,10 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import { BestEffort } from '../../../../core/BestEffort';
 import { Config } from '../../../../core/Config';
 import { FailureReporter } from '../../../../core/FailureReporter';
+import { TelegramOutage } from '../../../../core/TelegramOutage';
 import type { Container } from '../../../../di/container';
 import { ChatLog } from '../../../../services/ChatLog';
+import { FinalAnswers } from '../../../../services/FinalAnswers';
 import { IncomingAssembler } from '../../../../services/IncomingAssembler';
 import { Interactions } from '../../../../services/Interactions';
 import { PinnedStatus } from '../../../../services/PinnedStatus';
@@ -37,6 +39,8 @@ export interface TurnDeliveryMocks extends WorkerTurnMocks {
   chatLog: MockProxy<ChatLog>;
   pinned: MockProxy<PinnedStatus>;
   failures: MockProxy<FailureReporter>;
+  /** Telegram outages: the answers kept (FinalAnswers is the real one on it). */
+  outage: MockProxy<TelegramOutage>;
 }
 
 /**
@@ -61,6 +65,7 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
     chatLog: mock<ChatLog>(),
     pinned: mock<PinnedStatus>(),
     failures: mock<FailureReporter>(),
+    outage: mock<TelegramOutage>(),
   };
   const sent = { message_id: SENT_MESSAGE_ID };
   mocks.bestEffort.run.mockImplementation((_call, action) => action());
@@ -86,5 +91,7 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
   container.bind(ChatLog).toInstance(mocks.chatLog);
   container.bind(PinnedStatus).toInstance(mocks.pinned);
   container.bind(FailureReporter).toInstance(mocks.failures);
+  container.bind(TelegramOutage).toInstance(mocks.outage);
+  container.bind(FinalAnswers).toSelf();
   return mocks;
 }

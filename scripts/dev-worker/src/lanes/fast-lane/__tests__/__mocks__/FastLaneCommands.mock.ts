@@ -84,6 +84,7 @@ export function recordingChat(sent: SentItem[]): MockProxy<Chat> {
   });
   chat.editHtml.mockImplementation(async (id, html, markup) => {
     sent.push({ edit: id, html, markup });
+    return true;
   });
   chat.editButtons.mockImplementation(async (id) => {
     sent.push({ editButtons: id });

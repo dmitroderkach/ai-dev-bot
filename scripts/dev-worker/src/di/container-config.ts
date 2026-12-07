@@ -8,6 +8,8 @@ import { HttpClient } from '../core/HttpClient';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { LogSink } from '../core/LogSink';
 import { Metrics } from '../core/Metrics';
+import { TelegramGate } from '../core/TelegramGate';
+import { TelegramOutage } from '../core/TelegramOutage';
 import { Translator } from '../i18n/Translator';
 import { Container } from './container';
 
@@ -23,6 +25,9 @@ export function createCoreContainer(env: Environment = process.env): Container {
   container.bind(Clock).toSelf();
   container.bind(Metrics).toSelf();
   container.bind(ChatNotifier).toSelf();
+  // Telegram's flood-control pause and outages, one per process (every Telegram call, the failure reports)
+  container.bind(TelegramGate).toSelf();
+  container.bind(TelegramOutage).toSelf();
   container.bind(FailureReporter).toSelf();
   container.bind(BestEffort).toSelf();
   container.bind(HttpClient).toSelf();

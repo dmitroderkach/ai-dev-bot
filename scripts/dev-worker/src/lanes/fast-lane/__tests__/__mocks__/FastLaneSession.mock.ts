@@ -3,11 +3,14 @@ import { ClaudeSdk } from '../../../../clients/ClaudeSdk';
 import { StateStore } from '../../../../clients/StateStore';
 import { BestEffort } from '../../../../core/BestEffort';
 import { Config } from '../../../../core/Config';
+import { FailureReporter } from '../../../../core/FailureReporter';
+import { TelegramOutage } from '../../../../core/TelegramOutage';
 import type { Container } from '../../../../di/container';
 import { AnthropicTokenProxy } from '../../../../services/AnthropicTokenProxy';
 import { Chat } from '../../../../services/Chat';
 import { ChatLog } from '../../../../services/ChatLog';
 import { ClaudeLimitText } from '../../../../services/ClaudeLimitText';
+import { FinalAnswers } from '../../../../services/FinalAnswers';
 import { Interactions } from '../../../../services/Interactions';
 import { OwnerTimeZone } from '../../../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../../../services/PinnedStatus';
@@ -30,6 +33,9 @@ export interface SessionMocks {
   typing: MockProxy<TypingKeeper>;
   taint: MockProxy<TaintGate>;
   voice: MockProxy<VoiceService>;
+  /** Telegram outages: the answers kept (FinalAnswers is the real one on it). */
+  outage: MockProxy<TelegramOutage>;
+  failures: MockProxy<FailureReporter>;
   state: FastLaneState;
 }
 
@@ -43,6 +49,8 @@ export function bindSessionMocks(container: Container): SessionMocks {
     typing: mock<TypingKeeper>(),
     taint: mock<TaintGate>(),
     voice: mock<VoiceService>(),
+    outage: mock<TelegramOutage>(),
+    failures: mock<FailureReporter>(),
     state: new FastLaneState(),
   };
   container.bind(ClaudeSdk).toInstance(mock<ClaudeSdk>());
@@ -59,6 +67,9 @@ export function bindSessionMocks(container: Container): SessionMocks {
   container.bind(OwnerTimeZone).toSelf();
   container.bind(ClaudeLimitText).toSelf();
   container.bind(PinnedStatus).toInstance(mocks.pinned);
+  container.bind(TelegramOutage).toInstance(mocks.outage);
+  container.bind(FailureReporter).toInstance(mocks.failures);
+  container.bind(FinalAnswers).toSelf();
   container.bind(TypingKeeper).toInstance(mocks.typing);
   container.bind(TaintGate).toInstance(mocks.taint);
   container.bind(HandOverService).toInstance(mock<HandOverService>());

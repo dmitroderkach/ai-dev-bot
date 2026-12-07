@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../../../constants/worker';
+import { HttpError } from '../../../errors/HttpError';
+import { TelegramApiError } from '../../../errors/TelegramApiError';
 import { Translator } from '../../../i18n/Translator';
 import { createTestContainer } from '../../../test-utils';
 import type { ContextUsage } from '../../../types/settings';
@@ -24,6 +26,9 @@ const LIMIT_TEXT = '⛔ plan limit until 15:00';
 const SDK_LIMIT_TEXT = "You've hit your 5-hour limit · resets 1am (UTC)";
 const TOOL = 'Bash: npm test';
 const BACKGROUND_TASK = { type: 'bash', description: 'watch', since: 0 };
+const BAD_GATEWAY = 502;
+const BAD_REQUEST = 400;
+const ATTEMPTS = 3;
 const AFTER_COMPACT: ContextUsage = { percentage: 12, totalTokens: 24_000 };
 const VIEW: AgentView = {
   taskId: 'a1',
@@ -95,6 +100,8 @@ describe('TurnTracker', () => {
       );
       expect(mocks.state.currentStep).toBe(TOOL);
       expect(mocks.state.turn?.steps).toBe(2);
+      // A redraw: skipped while Telegram asks to wait
+      expect(mocks.workerChat.edit.mock.calls[0][2]).toEqual({ redraw: true });
     });
 
     it('a quiet turn shows nothing until an owner message claims it', () => {
@@ -131,6 +138,42 @@ describe('TurnTracker', () => {
       expect(mocks.state.lastAnswerAt).toBe(
         new Date(NOW.getTime() + TURN_SECONDS * MS_PER_SECOND).toISOString()
       );
+    });
+
+    it('Telegram unavailable through the retries: the answer is kept for when it answers again, the turn ends as usual', async () => {
+      mocks.workerChat.say.mockRejectedValueOnce(
+        new TelegramApiError(
+          'Telegram sendMessage: HTTP 502',
+          'sendMessage',
+          ATTEMPTS,
+          new HttpError('HTTP 502', BAD_GATEWAY, '', ATTEMPTS)
+        )
+      );
+
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+
+      expect(mocks.outage.hold).toHaveBeenCalledWith(ANSWER);
+      expect(mocks.failures.critical).toHaveBeenCalledWith(
+        expect.objectContaining({ what: 'failure.answer', service: 'Telegram' })
+      );
+      expect(mocks.persistence.save).toHaveBeenCalled();
+      expect(mocks.state.lastAnswerAt).not.toBeNull();
+    });
+
+    it('a refusal of the answer (Telegram answered): not kept, the boundary reports it as before', async () => {
+      mocks.workerChat.say.mockRejectedValueOnce(
+        new TelegramApiError(
+          'Telegram sendMessage: 400 Bad Request: chat not found',
+          'sendMessage',
+          1,
+          new HttpError('HTTP 400', BAD_REQUEST, '', 1)
+        )
+      );
+
+      await expect(turns.finishTurn({ subtype: 'success', result: ANSWER })).rejects.toBeInstanceOf(
+        TelegramApiError
+      );
+      expect(mocks.outage.hold).not.toHaveBeenCalled();
     });
 
     it('the default mode: no label', async () => {

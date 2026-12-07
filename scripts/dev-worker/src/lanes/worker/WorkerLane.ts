@@ -5,6 +5,7 @@ import { Config } from '../../core/Config';
 import { FailureReporter } from '../../core/FailureReporter';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
+import { TelegramOutage } from '../../core/TelegramOutage';
 import { DEFAULT_MODE, MODES } from '../../constants/chat';
 import { WORKER } from '../../constants/worker';
 import { Translator } from '../../i18n/Translator';
@@ -30,6 +31,7 @@ import { WorkerSettings } from './WorkerSettings';
 import { WorkerState } from './WorkerState';
 import { WorkerStatus } from './WorkerStatus';
 import { ownerReason } from '../../utils/OwnerErrorText';
+import { telegramUnavailable } from '../../utils/TelegramErrors';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
@@ -79,6 +81,7 @@ export class WorkerLane {
     @inject(VoiceSettings) private readonly voiceSettings: VoiceSettings,
     @inject(PendingWork) private readonly pendingVoices: PendingWork,
     @inject(FailureReporter) private readonly failures: FailureReporter,
+    @inject(TelegramOutage) private readonly outage: TelegramOutage,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
@@ -117,7 +120,10 @@ export class WorkerLane {
       if (progress)
         void this.bestEffort.run(
           { reason: 'turn progress: waiting', service: 'Telegram', operation: 'editMessageText' },
-          () => this.chat.edit(progress.message_id, this.i18n.t('worker.waitingForAnswer'))
+          () =>
+            this.chat.edit(progress.message_id, this.i18n.t('worker.waitingForAnswer'), {
+              redraw: true,
+            })
         );
     };
   }
@@ -267,6 +273,16 @@ export class WorkerLane {
         } catch (error) {
           // One boundary per message: reported once, the worker goes on
           this.logger.error('deliver failed', { error });
+          if (telegramUnavailable(error)) {
+            // Telegram itself: counted for the one outage line once it answers again (no line through it now)
+            await this.failures.critical({
+              what: 'failure.handleMessage',
+              service: 'Telegram',
+              operation: 'deliver',
+              error,
+            });
+            continue;
+          }
           await this.bestEffort.run(
             { reason: 'worker error notice', service: 'Telegram', operation: 'sendMessage' },
             () =>
@@ -367,6 +383,12 @@ export class WorkerLane {
       { reason: 'stop notice', service: 'Telegram', operation: 'sendMessage' },
       () => this.chat.say(text)
     );
+    // Answers kept through a Telegram outage go out once it answers (the stop notice above): not cut by the exit
+    await within(WORKER.STOP_WRITE_WAIT_MS, this.outage.settled());
+    if (this.outage.pending)
+      this.logger.error('answers kept for Telegram lost at the stop: Telegram still unavailable', {
+        answers: this.outage.pending,
+      });
     this.pinned.cancelScheduled();
     await within(WORKER.STOP_WRITE_WAIT_MS, this.pinned.update({ sleeping: true }));
     process.exit(0);

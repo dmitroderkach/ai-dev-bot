@@ -209,7 +209,8 @@ export class AgentsView {
         await this.chat.say(this.i18n.t('worker.subagentEnded'));
       } else if (this.state.viewing?.taskId !== taskId) await this.switchView(taskId);
     }
-    await this.chat.editHtml(messageId, this.html(), this.keyboard());
+    // A redraw of the list: skipped while Telegram asks to wait (the next /agents shows it)
+    await this.chat.editHtml(messageId, this.html(), this.keyboard(), { redraw: true });
   }
 
   /** Show one subagent message in the chat: texts as messages, tool calls in one message edited in place. */
@@ -234,7 +235,9 @@ export class AgentsView {
     view.steps.push(...steps);
     const shown = WORKER.AGENT_STEPS_SHOWN;
     const body = `🔧 ${name}\n${view.steps.slice(-shown).join('\n')}${view.steps.length > shown ? this.i18n.t('worker.agentSteps', { count: view.steps.length }) : ''}`;
-    if (view.stepsMessage) await this.chat.edit(view.stepsMessage.message_id, body);
+    // A redraw: skipped while Telegram asks to wait (the next step shows the newest)
+    if (view.stepsMessage)
+      await this.chat.edit(view.stepsMessage.message_id, body, { redraw: true });
     else view.stepsMessage = await this.chat.call('sendMessage', { text: body });
   }
 
@@ -302,20 +305,30 @@ export class AgentsView {
     // Everything from the start, every time: the brief Claude gave it, then its texts and steps in order
     const history = await this.history(taskId);
     const brief = briefOf(history.find((m) => m.type === 'user')?.content);
+    // Best effort, and never a rejected chain: the subagent's next messages are sent after it (onSubagentMessage), and
+    // a rejection here left every one of them an unhandled rejection (seen with Telegram's 429s, 2026-12-06)
     view.sending = view.sending.then(async () => {
-      if (brief && this.state.viewing === view) {
-        for (let start = 0; start < brief.length; start += WORKER.AGENT_TEXT_MAX) {
-          await this.chat.say(
-            `${start ? '' : this.i18n.t('worker.agentBrief')}${brief.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
-          );
-        }
-      }
-      for (const message of history) {
-        if (message.type !== 'assistant' || this.state.viewing !== view) continue;
-        await this.showParts(view, contentParts(message.content));
-      }
+      await this.bestEffort.run(
+        { reason: 'subagent view', service: 'Telegram', operation: 'sendMessage' },
+        () => this.replay(view, brief, history)
+      );
     });
     await view.sending;
+  }
+
+  /** A subagent in the chat from the start: the brief Claude gave it, then its texts and steps in order. */
+  private async replay(view: AgentView, brief: string, history: HistoryMessage[]): Promise<void> {
+    if (brief && this.state.viewing === view) {
+      for (let start = 0; start < brief.length; start += WORKER.AGENT_TEXT_MAX) {
+        await this.chat.say(
+          `${start ? '' : this.i18n.t('worker.agentBrief')}${brief.slice(start, start + WORKER.AGENT_TEXT_MAX)}`
+        );
+      }
+    }
+    for (const message of history) {
+      if (message.type !== 'assistant' || this.state.viewing !== view) continue;
+      await this.showParts(view, contentParts(message.content));
+    }
   }
 
   /** An answer of the main agent without what repeats the subagent's messages the owner has just seen. */
@@ -328,11 +341,8 @@ export class AgentsView {
   private async endView(status: string, taskId: string): Promise<void> {
     const view = this.state.viewing;
     if (!view || view.taskId !== taskId) return;
-    try {
-      await view.sending;
-    } catch (error) {
-      this.logger.warn('agent view failed', { error });
-    }
+    // Never rejects (each part is best effort)
+    await view.sending;
     const agent = this.state.agents.get(taskId);
     const icon =
       ({ completed: '✅', failed: '🔴', stopped: '⏹' } as Record<string, string>)[status] ?? '⚪';

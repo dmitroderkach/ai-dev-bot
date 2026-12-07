@@ -8,6 +8,7 @@ import { Translator } from '../../i18n/Translator';
 import { TelegramClient } from '../../clients/TelegramClient';
 import { StateStore } from '../../clients/StateStore';
 import { BestEffort } from '../../core/BestEffort';
+import { TelegramGate } from '../../core/TelegramGate';
 import { Config } from '../../core/Config';
 import { TELEGRAM } from '../../constants/telegram';
 import { createMockLogger, createMockLoggerFactory, createTestContainer } from '../../test-utils';
@@ -80,6 +81,7 @@ describe('shared chat: interactions', () => {
     chat.sayHtml.mockImplementation(async () => ({ message_id: nextId++ }) as TelegramMessage);
     chat.editHtml.mockImplementation(async (messageId, html) => {
       edits.push({ messageId, html });
+      return true;
     });
     const container = createTestContainer();
     container.bind(Chat).toInstance(chat);
@@ -189,6 +191,7 @@ describe('shared chat: pinned status', () => {
     });
     telegram.edit.mockImplementation(async () => {
       calls.push('editMessageText');
+      return true;
     });
     const zone = mock<OwnerTimeZone>();
     zone.time.mockReturnValue('12:00');
@@ -199,6 +202,7 @@ describe('shared chat: pinned status', () => {
     container.bind(OwnerTimeZone).toInstance(zone);
     container.bind(BestEffort).toInstance(bestEffort);
     container.bind(Config).toInstance(new Config({}));
+    container.bind(TelegramGate).toInstance(mock<TelegramGate>());
     container.bind(PinnedStatus).toSelf();
     const status = container.get<PinnedStatus>(PinnedStatus);
     let messageId: number | null = null;

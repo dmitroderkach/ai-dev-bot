@@ -3,6 +3,7 @@ export { AppInitializationError } from './AppInitializationError';
 export { AppRuntimeError } from './AppRuntimeError';
 export { ExternalServiceError } from './ExternalServiceError';
 export { TelegramApiError } from './TelegramApiError';
+export { TelegramRateLimitError } from './TelegramRateLimitError';
 export { StateStoreError } from './StateStoreError';
 export { StateConflictError } from './StateConflictError';
 export { GoogleApiError } from './GoogleApiError';

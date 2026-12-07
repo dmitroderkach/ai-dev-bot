@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
+import { HttpError } from '../../../errors/HttpError';
+import { TelegramApiError } from '../../../errors/TelegramApiError';
 import { Translator } from '../../../i18n/Translator';
 import { createTestContainer, useRealTimers } from '../../../test-utils';
 import type { ContextUsage } from '../../../types/settings';
@@ -23,6 +25,9 @@ const FIVE_HOUR_LINE_UK =
 const WEEKLY_LINE_EN =
   '⛔ Claude limit reached (weekly), resets Thu 08:00 (in 78h49m). Write after that; the bot commands (/context, /background, /mode …) work now too.';
 const ANSWER = 'The build is green.';
+const BAD_GATEWAY = 502;
+const BAD_REQUEST = 400;
+const ATTEMPTS = 3;
 
 /** A live session stub: the stream given and its context usage figures, one per call. */
 function liveSession(messages: unknown[], usage: ContextUsage[]): Query {
@@ -73,6 +78,49 @@ describe('FastLaneSession', () => {
     );
     expect(mocks.state.turnActive).toBe(false);
     expect(mocks.state.compacting).toBeNull();
+  });
+
+  describe('an answer Telegram does not take', () => {
+    beforeEach(() => {
+      mocks.voice.splitVoiceBlock.mockImplementation((text) => ({ text, spoken: null }));
+    });
+
+    it('Telegram unavailable through the retries: the answer is kept for when it answers again, the session goes on', async () => {
+      mocks.chat.say.mockRejectedValueOnce(
+        new TelegramApiError(
+          'Telegram sendMessage: HTTP 502',
+          'sendMessage',
+          ATTEMPTS,
+          new HttpError('HTTP 502', BAD_GATEWAY, '', ATTEMPTS)
+        )
+      );
+      session['session'] = liveSession(
+        [{ type: 'result', subtype: 'success', result: ANSWER }],
+        []
+      );
+      await expect(session['consume']()).resolves.toBeUndefined();
+      expect(mocks.outage.hold).toHaveBeenCalledWith(ANSWER);
+      expect(mocks.failures.critical).toHaveBeenCalledWith(
+        expect.objectContaining({ what: 'failure.answer', service: 'Telegram' })
+      );
+    });
+
+    it('a refusal (Telegram answered): not kept, it fails as before', async () => {
+      mocks.chat.say.mockRejectedValueOnce(
+        new TelegramApiError(
+          'Telegram sendMessage: 400 Bad Request: chat not found',
+          'sendMessage',
+          1,
+          new HttpError('HTTP 400', BAD_REQUEST, '', 1)
+        )
+      );
+      session['session'] = liveSession(
+        [{ type: 'result', subtype: 'success', result: ANSWER }],
+        []
+      );
+      await expect(session['consume']()).rejects.toBeInstanceOf(TelegramApiError);
+      expect(mocks.outage.hold).not.toHaveBeenCalled();
+    });
   });
 
   describe('a turn the plan limit refused', () => {

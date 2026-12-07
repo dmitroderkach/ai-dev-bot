@@ -30,7 +30,7 @@ describe('TypingKeeper', () => {
 
   afterEach(useRealTimers);
 
-  const typingCalls = () => chat.call.mock.calls.filter(([method]) => method === 'sendChatAction');
+  const typingCalls = () => chat.typing.mock.calls;
 
   it('is sent at once and on every interval until stopped; one timer for several messages', () => {
     interactions.waitingForOwner.mockReturnValue(false);

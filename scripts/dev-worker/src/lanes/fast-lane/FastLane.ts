@@ -13,6 +13,8 @@ import { Config } from '../../core/Config';
 import { FailureReporter } from '../../core/FailureReporter';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
+import { TelegramGate } from '../../core/TelegramGate';
+import { TelegramOutage } from '../../core/TelegramOutage';
 import { ExternalServiceError } from '../../errors/ExternalServiceError';
 import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
 import { Chat } from '../../services/Chat';
@@ -104,6 +106,8 @@ export class FastLane {
     @inject(QueueClient) private readonly queue: QueueClient,
     @inject(StateStore) private readonly store: StateStore,
     @inject(FailureReporter) private readonly failures: FailureReporter,
+    @inject(TelegramGate) private readonly telegramGate: TelegramGate,
+    @inject(TelegramOutage) private readonly outage: TelegramOutage,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
@@ -177,6 +181,8 @@ export class FastLane {
     context: InvocationContext = {}
   ): Promise<unknown> {
     const deadline = context.deadline ?? Date.now() + FAST_LANE.DEFAULT_DEADLINE_MS;
+    // A Telegram call never waits for its flood control past this invocation's end
+    this.telegramGate.setDeadline(deadline - FAST_LANE.DEADLINE_MARGIN_MS);
     const invoked = Date.now();
     if (event?.action === 'refresh_status') {
       // dev-bot started or saw a stopped worker: redraw the pinned status (both lanes, from S3) and nothing else
@@ -278,6 +284,11 @@ export class FastLane {
     this.interactions.abortAll();
     await this.state.settingWrites;
     await this.end();
+    // Kept answers go out with the first call Telegram answers, in this invocation or a later one of this sandbox
+    if (this.outage.pending)
+      this.logger.warn('answers kept for Telegram, still unavailable', {
+        answers: this.outage.pending,
+      });
     this.logger.info(`invocation done: ${handled} message(s)`);
     return { handled, wake: Boolean(event?.wake) };
   }

@@ -14,4 +14,9 @@ export const failure: SectionOf<typeof en> = {
   'failure.saveContext': 'zapisać kontekstu w S3',
   'failure.sessionMessage': 'obsłużyć wiadomości sesji Claude',
   'failure.handleMessage': 'obsłużyć wiadomości',
+  'failure.answer': 'wysłać odpowiedzi',
+  'failure.telegramOutage':
+    '⚠️ Telegram był niedostępny przez około {minutes} min (błędów w tym czasie: {count}); przyczyną był Telegram, nie Claude.',
+  'failure.telegramHeld': ' Odpowiedzi, których nie przyjął, poniżej ({count}).',
+  'failure.telegramDropped': ' Starszych odpowiedzi nie zachowano (zbyt wiele): {count}.',
 };

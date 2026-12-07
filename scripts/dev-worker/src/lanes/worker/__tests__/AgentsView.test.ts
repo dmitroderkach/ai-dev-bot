@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUTTON_TEXT_MAX } from '../../../constants/chat';
 import { WORKER } from '../../../constants/worker';
 import { Translator } from '../../../i18n/Translator';
+import { mock } from 'vitest-mock-extended';
+import { BestEffort } from '../../../core/BestEffort';
+import { FailureReporter } from '../../../core/FailureReporter';
 import { createTestContainer, useRealTimers } from '../../../test-utils';
+import type { TelegramMessage } from '../../../types/telegram';
 import { AgentsView } from '../AgentsView';
 import type { SdkTask } from '../BackgroundTasks';
 import type { AgentState, AgentView } from '../WorkerState';
@@ -412,7 +416,8 @@ describe('AgentsView', () => {
       expect(mocks.chat.editHtml).toHaveBeenCalledWith(
         MESSAGE_ID,
         agents.html(),
-        agents.keyboard()
+        agents.keyboard(),
+        { redraw: true }
       );
     });
 
@@ -481,7 +486,8 @@ describe('AgentsView', () => {
       });
       expect(mocks.chat.edit).toHaveBeenCalledWith(
         FIRST_CALL_MESSAGE_ID,
-        `🔧 ${DESCRIPTION}\n${bash}\n${read}`
+        `🔧 ${DESCRIPTION}\n${bash}\n${read}`,
+        { redraw: true }
       );
       expect(mocks.state.viewing).toMatchObject({
         taskId: TASK,
@@ -627,27 +633,44 @@ describe('AgentsView', () => {
       expect(agents.notAgainAfterView('')).toBe('');
     });
 
-    it('a failed send in the view is logged; the view still ends (no start time: no details)', async () => {
-      mocks.state.agents.set(TASK, {
-        description: DESCRIPTION,
-        type: SUBAGENT_TYPE,
-        toolUseId: TOOL_USE,
-        since: 0,
-        ended: false,
-      });
-      const shown = view();
-      shown.sending = Promise.reject(new Error('Telegram down'));
-      // Handled where the view ends (after its delay): not an unhandled rejection meanwhile
-      shown.sending.catch(() => undefined);
+    it('a send that fails while the view replays is best effort: the view chain never rejects (no unhandled rejection), its next messages and its end still go', async () => {
+      const bestEffort = new BestEffort(mock<FailureReporter>());
+      mocks.bestEffort.run.mockImplementation((call, action) => bestEffort.run(call, action));
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        mocks.state.agents.set(TASK, {
+          description: DESCRIPTION,
+          type: SUBAGENT_TYPE,
+          toolUseId: TOOL_USE,
+          since: 0,
+          ended: false,
+        });
+        history({ type: 'user', content: BRIEF });
+        // Telegram's flood control refuses the brief (the 429s of 2026-12-06), then answers again
+        mocks.chat.say
+          .mockResolvedValueOnce(mock<TelegramMessage>())
+          .mockRejectedValueOnce(new Error('Telegram sendMessage: 429 Too Many Requests'));
 
-      agents.onAgentToolResult(TOOL_USE);
-      await viewEnded();
+        await agents.switchView(TASK);
+        const shown = mocks.state.viewing as AgentView;
+        agents.onSubagentMessage(streamed(TASK, text(FIRST_TEXT)));
+        await shown.sending;
+        agents.onAgentToolResult(TOOL_USE);
+        await viewEnded();
+        // One real macrotask turn (no time passes): Node reports an unhandled rejection after the microtasks ran
+        vi.useRealTimers();
+        await new Promise((resolve) => setImmediate(resolve));
 
-      expect(mocks.logger.warn).toHaveBeenCalledWith('agent view failed', expect.anything());
-      expect(said()).toEqual([
-        `✅ 🤖 ${DESCRIPTION} ${i18n.t('worker.agentCompleted')}`,
-        i18n.t('worker.mainAgent'),
-      ]);
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(said().slice(2)).toEqual([
+          `🤖 ${DESCRIPTION}:\n${FIRST_TEXT}`,
+          `✅ 🤖 ${DESCRIPTION} ${i18n.t('worker.agentCompleted')}`,
+          i18n.t('worker.mainAgent'),
+        ]);
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
     });
 
     it('an agent gone from the list: named generically', async () => {

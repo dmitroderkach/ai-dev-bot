@@ -19,6 +19,7 @@ import { Translator } from '../i18n/Translator';
 import { inject, injectable } from '../di/decorators';
 import { Config } from '../core/Config';
 import { HttpClient } from '../core/HttpClient';
+import { TelegramGate } from '../core/TelegramGate';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
 import { createFastLaneContainer, fastLaneEnvironment } from '../lanes/fast-lane/container';
@@ -98,11 +99,12 @@ class SmokeTelegram extends TelegramClient {
 
   constructor(
     @inject(HttpClient) http: HttpClient,
+    @inject(TelegramGate) gate: TelegramGate,
     @inject(Config) config: Config,
     @inject(Translator) i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
-    super(http, config, i18n, loggerFactory);
+    super(http, gate, config, i18n, loggerFactory);
   }
 
   public override async call<T>(method: string): Promise<T> {

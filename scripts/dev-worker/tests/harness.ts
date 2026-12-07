@@ -573,9 +573,14 @@ function buildRecord(world: IntegrationWorld, options: RecordOptions): Integrati
   const events = withoutIntermediateStatusEdits(world.events());
   const telegram = events
     .filter((e) => e.kind === 'telegram' && !TIMING_ONLY.has(String(e.method)))
-    .map((e) =>
-      telegramEntry({ method: String(e.method), body: (e.body ?? {}) as Record<string, unknown> })
-    )
+    .map((e) => ({
+      ...telegramEntry({
+        method: String(e.method),
+        body: (e.body ?? {}) as Record<string, unknown>,
+      }),
+      // A call Telegram failed (tests/fakes/fetch.mjs, telegram.json): its status
+      ...(e.failed !== undefined ? { failed: e.failed } : {}),
+    }))
     .filter(
       (entry) =>
         !(options.dropTelegram ?? []).some((pattern) => pattern.test(JSON.stringify(entry)))

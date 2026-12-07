@@ -4,7 +4,10 @@
  * (OAuth token, Gemini speech on Vertex AI, Cloud Text-to-Speech, Pub/Sub), Open-Meteo's geocoder (`/timezone`) and the
  * transcript file of an AWS Transcribe job (client-transcribe.mjs). Each call is recorded; answers come from defaults or
  * the scenario's files in $INTEGRATION_ROOT (github.json, google.json, geocoding.json, transcribe.json,
- * telegram-files/<file id>). Local addresses (the worker's own token proxy, sockets) go to the real fetch; anything
+ * telegram-files/<file id>, telegram.json). telegram.json `{ "failures": [{ "method", "text", "status", "times",
+ * "retryAfter" }] }` makes Telegram fail a call: the first `times` calls of `method` whose text matches the regex
+ * `text` get `status` (502: Telegram unavailable; 429: its flood control, `parameters.retry_after` = `retryAfter`),
+ * recorded with `failed: <status>`. Local addresses (the worker's own token proxy, sockets) go to the real fetch; anything
  * else fails loudly.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -46,6 +49,39 @@ async function bodyFields(init) {
 }
 
 let messageId = 1000;
+/** telegram.json failure rule (its index) → how many calls it has failed so far in this process. */
+const failedSoFar = new Map();
+
+/** The canned failure (telegram.json) this call gets, if any: counted once it is given. */
+function cannedFailure(method, body) {
+  const rules = scenarioFile('telegram.json').failures ?? [];
+  for (const [index, rule] of rules.entries()) {
+    if (rule.method !== method) continue;
+    if (rule.text && !new RegExp(rule.text).test(String(body?.text ?? body?.caption ?? '')))
+      continue;
+    const used = failedSoFar.get(index) ?? 0;
+    if (used >= (rule.times ?? 1)) continue;
+    failedSoFar.set(index, used + 1);
+    return rule;
+  }
+  return null;
+}
+
+/** Telegram's answer to a call it fails: flood control (429 with retry_after) or unavailable (5xx). */
+function failureAnswer(rule) {
+  if (rule.status === 429) {
+    return json(
+      {
+        ok: false,
+        error_code: 429,
+        description: `Too Many Requests: retry after ${rule.retryAfter ?? 1}`,
+        parameters: { retry_after: rule.retryAfter ?? 1 },
+      },
+      429
+    );
+  }
+  return json({ ok: false, error_code: rule.status, description: 'Bad Gateway' }, rule.status);
+}
 
 async function telegram(url, init) {
   const fileMatch = /\/file\/bot[^/]+\/(.+)$/.exec(url.pathname);
@@ -61,6 +97,11 @@ async function telegram(url, init) {
   const method = url.pathname.split('/').pop();
   const body = await bodyFields(init);
   const chat = { id: Number(body?.chat_id ?? 1), type: 'private' };
+  const failure = cannedFailure(method, body);
+  if (failure) {
+    record('telegram', { method, body, failed: failure.status });
+    return failureAnswer(failure);
+  }
   const sends = ['sendMessage', 'sendVoice', 'sendDocument', 'sendPhoto', 'sendAudio'];
   // The id a send gets is recorded with it (a scenario presses the buttons of that message)
   const sentId = sends.includes(method) ? ++messageId : undefined;

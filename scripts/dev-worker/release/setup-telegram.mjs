@@ -43934,7 +43934,23 @@ var TELEGRAM = {
   FILE_MAX_BYTES: 50 * 1024 * 1024,
   PHOTO_EXTENSIONS: /\.(png|jpe?g|webp|gif)$/i,
   /** Telegram's answer to an edit that changes nothing: not a failure. */
-  NOT_MODIFIED: "message is not modified"
+  NOT_MODIFIED: "message is not modified",
+  /**
+   * An edit Telegram refuses because the message is gone or can never be edited: a new message must be sent instead
+   * (any other failure keeps the message: the next redraw edits it).
+   */
+  MESSAGE_GONE: /message to edit not found|message can't be edited|message not found|message_id_invalid|message identifier is not specified/i,
+  /** Flood control (429): Telegram's `parameters.retry_after` says how long to wait; without it, this long. */
+  TOO_MANY_REQUESTS: 429,
+  RATE_LIMIT_DEFAULT_WAIT_MS: 5e3,
+  /**
+   * A call that must reach the chat (an answer, a question) waits out Telegram's flood control at most this long (and
+   * never past the lane's deadline), at most RATE_LIMIT_RETRIES times; then it fails. Seen live: retry_after 117-238 s.
+   */
+  RATE_LIMIT_MAX_WAIT_MS: 5 * 6e4,
+  RATE_LIMIT_RETRIES: 3,
+  /** Final answers kept while Telegram is unavailable, sent once it answers again (the oldest dropped beyond). */
+  HELD_ANSWERS_MAX: 5
 };
 
 // src/constants/http.ts
@@ -44200,11 +44216,79 @@ function retryAfterMs(response) {
   return void 0;
 }
 
+// src/core/TelegramGate.ts
+var TelegramGate = class {
+  constructor(clock) {
+    this.clock = clock;
+  }
+  pausedUntil = 0;
+  deadline = null;
+  downSince = null;
+  recoveredListeners = [];
+  /** Telegram asked to wait `ms` (a 429's retry_after): no call before then. */
+  pause(ms) {
+    this.pausedUntil = Math.max(this.pausedUntil, this.clock.now() + Math.max(0, ms));
+  }
+  /** How long Telegram still asks to wait (0: calls may go). */
+  pausedForMs() {
+    return Math.max(0, this.pausedUntil - this.clock.now());
+  }
+  /** The lane's deadline (ms since the epoch; null: none): a call never waits past it. */
+  setDeadline(at2) {
+    this.deadline = at2;
+  }
+  /** The longest a call may wait for Telegram now. */
+  maxWaitMs() {
+    const left = this.deadline === null ? Infinity : this.deadline - this.clock.now();
+    return Math.max(0, Math.min(TELEGRAM.RATE_LIMIT_MAX_WAIT_MS, left));
+  }
+  /** Wait out the pause; false (at once, no wait) when it lasts longer than a call may wait. */
+  async waitOpen() {
+    const pausedMs = this.pausedForMs();
+    if (!pausedMs) return true;
+    if (pausedMs > this.maxWaitMs()) return false;
+    await this.clock.sleep(pausedMs);
+    return true;
+  }
+  /** A call failed for good because Telegram was unavailable: an outage, unless one is already open. */
+  failed() {
+    this.downSince ??= this.clock.now();
+  }
+  /** Since when Telegram has been unavailable (null: it answers). */
+  get outageSince() {
+    return this.downSince;
+  }
+  /** Telegram answered a call: an open outage ends, its listeners hear when it began. */
+  answered() {
+    const since = this.downSince;
+    if (since === null) return;
+    this.downSince = null;
+    for (const listener of this.recoveredListeners) listener(since);
+  }
+  /** Call `listener` whenever an outage ends. */
+  onRecovered(listener) {
+    this.recoveredListeners.push(listener);
+  }
+};
+TelegramGate = __decorateClass([
+  injectable(),
+  __decorateParam(0, inject(Clock))
+], TelegramGate);
+
 // src/errors/TelegramApiError.ts
 var TelegramApiError = class extends ExternalServiceError {
   constructor(message, operation2, attempts, cause) {
     super(message, "Telegram", operation2, attempts, cause);
     this.name = "TelegramApiError";
+  }
+};
+
+// src/errors/TelegramRateLimitError.ts
+var TelegramRateLimitError = class extends TelegramApiError {
+  constructor(message, operation2, attempts, retryAfterMs2, cause) {
+    super(message, operation2, attempts, cause);
+    this.retryAfterMs = retryAfterMs2;
+    this.name = "TelegramRateLimitError";
   }
 };
 
@@ -44230,7 +44314,12 @@ var failure = {
   "failure.handOver": "hand the task over to the worker",
   "failure.saveContext": "save the context to S3",
   "failure.sessionMessage": "process a message of the Claude session",
-  "failure.handleMessage": "process a message"
+  "failure.handleMessage": "process a message",
+  "failure.answer": "send the answer",
+  /** core/TelegramOutage: one line once Telegram answers again, then the answers it did not take. */
+  "failure.telegramOutage": "\u26A0\uFE0F Telegram was unavailable for about {minutes} min (failed meanwhile: {count}); the cause was Telegram, not Claude.",
+  "failure.telegramHeld": " The answers it did not take follow ({count}).",
+  "failure.telegramDropped": " Older answers not kept (too many): {count}."
 };
 
 // src/i18n/en/voice.ts
@@ -44916,7 +45005,11 @@ var failure2 = {
   "failure.handOver": "przekaza\u0107 zadania workerowi",
   "failure.saveContext": "zapisa\u0107 kontekstu w S3",
   "failure.sessionMessage": "obs\u0142u\u017Cy\u0107 wiadomo\u015Bci sesji Claude",
-  "failure.handleMessage": "obs\u0142u\u017Cy\u0107 wiadomo\u015Bci"
+  "failure.handleMessage": "obs\u0142u\u017Cy\u0107 wiadomo\u015Bci",
+  "failure.answer": "wys\u0142a\u0107 odpowiedzi",
+  "failure.telegramOutage": "\u26A0\uFE0F Telegram by\u0142 niedost\u0119pny przez oko\u0142o {minutes} min (b\u0142\u0119d\xF3w w tym czasie: {count}); przyczyn\u0105 by\u0142 Telegram, nie Claude.",
+  "failure.telegramHeld": " Odpowiedzi, kt\xF3rych nie przyj\u0105\u0142, poni\u017Cej ({count}).",
+  "failure.telegramDropped": " Starszych odpowiedzi nie zachowano (zbyt wiele): {count}."
 };
 
 // src/i18n/pl/fastLane.ts
@@ -45490,7 +45583,11 @@ var failure3 = {
   "failure.handOver": "\u043F\u0435\u0440\u0435\u0434\u0430\u0442\u0438 \u0437\u0430\u0434\u0430\u0447\u0443 \u0440\u043E\u0431\u043E\u0447\u043E\u043C\u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0443",
   "failure.saveContext": "\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0443 S3",
   "failure.sessionMessage": "\u043E\u0431\u0440\u043E\u0431\u0438\u0442\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0441\u0435\u0441\u0456\u0457 Claude",
-  "failure.handleMessage": "\u043E\u0431\u0440\u043E\u0431\u0438\u0442\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F"
+  "failure.handleMessage": "\u043E\u0431\u0440\u043E\u0431\u0438\u0442\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F",
+  "failure.answer": "\u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C",
+  "failure.telegramOutage": "\u26A0\uFE0F Telegram \u0431\u0443\u0432 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u0438\u0437\u044C\u043A\u043E {minutes} \u0445\u0432 (\u0437\u0431\u043E\u0457\u0432 \u0437\u0430 \u0446\u0435\u0439 \u0447\u0430\u0441: {count}); \u043F\u0440\u0438\u0447\u0438\u043D\u0430 \u0432 Telegram, \u043D\u0435 \u0432 Claude.",
+  "failure.telegramHeld": " \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456, \u044F\u043A\u0438\u0445 \u0432\u0456\u043D \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432, \u2014 \u043D\u0438\u0436\u0447\u0435 ({count}).",
+  "failure.telegramDropped": " \u0421\u0442\u0430\u0440\u0456\u0448\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E (\u0437\u0430\u0431\u0430\u0433\u0430\u0442\u043E): {count}."
 };
 
 // src/i18n/uk/fastLane.ts
@@ -46042,6 +46139,42 @@ Translator = __decorateClass([
   injectable()
 ], Translator);
 
+// src/constants/failures.ts
+var FAILURES = {
+  /** A repeated critical failure (same what + service) within this window is folded into the first line. */
+  FOLD_WINDOW_MS: 10 * 6e4,
+  /** At most this many failure lines in the chat per window (an outage is a few lines, not hundreds). */
+  CHAT_LINES_PER_WINDOW: 5,
+  /** A best-effort call failing this many times within DEGRADED_WINDOW_MS gets one "degraded" line. */
+  DEGRADED_THRESHOLD: 5,
+  DEGRADED_WINDOW_MS: 10 * 6e4,
+  /** The service whose failures are never reported through itself. */
+  TELEGRAM_SERVICE: "Telegram",
+  /** The metric of every final failure (CloudWatch embedded metric format). */
+  METRIC_NAME: "Errors",
+  METRIC_NAMESPACE: "DevWorker"
+};
+
+// src/utils/TelegramErrors.ts
+var CAUSE_DEPTH = 5;
+function telegramFailure(error) {
+  let current = error;
+  for (let depth = 0; depth < CAUSE_DEPTH && current; depth++) {
+    if (current instanceof ExternalServiceError && current.service === FAILURES.TELEGRAM_SERVICE)
+      return current;
+    current = current.cause;
+  }
+  return null;
+}
+function telegramUnavailable(error) {
+  const failure4 = telegramFailure(error);
+  if (!failure4) return false;
+  if (failure4 instanceof TelegramRateLimitError) return true;
+  const cause = failure4.cause;
+  if (cause instanceof TimeoutError || cause instanceof NetworkError) return true;
+  return cause instanceof HttpError && (cause.status >= 500 || cause.status === TELEGRAM.TOO_MANY_REQUESTS);
+}
+
 // src/utils/TelegramText.ts
 function splitMessage2(text, limit = TELEGRAM.MAX_LENGTH) {
   const chunks = [];
@@ -46064,9 +46197,11 @@ function wellFormed(text) {
 }
 
 // src/clients/TelegramClient.ts
+var MS_PER_SECOND = 1e3;
 var TelegramClient = class {
-  constructor(http, config, i18n, loggerFactory) {
+  constructor(http, gate, config, i18n, loggerFactory) {
     this.http = http;
+    this.gate = gate;
     this.i18n = i18n;
     this.logger = loggerFactory.create("TelegramClient");
     this.token = config.required("TELEGRAM_BOT_TOKEN");
@@ -46095,8 +46230,22 @@ var TelegramClient = class {
       {
         "Content-Type": "application/json"
       },
-      options.timeoutMs ?? TELEGRAM.CALL_TIMEOUT_MS
+      options.timeoutMs ?? TELEGRAM.CALL_TIMEOUT_MS,
+      options.redraw ?? false
     );
+  }
+  /**
+   * Run `action` (its calls with `{ redraw }`): true when Telegram took it; a redraw is false when it was skipped
+   * because Telegram asks to wait (flood control). Any other failure throws.
+   */
+  async drawn(redraw, action) {
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      if (redraw && error instanceof TelegramRateLimitError) return false;
+      throw error;
+    }
   }
   /** Send a text, split to Telegram's limit; returns the last message sent. */
   async send(text, options = {}) {
@@ -46133,30 +46282,48 @@ var TelegramClient = class {
       });
     }
   }
-  /** Replace a message's text. */
-  async edit(messageId, text) {
-    await this.ignoringNotModified(
-      () => this.call("editMessageText", {
-        message_id: messageId,
-        text: text.slice(0, TELEGRAM.MAX_LENGTH)
-      })
+  /**
+   * Replace a message's text. `redraw`: it only shows the newest state, so it is skipped (false) while Telegram asks to
+   * wait; true once the message shows the text.
+   */
+  async edit(messageId, text, { redraw = false } = {}) {
+    return this.drawn(
+      redraw,
+      () => this.ignoringNotModified(
+        () => this.call(
+          "editMessageText",
+          { message_id: messageId, text: text.slice(0, TELEGRAM.MAX_LENGTH) },
+          { redraw }
+        )
+      )
     );
   }
-  /** Replace an HTML message's text and its buttons (none unless given); plain text when the markup is refused. */
-  async editHtml(messageId, html, replyMarkup) {
+  /**
+   * Replace an HTML message's text and its buttons (none unless given); plain text when the markup is refused.
+   * `redraw` as in `edit`.
+   */
+  async editHtml(messageId, html, replyMarkup, { redraw = false } = {}) {
     const body = { message_id: messageId, reply_markup: replyMarkup ?? { inline_keyboard: [] } };
-    await this.ignoringNotModified(async () => {
-      try {
-        await this.call("editMessageText", { ...body, text: html, parse_mode: "HTML" });
-      } catch (error) {
-        if (!isRefusal(error) || isNotModified(error)) throw error;
-        this.logger.warn("HTML refused, editing to plain text", { error });
-        await this.call("editMessageText", {
-          ...body,
-          text: htmlToText(html).slice(0, TELEGRAM.MAX_LENGTH)
-        });
-      }
-    });
+    return this.drawn(
+      redraw,
+      () => this.ignoringNotModified(async () => {
+        try {
+          await this.call(
+            "editMessageText",
+            { ...body, text: html, parse_mode: "HTML" },
+            { redraw }
+          );
+        } catch (error) {
+          if (!isRefusal(error) || isNotModified(error)) throw error;
+          this.logger.warn("HTML refused, editing to plain text", { error });
+          await this.call(
+            "editMessageText",
+            { ...body, text: htmlToText(html).slice(0, TELEGRAM.MAX_LENGTH) },
+            { redraw }
+          );
+        }
+      })
+    );
   }
   /** Replace a message's buttons (none unless given). */
   async editButtons(messageId, replyMarkup) {
@@ -46185,9 +46352,9 @@ var TelegramClient = class {
       { chat: false }
     );
   }
-  /** The "typing…" indicator (or another chat action). */
+  /** The "typing…" indicator (or another chat action): a redraw, skipped (false) while Telegram asks to wait. */
   async chatAction(action = "typing") {
-    await this.call("sendChatAction", { action });
+    return this.drawn(true, () => this.call("sendChatAction", { action }, { redraw: true }));
   }
   /** A voice message (OGG/Opus); `replyTo`: the message it belongs to. Returns its message id. */
   async sendVoice(audio, caption, replyTo) {
@@ -46233,7 +46400,7 @@ var TelegramClient = class {
       });
       return { filePath: file.file_path, content: response.bytes ?? new Uint8Array() };
     } catch (error) {
-      throw this.wrap("downloadFile", error);
+      throw this.failed(this.wrap("downloadFile", error));
     }
   }
   async upload(method, field, file) {
@@ -46243,18 +46410,47 @@ var TelegramClient = class {
     form.append(field, new Blob([file.content]), file.name);
     return this.request(method, form, {}, TELEGRAM.UPLOAD_TIMEOUT_MS);
   }
-  async request(method, body, headers, timeoutMs) {
+  /**
+   * One Bot API call through the flood-control gate: Telegram's pause is waited out first (a redraw is skipped
+   * instead); a 429 pauses every call of the process for its retry_after and the call goes again (at most
+   * RATE_LIMIT_RETRIES answers 429 in all).
+   */
+  async request(method, body, headers, timeoutMs, redraw = false) {
+    for (let limited = 0; ; limited++) {
+      await this.awaitGate(method, redraw, limited);
+      let response;
+      try {
+        response = await this.http.request({
+          method: "POST",
+          url: `${TELEGRAM.API_BASE}/bot${this.token}/${method}`,
+          headers,
+          body,
+          timeoutMs,
+          service: "Telegram",
+          operation: method,
+          // Flood control is this client's: its wait holds every call of the process (TelegramGate)
+          acceptStatuses: [TELEGRAM.TOO_MANY_REQUESTS]
+        });
+      } catch (error) {
+        throw this.failed(this.wrap(method, error));
+      }
+      if (response.status === TELEGRAM.TOO_MANY_REQUESTS) {
+        const waitMs = retryAfterMs(response) ?? TELEGRAM.RATE_LIMIT_DEFAULT_WAIT_MS;
+        this.gate.pause(waitMs);
+        this.logger.warn("Telegram asks to wait (flood control)", { method, waitMs, redraw });
+        if (redraw) throw this.rateLimited(method, waitMs, limited + 1, response);
+        if (limited + 1 >= TELEGRAM.RATE_LIMIT_RETRIES)
+          throw this.failed(this.rateLimited(method, waitMs, limited + 1, response));
+        continue;
+      }
+      this.gate.answered();
+      return this.result(method, response);
+    }
+  }
+  /** The result of Telegram's answer; TelegramApiError when it is not `ok`. */
+  result(method, response) {
     let envelope;
     try {
-      const response = await this.http.request({
-        method: "POST",
-        url: `${TELEGRAM.API_BASE}/bot${this.token}/${method}`,
-        headers,
-        body,
-        timeoutMs,
-        service: "Telegram",
-        operation: method
-      });
       envelope = response.json();
     } catch (error) {
       throw this.wrap(method, error);
@@ -46267,6 +46463,32 @@ var TelegramClient = class {
       );
     }
     return envelope.result;
+  }
+  /**
+   * Before a call: Telegram's pause waited out. A redraw is not worth a wait (skipped: TelegramRateLimitError), and a
+   * pause longer than the call may wait fails it at once.
+   */
+  async awaitGate(method, redraw, attempts) {
+    const pausedMs = this.gate.pausedForMs();
+    if (!pausedMs) return;
+    if (redraw) throw this.rateLimited(method, pausedMs, attempts);
+    if (!await this.gate.waitOpen())
+      throw this.failed(this.rateLimited(method, pausedMs, attempts));
+  }
+  rateLimited(method, waitMs, attempts, response) {
+    const status4 = TELEGRAM.TOO_MANY_REQUESTS;
+    return new TelegramRateLimitError(
+      `Telegram ${method}: ${status4} Too Many Requests (retry after ${Math.ceil(waitMs / MS_PER_SECOND)} s)`,
+      method,
+      attempts,
+      waitMs,
+      response ? new HttpError(`Telegram ${method}: HTTP ${status4}`, status4, response.body, attempts) : void 0
+    );
+  }
+  /** A call failed for good: when Telegram was unavailable, an outage is open (TelegramGate). */
+  failed(error) {
+    if (telegramUnavailable(error)) this.gate.failed();
+    return error;
   }
   /** TelegramApiError with Telegram's own description when the answer carried one (never the token). */
   wrap(method, error) {
@@ -46300,33 +46522,18 @@ var TelegramClient = class {
 TelegramClient = __decorateClass([
   injectable(),
   __decorateParam(0, inject(HttpClient)),
-  __decorateParam(1, inject(Config)),
-  __decorateParam(2, inject(Translator)),
-  __decorateParam(3, inject(LoggerFactory))
+  __decorateParam(1, inject(TelegramGate)),
+  __decorateParam(2, inject(Config)),
+  __decorateParam(3, inject(Translator)),
+  __decorateParam(4, inject(LoggerFactory))
 ], TelegramClient);
 function isRefusal(error) {
   const cause = error?.cause;
-  return cause instanceof HttpError && cause.status >= 400 && cause.status < 500 && cause.status !== 429;
+  return cause instanceof HttpError && cause.status >= 400 && cause.status < 500 && cause.status !== TELEGRAM.TOO_MANY_REQUESTS;
 }
 function isNotModified(error) {
   return error instanceof TelegramApiError && error.message.includes(TELEGRAM.NOT_MODIFIED);
 }
-
-// src/constants/failures.ts
-var FAILURES = {
-  /** A repeated critical failure (same what + service) within this window is folded into the first line. */
-  FOLD_WINDOW_MS: 10 * 6e4,
-  /** At most this many failure lines in the chat per window (an outage is a few lines, not hundreds). */
-  CHAT_LINES_PER_WINDOW: 5,
-  /** A best-effort call failing this many times within DEGRADED_WINDOW_MS gets one "degraded" line. */
-  DEGRADED_THRESHOLD: 5,
-  DEGRADED_WINDOW_MS: 10 * 6e4,
-  /** The service whose failures are never reported through itself. */
-  TELEGRAM_SERVICE: "Telegram",
-  /** The metric of every final failure (CloudWatch embedded metric format). */
-  METRIC_NAME: "Errors",
-  METRIC_NAMESPACE: "DevWorker"
-};
 
 // src/core/ChatNotifier.ts
 var ChatNotifier = class {
@@ -46374,13 +46581,119 @@ Metrics = __decorateClass([
   __decorateParam(2, inject(Clock))
 ], Metrics);
 
+// src/core/TelegramOutage.ts
+var MS_PER_MINUTE = 6e4;
+var TelegramOutage = class {
+  constructor(gate, chat4, clock, i18n, metrics, loggerFactory) {
+    this.gate = gate;
+    this.chat = chat4;
+    this.clock = clock;
+    this.i18n = i18n;
+    this.metrics = metrics;
+    this.logger = loggerFactory.create("TelegramOutage");
+    gate.onRecovered(() => this.schedule());
+  }
+  logger;
+  failures = 0;
+  since = null;
+  held = [];
+  dropped = 0;
+  reporting = Promise.resolve();
+  /** A failure caused by Telegram being unavailable: counted, told in one line once it answers again. */
+  count() {
+    this.failures++;
+    this.opened();
+  }
+  /** A final answer Telegram did not take: sent once it answers again. */
+  hold(text) {
+    this.held.push(text);
+    if (this.held.length > TELEGRAM.HELD_ANSWERS_MAX) {
+      this.held.shift();
+      this.dropped++;
+    }
+    this.opened();
+  }
+  /** Answers still waiting for Telegram. */
+  get pending() {
+    return this.held.length;
+  }
+  /** Resolves when the report in progress (if any) is done. */
+  settled() {
+    return this.reporting;
+  }
+  opened() {
+    this.since ??= this.gate.outageSince ?? this.clock.now();
+    if (this.gate.outageSince === null) this.schedule();
+  }
+  schedule() {
+    this.reporting = this.reporting.then(() => this.report());
+  }
+  /** The outage line and the kept answers; what cannot go out yet waits for the next recovery. */
+  async report() {
+    if (!this.failures && !this.held.length && !this.dropped) return;
+    const now = this.clock.now();
+    const since = this.since ?? now;
+    const failures = this.failures;
+    const dropped = this.dropped;
+    const held = this.held.splice(0);
+    this.failures = 0;
+    this.dropped = 0;
+    this.since = null;
+    const minutes = Math.max(1, Math.ceil((now - since) / MS_PER_MINUTE));
+    const line = [
+      // A kept answer is a failure too (counted even when only kept again after a second outage)
+      this.i18n.t("failure.telegramOutage", {
+        minutes,
+        count: Math.max(failures, held.length + dropped)
+      }),
+      held.length ? this.i18n.t("failure.telegramHeld", { count: held.length }) : "",
+      dropped ? this.i18n.t("failure.telegramDropped", { count: dropped }) : ""
+    ].join("");
+    let told = false;
+    let sent = 0;
+    try {
+      await this.chat.notify(line);
+      told = true;
+      for (const text of held) {
+        await this.chat.notify(text);
+        sent++;
+      }
+      this.logger.info("Telegram outage told", { minutes, failures, held: held.length, dropped });
+    } catch (error) {
+      const unsent = held.slice(sent);
+      if (telegramUnavailable(error)) {
+        if (!told) {
+          this.failures += failures;
+          this.dropped += dropped;
+        }
+        this.since ??= since;
+        this.held.unshift(...unsent);
+        this.logger.warn("Telegram outage line not sent: unavailable again", { error });
+        return;
+      }
+      this.logger.error("answers kept for Telegram not sent", { error, unsent: unsent.length });
+      this.metrics.countError(FAILURES.TELEGRAM_SERVICE, "heldAnswers");
+    }
+  }
+};
+TelegramOutage = __decorateClass([
+  injectable(),
+  __decorateParam(0, inject(TelegramGate)),
+  __decorateParam(1, inject(ChatNotifier)),
+  __decorateParam(2, inject(Clock)),
+  __decorateParam(3, inject(Translator)),
+  __decorateParam(4, inject(Metrics)),
+  __decorateParam(5, inject(LoggerFactory))
+], TelegramOutage);
+
 // src/core/FailureReporter.ts
 var FailureReporter = class {
-  constructor(loggerFactory, metrics, chat4, clock, i18n) {
+  constructor(loggerFactory, metrics, chat4, clock, i18n, outage) {
     this.metrics = metrics;
     this.chat = chat4;
     this.clock = clock;
     this.i18n = i18n;
+    this.outage = outage;
     this.logger = loggerFactory.create("FailureReporter");
   }
   logger;
@@ -46393,6 +46706,10 @@ var FailureReporter = class {
   /** A critical call failed for good: log, count and tell the owner once. */
   async critical(failure4) {
     this.logAndCount("error", `failed: ${failure4.what}`, failure4);
+    if (telegramUnavailable(failure4.error)) {
+      this.outage.count();
+      return;
+    }
     const now = this.clock.now();
     const key = `${failure4.service}\0${failure4.what}`;
     const sentAt = this.folded.get(key);
@@ -46412,6 +46729,7 @@ var FailureReporter = class {
    */
   reported(failure4) {
     this.logAndCount("error", `failed (the owner was told): ${failure4.what}`, failure4);
+    if (telegramUnavailable(failure4.error)) this.outage.count();
   }
   /** The log line (with the service, operation, error and context) and the `Errors` metric of a failure. */
   logAndCount(level, message, failure4) {
@@ -46462,7 +46780,8 @@ FailureReporter = __decorateClass([
   __decorateParam(1, inject(Metrics)),
   __decorateParam(2, inject(ChatNotifier)),
   __decorateParam(3, inject(Clock)),
-  __decorateParam(4, inject(Translator))
+  __decorateParam(4, inject(Translator)),
+  __decorateParam(5, inject(TelegramOutage))
 ], FailureReporter);
 
 // src/core/BestEffort.ts
@@ -46588,6 +46907,8 @@ function createCoreContainer(env3 = process.env) {
   container.bind(Clock).toSelf();
   container.bind(Metrics).toSelf();
   container.bind(ChatNotifier).toSelf();
+  container.bind(TelegramGate).toSelf();
+  container.bind(TelegramOutage).toSelf();
   container.bind(FailureReporter).toSelf();
   container.bind(BestEffort).toSelf();
   container.bind(HttpClient).toSelf();

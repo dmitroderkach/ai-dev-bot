@@ -4,6 +4,7 @@ import { TelegramClient } from '../TelegramClient';
 import { Clock } from '../../core/Clock';
 import { Config } from '../../core/Config';
 import { HttpClient } from '../../core/HttpClient';
+import { TelegramGate } from '../../core/TelegramGate';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { TimeoutError } from '../../errors/TimeoutError';
 import type { Logger } from '../../core/Logger';
@@ -28,6 +29,7 @@ describe('TelegramClient: timeouts', () => {
       .toInstance(new Config({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '1' }));
     container.bind(Clock).toInstance(createInstantClock(START));
     container.bind(HttpClient).toSelf();
+    container.bind(TelegramGate).toSelf();
     container.bind(TelegramClient).toSelf();
     telegram = container.get<TelegramClient>(TelegramClient);
   });

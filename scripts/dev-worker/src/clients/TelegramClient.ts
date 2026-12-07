@@ -1,15 +1,19 @@
 import { inject, injectable } from '../di/decorators';
 import { TELEGRAM } from '../constants/telegram';
 import { Config } from '../core/Config';
-import { HttpClient } from '../core/HttpClient';
+import { HttpClient, retryAfterMs } from '../core/HttpClient';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
+import { TelegramGate } from '../core/TelegramGate';
 import { HttpError } from '../errors/HttpError';
 import { TelegramApiError } from '../errors/TelegramApiError';
+import { TelegramRateLimitError } from '../errors/TelegramRateLimitError';
 import { Translator } from '../i18n/Translator';
+import type { HttpResponse } from '../types/http';
 import type {
   CallOptions,
   DownloadedFile,
+  EditOptions,
   InlineKeyboard,
   SendOptions,
   TelegramEnvelope,
@@ -17,15 +21,25 @@ import type {
   TelegramMessage,
   UploadFile,
 } from '../types/telegram';
+import { telegramUnavailable } from '../utils/TelegramErrors';
 import { htmlToText, splitMessage } from '../utils/TelegramText';
 import { wellFormed } from '../utils/TextClip';
 
+const MS_PER_SECOND = 1000;
+
 /**
- * The only place that talks to the Telegram Bot API (plan: "Target: entities"). Retries come from HttpClient
- * (network, timeouts, 5xx, 429 with retry_after); after the last attempt every method throws TelegramApiError, so a
- * failed send is never silent: the caller decides whether it is critical (the boundary reports it) or best effort
- * (BestEffort). Two Telegram answers are handled here: a refused HTML markup falls back to plain text, and an edit that
- * changes nothing ("message is not modified") is not a failure.
+ * The only place that talks to the Telegram Bot API (plan: "Target: entities"). Retries of network errors, timeouts
+ * and 5xx come from HttpClient; after the last attempt every method throws TelegramApiError, so a failed send is never
+ * silent: the caller decides whether it is critical (the boundary reports it) or best effort (BestEffort). Two
+ * Telegram answers are handled here: a refused HTML markup falls back to plain text, and an edit that changes nothing
+ * ("message is not modified") is not a failure.
+ *
+ * Flood control (429, `parameters.retry_after`): TelegramGate keeps "Telegram asked to wait until T" for every call of
+ * the process. A call waits it out (at most RATE_LIMIT_MAX_WAIT_MS, never past the lane's deadline) and goes again;
+ * a longer wait fails it (TelegramRateLimitError). A redraw (`{ redraw: true }`: an edit that only shows the newest
+ * state, the typing indicator) never waits: it is skipped (false) while Telegram asks to wait, and the next redraw
+ * carries the newest text. The gate also hears every answer and every call that failed because Telegram was
+ * unavailable (TelegramOutage tells the owner once it answers again).
  *
  * Env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (the owner's chat).
  */
@@ -37,6 +51,7 @@ export class TelegramClient {
 
   constructor(
     @inject(HttpClient) private readonly http: HttpClient,
+    @inject(TelegramGate) private readonly gate: TelegramGate,
     @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
@@ -73,8 +88,23 @@ export class TelegramClient {
       {
         'Content-Type': 'application/json',
       },
-      options.timeoutMs ?? TELEGRAM.CALL_TIMEOUT_MS
+      options.timeoutMs ?? TELEGRAM.CALL_TIMEOUT_MS,
+      options.redraw ?? false
     );
+  }
+
+  /**
+   * Run `action` (its calls with `{ redraw }`): true when Telegram took it; a redraw is false when it was skipped
+   * because Telegram asks to wait (flood control). Any other failure throws.
+   */
+  private async drawn(redraw: boolean, action: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      if (redraw && error instanceof TelegramRateLimitError) return false;
+      throw error;
+    }
   }
 
   /** Send a text, split to Telegram's limit; returns the last message sent. */
@@ -120,35 +150,56 @@ export class TelegramClient {
     }
   }
 
-  /** Replace a message's text. */
-  public async edit(messageId: number, text: string): Promise<void> {
-    await this.ignoringNotModified(() =>
-      this.call('editMessageText', {
-        message_id: messageId,
-        text: text.slice(0, TELEGRAM.MAX_LENGTH),
-      })
+  /**
+   * Replace a message's text. `redraw`: it only shows the newest state, so it is skipped (false) while Telegram asks to
+   * wait; true once the message shows the text.
+   */
+  public async edit(
+    messageId: number,
+    text: string,
+    { redraw = false }: EditOptions = {}
+  ): Promise<boolean> {
+    return this.drawn(redraw, () =>
+      this.ignoringNotModified(() =>
+        this.call(
+          'editMessageText',
+          { message_id: messageId, text: text.slice(0, TELEGRAM.MAX_LENGTH) },
+          { redraw }
+        )
+      )
     );
   }
 
-  /** Replace an HTML message's text and its buttons (none unless given); plain text when the markup is refused. */
+  /**
+   * Replace an HTML message's text and its buttons (none unless given); plain text when the markup is refused.
+   * `redraw` as in `edit`.
+   */
   public async editHtml(
     messageId: number,
     html: string,
-    replyMarkup?: InlineKeyboard
-  ): Promise<void> {
+    replyMarkup?: InlineKeyboard,
+    { redraw = false }: EditOptions = {}
+  ): Promise<boolean> {
     const body = { message_id: messageId, reply_markup: replyMarkup ?? { inline_keyboard: [] } };
-    await this.ignoringNotModified(async () => {
-      try {
-        await this.call('editMessageText', { ...body, text: html, parse_mode: 'HTML' });
-      } catch (error) {
-        if (!isRefusal(error) || isNotModified(error)) throw error;
-        this.logger.warn('HTML refused, editing to plain text', { error });
-        await this.call('editMessageText', {
-          ...body,
-          text: htmlToText(html).slice(0, TELEGRAM.MAX_LENGTH),
-        });
-      }
-    });
+    return this.drawn(redraw, () =>
+      this.ignoringNotModified(async () => {
+        try {
+          await this.call(
+            'editMessageText',
+            { ...body, text: html, parse_mode: 'HTML' },
+            { redraw }
+          );
+        } catch (error) {
+          if (!isRefusal(error) || isNotModified(error)) throw error;
+          this.logger.warn('HTML refused, editing to plain text', { error });
+          await this.call(
+            'editMessageText',
+            { ...body, text: htmlToText(html).slice(0, TELEGRAM.MAX_LENGTH) },
+            { redraw }
+          );
+        }
+      })
+    );
   }
 
   /** Replace a message's buttons (none unless given). */
@@ -183,9 +234,9 @@ export class TelegramClient {
     );
   }
 
-  /** The "typing…" indicator (or another chat action). */
-  public async chatAction(action = 'typing'): Promise<void> {
-    await this.call('sendChatAction', { action });
+  /** The "typing…" indicator (or another chat action): a redraw, skipped (false) while Telegram asks to wait. */
+  public async chatAction(action = 'typing'): Promise<boolean> {
+    return this.drawn(true, () => this.call('sendChatAction', { action }, { redraw: true }));
   }
 
   /** A voice message (OGG/Opus); `replyTo`: the message it belongs to. Returns its message id. */
@@ -238,7 +289,7 @@ export class TelegramClient {
       });
       return { filePath: file.file_path, content: response.bytes ?? new Uint8Array() };
     } catch (error) {
-      throw this.wrap('downloadFile', error);
+      throw this.failed(this.wrap('downloadFile', error));
     }
   }
 
@@ -250,23 +301,54 @@ export class TelegramClient {
     return this.request<TelegramMessage>(method, form, {}, TELEGRAM.UPLOAD_TIMEOUT_MS);
   }
 
+  /**
+   * One Bot API call through the flood-control gate: Telegram's pause is waited out first (a redraw is skipped
+   * instead); a 429 pauses every call of the process for its retry_after and the call goes again (at most
+   * RATE_LIMIT_RETRIES answers 429 in all).
+   */
   private async request<T>(
     method: string,
     body: string | FormData,
     headers: Record<string, string>,
-    timeoutMs: number
+    timeoutMs: number,
+    redraw = false
   ): Promise<T> {
+    for (let limited = 0; ; limited++) {
+      await this.awaitGate(method, redraw, limited);
+      let response: HttpResponse;
+      try {
+        response = await this.http.request({
+          method: 'POST',
+          url: `${TELEGRAM.API_BASE}/bot${this.token}/${method}`,
+          headers,
+          body,
+          timeoutMs,
+          service: 'Telegram',
+          operation: method,
+          // Flood control is this client's: its wait holds every call of the process (TelegramGate)
+          acceptStatuses: [TELEGRAM.TOO_MANY_REQUESTS],
+        });
+      } catch (error) {
+        throw this.failed(this.wrap(method, error));
+      }
+      if (response.status === TELEGRAM.TOO_MANY_REQUESTS) {
+        const waitMs = retryAfterMs(response) ?? TELEGRAM.RATE_LIMIT_DEFAULT_WAIT_MS;
+        this.gate.pause(waitMs);
+        this.logger.warn('Telegram asks to wait (flood control)', { method, waitMs, redraw });
+        if (redraw) throw this.rateLimited(method, waitMs, limited + 1, response);
+        if (limited + 1 >= TELEGRAM.RATE_LIMIT_RETRIES)
+          throw this.failed(this.rateLimited(method, waitMs, limited + 1, response));
+        continue;
+      }
+      this.gate.answered();
+      return this.result<T>(method, response);
+    }
+  }
+
+  /** The result of Telegram's answer; TelegramApiError when it is not `ok`. */
+  private result<T>(method: string, response: HttpResponse): T {
     let envelope: TelegramEnvelope<T>;
     try {
-      const response = await this.http.request({
-        method: 'POST',
-        url: `${TELEGRAM.API_BASE}/bot${this.token}/${method}`,
-        headers,
-        body,
-        timeoutMs,
-        service: 'Telegram',
-        operation: method,
-      });
       envelope = response.json<TelegramEnvelope<T>>();
     } catch (error) {
       throw this.wrap(method, error);
@@ -279,6 +361,42 @@ export class TelegramClient {
       );
     }
     return envelope.result as T;
+  }
+
+  /**
+   * Before a call: Telegram's pause waited out. A redraw is not worth a wait (skipped: TelegramRateLimitError), and a
+   * pause longer than the call may wait fails it at once.
+   */
+  private async awaitGate(method: string, redraw: boolean, attempts: number): Promise<void> {
+    const pausedMs = this.gate.pausedForMs();
+    if (!pausedMs) return;
+    if (redraw) throw this.rateLimited(method, pausedMs, attempts);
+    if (!(await this.gate.waitOpen()))
+      throw this.failed(this.rateLimited(method, pausedMs, attempts));
+  }
+
+  private rateLimited(
+    method: string,
+    waitMs: number,
+    attempts: number,
+    response?: HttpResponse
+  ): TelegramRateLimitError {
+    const status = TELEGRAM.TOO_MANY_REQUESTS;
+    return new TelegramRateLimitError(
+      `Telegram ${method}: ${status} Too Many Requests (retry after ${Math.ceil(waitMs / MS_PER_SECOND)} s)`,
+      method,
+      attempts,
+      waitMs,
+      response
+        ? new HttpError(`Telegram ${method}: HTTP ${status}`, status, response.body, attempts)
+        : undefined
+    );
+  }
+
+  /** A call failed for good: when Telegram was unavailable, an outage is open (TelegramGate). */
+  private failed(error: TelegramApiError): TelegramApiError {
+    if (telegramUnavailable(error)) this.gate.failed();
+    return error;
   }
 
   /** TelegramApiError with Telegram's own description when the answer carried one (never the token). */
@@ -317,7 +435,10 @@ export class TelegramClient {
 function isRefusal(error: unknown): boolean {
   const cause = (error as { cause?: unknown })?.cause;
   return (
-    cause instanceof HttpError && cause.status >= 400 && cause.status < 500 && cause.status !== 429
+    cause instanceof HttpError &&
+    cause.status >= 400 &&
+    cause.status < 500 &&
+    cause.status !== TELEGRAM.TOO_MANY_REQUESTS
   );
 }
 
