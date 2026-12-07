@@ -282,6 +282,11 @@ export class MessageDelivery {
    */
   public handleIdleWatchdog(message: QueuedMessage): void {
     const { state } = this;
+    // Under the plan limit Claude would only be refused: the worker sleeps after the idle time instead
+    if (this.limits.limitInForce()) {
+      this.logger.info('idle watchdog ignored: the plan limit is in force');
+      return;
+    }
     if (message.lastAnswerAt !== state.lastAnswerAt || state.turn || !state.backgroundTasks.size) {
       this.logger.info(
         `idle watchdog ignored: answer ${message.lastAnswerAt} vs ${state.lastAnswerAt}, turn ${Boolean(state.turn)}, background ${state.backgroundTasks.size}`

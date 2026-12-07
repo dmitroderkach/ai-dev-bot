@@ -14,6 +14,8 @@ export const worker: SectionOf<typeof en> = {
   'worker.limitWarning': '🟡 Wykorzystano {percent}% limitu Claude ({limit}), {reset}',
   'worker.limitReached':
     '⛔ Limit Claude wyczerpany{limit}, {reset}. Napisz po tym czasie; komendy bota (/context, /background, /mode …) działają już teraz.',
+  'worker.limitSleep':
+    '\n💤 Worker zaśnie po {minutes} min bez twoich wiadomości, a jego zadania w tle ({count}) zatrzymają się razem z nim; twoja następna wiadomość po resecie uruchomi go ponownie.',
   'worker.noDescription': '(bez opisu)',
   'worker.mainAgentButton': '🧠 Główny agent',
   'worker.agentsHeader': 'Agenci: teraz w czacie <b>{shown}</b>',

@@ -21,6 +21,7 @@ import { ClaudeSessionRunner } from './ClaudeSessionRunner';
 import { GitHubBroker } from './GitHubBroker';
 import { IsolationRunner } from './IsolationRunner';
 import { MessageDelivery, type QueuedMessage } from './MessageDelivery';
+import { RateLimits } from './RateLimits';
 import { SessionPersistence } from './SessionPersistence';
 import { WorkerActivity } from './WorkerActivity';
 import { WorkerCommands } from './WorkerCommands';
@@ -69,6 +70,7 @@ export class WorkerLane {
     @inject(SessionPersistence) private readonly persistence: SessionPersistence,
     @inject(ClaudeSessionRunner) private readonly session: ClaudeSessionRunner,
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
+    @inject(RateLimits) private readonly limits: RateLimits,
     @inject(GitHubBroker) private readonly broker: GitHubBroker,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -84,7 +86,8 @@ export class WorkerLane {
   ) {
     this.logger = loggerFactory.create('WorkerLane');
     this.queueUrl = config.string('QUEUE_URL', '');
-    this.idleMs = config.number('IDLE_TIMEOUT_SECONDS', 600) * MS_PER_SECOND;
+    this.idleMs =
+      config.number('IDLE_TIMEOUT_SECONDS', WORKER.IDLE_TIMEOUT_SECONDS) * MS_PER_SECOND;
     this.limitsCheckMs = config.number('LIMITS_CHECK_MS', WORKER.LIMITS_CHECK_MS);
     this.periodicSaveMs = config.number('PERIODIC_SAVE_MS', WORKER.PERIODIC_SAVE_MS);
     this.upAt = config.number('UP_AT', 0);
@@ -282,12 +285,27 @@ export class WorkerLane {
     }
   }
 
-  /** The idle limit: no turn, no background task and no activity for IDLE_TIMEOUT_SECONDS. */
+  /**
+   * The idle limit: no turn, no background task and no activity for IDLE_TIMEOUT_SECONDS. While Claude's plan limit
+   * that refused a turn lasts, only the owner counts: IDLE_TIMEOUT_SECONDS after that turn and the owner's last message
+   * the worker stops, its background tasks with it (their notifications would only wake Claude to be refused again).
+   */
   private checkLimits(): void {
     const { state } = this;
     if (state.stopReason) return;
     // A voice reply still being made or sent is work too (it would be cut by the stop)
     if (this.pendingVoices.busy()) state.lastActivity = Date.now();
+    const limitedSince = this.limits.limitedSince();
+    if (limitedSince !== null && !this.pendingVoices.busy()) {
+      const since = Math.max(limitedSince, state.lastOwnerActivity);
+      if (Date.now() - since >= this.idleMs) {
+        this.logger.info('idle under the plan limit: stopping with the background tasks', {
+          background: state.backgroundTasks.size,
+        });
+        state.requestStop('idle');
+      }
+      return;
+    }
     const idle = !state.turn && state.backgroundTasks.size === 0;
     if (idle && Date.now() - state.lastActivity >= this.idleMs) state.requestStop('idle');
   }

@@ -1,12 +1,15 @@
 import { inject, injectable } from '../../di/decorators';
 import { BestEffort } from '../../core/BestEffort';
+import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
-import { LIMIT_NAMES, WORKER } from '../../constants/worker';
+import { WORKER } from '../../constants/worker';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
+import { ClaudeLimitText } from '../../services/ClaudeLimitText';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../services/PinnedStatus';
+import { mergeLimits, parseLimitText, type ClaudeLimit } from '../../utils/ClaudeLimits';
 import { WorkerState } from './WorkerState';
 
 /** A plan window: utilization 0-1 and its reset (unix seconds). */
@@ -24,32 +27,28 @@ interface RateLimitInfo {
   unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number }>;
 }
 
-/** Text of a turn refused by the plan limit (also recognised by Claude Code's own wording). */
-export const LIMIT_TEXT_RE = /usage limit reached|hit your (?:\S+ )?limit/i;
-
 const MS_PER_SECOND = 1000;
-const MS_PER_MINUTE = 60_000;
-const MINUTES_PER_HOUR = 60;
+const SECONDS_PER_MINUTE = 60;
 const PERCENT = 100;
-
-/** "2h15m" / "40m" until a unix-seconds time. */
-export function untilText(resetsAt: number, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((resetsAt * MS_PER_SECOND - now) / MS_PER_MINUTE));
-  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
-  return hours ? `${hours}h${String(minutes % MINUTES_PER_HOUR).padStart(2, '0')}m` : `${minutes}m`;
-}
 
 /**
  * The Claude plan limits of the session: the windows of the last `rate_limit_event` (warned once at 80% and 90% of a
- * window), the limit that refused the last request (until its reset) and the texts the chat shows about them.
+ * window), the limit that refused the last request (until its reset: from the event, else from Claude Code's refusal
+ * text) and the line the chat shows about it. While it lasts the worker sleeps after the idle time even with background
+ * tasks running (they could only wake Claude to be refused again): `limitedSince` starts that countdown.
  */
 @injectable()
 export class RateLimits {
   private readonly logger: Logger;
+  private readonly idleMinutes: number;
   /** Plan windows from the last `rate_limit_event`: { five_hour, seven_day, … }. */
   public readonly windows: Record<string, PlanWindowState> = {};
-  /** The plan limit that refused the last request; null once a request passes again. */
-  private block: { type: string | null; resetsAt: number | null } | null = null;
+  /** The plan limit that refused the last request; null once a request passes again or its reset has passed. */
+  private block: ClaudeLimit | null = null;
+  /** When the first turn refused by the current limit ended (the idle countdown under the limit starts there). */
+  private refusedSince: number | null = null;
+  /** The limit already announced in the chat (`<window>:<reset>`): later refusals of it stay quiet. */
+  private announced: string | null = null;
   /** Warnings already sent: `<window>:<resetsAt>:<step>`. */
   private readonly warnings = new Set<string>();
 
@@ -58,29 +57,16 @@ export class RateLimits {
     @inject(Chat) private readonly chat: Chat,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
+    @inject(ClaudeLimitText) private readonly text: ClaudeLimitText,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('RateLimits');
-  }
-
-  public limitName(type: string | null | undefined): string {
-    const key = type ? LIMIT_NAMES[type as keyof typeof LIMIT_NAMES] : undefined;
-    if (key) return this.i18n.t(key);
-    return type ?? this.i18n.t('worker.limitPlan');
-  }
-
-  /** "resets Fri 21:40 (in 2h15m)" for a reset time, in the owner's time zone. */
-  public resetText(resetsAt: number | null | undefined): string {
-    if (!resetsAt) return this.i18n.t('worker.resetUnknown');
-    const when = new Date(resetsAt * MS_PER_SECOND).toLocaleString(this.i18n.locale, {
-      timeZone: this.zone.get(),
-      weekday: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    return this.i18n.t('worker.resetsAt', { when, until: untilText(resetsAt) });
+    this.idleMinutes = Math.ceil(
+      config.number('IDLE_TIMEOUT_SECONDS', WORKER.IDLE_TIMEOUT_SECONDS) / SECONDS_PER_MINUTE
+    );
   }
 
   /** "Fri 21:00" in the owner's time zone. */
@@ -116,8 +102,8 @@ export class RateLimits {
             this.chat.say(
               this.i18n.t('worker.limitWarning', {
                 percent: Math.round(window.utilization! * PERCENT),
-                limit: this.limitName(name),
-                reset: this.resetText(window.resetsAt),
+                limit: this.text.limitName(name),
+                reset: this.text.resetText(window.resetsAt),
               }),
               { silent: true }
             )
@@ -127,27 +113,56 @@ export class RateLimits {
     if (info.status === 'rejected') {
       this.block = { type: info.rateLimitType ?? null, resetsAt: info.resetsAt ?? null };
     } else if (info.status) {
-      this.block = null;
+      this.clear();
     }
   }
 
-  /** The message of a turn refused by the plan limit. */
+  /**
+   * A turn ended refused by the plan limit (`text`: its refusal text): what the event did not say is read from the
+   * text, the idle countdown under the limit starts (once), and whether the chat still has to hear about this limit
+   * (true once per limit: the next refusals, e.g. of turns a background task's notification starts, stay quiet).
+   */
+  public onRefusedTurn(text: string): boolean {
+    this.block = mergeLimits(this.block, parseLimitText(text));
+    this.refusedSince ??= Date.now();
+    const key = `${this.block.type}:${this.block.resetsAt}`;
+    if (this.announced === key) return false;
+    this.announced = key;
+    return true;
+  }
+
+  /**
+   * The line of a request the plan limit refused: the window, its reset in the owner's zone, and, with background
+   * tasks running, that the worker sleeps after the idle time and they stop with it.
+   */
   public limitMessage(): string {
-    const block = this.block ?? { type: null, resetsAt: null };
-    return this.i18n.t('worker.limitReached', {
-      limit: block.type ? ` (${this.limitName(block.type)})` : '',
-      reset: this.resetText(block.resetsAt),
-    });
+    const line = this.text.refusedLine(this.block);
+    const count = this.state.backgroundTasks.size;
+    return count
+      ? `${line}${this.i18n.t('worker.limitSleep', { minutes: this.idleMinutes, count })}`
+      : line;
   }
 
   /** The limit is still in force: true until its reset time has passed. */
   public limitInForce(): boolean {
     if (!this.block) return false;
     if (this.block.resetsAt && this.block.resetsAt * MS_PER_SECOND <= Date.now()) {
-      this.block = null;
+      this.logger.info('the plan limit has reset');
+      this.clear();
       return false;
     }
     return true;
+  }
+
+  /** While a limit that refused a turn is in force: when that turn ended (the idle countdown's start); else null. */
+  public limitedSince(): number | null {
+    return this.limitInForce() ? this.refusedSince : null;
+  }
+
+  private clear(): void {
+    this.block = null;
+    this.refusedSince = null;
+    this.announced = null;
   }
 
   /**

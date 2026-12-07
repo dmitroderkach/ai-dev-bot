@@ -13,6 +13,7 @@ import { ClaudeSessionError } from '../../errors/ClaudeSessionError';
 import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
 import { Chat } from '../../services/Chat';
 import { ChatLog } from '../../services/ChatLog';
+import { ClaudeLimitText } from '../../services/ClaudeLimitText';
 import { Interactions } from '../../services/Interactions';
 import { PinnedStatus } from '../../services/PinnedStatus';
 import { TaintGate } from '../../services/TaintGate';
@@ -22,6 +23,12 @@ import { TTS_MAX_CHARS, VoiceService } from '../../services/VoiceService';
 import { packageFile } from '../../utils/PackageFile';
 import type { AskQuestion, PermissionAnswer } from '../../types/chat';
 import type { ContextUsage } from '../../types/settings';
+import {
+  LIMIT_TEXT_RE,
+  mergeLimits,
+  parseLimitText,
+  type ClaudeLimit,
+} from '../../utils/ClaudeLimits';
 import { compactResultText, type CompactResult } from '../../utils/CompactText';
 import { tooBigToResume } from '../../utils/FastLaneInvocations';
 import { checkChildEnv, checkToolList, childEnv } from '../../utils/FastLaneIsolation';
@@ -102,6 +109,7 @@ export class FastLaneSession {
     @inject(VoiceService) private readonly voice: VoiceService,
     @inject(VoiceReplies) private readonly voiceReplies: VoiceReplies,
     @inject(ChatLog) private readonly chatLog: ChatLog,
+    @inject(ClaudeLimitText) private readonly limitText: ClaudeLimitText,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(TypingKeeper) private readonly typing: TypingKeeper,
     @inject(TaintGate) private readonly taint: TaintGate,
@@ -312,6 +320,8 @@ export class FastLaneSession {
   private async consume(): Promise<void> {
     const session = this.session as Query;
     let answer = '';
+    // The plan limit that refused this turn (its rate-limit event), until the turn's result
+    let refused: ClaudeLimit | null = null;
     for await (const raw of session) {
       const message = raw as unknown as StreamMessage;
       if (message.session_id) this.sessionId = message.session_id;
@@ -343,10 +353,11 @@ export class FastLaneSession {
         }
       }
       if (message.type === 'rate_limit_event') {
-        this.state.planWindows = {
-          ...this.state.planWindows,
-          ...rateWindows(message.rate_limit_info as RateLimitInfo),
-        };
+        const info = message.rate_limit_info as RateLimitInfo & { status?: string };
+        this.state.planWindows = { ...this.state.planWindows, ...rateWindows(info) };
+        if (info.status === 'rejected')
+          refused = { type: info.rateLimitType ?? null, resetsAt: info.resetsAt ?? null };
+        else if (info.status) refused = null;
       }
       if (message.type === 'assistant' && !message.parent_tool_use_id) {
         const parts = (message.message?.content ?? []).filter((item) => item.type === 'text');
@@ -357,8 +368,14 @@ export class FastLaneSession {
       if (message.type === 'result') {
         this.state.turnActive = false;
         this.state.turnMessages.length = 0;
-        const final = (typeof message.result === 'string' && message.result) || answer;
+        const failed = Boolean(message.is_error) || message.subtype !== 'success';
+        const final = this.limitLine(
+          (typeof message.result === 'string' && message.result) || answer,
+          failed,
+          refused
+        );
         answer = '';
+        refused = null;
         if (this.state.compacting) await this.finishCompact(message as CompactResult);
         else await this.finishTurn(final, Boolean(message.is_error));
         // The answer (and any hand-over of this turn) is out: the owner's next message may go straight to the worker
@@ -368,6 +385,17 @@ export class FastLaneSession {
   }
 
   // ------------------------------------------------------------------------------------------ answers
+
+  /**
+   * A turn the plan limit refused answers with the limit's line in the chat language (the window, the reset in the
+   * owner's zone, the bot's commands still work), the same line as the worker's, never Claude Code's English text
+   * ("You've hit your 5-hour limit · resets 1am (UTC)"). Any other answer stays as it is.
+   */
+  private limitLine(text: string, failed: boolean, refused: ClaudeLimit | null): string {
+    if (!failed || (!refused && !LIMIT_TEXT_RE.test(text))) return text;
+    this.logger.warn(`turn refused by the plan limit: ${text.slice(0, LOG_LINE_MAX)}`);
+    return this.limitText.refusedLine(mergeLimits(refused, parseLimitText(text)));
+  }
 
   private async finishTurn(answerText: string, failed: boolean): Promise<void> {
     const state = this.state;

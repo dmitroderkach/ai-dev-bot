@@ -1,5 +1,3 @@
-import type { TextKey } from '../i18n/catalogues';
-
 /** The long-running worker (docs/DEV_WORKER.md): its timings, state keys and limits. */
 export const WORKER = {
   /** Exit code of a failure the worker has already reported in the chat (dev-bot does not report it again). */
@@ -11,6 +9,8 @@ export const WORKER = {
   CLAUDE_STOP_GRACE_MS: 10_000,
   /** How often the idle limit is checked (LIMITS_CHECK_MS overrides it: the integration tests shorten it). */
   LIMITS_CHECK_MS: 10_000,
+  /** The worker stops after this long without activity (IDLE_TIMEOUT_SECONDS overrides it). */
+  IDLE_TIMEOUT_SECONDS: 600,
   /** A Claude session that ends unexpectedly is restarted (resumed) at most this many times per run. */
   MAX_SESSION_RESTARTS: 3,
   /** The progress record is written this long after a change (debounced; PROGRESS_DEBOUNCE_MS overrides it in the integration tests). */
@@ -90,16 +90,6 @@ export const WORKSPACE_EXCLUDES = [
 
 /** Excluded at any depth: every package install and Python caches. */
 export const WORKSPACE_EXCLUDES_ANYWHERE = ['node_modules', '__pycache__'];
-
-/** Plan rate-limit window names as the owner reads them (keys of the `worker` catalogue section). */
-export const LIMIT_NAMES = {
-  five_hour: 'worker.limitFiveHour',
-  seven_day: 'worker.limitWeekly',
-  seven_day_opus: 'worker.limitWeeklyOpus',
-  seven_day_sonnet: 'worker.limitWeeklySonnet',
-  seven_day_overage_included: 'worker.limitWeekly',
-  overage: 'worker.limitOverage',
-} as const satisfies Record<string, TextKey>;
 
 /**
  * Worker mode → SDK permission mode. `bypass` and `manual` both run Claude Code's `default` mode, so every permission

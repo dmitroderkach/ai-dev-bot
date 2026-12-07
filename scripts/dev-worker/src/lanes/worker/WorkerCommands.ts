@@ -28,7 +28,8 @@ import type { CallbackPress } from '../../types/chat';
 import { AgentsView } from './AgentsView';
 import { BackgroundTasks } from './BackgroundTasks';
 import { MessageDelivery, type QueuedMessage } from './MessageDelivery';
-import { RateLimits, untilText } from './RateLimits';
+import { RateLimits } from './RateLimits';
+import { untilText } from '../../utils/ClaudeLimits';
 import { SavedPlans } from './SavedPlans';
 import { ToolPermissions } from './ToolPermissions';
 import { WorkerActivity } from './WorkerActivity';
@@ -137,6 +138,7 @@ export class WorkerCommands {
       return;
     }
     this.state.lastActivity = Date.now();
+    this.state.lastOwnerActivity = this.state.lastActivity;
     if (message.callback) {
       await this.onCallback(message.callback);
       return;

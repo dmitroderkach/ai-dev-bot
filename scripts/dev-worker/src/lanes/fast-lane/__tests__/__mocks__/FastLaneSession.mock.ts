@@ -7,7 +7,9 @@ import type { Container } from '../../../../di/container';
 import { AnthropicTokenProxy } from '../../../../services/AnthropicTokenProxy';
 import { Chat } from '../../../../services/Chat';
 import { ChatLog } from '../../../../services/ChatLog';
+import { ClaudeLimitText } from '../../../../services/ClaudeLimitText';
 import { Interactions } from '../../../../services/Interactions';
+import { OwnerTimeZone } from '../../../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../../../services/PinnedStatus';
 import { TaintGate } from '../../../../services/TaintGate';
 import { TypingKeeper } from '../../../../services/TypingKeeper';
@@ -53,6 +55,9 @@ export function bindSessionMocks(container: Container): SessionMocks {
   container.bind(VoiceService).toInstance(mocks.voice);
   container.bind(VoiceReplies).toInstance(mock<VoiceReplies>());
   container.bind(ChatLog).toInstance(mock<ChatLog>());
+  // The limit's line is rendered for real: the tests read it in the chat language and the owner's zone
+  container.bind(OwnerTimeZone).toSelf();
+  container.bind(ClaudeLimitText).toSelf();
   container.bind(PinnedStatus).toInstance(mocks.pinned);
   container.bind(TypingKeeper).toInstance(mocks.typing);
   container.bind(TaintGate).toInstance(mocks.taint);

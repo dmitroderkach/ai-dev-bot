@@ -18,8 +18,7 @@
       "text": "⏳ Working…"
     },
     {
-      "method": "editMessageText",
-      "text": "⛔ Claude limit reached in <dur>, steps: 0"
+      "method": "deleteMessage"
     },
     {
       "method": "sendMessage",

@@ -1,0 +1,74 @@
+import { mock, type MockProxy } from 'vitest-mock-extended';
+import { QueueClient } from '../../../../clients/QueueClient';
+import { BestEffort } from '../../../../core/BestEffort';
+import { Config } from '../../../../core/Config';
+import { FailureReporter } from '../../../../core/FailureReporter';
+import type { Container } from '../../../../di/container';
+import { Chat } from '../../../../services/Chat';
+import { GeminiSpeechBudget } from '../../../../services/GeminiSpeechBudget';
+import { Interactions } from '../../../../services/Interactions';
+import { PendingWork } from '../../../../services/PendingWork';
+import { PinnedStatus } from '../../../../services/PinnedStatus';
+import { VoiceSettings } from '../../../../services/VoiceSettings';
+import { BackgroundTasks } from '../../BackgroundTasks';
+import { ClaudeSessionRunner } from '../../ClaudeSessionRunner';
+import { GitHubBroker } from '../../GitHubBroker';
+import { IsolationRunner } from '../../IsolationRunner';
+import { MessageDelivery } from '../../MessageDelivery';
+import { RateLimits } from '../../RateLimits';
+import { SessionPersistence } from '../../SessionPersistence';
+import { WorkerActivity } from '../../WorkerActivity';
+import { WorkerCommands } from '../../WorkerCommands';
+import { WorkerLane } from '../../WorkerLane';
+import { WorkerPaths } from '../../WorkerPaths';
+import { WorkerSettings } from '../../WorkerSettings';
+import { WorkerState } from '../../WorkerState';
+import { WorkerStatus } from '../../WorkerStatus';
+
+/** IDLE_TIMEOUT_SECONDS of the WorkerLane tests. */
+export const TEST_IDLE_SECONDS = 600;
+
+/** The mocks of WorkerLane's dependencies the tests drive (the worker's state is a real one). */
+export interface WorkerLaneMocks {
+  state: WorkerState;
+  limits: MockProxy<RateLimits>;
+  pendingVoices: MockProxy<PendingWork>;
+}
+
+/** Bind WorkerLane with every dependency mocked (no plan limit, no pending voice) and return the ones tests drive. */
+export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
+  const mocks: WorkerLaneMocks = {
+    state: new WorkerState(),
+    limits: mock<RateLimits>(),
+    pendingVoices: mock<PendingWork>(),
+  };
+  mocks.limits.limitedSince.mockReturnValue(null);
+  mocks.pendingVoices.busy.mockReturnValue(false);
+  container.bind(WorkerState).toInstance(mocks.state);
+  container.bind(RateLimits).toInstance(mocks.limits);
+  container.bind(PendingWork).toInstance(mocks.pendingVoices);
+  container
+    .bind(Config)
+    .toInstance(new Config({ IDLE_TIMEOUT_SECONDS: String(TEST_IDLE_SECONDS) }));
+  container.bind(WorkerPaths).toInstance(mock<WorkerPaths>());
+  container.bind(Chat).toInstance(mock<Chat>());
+  container.bind(QueueClient).toInstance(mock<QueueClient>());
+  container.bind(WorkerActivity).toInstance(mock<WorkerActivity>());
+  container.bind(WorkerSettings).toInstance(mock<WorkerSettings>());
+  container.bind(WorkerStatus).toInstance(mock<WorkerStatus>());
+  container.bind(WorkerCommands).toInstance(mock<WorkerCommands>());
+  container.bind(MessageDelivery).toInstance(mock<MessageDelivery>());
+  container.bind(SessionPersistence).toInstance(mock<SessionPersistence>());
+  container.bind(ClaudeSessionRunner).toInstance(mock<ClaudeSessionRunner>());
+  container.bind(BackgroundTasks).toInstance(mock<BackgroundTasks>());
+  container.bind(GitHubBroker).toInstance(mock<GitHubBroker>());
+  container.bind(IsolationRunner).toInstance(mock<IsolationRunner>());
+  container.bind(PinnedStatus).toInstance(mock<PinnedStatus>());
+  container.bind(Interactions).toInstance(mock<Interactions>());
+  container.bind(GeminiSpeechBudget).toInstance(mock<GeminiSpeechBudget>());
+  container.bind(VoiceSettings).toInstance(mock<VoiceSettings>());
+  container.bind(FailureReporter).toInstance(mock<FailureReporter>());
+  container.bind(BestEffort).toInstance(mock<BestEffort>());
+  container.bind(WorkerLane).toSelf();
+  return mocks;
+}

@@ -16,10 +16,11 @@ import { compactResultText, type CompactResult } from '../../utils/CompactText';
 import { ownerReason } from '../../utils/OwnerErrorText';
 import type { ContextUsage } from '../../types/settings';
 import { apiErrorKind } from '../../utils/ClaudeMessages';
+import { LIMIT_TEXT_RE } from '../../utils/ClaudeLimits';
 import { voiceReplyWanted } from '../../utils/VoiceMode';
 import { callbackData } from '../../utils/TelegramFormat';
 import { AgentsView } from './AgentsView';
-import { RateLimits, LIMIT_TEXT_RE } from './RateLimits';
+import { RateLimits } from './RateLimits';
 import { SessionPersistence } from './SessionPersistence';
 import { WorkerActivity } from './WorkerActivity';
 import { WorkerChat } from './WorkerChat';
@@ -147,6 +148,18 @@ export class TurnTracker {
     );
   }
 
+  /**
+   * "⏳ Working…" of a turn the plan limit refused goes: the limit's line says it all. Kept (as the status line) only
+   * when Telegram refuses the deletion.
+   */
+  private async dropProgress(messageId: number): Promise<void> {
+    const deleted = await this.bestEffort.run(
+      { reason: 'progress of a refused turn', service: 'Telegram', operation: 'deleteMessage' },
+      () => this.chat.call<boolean>('deleteMessage', { message_id: messageId })
+    );
+    if (!deleted) await this.editProgress(messageId, this.i18n.t('worker.turnLimited'));
+  }
+
   /** The answer went out (or the turn ended with nothing to say). */
   private answered(): void {
     this.state.lastAnswerAt = new Date().toISOString();
@@ -189,22 +202,26 @@ export class TurnTracker {
       return;
     }
     const seconds = Math.round((Date.now() - current.started) / MS_PER_SECOND);
+    const refusal = `${answer} ${(result.errors ?? []).join(' ')}`;
     const limited =
       failed &&
-      (this.limits.limitInForce() ||
-        LIMIT_TEXT_RE.test(`${answer} ${(result.errors ?? []).join(' ')}`));
+      !superseded &&
+      !stopped &&
+      (this.limits.limitInForce() || LIMIT_TEXT_RE.test(refusal));
+    // The limit's line is the turn's only line (no "⛔ … in 0 s, steps: 0" above it), said once per limit
+    const announceLimit = limited && this.limits.onRefusedTurn(refusal);
     const background = state.backgroundTasks.size;
-    if (current.progress) {
+    if (current.progress && limited) {
+      await this.dropProgress(current.progress.message_id);
+    } else if (current.progress) {
       const status = this.i18n.t(
         superseded
           ? 'worker.turnSuperseded'
           : stopped
             ? 'worker.turnStoppedStatus'
-            : limited
-              ? 'worker.turnLimited'
-              : failed
-                ? 'worker.turnFailed'
-                : 'worker.turnDone'
+            : failed
+              ? 'worker.turnFailed'
+              : 'worker.turnDone'
       );
       await this.editProgress(
         current.progress.message_id,
@@ -269,7 +286,9 @@ export class TurnTracker {
     // itself (e.g. "[ede_diagnostic] …") stays in the log, never in the chat (the owner, 2026-12-05)
     const apiError = failed && !limited ? apiErrorKind(this.i18n, raw) : null;
     const message = limited
-      ? this.limits.limitMessage()
+      ? announceLimit
+        ? this.limits.limitMessage()
+        : ''
       : apiError
         ? apiError.text
         : text ||
@@ -279,7 +298,9 @@ export class TurnTracker {
               })
             : '');
     if (limited)
-      this.logger.warn(`turn refused by the plan limit: ${answer.slice(0, WORKER.ERROR_SHORT)}`);
+      this.logger.warn(
+        `turn refused by the plan limit${announceLimit ? '' : ' (again, not repeated in the chat)'}: ${answer.slice(0, WORKER.ERROR_SHORT)}`
+      );
     else if (failed)
       this.logger.warn(`turn failed: ${result.subtype}`, {
         errors,

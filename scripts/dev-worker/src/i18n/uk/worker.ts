@@ -14,6 +14,8 @@ export const worker: SectionOf<typeof en> = {
   'worker.limitWarning': '🟡 Використано {percent}% ліміту Claude ({limit}), {reset}',
   'worker.limitReached':
     '⛔ Ліміт Claude вичерпано{limit}, {reset}. Напиши після цього; команди бота (/context, /background, /mode …) працюють і зараз.',
+  'worker.limitSleep':
+    '\n💤 Робочий воркер засне через {minutes} хв без твоїх повідомлень, і його фонові задачі ({count}) зупиняться разом з ним; наступне повідомлення після скидання запустить його знову.',
   'worker.noDescription': '(без опису)',
   'worker.mainAgentButton': '🧠 Основний агент',
   'worker.agentsHeader': 'Агенти: зараз у чаті <b>{shown}</b>',

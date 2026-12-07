@@ -1,0 +1,48 @@
+import { inject, injectable } from '../di/decorators';
+import { CLAUDE_LIMITS } from '../constants/limits';
+import { Translator } from '../i18n/Translator';
+import { untilText, type ClaudeLimit } from '../utils/ClaudeLimits';
+import { OwnerTimeZone } from './OwnerTimeZone';
+
+const MS_PER_SECOND = 1000;
+
+/**
+ * The chat's texts about Claude's plan limits, the same in both lanes: a window's name, its reset in the owner's time
+ * zone with the time left, and the line of a request the limit refused ("⛔ Claude limit reached (5-hour), resets Mon
+ * 02:00 (in 49m). …"), in the chat language.
+ */
+@injectable()
+export class ClaudeLimitText {
+  constructor(
+    @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
+    @inject(Translator) private readonly i18n: Translator
+  ) {}
+
+  /** A window's name ("5-hour", "weekly"); an unknown one as the SDK calls it, none as the plan. */
+  public limitName(type: string | null | undefined): string {
+    const key = type ? CLAUDE_LIMITS.NAMES[type as keyof typeof CLAUDE_LIMITS.NAMES] : undefined;
+    if (key) return this.i18n.t(key);
+    return type ?? this.i18n.t('worker.limitPlan');
+  }
+
+  /** "resets Fri 21:40 (in 2h15m)" for a reset time, in the owner's time zone. */
+  public resetText(resetsAt: number | null | undefined): string {
+    if (!resetsAt) return this.i18n.t('worker.resetUnknown');
+    const when = new Date(resetsAt * MS_PER_SECOND).toLocaleString(this.i18n.locale, {
+      timeZone: this.zone.get(),
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return this.i18n.t('worker.resetsAt', { when, until: untilText(resetsAt) });
+  }
+
+  /** The line of a request the limit refused: the window (when known), the reset, the bot's commands still work. */
+  public refusedLine(limit: ClaudeLimit | null | undefined): string {
+    const type = limit?.type ?? null;
+    return this.i18n.t('worker.limitReached', {
+      limit: type ? ` (${this.limitName(type)})` : '',
+      reset: this.resetText(limit?.resetsAt),
+    });
+  }
+}

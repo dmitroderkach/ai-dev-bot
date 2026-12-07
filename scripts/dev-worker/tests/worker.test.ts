@@ -7,7 +7,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
-import { IntegrationWorld, nowSeconds } from './harness';
+import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
 
 /** The worker's start line, in English (the default) or Ukrainian (the scenarios run in that chat language). */
@@ -187,6 +187,8 @@ const RESET_TEXT: [RegExp, string][] = [
   [/\d+h\d{2}m/g, '<until>'],
 ];
 const HOUR_SECONDS = 3600;
+/** The weekly limit's reset in the plan-limit scenarios: three days ahead (the text then names the date). */
+const WEEKLY_RESET_HOURS = 72;
 /** Springfields of Open-Meteo's answer: similar sizes in two time zones, so the owner picks one. */
 const SPRINGFIELDS = [
   {
@@ -958,6 +960,55 @@ describe.concurrent('integration: worker', () => {
           await world.waitForTelegram('sendMessage', /Claude limit reached/, { process: worker });
           world.enqueueWorker(message('а тепер?'));
           await world.settle();
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "the weekly limit with a background task running, known only from Claude Code's text: one limit line, then the idle stop",
+    () =>
+      run('plan-limit-background', {
+        env: { IDLE_TIMEOUT_SECONDS: IDLE_SECONDS },
+        claude: {
+          turns: [
+            {
+              match: 'фоном',
+              steps: [
+                {
+                  tool: 'Bash',
+                  input: {
+                    command: 'sleep 600',
+                    run_in_background: true,
+                    description: 'Long build',
+                  },
+                  result: 'Command running in background with ID: bg-1',
+                },
+                {
+                  system: {
+                    subtype: 'background_tasks_changed',
+                    tasks: [
+                      { task_id: 'bg-1', task_type: 'local_bash', description: 'Long build' },
+                    ],
+                  },
+                },
+                { text: 'Збірка йде у фоні.' },
+              ],
+            },
+            {
+              match: 'зроби звіт',
+              steps: [{ result: claudeLimitText('weekly', WEEKLY_RESET_HOURS), isError: true }],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('запусти збірку фоном'));
+          await world.waitForTelegram('sendMessage', /Збірка йде у фоні/, { process: worker });
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /Claude limit reached/, { process: worker });
+          // The background task does not keep the worker up while the limit lasts
+          await world.exited(worker, IDLE_STOP_WAIT_MS);
         },
       }),
     SCENARIO_TIMEOUT_MS

@@ -271,5 +271,14 @@ describe('MessageDelivery', () => {
       expect(lastSent()).toContain(`(task id ${TASK_ID})`);
       expect(mocks.state.turn).not.toBeNull();
     });
+
+    it('under the plan limit: no turn (Claude would be refused), the idle timer stops the worker', () => {
+      mocks.state.lastAnswerAt = LAST_ANSWER;
+      mocks.state.backgroundTasks.set(TASK_ID, { type: 'bash', description: '', since: 0 });
+      mocks.limits.limitInForce.mockReturnValue(true);
+      delivery.handleIdleWatchdog(message({ lastAnswerAt: LAST_ANSWER, minutes: MINUTES }));
+      expect(sent()).toHaveLength(0);
+      expect(mocks.state.turn).toBeNull();
+    });
   });
 });

@@ -481,6 +481,26 @@ export function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
 }
 
+/**
+ * Claude Code's refusal text of a plan limit (`window`: "5-hour", "weekly"), its reset `hoursAhead` from now on the
+ * hour, written as Claude Code writes it in UTC: "resets 3pm (UTC)", or with the date beyond a day ("resets Dec 10, 7am
+ * (UTC)").
+ */
+export function claudeLimitText(window: string, hoursAhead: number): string {
+  const hourMs = 3_600_000;
+  const reset = new Date(Math.floor(Date.now() / hourMs + hoursAhead) * hourMs);
+  const withDate = hoursAhead > 24;
+  const when = reset
+    .toLocaleString('en-US', {
+      timeZone: 'UTC',
+      hour12: true,
+      hour: 'numeric',
+      ...(withDate ? { month: 'short', day: 'numeric' } : {}),
+    })
+    .replace(/[ \u202f]([AP]M)/i, (_all, half: string) => half.toLowerCase());
+  return `You've hit your ${window} limit · resets ${when} (UTC)`;
+}
+
 /** The texts of a reply markup's buttons. */
 function buttonTexts(markup: unknown): string[] {
   const parsed = (typeof markup === 'string' ? JSON.parse(markup) : markup) as {

@@ -2,13 +2,15 @@ import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { BestEffort } from '../../../core/BestEffort';
-import { LIMIT_NAMES } from '../../../constants/worker';
+import { Config } from '../../../core/Config';
+import { CLAUDE_LIMITS } from '../../../constants/limits';
 import { Translator } from '../../../i18n/Translator';
 import { Chat } from '../../../services/Chat';
+import { ClaudeLimitText } from '../../../services/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../../services/PinnedStatus';
 import { createTestContainer, useRealTimers } from '../../../test-utils';
-import { LIMIT_TEXT_RE, RateLimits, untilText } from '../RateLimits';
+import { RateLimits } from '../RateLimits';
 import { WorkerState } from '../WorkerState';
 
 const MS_PER_SECOND = 1000;
@@ -21,14 +23,20 @@ const KYIV = 'Europe/Kyiv';
 const RESET = NOW_SECONDS + (2 * 60 + 15) * 60;
 const RESET_UNTIL = '2h15m';
 const RESET_WHEN = 'Wed 19:15';
-const FORTY_MINUTES = 40;
 const LATER_RESET = RESET + MS_PER_SECOND;
 const PERCENT = 100;
 const BELOW_WARNING = 0.5;
 const FIRST_STEP = 0.85;
 const SECOND_STEP = 0.92;
-const UNKNOWN_LIMIT = 'mystery_window';
 const SILENT = { silent: true };
+/** IDLE_TIMEOUT_SECONDS of the tests: 5 minutes. */
+const IDLE_SECONDS = 300;
+const IDLE_MINUTES = 5;
+/** Claude Code's refusal text: the weekly limit, its reset on a date in UTC (Monday 2026-12-07 01:00 UTC). */
+const WEEKLY_TEXT = "You've hit your weekly limit · resets Dec 7, 1am (UTC)";
+const WEEKLY_RESET = Date.parse('2026-12-07T01:00:00Z') / MS_PER_SECOND;
+const BACKGROUND_TASK = { type: 'bash', description: 'watch', since: 0 };
+const FIVE_HOUR = CLAUDE_LIMITS.NAMES.five_hour;
 
 describe('RateLimits', () => {
   let state: WorkerState;
@@ -39,6 +47,7 @@ describe('RateLimits', () => {
   let zone: OwnerTimeZone;
   let i18n: Translator;
   let limits: RateLimits;
+  let text: ClaudeLimitText;
 
   beforeEach(() => {
     vi.useFakeTimers({ now: NOW });
@@ -57,8 +66,11 @@ describe('RateLimits', () => {
     container.bind(PinnedStatus).toInstance(pinned);
     container.bind(OwnerTimeZone).toInstance(zone);
     container.bind(BestEffort).toInstance(bestEffort);
+    container.bind(Config).toInstance(new Config({ IDLE_TIMEOUT_SECONDS: String(IDLE_SECONDS) }));
+    container.bind(ClaudeLimitText).toSelf();
     container.bind(RateLimits).toSelf();
     limits = container.get(RateLimits);
+    text = container.get(ClaudeLimitText);
   });
 
   afterEach(useRealTimers);
@@ -68,33 +80,10 @@ describe('RateLimits', () => {
     i18n.t('worker.limitWarning', {
       percent: Math.round(utilization * PERCENT),
       limit,
-      reset: limits.resetText(resetsAt),
+      reset: text.resetText(resetsAt),
     });
 
   describe('texts', () => {
-    it('untilText: hours and minutes, minutes only, never negative', () => {
-      expect(untilText(RESET, NOW)).toBe(RESET_UNTIL);
-      expect(untilText(NOW_SECONDS + FORTY_MINUTES * 60, NOW)).toBe(`${FORTY_MINUTES}m`);
-      expect(untilText(NOW_SECONDS - MS_PER_MINUTE, NOW)).toBe('0m');
-    });
-
-    it('LIMIT_TEXT_RE: the refusal texts of the plan limit', () => {
-      expect(LIMIT_TEXT_RE.test('Claude AI usage limit reached|1700000000')).toBe(true);
-      expect(LIMIT_TEXT_RE.test("You've hit your weekly limit")).toBe(true);
-      expect(LIMIT_TEXT_RE.test('All good')).toBe(false);
-    });
-
-    it('limitName: a known window by its name, an unknown one as it is, none as the plan', () => {
-      expect(limits.limitName('five_hour')).toBe(i18n.t(LIMIT_NAMES.five_hour));
-      expect(limits.limitName(UNKNOWN_LIMIT)).toBe(UNKNOWN_LIMIT);
-      expect(limits.limitName(null)).toBe(i18n.t('worker.limitPlan'));
-    });
-
-    it("resetText: the reset in the owner's zone and the time left; unknown without one", () => {
-      expect(limits.resetText(RESET)).toBe(resetText(RESET_WHEN, RESET_UNTIL));
-      expect(limits.resetText(null)).toBe(i18n.t('worker.resetUnknown'));
-    });
-
     it("weekdayTimeText: the weekday and time in the owner's zone", () => {
       expect(limits.weekdayTimeText(NOW_SECONDS)).toBe('Wed 17:00');
       zone.set(KYIV);
@@ -130,15 +119,12 @@ describe('RateLimits', () => {
       limits.onRateLimit(event(FIRST_STEP));
       limits.onRateLimit(event(FIRST_STEP));
       expect(chat.say).toHaveBeenCalledTimes(1);
-      expect(chat.say).toHaveBeenCalledWith(
-        warning(FIRST_STEP, i18n.t(LIMIT_NAMES.five_hour), RESET),
-        SILENT
-      );
+      expect(chat.say).toHaveBeenCalledWith(warning(FIRST_STEP, i18n.t(FIVE_HOUR), RESET), SILENT);
 
       limits.onRateLimit(event(SECOND_STEP));
       expect(chat.say).toHaveBeenCalledTimes(2);
       expect(chat.say).toHaveBeenLastCalledWith(
-        warning(SECOND_STEP, i18n.t(LIMIT_NAMES.five_hour), RESET),
+        warning(SECOND_STEP, i18n.t(FIVE_HOUR), RESET),
         SILENT
       );
     });
@@ -180,7 +166,7 @@ describe('RateLimits', () => {
       expect(limits.limitInForce()).toBe(true);
       expect(limits.limitMessage()).toBe(
         i18n.t('worker.limitReached', {
-          limit: ` (${i18n.t(LIMIT_NAMES.five_hour)})`,
+          limit: ` (${i18n.t(FIVE_HOUR)})`,
           reset: resetText(RESET_WHEN, RESET_UNTIL),
         })
       );
@@ -210,6 +196,82 @@ describe('RateLimits', () => {
       limits.onRateLimit({ rateLimitType: 'five_hour', utilization: BELOW_WARNING });
 
       expect(limits.limitInForce()).toBe(true);
+    });
+  });
+
+  describe('a turn the limit refused', () => {
+    it("the window and reset the event did not give come from Claude Code's text (the weekly limit)", () => {
+      expect(limits.onRefusedTurn(WEEKLY_TEXT)).toBe(true);
+
+      expect(limits.limitInForce()).toBe(true);
+      expect(limits.limitMessage()).toBe(
+        i18n.t('worker.limitReached', {
+          limit: ` (${i18n.t(CLAUDE_LIMITS.NAMES.seven_day)})`,
+          reset: text.resetText(WEEKLY_RESET),
+        })
+      );
+    });
+
+    it("the event's window and reset win over the text's", () => {
+      limits.onRateLimit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESET });
+      limits.onRefusedTurn(WEEKLY_TEXT);
+
+      expect(limits.limitMessage()).toBe(
+        i18n.t('worker.limitReached', {
+          limit: ` (${i18n.t(FIVE_HOUR)})`,
+          reset: resetText(RESET_WHEN, RESET_UNTIL),
+        })
+      );
+    });
+
+    it('announced once per limit: later refusals stay quiet, a new limit is announced again', () => {
+      limits.onRateLimit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESET });
+
+      expect(limits.onRefusedTurn('')).toBe(true);
+      expect(limits.onRefusedTurn('')).toBe(false);
+
+      vi.setSystemTime(RESET * MS_PER_SECOND);
+      expect(limits.limitInForce()).toBe(false);
+      limits.onRateLimit({ status: 'rejected', rateLimitType: 'seven_day', resetsAt: LATER_RESET });
+
+      expect(limits.onRefusedTurn('')).toBe(true);
+    });
+
+    it('with background tasks running, the line says the worker sleeps and they stop with it', () => {
+      limits.onRefusedTurn(WEEKLY_TEXT);
+      state.backgroundTasks.set('t1', BACKGROUND_TASK);
+      state.backgroundTasks.set('t2', BACKGROUND_TASK);
+
+      expect(limits.limitMessage()).toBe(
+        i18n.t('worker.limitReached', {
+          limit: ` (${i18n.t(CLAUDE_LIMITS.NAMES.seven_day)})`,
+          reset: text.resetText(WEEKLY_RESET),
+        }) + i18n.t('worker.limitSleep', { minutes: IDLE_MINUTES, count: 2 })
+      );
+    });
+
+    it('limitedSince: from the first refused turn while the limit lasts, null once it has reset', () => {
+      expect(limits.limitedSince()).toBeNull();
+      limits.onRateLimit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESET });
+      // Known but no turn refused yet: no countdown
+      expect(limits.limitedSince()).toBeNull();
+
+      limits.onRefusedTurn('');
+      vi.advanceTimersByTime(MS_PER_MINUTE);
+      limits.onRefusedTurn('');
+
+      expect(limits.limitedSince()).toBe(NOW);
+
+      vi.setSystemTime(RESET * MS_PER_SECOND);
+      expect(limits.limitedSince()).toBeNull();
+    });
+
+    it('a request that passes again ends the limit and its countdown', () => {
+      limits.onRefusedTurn(WEEKLY_TEXT);
+      limits.onRateLimit({ status: 'allowed' });
+
+      expect(limits.limitInForce()).toBe(false);
+      expect(limits.limitedSince()).toBeNull();
     });
   });
 

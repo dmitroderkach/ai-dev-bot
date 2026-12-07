@@ -8,6 +8,7 @@ import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../services/TelegramChatNotifier';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
 import { ChatLog } from '../services/ChatLog';
+import { ClaudeLimitText } from '../services/ClaudeLimitText';
 import { ChatMenu } from '../services/ChatMenu';
 import { GeminiSpeechBudget } from '../services/GeminiSpeechBudget';
 import { IncomingAssembler } from '../services/IncomingAssembler';
@@ -33,6 +34,7 @@ export function bindSharedChatServices(container: Container): void {
     AnthropicTokenProxy,
     ChatLog,
     ChatMenu,
+    ClaudeLimitText,
     GeminiSpeechBudget,
     IncomingAssembler,
     Interactions,

@@ -21,6 +21,7 @@ const SPOKEN = 'Done, in short.';
 const PROMPT = 'fix the build';
 const RETRY_ID = 'r1';
 const LIMIT_TEXT = '⛔ plan limit until 15:00';
+const SDK_LIMIT_TEXT = "You've hit your 5-hour limit · resets 1am (UTC)";
 const TOOL = 'Bash: npm test';
 const BACKGROUND_TASK = { type: 'bash', description: 'watch', since: 0 };
 const AFTER_COMPACT: ContextUsage = { percentage: 12, totalTokens: 24_000 };
@@ -156,13 +157,72 @@ describe('TurnTracker', () => {
       expect(mocks.persistence.save).toHaveBeenCalled();
     });
 
-    it('refused by the plan limit: the limit message', async () => {
+    it('refused by the plan limit: "⏳ Working…" goes, the limit line is the only one', async () => {
+      await started();
+      mocks.state.backgroundTasks.set('t1', BACKGROUND_TASK);
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.onRefusedTurn.mockReturnValue(true);
+      mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
+
+      await turns.finishTurn({ subtype: 'success', is_error: true, result: SDK_LIMIT_TEXT });
+
+      expect(mocks.workerChat.call).toHaveBeenLastCalledWith('deleteMessage', {
+        message_id: SENT_MESSAGE_ID,
+      });
+      // No "⛔ Claude limit reached in 0 s, steps: 0; in the background: 1" above the limit line
+      expect(mocks.workerChat.edit).not.toHaveBeenCalled();
+      expect(mocks.workerChat.say).toHaveBeenCalledTimes(1);
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(LIMIT_TEXT);
+      expect(mocks.limits.onRefusedTurn).toHaveBeenCalledWith(`${SDK_LIMIT_TEXT} `);
+    });
+
+    it("refused by the plan limit, known only from Claude Code's text: the same line", async () => {
+      await started();
+      mocks.limits.onRefusedTurn.mockReturnValue(true);
+      mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
+
+      await turns.finishTurn({ subtype: 'success', is_error: true, result: SDK_LIMIT_TEXT });
+
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(LIMIT_TEXT);
+      expect(mocks.workerChat.say).not.toHaveBeenCalledWith(SDK_LIMIT_TEXT);
+    });
+
+    it('refused again by the same limit (a turn a background notification started): nothing in the chat', async () => {
       await started();
       mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.onRefusedTurn.mockReturnValue(false);
+
+      await turns.finishTurn({ subtype: 'success', is_error: true, result: SDK_LIMIT_TEXT });
+
+      expect(mocks.workerChat.call).toHaveBeenLastCalledWith('deleteMessage', {
+        message_id: SENT_MESSAGE_ID,
+      });
+      expect(mocks.workerChat.say).not.toHaveBeenCalled();
+      expect(mocks.limits.limitMessage).not.toHaveBeenCalled();
+    });
+
+    it('refused by the plan limit, "⏳ Working…" not deletable: it shows the short status instead', async () => {
+      await started();
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.onRefusedTurn.mockReturnValue(true);
       mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
-      await turns.finishTurn({ subtype: 'error_during_execution', is_error: true });
-      expect(lastStatus()).toContain(i18n.t('worker.turnLimited'));
+      mocks.workerChat.call.mockResolvedValueOnce(undefined as never);
+
+      await turns.finishTurn({ subtype: 'success', is_error: true, result: SDK_LIMIT_TEXT });
+
+      expect(lastStatus()).toBe(i18n.t('worker.turnLimited'));
       expect(mocks.workerChat.say).toHaveBeenCalledWith(LIMIT_TEXT);
+    });
+
+    it('a turn the owner stopped under the limit is not a refusal', async () => {
+      await started();
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.state.stoppedByOwner = true;
+
+      await turns.finishTurn({ subtype: 'error_during_execution', errors: ['[ede_diagnostic]'] });
+
+      expect(mocks.limits.onRefusedTurn).not.toHaveBeenCalled();
+      expect(lastStatus()).toContain(i18n.t('worker.turnStoppedStatus'));
     });
 
     it('a transient API error: plain words and a retry button for the last prompt', async () => {

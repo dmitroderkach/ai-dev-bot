@@ -130,6 +130,8 @@ export class WorkerState {
   public lastAnswerAt = new Date().toISOString();
   /** Last real activity (message, button, turn step): the idle timer counts from it. */
   public lastActivity = Date.now();
+  /** The owner's last message or button press: under the plan limit the idle timer counts from it (not from turns). */
+  public lastOwnerActivity = Date.now();
   /** The worker process's state in the progress record: starting → running → stopping → stopped. */
   public workerState = 'starting';
   /** When this process started (the pinned status shows it). */

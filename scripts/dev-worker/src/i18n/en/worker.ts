@@ -11,6 +11,8 @@ export const worker = {
   'worker.limitWarning': '🟡 Used {percent}% of the Claude limit ({limit}), {reset}',
   'worker.limitReached':
     '⛔ Claude limit reached{limit}, {reset}. Write after that; the bot commands (/context, /background, /mode …) work now too.',
+  'worker.limitSleep':
+    '\n💤 The worker goes to sleep after {minutes} min without your messages, and its background tasks ({count}) stop with it; your next message after the reset starts it again.',
   'worker.noDescription': '(no description)',
   'worker.mainAgentButton': '🧠 Main agent',
   'worker.agentsHeader': 'Agents: in the chat now <b>{shown}</b>',

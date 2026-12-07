@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
-import { IntegrationWorld, nowSeconds } from './harness';
+import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
@@ -20,6 +20,14 @@ const RUNNING_WORKER = 'v1.0.0-rc.9';
  * placeholders: it follows the day the scenario runs (a series' next runs, a run's time).
  */
 const DAY_MONTH: [RegExp, string] = [/\d{2}\/\d{2}(?!\d)/g, '<dd/mm>'];
+/** A plan limit's reset: the weekday and the time left ("Mon 02:00 (in 2h00m)"). */
+const RESET_TEXT: [RegExp, string][] = [
+  [/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g, '<weekday>'],
+  [/\d+h\d{2}m/g, '<until>'],
+];
+/** The resets of the plan-limit scenario: the 5-hour window's on the hour after next, the weekly one in three days. */
+const FIVE_HOUR_RESET_HOURS = 2;
+const WEEKLY_RESET_HOURS = 72;
 /** The chat language of the "in Ukrainian" runs (state/settings.json, as Settings.ts reads it). */
 const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
 
@@ -220,6 +228,42 @@ describe.concurrent('integration: fast lane', () => {
   it(
     'answers a message; the kept session answers the next invocation',
     () => run('answer', SCENARIO_ANSWER),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "a message while Claude's plan limit lasts: the limit line in the chat language, not the SDK's text (5-hour, weekly)",
+    () =>
+      run('plan-limit', {
+        claude: {
+          turns: [
+            {
+              match: 'як справи',
+              steps: [{ result: claudeLimitText('5-hour', FIVE_HOUR_RESET_HOURS), isError: true }],
+            },
+            {
+              match: 'а CI',
+              steps: [
+                {
+                  message: {
+                    type: 'rate_limit_event',
+                    rate_limit_info: {
+                      status: 'rejected',
+                      rateLimitType: 'seven_day',
+                      resetsAt: nowSeconds() + WEEKLY_RESET_HOURS * 3600,
+                      utilization: 1,
+                    },
+                  },
+                },
+                { result: claudeLimitText('weekly', WEEKLY_RESET_HOURS), isError: true },
+              ],
+            },
+          ],
+        },
+        messages: [message('як справи?')],
+        then: { messages: [message('а CI?')] },
+        record: { replace: RESET_TEXT },
+      }),
     SCENARIO_TIMEOUT_MS
   );
 
