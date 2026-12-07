@@ -1,5 +1,6 @@
-# Every package pinned (no resolver at build time): build-layer.sh installs exactly these wheels, so the layer zip is
-# the same on every machine (CodeBuild tf-plan, the dev worker, a laptop).
+# Every package pinned (no resolver at build time). requirements.lock pins the one wheel file of each (name, sha256,
+# URL) and layer.sha256 the layer they make: after a change here run `python3 modules/stack/lambda/build_layer.py lock`
+# and commit the three files together (build-layer.sh and CI fail while they disagree).
 PyJWT==2.15.1
 cryptography==51.0.1
 cffi==2.1.1

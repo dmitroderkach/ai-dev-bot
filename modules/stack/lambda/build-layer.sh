@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Builds the Python dependencies layer of the Lambdas (terraform/lambda/layer/python, zipped by Terraform).
+# Builds the Python dependencies layer of the Lambdas (lambda/layer/python, zipped by Terraform:
+# data.archive_file.lambda_deps_layer in main.tf). Run by tf-plan (gate/plan.sh), template-apply, the owner's local
+# apply, the dev worker and CI.
 #
-# Reproducible: pinned wheels for Lambda's platform (python3.12, x86_64, glibc of Amazon Linux 2023), no bytecode, so
-# every machine (CodeBuild tf-plan, the dev worker, a laptop) gets the same files and Terraform the same layer hash.
+# The same files on every host, whatever Python and pip it has: build_layer.py (stdlib only, any Python 3.9+, run
+# isolated) takes exactly the wheels of requirements.lock (one per pin of requirements.txt, for Lambda's python3.12 on
+# x86_64), checks each against its pinned sha256 and extracts it as stored. No pip: an installer adds files of its own
+# (console scripts with the host's interpreter in the shebang, install records), which made the layer's hash depend on
+# the host. It prints the layer's tree digest and fails unless it is the committed layer.sha256, so Terraform gets the
+# same layer zip (and source_code_hash) on CodeBuild, the dev worker and a laptop.
+#
+# After changing requirements.txt: `python3 modules/stack/lambda/build_layer.py lock` rewrites requirements.lock and
+# layer.sha256; commit them with it.
 set -euo pipefail
-cd "$(dirname "$0")"
-rm -rf layer/python
-mkdir -p layer/python
-touch layer/python/.gitkeep
-python3 -m pip install --quiet --disable-pip-version-check --no-cache-dir --no-compile --no-deps \
-  --only-binary=:all: \
-  --platform manylinux_2_34_x86_64 --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --python-version 3.12 --implementation cp \
-  --target layer/python -r requirements.txt
-# Install records differ between pip versions and are not needed at runtime
-find layer/python -path '*.dist-info/*' \
-  \( -name RECORD -o -name REQUESTED -o -name INSTALLER -o -name direct_url.json \) -delete
+exec python3 -I "$(dirname "$0")/build_layer.py" build

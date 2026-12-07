@@ -5,7 +5,7 @@ The owner's checklist, in order. Names below use `<project>` = `project_name` an
 ## 1. Accounts and tools
 
 - An AWS account (or one shared with other projects: everything is named `<project>-*` and the gate is confined to that), the AWS CLI v2 with administrator credentials **on the owner's machine only** (the first apply and every gate change are applied from there).
-- On that machine: Terraform ≥ 1.5, Docker with buildx (the first image build), Node 22 or newer, Python 3.12 with pip (the Lambda layer), `jq`, `git`.
+- On that machine: Terraform ≥ 1.5, Docker with buildx (the first image build), Node 22 or newer, Python 3.9 or newer (`build-layer.sh`, the Lambda layer from pinned wheels; no pip), `jq`, `git`.
 - The project repository on GitHub, **public**: the gate's builds clone it (and the template) over anonymous HTTPS, and dev-ops reads its PRs and check runs with a public-only token (`github_read_token`, step 3). A repository created from this template ("Use this template") has the workflows and scripts the on-call and the image builds use; a project that only adds the module to an existing repository copies `.github/workflows/oncall.yml`, `scripts/oncall/` and `scripts/dev-worker/` for the on-call, or sets `template_repository` (step 4) so the gate builds the worker image from the template.
 - A Claude subscription: `claude setup-token` gives the long-lived token the worker, the fast lane and the on-call use.
 - A Telegram bot (BotFather) and the owner's chat id with it: send the bot any message, then `curl -s "https://api.telegram.org/bot<token>/getUpdates" | jq '.result[].message.chat.id'` (before step 6: with a webhook set, `getUpdates` refuses).

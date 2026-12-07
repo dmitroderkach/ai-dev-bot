@@ -76,6 +76,49 @@ jobs:
         working-directory: modules/stack/lambda
         run: python3 -m unittest discover -s tests -v
 
+  # The Lambdas' dependencies layer is a function of the pinned wheels only: built on several Pythons and on macOS (a
+  # laptop), its tree digest must be the committed modules/stack/lambda/layer.sha256 everywhere. build-layer.sh checks
+  # it with build_layer.py; the shell recomputes it independently. Otherwise tf-plan's layer would differ from the
+  # owner's and every gate plan would replace it.
+  lambda-layer:
+    name: lambda-layer (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.9'
+          - os: ubuntu-latest
+            python: '3.12'
+          - os: ubuntu-latest
+            python: '3.14'
+          - os: macos-latest
+            python: '3.14'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build the layer (no pip; fails unless its tree digest is layer.sha256)
+        run: |
+          python3 --version
+          bash modules/stack/lambda/build-layer.sh
+      - name: The same digest from the shell, and nothing an installer adds
+        working-directory: modules/stack/lambda
+        run: |
+          digest="$(cd layer && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -d' ' -f1)"
+          echo "layer tree sha256 $digest"
+          test "$digest" = "$(cat layer.sha256)"
+          test ! -e layer/python/bin
+          test -z "$(find layer \( -name INSTALLER -o -name REQUESTED -o -name direct_url.json -o -name '*.data' \) -print)"
+      # Lambda's runtime is python3.12: the App JWT (RS256 through cryptography), cffi, zoneinfo from tzdata
+      - name: The layer at runtime
+        if: matrix.python == '3.12'
+        working-directory: modules/stack/lambda
+        run: python3 -I -S -B tests/layer_runtime.py layer/python
+
   terraform:
     runs-on: ubuntu-latest
     timeout-minutes: 10
