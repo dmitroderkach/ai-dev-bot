@@ -36,8 +36,9 @@ export const worker = {
     other:
       "✖️ The interrupted task won't continue by itself, and your queued messages ({count}) are dropped; write to Claude after the reset.",
   },
-  'worker.limitCancelStale':
-    'ℹ️ Nothing to cancel: the task has already continued or was cancelled',
+  'worker.limitCancelStale': 'ℹ️ Nothing to cancel: the interrupted task has already continued.',
+  'worker.limitCancelStarted':
+    'ℹ️ Too late to cancel: the interrupted task has already continued and Claude is working on it now (/stop stops it).',
   'worker.limitScheduledTask':
     "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
   'worker.noDescription': '(no description)',

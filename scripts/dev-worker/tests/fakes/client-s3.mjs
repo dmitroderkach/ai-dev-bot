@@ -3,7 +3,8 @@
  * Fake @aws-sdk/client-s3 (integration tests): the commands the dev worker sends, against the directory bucket
  * (s3-dir.cjs), with the conditional writes (IfMatch / IfNoneMatch → 412) and NoSuchKey errors of the real API. A
  * scenario may script the failure of a key's reads: $INTEGRATION_ROOT/s3-failures.json, { "<key>": { name, status } }
- * (e.g. the AccessDenied S3 gives a role without s3:ListBucket for a missing key).
+ * (e.g. the AccessDenied S3 gives a role without s3:ListBucket for a missing key); and hold a key's writes until it
+ * says so: $INTEGRATION_ROOT/s3-pauses.json (scriptedPause).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -21,6 +22,32 @@ function scriptedFailure(key) {
   const path = join(process.env.INTEGRATION_ROOT, 's3-failures.json');
   const scripted = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8'))[key] : undefined;
   return scripted ? failure(scripted.name, scripted.status) : null;
+}
+
+const PAUSE_POLL_MS = 20;
+const PAUSE_MAX_MS = 20_000;
+
+/**
+ * A scripted pause, to order two lanes' writes: $INTEGRATION_ROOT/s3-pauses.json, { "<key prefix>": "<release file>" }.
+ * A put of a key with that prefix is recorded as `put-paused` and held until the scenario writes the release file
+ * ($INTEGRATION_ROOT/<release file>), then applied; once the file exists, puts go through at once. Returns the wait,
+ * or null (checked synchronously: a put with no pause takes no extra tick, so the other scenarios' order stays).
+ */
+function scriptedPause(key) {
+  const root = process.env.INTEGRATION_ROOT;
+  const path = join(root, 's3-pauses.json');
+  if (!existsSync(path)) return null;
+  const pauses = JSON.parse(readFileSync(path, 'utf8'));
+  const prefix = Object.keys(pauses).find((item) => key.startsWith(item));
+  if (prefix === undefined) return null;
+  const release = join(root, pauses[prefix]);
+  if (existsSync(release)) return null;
+  record('s3', { op: 'put-paused', key });
+  const deadline = Date.now() + PAUSE_MAX_MS;
+  return (async () => {
+    while (!existsSync(release) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, PAUSE_POLL_MS));
+  })();
 }
 
 class Command {
@@ -75,6 +102,8 @@ export class S3Client {
         : { ETag: object.etag, ContentLength: object.body.length };
     }
     if (command instanceof PutObjectCommand) {
+      const paused = scriptedPause(input.Key);
+      if (paused) await paused;
       const current = bucket.get(input.Key);
       if (input.IfNoneMatch === '*' && current) {
         record('s3', { op: 'put-conflict', key: input.Key });

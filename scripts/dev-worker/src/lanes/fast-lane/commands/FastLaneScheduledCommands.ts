@@ -1,5 +1,4 @@
 import { inject, injectable } from '../../../di/decorators';
-import { StateStore } from '../../../clients/aws/StateStore';
 import type { Logger } from '../../../core/Logger';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import { Translator } from '../../../i18n/Translator';
@@ -19,7 +18,7 @@ import {
   scheduledOrder,
   unskipKeyboard,
 } from '../../../utils/schedule/ScheduledKeyboards';
-import { isSeries, SCHEDULED_PREFIX, validTaskId } from '../../../utils/schedule/ScheduledRecords';
+import { isSeries, validTaskId } from '../../../utils/schedule/ScheduledRecords';
 import { localWhen } from '../../../utils/schedule/ScheduledText';
 import {
   activateSeries,
@@ -51,7 +50,6 @@ export class FastLaneScheduledCommands {
 
   constructor(
     @inject(Chat) private readonly chat: Chat,
-    @inject(StateStore) private readonly store: StateStore,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
     @inject(SeriesConfirmations) private readonly confirmations: SeriesConfirmations,
     @inject(FastLaneWorkerLink) private readonly link: FastLaneWorkerLink,
@@ -85,7 +83,7 @@ export class FastLaneScheduledCommands {
     const task = validTaskId(id);
     if (task) {
       this.logger.info(`scheduled task ${task} cancelled by the owner's button`);
-      await this.store.delete(`${SCHEDULED_PREFIX}${task}.json`);
+      await this.scheduled.remove(task);
     }
     await this.reportScheduled(messageId);
   }

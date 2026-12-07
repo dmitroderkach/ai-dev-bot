@@ -15,6 +15,8 @@ import {
 import type { IncomingMessage } from '../../../types/chat';
 import type { LimitContinuation } from '../../../types/limits';
 import { effectiveReset, type ClaudeLimit } from '../../../utils/claude/ClaudeLimits';
+import { workerLiveness } from '../../../utils/state/ProgressRecord';
+import { FastLaneWorkerLink } from '../commands/FastLaneWorkerLink';
 import { HandOverService } from '../tools/HandOverService';
 import { FastLaneState } from './FastLaneState';
 
@@ -43,6 +45,7 @@ export class LimitGate {
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(LimitContinuationStore) private readonly store: LimitContinuationStore,
     @inject(HandOverService) private readonly handOver: HandOverService,
+    @inject(FastLaneWorkerLink) private readonly link: FastLaneWorkerLink,
     @inject(ClaudeLimitText) private readonly text: ClaudeLimitText,
     @inject(Chat) private readonly chat: Chat,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
@@ -103,12 +106,34 @@ export class LimitGate {
     return true;
   }
 
-  /** "✖️ Don't continue": the continuation cancelled (its scheduled task and queued messages gone), the button removed. */
-  public async onCancelButton(messageId: number): Promise<void> {
-    const before = await this.store.cancel();
+  /**
+   * "✖️ Don't continue" (`resetsAt`: the button's limit), in any state of the worker (running, stopping, asleep): the
+   * continuation cancelled and its queued messages dropped, its scheduled task removed (a worker that writes it while
+   * stopping removes it itself once it sees the cancel), the button removed. A continuation that has started is not
+   * stopped (the line says so); a second press (or Telegram's retry of this one) only removes the button: one answer.
+   */
+  public async onCancelButton(messageId: number, resetsAt?: string): Promise<void> {
+    const reset = Number(resetsAt);
+    const result = await this.store.cancel(resetsAt && Number.isFinite(reset) ? reset : undefined);
+    if (result.outcome === 'cancelled' && result.record.taskId) {
+      const { taskId } = result.record;
+      // Best effort: the record says cancelled, so the task, should it still come, is dropped by both lanes
+      await this.bestEffort.run(
+        { reason: 'limit continuation task removed', service: 'S3', operation: 'deleteObject' },
+        () => this.store.removeTask(taskId)
+      );
+    }
     await this.chat.editButtons(messageId);
+    if (result.outcome === 'already-cancelled') return;
+    if (result.outcome === 'cancelled') {
+      await this.chat.say(this.text.cancelledLine(result.record.queue.length));
+      return;
+    }
+    // Continued: the worker in a turn now is in the continuation's (or one after it); it is not stopped from here
+    const running =
+      result.outcome === 'continued' && workerLiveness(await this.link.progress()) === 'busy';
     await this.chat.say(
-      before ? this.text.cancelledLine(before.queue.length) : this.i18n.t('worker.limitCancelStale')
+      this.i18n.t(running ? 'worker.limitCancelStarted' : 'worker.limitCancelStale')
     );
   }
 

@@ -46,8 +46,9 @@ export const worker: SectionOf<typeof en> = {
     other:
       '✖️ Przerwane zadanie nie będzie kontynuowane samo, a twoje wiadomości z kolejki ({count}) zostały odrzucone; napisz do Claude po resecie.',
   },
-  'worker.limitCancelStale':
-    'ℹ️ Nie ma czego anulować: zadanie już jest kontynuowane albo anulowane',
+  'worker.limitCancelStale': 'ℹ️ Nie ma czego anulować: przerwane zadanie już było kontynuowane.',
+  'worker.limitCancelStarted':
+    'ℹ️ Za późno na anulowanie: przerwane zadanie jest już kontynuowane i Claude teraz nad nim pracuje (/stop je zatrzyma).',
   'worker.limitScheduledTask':
     '↪️ Kontynuuj zadanie przerwane przez limit Claude (z wiadomościami z kolejki)',
   'worker.noDescription': '(bez opisu)',

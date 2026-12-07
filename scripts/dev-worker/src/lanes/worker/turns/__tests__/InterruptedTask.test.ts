@@ -9,6 +9,7 @@ import { SCHEDULED_PREFIX, scheduledKey } from '../../../../utils/schedule/Sched
 import { InterruptedTask } from '../InterruptedTask';
 import {
   bindInterruptedTaskMocks,
+  pressDontContinue,
   type InterruptedTaskMocks,
 } from './__mocks__/InterruptedTask.mock';
 
@@ -30,6 +31,8 @@ const STOP_AFTER_RESET_SECONDS = 5;
 const QUEUED: IncomingMessage = { text: 'also add a test', date: NOW_SECONDS, message_id: 7 };
 const SLEEP_NOTICE = '\n💤 sleeps';
 const KEY = LIMIT_CONTINUATION.KEY;
+const PUT = 'PutObjectCommand';
+const GET = 'GetObjectCommand';
 const RESUMED = '▶️ Limit reset: continuing the interrupted task';
 const SHORT_LINE =
   '⛔ Claude limit reached (5-hour), resets Mon 11:02 (in 2m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 3 steps; it continues by itself after the reset (at 11:02). Your messages until then are queued and go to Claude with it.';
@@ -85,6 +88,12 @@ describe('InterruptedTask', () => {
       ...(approximate ? { approximate } : {}),
     });
   }
+
+  /** dev-bot's message of the due scheduled task `taskId`. */
+  const scheduledMessage = (taskId: string): IncomingMessage => ({
+    text: '[Scheduled task …]',
+    message_id: `${LIMIT_CONTINUATION.SCHEDULED_MESSAGE_PREFIX}${taskId}` as never,
+  });
 
   /** Wait until `seconds` (unix) with the in-process timers running. */
   async function advanceTo(seconds: number): Promise<void> {
@@ -296,25 +305,150 @@ describe('InterruptedTask', () => {
       expect(record()).toMatchObject({ state: 'done', taskId: null });
     });
 
-    it('cancelled between the read and the record write: the task removed again', async () => {
-      refusedBy(FIVE_HOUR_RESET);
-      await task.onRefusedTurn(STEPS);
-      vi.spyOn(store, 'attachTask').mockResolvedValue(null);
-
-      await task.scheduleAtStop();
-
-      expect(scheduledKeys()).toEqual([]);
-    });
-
-    it('the record write failing: the task removed again, the failure passed on', async () => {
+    it('the record write failing: no task written, the failure passed on', async () => {
       refusedBy(FIVE_HOUR_RESET);
       await task.onRefusedTurn(STEPS);
       const error = new Error('S3 down');
-      vi.spyOn(store, 'attachTask').mockRejectedValue(error);
+      vi.spyOn(store, 'reserveTask').mockRejectedValue(error);
 
       await expect(task.scheduleAtStop()).rejects.toBe(error);
 
       expect(scheduledKeys()).toEqual([]);
+    });
+
+    it('the task write failing: its reserved id cleared again (the next run continues it itself), the failure passed on', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+      mocks.bucket.before(PUT, SCHEDULED_PREFIX, async () => {
+        throw new Error('S3 down');
+      });
+
+      await expect(task.scheduleAtStop()).rejects.toThrow('S3 down');
+
+      expect(record()).toMatchObject({ state: 'active', taskId: null });
+      expect(scheduledKeys()).toEqual([]);
+    });
+  });
+
+  /**
+   * "✖️ Don't continue" while the worker stops and writes the scheduled task (the fast lane's press: the record
+   * cancelled, the task id found there removed): every interleaving of the two writers ends cancelled with no task, and
+   * a task that came anyway would be dropped.
+   */
+  describe('"✖️ Don\'t continue" while the worker writes the scheduled task at its stop', () => {
+    /** Where the press lands in the stop's steps (each a hook just before that S3 command of the stop). */
+    const INTERLEAVINGS: [string, (press: () => Promise<void>) => void][] = [
+      [
+        'between the stop’s read and its reservation of the task id',
+        (press) => mocks.bucket.before(PUT, KEY, press),
+      ],
+      [
+        'between the reservation and the task write (the press removes a task not written yet)',
+        (press) => mocks.bucket.before(PUT, SCHEDULED_PREFIX, press),
+      ],
+      [
+        'between the task write and the stop’s second read',
+        (press) =>
+          mocks.bucket.before(PUT, SCHEDULED_PREFIX, async () =>
+            mocks.bucket.before(GET, KEY, press)
+          ),
+      ],
+      ['after the stop (the worker asleep)', () => undefined],
+    ];
+
+    for (const [when, interleave] of INTERLEAVINGS)
+      it(`pressed ${when}: cancelled, no scheduled task`, async () => {
+        refusedBy(FIVE_HOUR_RESET);
+        await task.onRefusedTurn(STEPS);
+        await task.queue(QUEUED);
+        let outcome = '';
+        const press = async (): Promise<void> => {
+          outcome = await pressDontContinue(store, FIVE_HOUR_RESET);
+        };
+        interleave(press);
+
+        await task.scheduleAtStop();
+        if (!outcome) await press();
+
+        expect(outcome).toBe('cancelled');
+        expect(record()).toMatchObject({ state: 'cancelled', queue: [] });
+        expect(scheduledKeys()).toEqual([]);
+        // A task id the stop reserved stays in the record: its task, should it come anyway, is dropped
+        const taskId = record().taskId;
+        if (taskId) {
+          build({}, true);
+          await task.load();
+          expect(await task.beforeDelivery(scheduledMessage(taskId))).toBe(true);
+          expect(resumed).toEqual([]);
+        }
+      });
+
+    it('pressed twice around the stop: one cancel, the second finds it cancelled', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+      const outcomes: string[] = [];
+      mocks.bucket.before(PUT, SCHEDULED_PREFIX, async () => {
+        outcomes.push(await pressDontContinue(store, FIVE_HOUR_RESET));
+      });
+
+      await task.scheduleAtStop();
+      outcomes.push(await pressDontContinue(store, FIVE_HOUR_RESET));
+
+      expect(outcomes).toEqual(['cancelled', 'already-cancelled']);
+      expect(scheduledKeys()).toEqual([]);
+    });
+  });
+
+  /** "✖️ Don't continue" at the same moment as the owner's message or a worker start: consistent with the final state. */
+  describe('"✖️ Don\'t continue" at the same moment as a message or a start', () => {
+    beforeEach(async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+    });
+
+    it('the press between the message’s read and its write: not queued (the caller gives the limit line), nothing lost silently', async () => {
+      mocks.bucket.before(PUT, KEY, async () => {
+        await pressDontContinue(store, FIVE_HOUR_RESET);
+      });
+
+      expect(await task.queue(QUEUED)).toBe(false);
+
+      expect(mocks.chat.say).not.toHaveBeenCalled();
+      expect(record()).toMatchObject({ state: 'cancelled', queue: [] });
+    });
+
+    it('the message queued first: "📥 Queued", then the press drops it and says so (counted)', async () => {
+      expect(await task.queue(QUEUED)).toBe(true);
+      const result = await store.cancel(FIVE_HOUR_RESET);
+      expect(result.outcome === 'cancelled' && result.record.queue).toEqual([QUEUED]);
+      await vi.runAllTimersAsync();
+      expect(resumed).toEqual([]);
+    });
+
+    it('the press before a new run reads the record: the run knows no continuation', async () => {
+      build({}, true);
+      mocks.bucket.before(GET, KEY, async () => {
+        await pressDontContinue(store, FIVE_HOUR_RESET);
+      });
+
+      await task.load();
+      await vi.runAllTimersAsync();
+
+      expect(mocks.limits.restore).not.toHaveBeenCalled();
+      expect(resumed).toEqual([]);
+      expect(await task.queue(QUEUED)).toBe(false);
+    });
+
+    it('the press just after a new run read it (the continuation armed): nothing continues at the reset', async () => {
+      build({}, true);
+      await task.load();
+      expect(mocks.limits.restore).toHaveBeenCalled();
+
+      await pressDontContinue(store, FIVE_HOUR_RESET);
+      await vi.runAllTimersAsync();
+
+      expect(resumed).toEqual([]);
+      expect(record().state).toBe('cancelled');
     });
 
     it('a run that stops again with the task already set: the same task, no second one', async () => {
@@ -342,9 +476,41 @@ describe('InterruptedTask', () => {
       return String(record().taskId);
     }
 
-    const scheduledMessage = (taskId: string): IncomingMessage => ({
-      text: '[Scheduled task …]',
-      message_id: `${LIMIT_CONTINUATION.SCHEDULED_MESSAGE_PREFIX}${taskId}` as never,
+    it('the task fired (dev-bot handed it over) and "✖️ Don\'t continue" pressed before this run delivers it: dropped, no continuation', async () => {
+      const taskId = await stoppedRun();
+      vi.setSystemTime((FIVE_HOUR_RESET + SECONDS_PER_MINUTE) * MS_PER_SECOND);
+      // dev-bot removes a due task before it sends it
+      mocks.bucket.objects.delete(scheduledKey(taskId));
+      build({}, true);
+      await task.load();
+
+      expect(await pressDontContinue(store, FIVE_HOUR_RESET)).toBe('cancelled');
+      expect(await task.beforeDelivery(scheduledMessage(taskId))).toBe(true);
+
+      await vi.runAllTimersAsync();
+      expect(resumed).toEqual([]);
+      expect(mocks.chat.say).not.toHaveBeenCalled();
+      expect(record()).toMatchObject({ state: 'cancelled', queue: [] });
+    });
+
+    it('pressed while the continuation runs, and after it: "continued", the running turn untouched', async () => {
+      const taskId = await stoppedRun();
+      vi.setSystemTime((FIVE_HOUR_RESET + SECONDS_PER_MINUTE) * MS_PER_SECOND);
+      build({}, true);
+      await task.load();
+      let pressed = '';
+      task.onResume = async (queue) => {
+        // The owner presses while the continuation's turn starts
+        pressed = await pressDontContinue(store, FIVE_HOUR_RESET);
+        resumed.push(queue);
+      };
+
+      expect(await task.beforeDelivery(scheduledMessage(taskId))).toBe(true);
+
+      expect(pressed).toBe('continued');
+      expect(resumed).toEqual([[QUEUED]]);
+      expect(record().state).toBe('done');
+      expect(await pressDontContinue(store, FIVE_HOUR_RESET)).toBe('continued');
     });
 
     it('the scheduled task arriving: the session continues with the queue; its text never goes on; once', async () => {

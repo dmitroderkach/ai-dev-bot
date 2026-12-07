@@ -45556,7 +45556,8 @@ var worker = {
     one: "\u2716\uFE0F The interrupted task won't continue by itself, and your queued message ({count}) is dropped; write to Claude after the reset.",
     other: "\u2716\uFE0F The interrupted task won't continue by itself, and your queued messages ({count}) are dropped; write to Claude after the reset."
   },
-  "worker.limitCancelStale": "\u2139\uFE0F Nothing to cancel: the task has already continued or was cancelled",
+  "worker.limitCancelStale": "\u2139\uFE0F Nothing to cancel: the interrupted task has already continued.",
+  "worker.limitCancelStarted": "\u2139\uFE0F Too late to cancel: the interrupted task has already continued and Claude is working on it now (/stop stops it).",
   "worker.limitScheduledTask": "\u21AA\uFE0F Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
   "worker.noDescription": "(no description)",
   "worker.mainAgentButton": "\u{1F9E0} Main agent",
@@ -46289,7 +46290,8 @@ var worker2 = {
     many: "\u2716\uFE0F Przerwane zadanie nie b\u0119dzie kontynuowane samo, a twoje wiadomo\u015Bci z kolejki ({count}) zosta\u0142y odrzucone; napisz do Claude po resecie.",
     other: "\u2716\uFE0F Przerwane zadanie nie b\u0119dzie kontynuowane samo, a twoje wiadomo\u015Bci z kolejki ({count}) zosta\u0142y odrzucone; napisz do Claude po resecie."
   },
-  "worker.limitCancelStale": "\u2139\uFE0F Nie ma czego anulowa\u0107: zadanie ju\u017C jest kontynuowane albo anulowane",
+  "worker.limitCancelStale": "\u2139\uFE0F Nie ma czego anulowa\u0107: przerwane zadanie ju\u017C by\u0142o kontynuowane.",
+  "worker.limitCancelStarted": "\u2139\uFE0F Za p\xF3\u017Ano na anulowanie: przerwane zadanie jest ju\u017C kontynuowane i Claude teraz nad nim pracuje (/stop je zatrzyma).",
   "worker.limitScheduledTask": "\u21AA\uFE0F Kontynuuj zadanie przerwane przez limit Claude (z wiadomo\u015Bciami z kolejki)",
   "worker.noDescription": "(bez opisu)",
   "worker.mainAgentButton": "\u{1F9E0} G\u0142\xF3wny agent",
@@ -46895,7 +46897,8 @@ var worker3 = {
     many: "\u2716\uFE0F \u041F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u0430 \u0437\u0430\u0434\u0430\u0447\u0430 \u0441\u0430\u043C\u0430 \u043D\u0435 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u044C\u0441\u044F, \u0430 \u0442\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0437 \u0447\u0435\u0440\u0433\u0438 ({count}) \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E; \u043D\u0430\u043F\u0438\u0448\u0438 Claude \u043F\u0456\u0441\u043B\u044F \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F.",
     other: "\u2716\uFE0F \u041F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u0430 \u0437\u0430\u0434\u0430\u0447\u0430 \u0441\u0430\u043C\u0430 \u043D\u0435 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u044C\u0441\u044F, \u0430 \u0442\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0437 \u0447\u0435\u0440\u0433\u0438 ({count}) \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E; \u043D\u0430\u043F\u0438\u0448\u0438 Claude \u043F\u0456\u0441\u043B\u044F \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F."
   },
-  "worker.limitCancelStale": "\u2139\uFE0F \u041D\u0456\u0447\u043E\u0433\u043E \u0441\u043A\u0430\u0441\u043E\u0432\u0443\u0432\u0430\u0442\u0438: \u0437\u0430\u0434\u0430\u0447\u0430 \u0432\u0436\u0435 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u043B\u0430\u0441\u044C \u0430\u0431\u043E \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0430",
+  "worker.limitCancelStale": "\u2139\uFE0F \u041D\u0456\u0447\u043E\u0433\u043E \u0441\u043A\u0430\u0441\u043E\u0432\u0443\u0432\u0430\u0442\u0438: \u043F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u0430 \u0437\u0430\u0434\u0430\u0447\u0430 \u0432\u0436\u0435 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u043B\u0430\u0441\u044C.",
+  "worker.limitCancelStarted": "\u2139\uFE0F \u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438 \u0432\u0436\u0435 \u043F\u0456\u0437\u043D\u043E: \u043F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u0430 \u0437\u0430\u0434\u0430\u0447\u0430 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u043B\u0430\u0441\u044C, \u0456 Claude \u0437\u0430\u0440\u0430\u0437 \u043D\u0430\u0434 \u043D\u0435\u044E \u043F\u0440\u0430\u0446\u044E\u0454 (/stop \u0437\u0443\u043F\u0438\u043D\u0438\u0442\u044C \u0457\u0457).",
   "worker.limitScheduledTask": "\u21AA\uFE0F \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u0437\u0430\u0434\u0430\u0447\u0443, \u044F\u043A\u0443 \u043F\u0435\u0440\u0435\u0440\u0432\u0430\u0432 \u043B\u0456\u043C\u0456\u0442 Claude (\u0437 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F\u043C\u0438, \u0449\u043E \u0441\u0442\u0430\u043B\u0438 \u0432 \u0447\u0435\u0440\u0433\u0443)",
   "worker.noDescription": "(\u0431\u0435\u0437 \u043E\u043F\u0438\u0441\u0443)",
   "worker.mainAgentButton": "\u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442",

@@ -161,7 +161,7 @@ export class FastLaneCommands {
       bgs: () => this.worker.stopBackgroundTask(messageId, id),
       compact: () => this.worker.compactButton(messageId, id, value),
       // "✖️ Don't continue" under the worker's plan limit line
-      [LIMIT_CONTINUATION.CALLBACK]: () => this.limitGate.onCancelButton(messageId),
+      [LIMIT_CONTINUATION.CALLBACK]: () => this.limitGate.onCancelButton(messageId, id),
     };
     if (!Object.hasOwn(buttons, kind)) return false;
     await buttons[kind]();

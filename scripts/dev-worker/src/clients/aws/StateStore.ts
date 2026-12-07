@@ -191,10 +191,12 @@ export class StateStore {
     return keys;
   }
 
+  /** Delete an object; one already gone is not a failure (S3 answers so anyway; a 404 is taken the same way). */
   public async delete(key: string): Promise<void> {
     try {
       await this.aws.s3().send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
     } catch (error) {
+      if (isAwsMissing(error)) return;
       throw this.wrap('deleteObject', key, error);
     }
   }

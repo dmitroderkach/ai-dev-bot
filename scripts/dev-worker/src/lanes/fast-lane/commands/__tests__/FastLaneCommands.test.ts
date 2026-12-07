@@ -310,9 +310,9 @@ describe('FastLaneCommands', () => {
       [`state/scheduled/${TASK_ID}.json`]: { id: TASK_ID },
     });
 
-    expect(await press({ kind: LIMIT_CONTINUATION.CALLBACK, id: TASK_ID, value: '' }, 5)).toBe(
-      true
-    );
+    // The button names the limit of its line (`lc:<reset>`)
+    const id = String(continuation.resetsAt);
+    expect(await press({ kind: LIMIT_CONTINUATION.CALLBACK, id, value: '' }, 5)).toBe(true);
 
     expect(fixture.json(LIMIT_CONTINUATION.KEY)?.state).toBe('cancelled');
     expect(fixture.json(`state/scheduled/${TASK_ID}.json`)).toBeUndefined();

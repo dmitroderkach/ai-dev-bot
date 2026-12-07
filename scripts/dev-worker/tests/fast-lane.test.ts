@@ -503,11 +503,23 @@ describe.concurrent('integration: fast lane', () => {
 /** The worker's continuation of a 5-hour limit (src/types/limits.ts), as it leaves it before it sleeps. */
 const LIMIT_KEY = 'fast-lane/limit-continuation.json';
 const CONTINUATION_TASK = '20261207T020000-4242';
+/** The seeded continuation's reset: the 5-hour window's, two hours ahead. */
+const LIMIT_RESET = nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600;
+/** The reset of a limit that is over (two minutes ago): its continuation has run. */
+const PAST_RESET = nowSeconds() - 120;
+/** The chat message of the worker's limit line the presses come from. */
+const LIMIT_LINE_MESSAGE_ID = 42;
+/** "✖️ Don't continue" under the line of the limit resetting at `resetsAt`, as dev-bot puts the press on the queue. */
+const dontContinue = (resetsAt: number) => ({
+  callback: { data: `f|lc:${resetsAt}`, message_id: LIMIT_LINE_MESSAGE_ID },
+  date: nowSeconds(),
+});
+const DONT_CONTINUE = dontContinue(LIMIT_RESET);
 const continuation = (extra: Record<string, unknown> = {}) => ({
   state: 'active',
   limitType: 'five_hour',
-  resetsAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600,
-  continueAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600 + 60,
+  resetsAt: LIMIT_RESET,
+  continueAt: LIMIT_RESET + 60,
   taskId: CONTINUATION_TASK,
   steps: 2,
   createdAt: new Date().toISOString(),
@@ -558,18 +570,46 @@ describe.concurrent('integration: fast lane under the plan limit', () => {
   );
 
   it(
-    '"✖️ Don\'t continue" pressed: the scheduled task and the queue gone, said; a later message gets the limit line, no turn',
+    '"✖️ Don\'t continue" pressed while the worker sleeps, then Telegram\'s retry of the press: the scheduled task and the queue gone, the button removed, said once; a later message gets the limit line, no turn',
     () =>
       run('limit-cancel', {
         seed: {
           [LIMIT_KEY]: continuation({ queue: [message('і додай графік')] }),
           ...SCHEDULED_CONTINUATION,
         },
-        messages: [
-          { callback: { data: `f|lc:${CONTINUATION_TASK}`, message_id: 42 }, date: nowSeconds() },
-          message('а тепер?'),
-        ],
+        messages: [DONT_CONTINUE, DONT_CONTINUE, message('а тепер?')],
         record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" while the continuation runs (the worker busy in it): too late, said plainly; the record and the turn untouched',
+    () =>
+      run('limit-cancel-started', {
+        seed: {
+          [LIMIT_KEY]: continuation({ state: 'done', taskId: null, resetsAt: PAST_RESET }),
+          'state/progress.json': {
+            worker: 'running',
+            turnActive: true,
+            purpose: 'The plan limit has reset: continue the interrupted task',
+            updatedAt: new Date().toISOString(),
+          },
+        },
+        messages: [dontContinue(PAST_RESET)],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" after the continuation completed (the worker asleep): nothing to cancel',
+    () =>
+      run('limit-cancel-done', {
+        seed: {
+          [LIMIT_KEY]: continuation({ state: 'done', taskId: null, resetsAt: PAST_RESET }),
+          'state/progress.json': { worker: 'stopped', updatedAt: new Date().toISOString() },
+        },
+        messages: [dontContinue(PAST_RESET)],
       }),
     SCENARIO_TIMEOUT_MS
   );

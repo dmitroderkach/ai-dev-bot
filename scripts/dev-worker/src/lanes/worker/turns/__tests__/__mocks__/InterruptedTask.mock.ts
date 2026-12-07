@@ -11,6 +11,7 @@ import { OwnerTimeZone } from '../../../../../services/chat/OwnerTimeZone';
 import { LimitContinuationStore } from '../../../../../services/limits/LimitContinuationStore';
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
 import { MemoryS3 } from '../../../../../test-utils/MemoryS3';
+import type { CancelOutcome } from '../../../../../types/limits';
 import { InterruptedTask } from '../../InterruptedTask';
 import { RateLimits } from '../../RateLimits';
 import { WorkerState } from '../../../session/WorkerState';
@@ -22,6 +23,20 @@ export interface InterruptedTaskMocks {
   chat: MockProxy<Chat>;
   limits: MockProxy<RateLimits>;
   failures: MockProxy<FailureReporter>;
+}
+
+/**
+ * The fast lane's "✖️ Don't continue" as it reaches the shared record (lanes/fast-lane/session/LimitGate): the
+ * continuation cancelled, then the scheduled task whose id it found there removed. Returns the outcome.
+ */
+export async function pressDontContinue(
+  store: LimitContinuationStore,
+  resetsAt: number
+): Promise<CancelOutcome['outcome']> {
+  const result = await store.cancel(resetsAt);
+  if (result.outcome === 'cancelled' && result.record.taskId)
+    await store.removeTask(result.record.taskId);
+  return result.outcome;
 }
 
 /**

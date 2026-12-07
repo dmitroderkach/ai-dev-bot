@@ -67,6 +67,13 @@ describe('StateStore', () => {
     });
   });
 
+  it('delete: an object already gone is fine; another failure throws', async () => {
+    sends.s3.mockRejectedValueOnce(awsError('NoSuchKey', NOT_FOUND));
+    await expect(store.delete('k')).resolves.toBeUndefined();
+    sends.s3.mockRejectedValueOnce(awsError('InternalError', SERVER_ERROR));
+    await expect(store.delete('k')).rejects.toBeInstanceOf(StateStoreError);
+  });
+
   it('writes conditionally and reports a lost race as StateConflictError', async () => {
     sends.s3.mockRejectedValueOnce(awsError('PreconditionFailed', PRECONDITION_FAILED));
     await expect(store.put('k', 'v', { ifMatch: '"e1"' })).rejects.toBeInstanceOf(

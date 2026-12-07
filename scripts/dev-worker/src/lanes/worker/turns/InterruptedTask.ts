@@ -161,9 +161,14 @@ export class InterruptedTask {
 
   /**
    * The worker stops (the idle stop, /down, any orderly stop) while the continuation is active: a one-off scheduled task
-   * continues it SCHEDULE_MARGIN after the reset (after now, when the reset has passed), recorded with it so that "✖️
-   * Don't continue" removes it. The margin keeps it from arriving before the stop is over: dev-bot then hands it to the
-   * next start as any message sent while the worker stops.
+   * continues it SCHEDULE_MARGIN after the reset (after now, when the reset has passed). The margin keeps it from
+   * arriving before the stop is over: dev-bot then hands it to the next start as any message sent while the worker
+   * stops.
+   *
+   * "✖️ Don't continue" may come at any moment of it (the fast lane marks the record cancelled and removes the task id
+   * it finds there): the task's id goes into the record first (a conditional write: none once cancelled), then the task
+   * is written, then the record is read again and the task removed if it was cancelled meanwhile. Whatever the order,
+   * a cancelled continuation ends with no task.
    */
   public async scheduleAtStop(): Promise<void> {
     this.clear();
@@ -182,34 +187,39 @@ export class InterruptedTask {
     );
     const continueAt = from + LIMIT_CONTINUATION.SCHEDULE_MARGIN_SECONDS;
     const taskId = newTaskId(now, Math.random);
-    await this.scheduled.add({
-      id: taskId,
-      dueAt: isoSeconds(continueAt),
-      timeZone: this.zone.get(),
-      text: this.i18n.t('worker.limitScheduledTask'),
-      createdAt: isoSeconds(Math.floor(now / MS_PER_SECOND)),
-    });
-    let attached: LimitContinuation | null;
+    if (!(await this.store.reserveTask(taskId, continueAt))) {
+      this.logger.info('cancelled or continued before the stop wrote its task: no task');
+      return;
+    }
     try {
-      attached = await this.store.attachTask(taskId, continueAt);
+      await this.scheduled.add({
+        id: taskId,
+        dueAt: isoSeconds(continueAt),
+        timeZone: this.zone.get(),
+        text: this.i18n.t('worker.limitScheduledTask'),
+        createdAt: isoSeconds(Math.floor(now / MS_PER_SECOND)),
+      });
     } catch (error) {
-      await this.removeTask(taskId);
+      // No task: the record without its id again, so the next run continues the task itself
+      await this.bestEffort.run(
+        { reason: 'limit continuation task released', service: 'S3', operation: 'putObject' },
+        () => this.store.releaseTask(taskId)
+      );
       throw error;
     }
-    if (!attached) {
-      // Cancelled (or continued) meanwhile: the task has nothing to continue
-      await this.removeTask(taskId);
+    const after = await this.store.read();
+    if (after?.state !== 'active' || after.taskId !== taskId) {
+      this.logger.info(
+        `${after?.state ?? 'gone'} while the stop wrote its task: ${taskId} removed`
+      );
+      await this.bestEffort.run(
+        { reason: 'limit continuation task removed', service: 'S3', operation: 'deleteObject' },
+        () => this.store.removeTask(taskId)
+      );
       return;
     }
     this.logger.info(
       `the interrupted task continues by the scheduled task ${taskId} at ${isoSeconds(continueAt)}`
-    );
-  }
-
-  private async removeTask(taskId: string): Promise<void> {
-    await this.bestEffort.run(
-      { reason: 'limit continuation task removed', service: 'S3', operation: 'deleteObject' },
-      () => this.scheduled.remove(taskId)
     );
   }
 

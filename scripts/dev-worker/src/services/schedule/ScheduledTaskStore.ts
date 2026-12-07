@@ -28,7 +28,10 @@ export class ScheduledTaskStore {
     await this.store.put(scheduledKey(task.id), JSON.stringify(task), { ifNoneMatch: '*' });
   }
 
-  /** A task removed (it is not sent any more). */
+  /**
+   * A task removed (it is not sent any more): /scheduled's cancel button and the limit continuation's; one already gone
+   * (sent by dev-bot, removed by the other lane) is no failure.
+   */
   public async remove(id: string): Promise<void> {
     await this.store.delete(scheduledKey(id));
   }

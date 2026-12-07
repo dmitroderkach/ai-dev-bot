@@ -263,6 +263,13 @@ const MINUTE_SECONDS = 60;
 const LIMIT_KEY = 'fast-lane/limit-continuation.json';
 /** The id of the scheduled task of a seeded continuation. */
 const CONTINUATION_TASK = '20261207T020000-4242';
+/** The reset of a seeded continuation whose limit is over (two minutes ago). */
+const PAST_RESET = nowSeconds() - 2 * MINUTE_SECONDS;
+/** The chat message of the worker's limit line a seeded press comes from. */
+const LIMIT_LINE_MESSAGE_ID = 42;
+/** The fake S3's scripted pauses (tests/fakes/client-s3.mjs) and the file that releases the stop's task write. */
+const S3_PAUSES = 's3-pauses.json';
+const STOP_TASK_RELEASE = 'release-stop-task';
 /** The note that starts the continuation (src/lanes/worker/session/MessageDelivery.ts), as a pattern of the fake. */
 const CONTINUE_NOTE = 'The plan limit has reset';
 /** Two tool steps of the owner's task before the limit refuses its next request. */
@@ -1628,6 +1635,86 @@ describe.concurrent('integration: worker under the plan limit', () => {
             queue: [],
           });
           expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" while the stopping worker writes the scheduled task (its id reserved, the task write held): the press removes it, the stop sees the cancel; no task',
+    () =>
+      run('limit-cancel-at-stop', {
+        claude: {
+          turns: [
+            {
+              match: 'зроби звіт',
+              steps: [
+                ...REPORT_STEPS,
+                { planLimit: { resetsIn: FIVE_HOUR_RESET_HOURS * HOUR_SECONDS } },
+              ],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.writeJson(S3_PAUSES, { 'state/scheduled/': STOP_TASK_RELEASE });
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /stopped after 2 steps/, { process: worker });
+          world.enqueueWorker(message('і додай графік', { message_id: 101 }));
+          await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
+          await world.settle();
+          const stopped = world.stop(worker);
+          await world.waitFor('the stop writing its scheduled task', (events) =>
+            events.some((e) => e.kind === 's3' && e.op === 'put-paused')
+          );
+          // The task's id is in the record already; the owner presses now (the fast lane takes it)
+          expect(continuationRecord(world)).toMatchObject({ state: 'active' });
+          world.pressButton(/Don't continue/, 'fast-lane');
+          await world.invokeFastLane().result;
+          world.writeJson(STOP_TASK_RELEASE, true);
+          await stopped;
+          expect(continuationRecord(world)).toMatchObject({ state: 'cancelled', queue: [] });
+          expect(continuationRecord(world).taskId).toBeTruthy();
+          expect(scheduledTasks(world)).toEqual([]);
+          expect(sentCount(world, /won't continue by itself/)).toBe(1);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" after the scheduled task fired (handed over, the worker up for it): the continuation dropped, no note to Claude',
+    () =>
+      run('limit-cancel-handed-over', {
+        seed: {
+          'state/meta.json': { sessionId: 'golden-old-session', model: 'opus' },
+          [`${TRANSCRIPTS_DIR}/golden-old-session.jsonl`]: '{"type":"user"}\n',
+          // dev-bot removed the due task before it sent it
+          [LIMIT_KEY]: {
+            state: 'active',
+            limitType: 'five_hour',
+            resetsAt: PAST_RESET,
+            continueAt: PAST_RESET + MINUTE_SECONDS,
+            taskId: CONTINUATION_TASK,
+            steps: 2,
+            createdAt: new Date().toISOString(),
+            queue: [message('і додай графік', { message_id: 101 })],
+          },
+        },
+        drive: async (world, worker) => {
+          world.enqueueFastLane({
+            callback: { data: `f|lc:${PAST_RESET}`, message_id: LIMIT_LINE_MESSAGE_ID },
+            date: nowSeconds(),
+          });
+          await world.invokeFastLane().result;
+          // The task's message reaches the worker after the press
+          world.enqueueWorker(scheduledContinuation(world, nowSeconds()));
+          await world.settle();
+          expect(worker.exitCode).toBeNull();
+          expect(continuationPrompts(world)).toEqual([]);
+          expect(sentCount(world, /▶️ Limit reset/)).toBe(0);
+          expect(sentCount(world, /queued message \(1\) is dropped/)).toBe(1);
+          expect(continuationRecord(world)).toMatchObject({ state: 'cancelled', queue: [] });
         },
       }),
     SCENARIO_TIMEOUT_MS

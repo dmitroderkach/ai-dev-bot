@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { LIMIT_CONTINUATION } from '../../../../constants/limits';
+import { BestEffort } from '../../../../core/BestEffort';
 import { Translator } from '../../../../i18n/Translator';
 import { Chat } from '../../../../services/chat/Chat';
 import { ClaudeLimitText } from '../../../../services/chat/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../../services/chat/OwnerTimeZone';
 import { LimitContinuationStore } from '../../../../services/limits/LimitContinuationStore';
+import { ScheduledTaskStore } from '../../../../services/schedule/ScheduledTaskStore';
 import { createTestContainer, useRealTimers } from '../../../../test-utils';
 import type { MemoryS3 } from '../../../../test-utils/MemoryS3';
 import type { IncomingMessage } from '../../../../types/chat';
 import type { LimitContinuation } from '../../../../types/limits';
+import type { ProgressRecord } from '../../../../types/progress';
 import { scheduledKey } from '../../../../utils/schedule/ScheduledRecords';
 import { bindStateStore } from '../../commands/__tests__/__mocks__/FastLaneCommands.mock';
+import { FastLaneWorkerLink } from '../../commands/FastLaneWorkerLink';
 import { HANDED_OVER, HandOverService } from '../../tools/HandOverService';
 import { FastLaneState } from '../FastLaneState';
 import { LimitGate } from '../LimitGate';
@@ -39,6 +43,14 @@ const CONTINUATION_MESSAGE: IncomingMessage = {
   message_id: `${LIMIT_CONTINUATION.SCHEDULED_MESSAGE_PREFIX}${TASK_ID}` as never,
 };
 const BUTTON_MESSAGE_ID = 77;
+/** The button's callback value: the reset of the limit its line is about (`f|lc:<reset>`). */
+const BUTTON_RESET = String(RECORD.resetsAt);
+/** The worker's progress record now: running, in a turn (`busy`) or idle. */
+const progress = (busy: boolean): ProgressRecord => ({
+  worker: 'running',
+  turnActive: busy,
+  updatedAt: new Date(NOW).toISOString(),
+});
 const LIMIT_LINE =
   '⛔ Claude limit reached (5-hour), resets Mon 13:00 (in 2h00m). Write after that; the bot commands (/context, /background, /mode …) work now too.';
 
@@ -47,6 +59,8 @@ describe('LimitGate', () => {
   let bucket: MemoryS3;
   let chat: MockProxy<Chat>;
   let handOver: MockProxy<HandOverService>;
+  let link: MockProxy<FastLaneWorkerLink>;
+  let bestEffort: MockProxy<BestEffort>;
   let state: FastLaneState;
   let gate: LimitGate;
   let i18n: Translator;
@@ -54,12 +68,17 @@ describe('LimitGate', () => {
   function build(objects: Record<string, unknown> = {}): void {
     const container = createTestContainer();
     bucket = bindStateStore(container, objects);
+    bestEffort = container.get(BestEffort) as MockProxy<BestEffort>;
     chat = mock<Chat>();
     handOver = mock<HandOverService>();
     handOver.handOverRaw.mockResolvedValue(HANDED_OVER);
+    link = mock<FastLaneWorkerLink>();
+    link.progress.mockResolvedValue(null);
     state = new FastLaneState();
     container.bind(Chat).toInstance(chat);
     container.bind(HandOverService).toInstance(handOver);
+    container.bind(FastLaneWorkerLink).toInstance(link);
+    container.bind(ScheduledTaskStore).toSelf();
     container.bind(FastLaneState).toInstance(state);
     container.bind(OwnerTimeZone).toSelf();
     container.bind(ClaudeLimitText).toSelf();
@@ -106,27 +125,103 @@ describe('LimitGate', () => {
     expect(chat.say).not.toHaveBeenCalled();
   });
 
-  it('"✖️ Don\'t continue": the scheduled task and the queue gone, said; then a message gets the limit line', async () => {
-    await gate.handle(MESSAGE);
+  describe('"✖️ Don\'t continue"', () => {
+    it('the worker asleep (the common case): the scheduled task and the queue gone, the button removed, said; then a message gets the limit line', async () => {
+      await gate.handle(MESSAGE);
 
-    await gate.onCancelButton(BUTTON_MESSAGE_ID);
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
 
-    expect(chat.editButtons).toHaveBeenCalledWith(BUTTON_MESSAGE_ID);
-    expect(chat.say).toHaveBeenLastCalledWith(
-      "✖️ The interrupted task won't continue by itself, and your queued message (1) is dropped; write to Claude after the reset."
-    );
-    expect(record()).toMatchObject({ state: 'cancelled', queue: [] });
-    expect(bucket.read(scheduledKey(TASK_ID))).toBeNull();
+      expect(chat.editButtons).toHaveBeenCalledWith(BUTTON_MESSAGE_ID);
+      expect(chat.say).toHaveBeenLastCalledWith(
+        "✖️ The interrupted task won't continue by itself, and your queued message (1) is dropped; write to Claude after the reset."
+      );
+      expect(record()).toMatchObject({ state: 'cancelled', queue: [], taskId: TASK_ID });
+      expect(bucket.read(scheduledKey(TASK_ID))).toBeNull();
 
-    expect(await gate.handle(MESSAGE)).toBe(true);
-    expect(chat.say).toHaveBeenLastCalledWith(LIMIT_LINE);
-    expect(record().queue).toEqual([]);
-  });
+      expect(await gate.handle(MESSAGE)).toBe(true);
+      expect(chat.say).toHaveBeenLastCalledWith(LIMIT_LINE);
+      expect(record().queue).toEqual([]);
+    });
 
-  it('"✖️ Don\'t continue" again, or after it ran: nothing to cancel', async () => {
-    await gate.onCancelButton(BUTTON_MESSAGE_ID);
-    await gate.onCancelButton(BUTTON_MESSAGE_ID);
-    expect(chat.say).toHaveBeenLastCalledWith(i18n.t('worker.limitCancelStale'));
+    it('its scheduled task already sent by dev-bot (gone): cancelled all the same', async () => {
+      bucket.objects.delete(scheduledKey(TASK_ID));
+
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+
+      expect(record().state).toBe('cancelled');
+      expect(chat.say).toHaveBeenCalledWith(i18n.t('worker.limitCancelled'));
+    });
+
+    it('the task removal failing: best effort (the record says cancelled, a task that comes is dropped)', async () => {
+      // The removal fails (reported, swallowed); the other best-effort calls (the record's read) work
+      bestEffort.run.mockImplementation(async (call, action) =>
+        call.operation === 'deleteObject' ? undefined : action()
+      );
+
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+
+      expect(record().state).toBe('cancelled');
+      expect(chat.say).toHaveBeenCalledWith(i18n.t('worker.limitCancelled'));
+      // The scheduled continuation that comes anyway: dropped, not to the worker
+      vi.setSystemTime(RECORD.continueAt * MS_PER_SECOND);
+      expect(await gate.handle(CONTINUATION_MESSAGE)).toBe(true);
+      expect(handOver.handOverRaw).not.toHaveBeenCalled();
+    });
+
+    it('pressed twice, or Telegram retries the press: one answer; the second only removes the button', async () => {
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+
+      expect(chat.say).toHaveBeenCalledTimes(1);
+      expect(chat.editButtons).toHaveBeenCalledTimes(2);
+      expect(record().state).toBe('cancelled');
+    });
+
+    it('the continuation running now (the worker busy): too late, said plainly; nothing written, the turn untouched', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: { ...RECORD, state: 'done', taskId: null } });
+      link.progress.mockResolvedValue(progress(true));
+
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+
+      expect(chat.say).toHaveBeenCalledWith(i18n.t('worker.limitCancelStarted'));
+      expect(chat.editButtons).toHaveBeenCalledWith(BUTTON_MESSAGE_ID);
+      expect(record().state).toBe('done');
+    });
+
+    it('the continuation completed (the worker idle or asleep): nothing to cancel', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: { ...RECORD, state: 'done', taskId: null } });
+      link.progress.mockResolvedValue(progress(false));
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+      link.progress.mockResolvedValue(null);
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+
+      expect(chat.say).toHaveBeenNthCalledWith(1, i18n.t('worker.limitCancelStale'));
+      expect(chat.say).toHaveBeenNthCalledWith(2, i18n.t('worker.limitCancelStale'));
+    });
+
+    it('a button of an earlier limit’s line: nothing to cancel, the current continuation kept', async () => {
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, String(RECORD.resetsAt - HOUR));
+
+      expect(chat.say).toHaveBeenCalledWith(i18n.t('worker.limitCancelStale'));
+      expect(record().state).toBe('active');
+      expect(bucket.read(scheduledKey(TASK_ID))).not.toBeNull();
+    });
+
+    it('no record at all: nothing to cancel', async () => {
+      build();
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+      expect(chat.say).toHaveBeenCalledWith(i18n.t('worker.limitCancelStale'));
+    });
+
+    it('in Ukrainian', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: { ...RECORD, state: 'done', taskId: null } });
+      i18n.setLanguage('uk');
+      link.progress.mockResolvedValue(progress(true));
+      await gate.onCancelButton(BUTTON_MESSAGE_ID, BUTTON_RESET);
+      expect(chat.say).toHaveBeenCalledWith(
+        'ℹ️ Скасувати вже пізно: перервана задача продовжилась, і Claude зараз над нею працює (/stop зупинить її).'
+      );
+    });
   });
 
   it('a full queue: the message is not kept, the limit line says to send it again', async () => {

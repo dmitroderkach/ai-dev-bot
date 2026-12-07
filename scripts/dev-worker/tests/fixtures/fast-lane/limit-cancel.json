@@ -9,8 +9,8 @@
       "text": "✖️ The interrupted task won't continue by itself, and your queued message (1) is dropped; write to Claude after the reset."
     },
     {
-      "method": "sendMessage",
-      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). Write after that; the bot commands (/context, /background, /mode …) work now too."
+      "method": "editMessageReplyMarkup",
+      "buttons": []
     },
     {
       "method": "sendMessage",
@@ -20,6 +20,10 @@
     {
       "method": "pinChatMessage",
       "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). Write after that; the bot commands (/context, /background, /mode …) work now too."
     }
   ],
   "claude": [],
@@ -71,7 +75,7 @@
         "scheduled": 0,
         "series": 0
       },
-      "statusMessageId": 1003
+      "statusMessageId": 1002
     },
     "state/voice-usage.json": {
       "waitingSince": "<time>"
@@ -87,7 +91,7 @@
   ],
   "results": [
     {
-      "handled": 2,
+      "handled": 3,
       "wake": true
     }
   ]
