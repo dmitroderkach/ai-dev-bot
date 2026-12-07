@@ -11,15 +11,15 @@ import {
 } from '../../../test-utils';
 import { scheduledKey } from '../../../utils/ScheduledRecords';
 import { activateSeries, MAX_SERIES } from '../../../utils/SeriesLifecycle';
-import { AssistantTools } from '../AssistantTools';
+import { ScheduleTools } from '../ScheduleTools';
 import { bindToolsFixture, type ToolsFixture } from './__mocks__/AssistantTools.mock';
 
 const SETTINGS = { 'state/settings.json': JSON.stringify({ shared: { timeZone: WARSAW } }) };
 
-describe('AssistantTools: recurring scheduled tasks', () => {
+describe('ScheduleTools: recurring scheduled tasks', () => {
   let container: Container;
   let fixture: ToolsFixture;
-  let tools: AssistantTools;
+  let schedule: ScheduleTools;
   let announced: string[];
 
   /** The tools on the state given, at SERIES_NOW; confirmations recorded, not sent. */
@@ -34,8 +34,8 @@ describe('AssistantTools: recurring scheduled tasks', () => {
       announced.push(id);
       return true;
     });
-    tools = container.get(AssistantTools);
-    tools['now'] = () => SERIES_NOW;
+    schedule = container.get(ScheduleTools);
+    schedule['now'] = () => SERIES_NOW;
   }
 
   const json = (key: string) => JSON.parse(fixture.bucket.read(key) ?? 'null');
@@ -43,7 +43,7 @@ describe('AssistantTools: recurring scheduled tasks', () => {
   beforeEach(() => build());
 
   it('schedule_add with repeat writes a draft and the handler announces it; list, update, skip, pause, resume, cancel', async () => {
-    const added = await tools.scheduleAdd({
+    const added = await schedule.scheduleAdd({
       text: 'Check PRs',
       repeat: { freq: 'weekly', byWeekday: ['MO'], time: '09:00' },
     });
@@ -51,9 +51,9 @@ describe('AssistantTools: recurring scheduled tasks', () => {
     const id = announced[0];
     const key = scheduledKey(id);
     expect(json(key).state).toBe('draft');
-    expect(await tools.scheduleList()).toMatch(/\tseries\tdraft\tevery Monday at 09:00/);
+    expect(await schedule.scheduleList()).toMatch(/\tseries\tdraft\tevery Monday at 09:00/);
     // Pause / skip need an active series
-    expect(await tools.schedulePause({ id })).toMatch(/Not paused/);
+    expect(await schedule.schedulePause({ id })).toMatch(/Not paused/);
     // The owner's ✅ (here: written as the button would)
     fixture.bucket.objects.delete(key);
     await container
@@ -62,21 +62,21 @@ describe('AssistantTools: recurring scheduled tasks', () => {
         key,
         JSON.stringify(activateSeries({ ...seriesDraft(), id }, SERIES_NOW, WARSAW).record)
       );
-    expect(await tools.scheduleSkip({ id })).toMatch(
+    expect(await schedule.scheduleSkip({ id })).toMatch(
       /Skipped 2026-12-07; next 2026-12-14T08:00:00Z/
     );
-    expect(await tools.schedulePause({ id })).toBe(`Paused ${id}.`);
-    expect(await tools.scheduleResume({ id })).toMatch(/^Resumed .* next 2026-12-14T08:00:00Z/);
-    expect(await tools.scheduleUpdate({ id, text: 'Summarize PRs' })).toMatch(
+    expect(await schedule.schedulePause({ id })).toBe(`Paused ${id}.`);
+    expect(await schedule.scheduleResume({ id })).toMatch(/^Resumed .* next 2026-12-14T08:00:00Z/);
+    expect(await schedule.scheduleUpdate({ id, text: 'Summarize PRs' })).toMatch(
       /waits for the owner's ✅/
     );
     expect(json(key).pending.text).toBe('Summarize PRs');
     expect(json(key).text).toBe('Check PRs');
     expect(announced).toEqual([id, id]);
-    expect(await tools.scheduleCancel({ id })).toBe(`Cancelled ${id}.`);
+    expect(await schedule.scheduleCancel({ id })).toBe(`Cancelled ${id}.`);
     expect(fixture.bucket.read(key)).toBeNull();
     expect(
-      await tools.scheduleAdd({ text: 'x', repeat: { freq: 'hourly', time: '09:00' } })
+      await schedule.scheduleAdd({ text: 'x', repeat: { freq: 'hourly', time: '09:00' } })
     ).toMatch(/Not created: freq/);
   });
 
@@ -88,7 +88,7 @@ describe('AssistantTools: recurring scheduled tasks', () => {
     }
     build(initial);
     expect(
-      await tools.scheduleAdd({ text: 'x', repeat: { freq: 'daily', time: '09:00' } })
+      await schedule.scheduleAdd({ text: 'x', repeat: { freq: 'daily', time: '09:00' } })
     ).toMatch(/already has 20 series/);
   });
 
@@ -96,13 +96,15 @@ describe('AssistantTools: recurring scheduled tasks', () => {
     const record = activateSeries(futureSeriesDraft(), Date.now(), WARSAW).record;
     if (!record) throw new Error('not activated');
     build({ ...SETTINGS, [scheduledKey(record.id)]: JSON.stringify(record) });
-    tools['now'] = () => Date.now();
-    await tools.scheduleSkip({ id: record.id });
-    expect(await tools.scheduleList()).toMatch(/skipped ahead \(can be brought back\): 2099-01-05/);
-    expect(await tools.scheduleUnskip({ id: record.id })).toMatch(
+    schedule['now'] = () => Date.now();
+    await schedule.scheduleSkip({ id: record.id });
+    expect(await schedule.scheduleList()).toMatch(
+      /skipped ahead \(can be brought back\): 2099-01-05/
+    );
+    expect(await schedule.scheduleUnskip({ id: record.id })).toMatch(
       /Brought back 2099-01-05; next 2099-01-05T08:00:00Z/
     );
-    expect(await tools.scheduleUnskip({ id: record.id })).toMatch(
+    expect(await schedule.scheduleUnskip({ id: record.id })).toMatch(
       /Not brought back: no occurrence of this series is skipped/
     );
   });

@@ -22,9 +22,11 @@ import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { PendingWork } from '../../services/PendingWork';
 import { PinnedStatus } from '../../services/PinnedStatus';
+import { SeriesConfirmations } from '../../services/SeriesConfirmations';
 import { TaintGate } from '../../services/TaintGate';
 import { TypingKeeper } from '../../services/TypingKeeper';
 import { VoiceSettings } from '../../services/VoiceSettings';
+import { GeminiSpeechBudget } from '../../services/GeminiSpeechBudget';
 import { voiceNote, VoiceService } from '../../services/VoiceService';
 import type { IncomingMessage } from '../../types/chat';
 import type { MetaFile, SettingsFile } from '../../types/settings';
@@ -40,6 +42,7 @@ import { FastLaneSecrets } from './FastLaneSecrets';
 import { FastLaneSession } from './FastLaneSession';
 import { FastLaneState } from './FastLaneState';
 import { FastLaneStatus } from './FastLaneStatus';
+import { FastLaneWorkerLink } from './FastLaneWorkerLink';
 import { HandOverService } from './HandOverService';
 
 /** The event of one invocation (dev-bot's wake-up, a status refresh, a series to confirm). */
@@ -78,6 +81,8 @@ export class FastLane {
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(FastLaneSession) private readonly session: FastLaneSession,
     @inject(FastLaneCommands) private readonly commands: FastLaneCommands,
+    @inject(FastLaneWorkerLink) private readonly workerLink: FastLaneWorkerLink,
+    @inject(SeriesConfirmations) private readonly confirmations: SeriesConfirmations,
     @inject(FastLaneNotes) private readonly notes: FastLaneNotes,
     @inject(FastLaneStatus) private readonly status: FastLaneStatus,
     @inject(HandOverService) private readonly handOver: HandOverService,
@@ -89,6 +94,7 @@ export class FastLane {
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(IncomingAssembler) private readonly incoming: IncomingAssembler,
     @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(GeminiSpeechBudget) private readonly speechBudget: GeminiSpeechBudget,
     @inject(VoiceSettings) private readonly voiceSettings: VoiceSettings,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -122,7 +128,7 @@ export class FastLane {
       // message): a change is written in the background and awaited before the invocation ends
       this.voiceSettings.persist = (patch) => {
         this.state.settingWrites = this.state.settingWrites
-          .then(() => this.commands.setShared(patch))
+          .then(() => this.workerLink.setShared(patch))
           .catch((error: unknown) =>
             this.failures.critical({
               what: 'failure.saveVoiceSettings',
@@ -133,7 +139,7 @@ export class FastLane {
           );
       };
       // A new figure of the Gemini speech budget: the pinned status shows it
-      this.voice.onUsageChanged = () => void this.pinned.update();
+      this.speechBudget.onUsageChanged = () => void this.pinned.update();
       this.pinned.configure(this.status);
       this.proxy.onError = (line) => this.logger.warn(line);
     }
@@ -186,7 +192,7 @@ export class FastLane {
       await this.loadSettings();
       let sent = false;
       try {
-        sent = await this.commands.announceSeries(String(event.id));
+        sent = await this.confirmations.announce(String(event.id));
       } catch (error) {
         await this.failures.critical({
           what: 'failure.announceSeries',
@@ -211,7 +217,7 @@ export class FastLane {
     await this.loadSettings();
     this.timing('fast-lane-init', { ms: Date.now() - invoked });
     // Google's Gemini speech budget (Pub/Sub), in the background: awaited (10 s at most) only before the end
-    const budgetPull = this.voice.pullSpeechBudgetIfDue();
+    const budgetPull = this.speechBudget.pullSpeechBudgetIfDue();
     let lastActivity = Date.now();
     let handled = 0;
     for (;;) {

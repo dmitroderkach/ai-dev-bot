@@ -15,7 +15,9 @@ import { TaintGate } from '../../../../services/TaintGate';
 import { MemoryS3 } from '../../../../test-utils/MemoryS3';
 import { AssistantTools } from '../../AssistantTools';
 import { FastLaneGitHub } from '../../FastLaneGitHub';
+import { GitHubTools } from '../../GitHubTools';
 import { HandOverService } from '../../HandOverService';
+import { ScheduleTools } from '../../ScheduleTools';
 
 /** GitHub as the tests answer it: a path → the parsed JSON (or text for a job log). */
 export type GitHubAnswer = (path: string) => unknown;
@@ -33,7 +35,7 @@ export interface ToolsFixture {
 }
 
 /**
- * Bind AssistantTools on an in-memory state bucket (the real StateStore, ScheduledTaskStore and SeriesConfirmations
+ * Bind AssistantTools, GitHubTools and ScheduleTools on an in-memory state bucket (the real StateStore, ScheduledTaskStore and SeriesConfirmations
  * over it) with GitHub, CloudWatch Logs, the hand-over, the taint gate and the chat as mocks.
  */
 export function bindToolsFixture(
@@ -80,5 +82,7 @@ export function bindToolsFixture(
   container.bind(TaintGate).toInstance(fixture.taint);
   container.bind(OwnerTimeZone).toInstance(fixture.zone);
   container.bind(AssistantTools).toSelf();
+  container.bind(GitHubTools).toSelf();
+  container.bind(ScheduleTools).toSelf();
   return fixture;
 }

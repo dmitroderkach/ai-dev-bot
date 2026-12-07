@@ -1,4 +1,4 @@
-/** Ported from voice-transcribe.test.mjs and budget-pull.test.mjs (expectations unchanged). */
+/** Ported from voice-transcribe.test.mjs (expectations unchanged; budget-pull.test.mjs: GeminiSpeechBudget.test.ts). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VoiceService } from '../VoiceService';
 import { createVoiceService, stubGoogleFetch, voiceFile } from './__mocks__/VoiceService.mock';
@@ -68,19 +68,5 @@ describe('VoiceService', () => {
     ).rejects.toThrow();
     expect(models).toEqual([MODEL]);
     expect(awsCalls[0]).toBe('upload');
-  });
-
-  it('pullSpeechBudgetIfDue: pulls at once in a new process, not again within the interval', async () => {
-    const pulls: string[] = [];
-    stubGoogleFetch((url) => {
-      pulls.push(url);
-      return new Response(JSON.stringify({ receivedMessages: [] }));
-    });
-    await voice.pullSpeechBudgetIfDue();
-    const first = pulls.length;
-    expect(first).toBeGreaterThanOrEqual(1);
-    expect(pulls.every((url) => url.includes('/subscriptions/tts-budget-worker'))).toBe(true);
-    await voice.pullSpeechBudgetIfDue();
-    expect(pulls.length).toBe(first);
   });
 });

@@ -1,0 +1,90 @@
+import { mock, type MockProxy } from 'vitest-mock-extended';
+import { BestEffort } from '../../../../core/BestEffort';
+import { Config } from '../../../../core/Config';
+import { FailureReporter } from '../../../../core/FailureReporter';
+import type { Container } from '../../../../di/container';
+import { ChatLog } from '../../../../services/ChatLog';
+import { IncomingAssembler } from '../../../../services/IncomingAssembler';
+import { Interactions } from '../../../../services/Interactions';
+import { PinnedStatus } from '../../../../services/PinnedStatus';
+import { VoiceReplies } from '../../../../services/VoiceReplies';
+import { VoiceService } from '../../../../services/VoiceService';
+import { AgentsView } from '../../AgentsView';
+import { OncallNotes } from '../../OncallNotes';
+import { RateLimits } from '../../RateLimits';
+import { WorkerActivity } from '../../WorkerActivity';
+import { bindWorkerTurnMocks, type WorkerTurnMocks } from './WorkerTurns.mock';
+
+/** The Google TTS key of the tests (a voice reply is made only with one). */
+export const TEST_TTS_KEY = 'tts-key';
+
+/** The message id Telegram gives every message the tests send. */
+export const SENT_MESSAGE_ID = 101;
+
+/** WorkerTurnMocks with every other dependency of TurnTracker / MessageDelivery as a typed mock. */
+export interface TurnDeliveryMocks extends WorkerTurnMocks {
+  /** The environment Config reads (change it before the class is resolved). */
+  env: Record<string, string>;
+  bestEffort: MockProxy<BestEffort>;
+  limits: MockProxy<RateLimits>;
+  agents: MockProxy<AgentsView>;
+  incoming: MockProxy<IncomingAssembler>;
+  interactions: MockProxy<Interactions>;
+  voice: MockProxy<VoiceService>;
+  voiceReplies: MockProxy<VoiceReplies>;
+  activity: MockProxy<WorkerActivity>;
+  oncall: MockProxy<OncallNotes>;
+  chatLog: MockProxy<ChatLog>;
+  pinned: MockProxy<PinnedStatus>;
+  failures: MockProxy<FailureReporter>;
+}
+
+/**
+ * Bind TurnTracker and MessageDelivery (bindWorkerTurnMocks) with the rest of their dependencies typed: best effort
+ * runs its action, Telegram returns SENT_MESSAGE_ID, no plan limit, the answer has no voice block and nothing was seen in
+ * a subagent's view.
+ */
+export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
+  const base = bindWorkerTurnMocks(container);
+  const mocks: TurnDeliveryMocks = {
+    ...base,
+    env: {},
+    bestEffort: mock<BestEffort>(),
+    limits: mock<RateLimits>(),
+    agents: mock<AgentsView>(),
+    incoming: mock<IncomingAssembler>(),
+    interactions: mock<Interactions>(),
+    voice: mock<VoiceService>(),
+    voiceReplies: mock<VoiceReplies>(),
+    activity: mock<WorkerActivity>(),
+    oncall: mock<OncallNotes>(),
+    chatLog: mock<ChatLog>(),
+    pinned: mock<PinnedStatus>(),
+    failures: mock<FailureReporter>(),
+  };
+  const sent = { message_id: SENT_MESSAGE_ID };
+  mocks.bestEffort.run.mockImplementation((_call, action) => action());
+  mocks.workerChat.call.mockResolvedValue(sent);
+  mocks.workerChat.say.mockResolvedValue(sent);
+  mocks.chat.call.mockResolvedValue(sent);
+  mocks.chat.say.mockResolvedValue(sent);
+  mocks.limits.limitInForce.mockReturnValue(false);
+  mocks.voice.splitVoiceBlock.mockImplementation((text) => ({ text, spoken: null }));
+  mocks.voice.voiceMode.mockReturnValue('off');
+  mocks.agents.notAgainAfterView.mockImplementation((text) => text);
+  mocks.chatLog.append.mockResolvedValue(undefined);
+  container.bind(Config).toInstance(new Config(mocks.env));
+  container.bind(BestEffort).toInstance(mocks.bestEffort);
+  container.bind(RateLimits).toInstance(mocks.limits);
+  container.bind(AgentsView).toInstance(mocks.agents);
+  container.bind(IncomingAssembler).toInstance(mocks.incoming);
+  container.bind(Interactions).toInstance(mocks.interactions);
+  container.bind(VoiceService).toInstance(mocks.voice);
+  container.bind(VoiceReplies).toInstance(mocks.voiceReplies);
+  container.bind(WorkerActivity).toInstance(mocks.activity);
+  container.bind(OncallNotes).toInstance(mocks.oncall);
+  container.bind(ChatLog).toInstance(mocks.chatLog);
+  container.bind(PinnedStatus).toInstance(mocks.pinned);
+  container.bind(FailureReporter).toInstance(mocks.failures);
+  return mocks;
+}

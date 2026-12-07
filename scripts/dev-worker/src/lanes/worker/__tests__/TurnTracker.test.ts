@@ -1,0 +1,258 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORKER } from '../../../constants/worker';
+import { Translator } from '../../../i18n/Translator';
+import { createTestContainer } from '../../../test-utils';
+import type { ContextUsage } from '../../../types/settings';
+import { ownerReason } from '../../../utils/OwnerErrorText';
+import type { AgentView } from '../WorkerState';
+import { TurnTracker } from '../TurnTracker';
+import {
+  bindTurnDeliveryMocks,
+  SENT_MESSAGE_ID,
+  TEST_TTS_KEY,
+  type TurnDeliveryMocks,
+} from './__mocks__/TurnTracker.mock';
+
+const NOW = new Date('2026-12-06T12:00:00Z');
+const TURN_SECONDS = 7;
+const MS_PER_SECOND = 1000;
+const ANSWER = 'All done.';
+const SPOKEN = 'Done, in short.';
+const PROMPT = 'fix the build';
+const RETRY_ID = 'r1';
+const LIMIT_TEXT = '⛔ plan limit until 15:00';
+const TOOL = 'Bash: npm test';
+const BACKGROUND_TASK = { type: 'bash', description: 'watch', since: 0 };
+const AFTER_COMPACT: ContextUsage = { percentage: 12, totalTokens: 24_000 };
+const VIEW: AgentView = {
+  taskId: 'a1',
+  steps: [],
+  stepsMessage: null,
+  texts: [],
+  sending: Promise.resolve(),
+};
+
+/** The worker's turns in the chat: "⏳ Working…", its steps, the final status and the answer. */
+describe('TurnTracker', () => {
+  let mocks: TurnDeliveryMocks;
+  let turns: TurnTracker;
+  let i18n: Translator;
+
+  function build(env: Record<string, string> = {}): void {
+    const container = createTestContainer();
+    mocks = bindTurnDeliveryMocks(container);
+    Object.assign(mocks.env, env);
+    container.bind(TurnTracker).toSelf();
+    turns = container.get(TurnTracker);
+    i18n = container.get(Translator);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    build();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The text "⏳ Working…" was last edited to. */
+  const lastStatus = (): string => String(mocks.workerChat.edit.mock.calls.at(-1)?.[1]);
+
+  /** A turn started and its "⏳ Working…" sent. */
+  async function started(): Promise<void> {
+    const turn = turns.ensureTurn();
+    await turn.progressSent;
+  }
+
+  describe('the progress line', () => {
+    it('a turn sends "⏳ Working…" once and publishes the activity', async () => {
+      await started();
+      turns.ensureTurn();
+      expect(mocks.workerChat.call).toHaveBeenCalledTimes(1);
+      expect(mocks.workerChat.call).toHaveBeenCalledWith('sendMessage', {
+        text: i18n.t('worker.working'),
+      });
+      expect(mocks.activity.publishActivity).toHaveBeenCalledWith(true);
+      expect(mocks.state.turn?.progress?.message_id).toBe(SENT_MESSAGE_ID);
+    });
+
+    it('tool steps edit it at most every PROGRESS_EDIT_INTERVAL_MS, with the background tasks counted', async () => {
+      await started();
+      vi.advanceTimersByTime(WORKER.PROGRESS_EDIT_INTERVAL_MS);
+      mocks.state.backgroundTasks.set('t1', BACKGROUND_TASK);
+      turns.onToolUse(TOOL);
+      turns.onToolUse(TOOL);
+      expect(mocks.workerChat.edit).toHaveBeenCalledTimes(1);
+      expect(lastStatus()).toBe(
+        i18n.t('worker.workingStep', {
+          step: 1,
+          what: TOOL,
+          background: i18n.t('worker.workingBackground', { count: 1 }),
+        })
+      );
+      expect(mocks.state.currentStep).toBe(TOOL);
+      expect(mocks.state.turn?.steps).toBe(2);
+    });
+
+    it('a quiet turn shows nothing until an owner message claims it', () => {
+      turns.ensureTurn({ quiet: true });
+      expect(mocks.workerChat.call).not.toHaveBeenCalled();
+      turns.claimQuietTurn();
+      turns.claimQuietTurn();
+      expect(mocks.workerChat.call).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the end of a turn', () => {
+    it('success: the status, the answer with the mode label outside the default mode, the log, a save', async () => {
+      mocks.settings.currentMode.mockReturnValue('manual');
+      await started();
+      vi.advanceTimersByTime(TURN_SECONDS * MS_PER_SECOND);
+
+      await turns.finishTurn({ subtype: 'success', result: ` ${ANSWER} ` });
+
+      expect(lastStatus()).toBe(
+        i18n.t('worker.turnSummary', {
+          status: i18n.t('worker.turnDone'),
+          seconds: TURN_SECONDS,
+          steps: 0,
+          background: '',
+        })
+      );
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(`✋ manual\n${ANSWER}`);
+      expect(mocks.chatLog.append).toHaveBeenCalledWith('worker', ANSWER);
+      expect(mocks.pinned.scheduleUpdate).toHaveBeenCalled();
+      expect(mocks.workerChat.flushOutbox).toHaveBeenCalled();
+      expect(mocks.persistence.save).toHaveBeenCalled();
+      expect(mocks.state.turn).toBeNull();
+      expect(mocks.state.lastAnswerAt).toBe(
+        new Date(NOW.getTime() + TURN_SECONDS * MS_PER_SECOND).toISOString()
+      );
+    });
+
+    it('the default mode: no label', async () => {
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(ANSWER);
+    });
+
+    it('a turn cut off by the owner\'s next message: "superseded", nothing else', async () => {
+      await started();
+      mocks.state.deliveredMidTurn = true;
+      await turns.finishTurn({ subtype: 'error_during_execution', is_error: true });
+      expect(lastStatus()).toContain(i18n.t('worker.turnSuperseded'));
+      expect(mocks.workerChat.say).not.toHaveBeenCalled();
+      expect(mocks.state.deliveredMidTurn).toBe(false);
+    });
+
+    it('a turn the owner stopped: the status only, the outbox and a save', async () => {
+      await started();
+      mocks.state.stoppedByOwner = true;
+      await turns.finishTurn({ subtype: 'error_during_execution', errors: ['[ede_diagnostic]'] });
+      expect(lastStatus()).toContain(i18n.t('worker.turnStoppedStatus'));
+      expect(mocks.workerChat.say).not.toHaveBeenCalled();
+      expect(mocks.workerChat.flushOutbox).toHaveBeenCalled();
+      expect(mocks.persistence.save).toHaveBeenCalled();
+    });
+
+    it('refused by the plan limit: the limit message', async () => {
+      await started();
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
+      await turns.finishTurn({ subtype: 'error_during_execution', is_error: true });
+      expect(lastStatus()).toContain(i18n.t('worker.turnLimited'));
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(LIMIT_TEXT);
+    });
+
+    it('a transient API error: plain words and a retry button for the last prompt', async () => {
+      mocks.state.lastPrompt = PROMPT;
+      mocks.interactions.newPendingId.mockReturnValue(RETRY_ID);
+      await turns.finishTurn({
+        subtype: 'success',
+        is_error: true,
+        result: 'API Error: 529 overloaded',
+      });
+      expect(mocks.workerChat.call).toHaveBeenCalledWith('sendMessage', {
+        text: i18n.t('chat.apiOverloaded'),
+        reply_markup: {
+          inline_keyboard: [[{ text: i18n.t('worker.retryButton'), callback_data: 'retry:r1' }]],
+        },
+      });
+      expect(mocks.state.retryPrompts.get(RETRY_ID)).toBe(PROMPT);
+    });
+
+    it('a failure with no answer: why it is incomplete', async () => {
+      await turns.finishTurn({ subtype: 'error_max_turns', is_error: true });
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(
+        i18n.t('worker.turnIncomplete', { reason: ownerReason(i18n, 'error_max_turns') })
+      );
+    });
+
+    it('a failed save after the answer is reported and said', async () => {
+      mocks.persistence.save.mockRejectedValue(new Error('S3 down'));
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.failures.reported).toHaveBeenCalledWith(
+        expect.objectContaining({ what: 'failure.saveContext' })
+      );
+      expect(mocks.workerChat.say).toHaveBeenLastCalledWith(i18n.t('worker.contextNotSaved'));
+    });
+
+    it('/compact: the context before → after instead of an answer', async () => {
+      mocks.state.compacting = { before: null };
+      mocks.settings.contextUsage.mockResolvedValue(AFTER_COMPACT);
+      await turns.finishTurn({ subtype: 'success', result: '' });
+      expect(mocks.state.compacting).toBeNull();
+      expect(mocks.workerChat.say).toHaveBeenCalledTimes(1);
+      expect(mocks.chatLog.append).not.toHaveBeenCalled();
+    });
+
+    it("an answer the owner just saw in a subagent's view is not posted again", async () => {
+      mocks.agents.notAgainAfterView.mockReturnValue('');
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.workerChat.say).not.toHaveBeenCalled();
+      expect(mocks.persistence.save).toHaveBeenCalled();
+    });
+
+    it("while a subagent is viewed, the main agent's answer is held for the switch back", async () => {
+      mocks.state.viewing = VIEW;
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.state.heldAnswers).toEqual([ANSWER]);
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(i18n.t('worker.mainAgentAnswered'));
+    });
+
+    it('a quiet turn: no status, no answer, a save', async () => {
+      turns.ensureTurn({ quiet: true });
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.workerChat.say).not.toHaveBeenCalled();
+      expect(mocks.workerChat.edit).not.toHaveBeenCalled();
+      expect(mocks.persistence.save).toHaveBeenCalled();
+    });
+  });
+
+  describe('the voice reply', () => {
+    beforeEach(() => build({ GOOGLE_TTS_API_KEY: TEST_TTS_KEY }));
+
+    it('wanted: the spoken block queued as a reply to the text answer', async () => {
+      mocks.voice.voiceMode.mockReturnValue('on');
+      mocks.voice.splitVoiceBlock.mockReturnValue({ text: ANSWER, spoken: SPOKEN });
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.voiceReplies.enqueue).toHaveBeenCalledWith(SPOKEN, SENT_MESSAGE_ID);
+      expect(mocks.state.voiceTrigger).toBeNull();
+    });
+
+    it('no <voice> block: the speakable text of the answer', async () => {
+      mocks.voice.voiceMode.mockReturnValue('on');
+      mocks.voice.speakable.mockReturnValue(ANSWER);
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.voiceReplies.enqueue).toHaveBeenCalledWith(ANSWER, SENT_MESSAGE_ID);
+    });
+
+    it('voice off or a failed turn: none', async () => {
+      await turns.finishTurn({ subtype: 'success', result: ANSWER });
+      mocks.voice.voiceMode.mockReturnValue('on');
+      await turns.finishTurn({ subtype: 'error_max_turns', is_error: true, result: ANSWER });
+      expect(mocks.voiceReplies.enqueue).not.toHaveBeenCalled();
+    });
+  });
+});

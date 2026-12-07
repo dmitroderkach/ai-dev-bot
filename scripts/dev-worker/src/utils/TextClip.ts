@@ -16,6 +16,14 @@ export function clipText(text: unknown, max: number): string {
   return value.length > max ? `${cutText(value, max - 1)}…` : value;
 }
 
+/** `text` (any value) at most `max` characters, never half a character; a cut one says how many more there were. */
+export function clipCounted(text: unknown, max: number): string {
+  const value = wellFormed(String(text ?? ''));
+  return value.length > max
+    ? `${cutText(value, max)}\n… (${value.length - max} more characters)`
+    : value;
+}
+
 /** At most `max` UTF-16 units of `text`, never ending in half a character; lone surrogates dropped. */
 export function cutText(text: string, max: number): string {
   const value = wellFormed(text);

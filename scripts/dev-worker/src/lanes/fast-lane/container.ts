@@ -22,6 +22,13 @@ import { FastLaneSession } from './FastLaneSession';
 import { FastLaneState } from './FastLaneState';
 import { FastLaneStatus } from './FastLaneStatus';
 import { FastLaneTools } from './FastLaneTools';
+import { FastLanePlans } from './FastLanePlans';
+import { FastLaneScheduledCommands } from './FastLaneScheduledCommands';
+import { FastLaneTimeZone } from './FastLaneTimeZone';
+import { FastLaneWorkerCommands } from './FastLaneWorkerCommands';
+import { FastLaneWorkerLink } from './FastLaneWorkerLink';
+import { GitHubTools } from './GitHubTools';
+import { ScheduleTools } from './ScheduleTools';
 import { HandOverService } from './HandOverService';
 import { IsolatedSessions } from './IsolatedSessions';
 
@@ -52,6 +59,13 @@ export function createFastLaneContainer(env: Environment, secrets: FastLaneSecre
     FastLaneState,
     FastLaneStatus,
     FastLaneTools,
+    FastLanePlans,
+    FastLaneScheduledCommands,
+    FastLaneTimeZone,
+    FastLaneWorkerCommands,
+    FastLaneWorkerLink,
+    GitHubTools,
+    ScheduleTools,
     HandOverService,
     IsolatedSessions,
   ]) {

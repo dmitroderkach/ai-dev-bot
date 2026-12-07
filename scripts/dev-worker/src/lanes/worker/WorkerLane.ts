@@ -12,7 +12,7 @@ import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { PendingWork } from '../../services/PendingWork';
 import { PinnedStatus } from '../../services/PinnedStatus';
-import { BUDGET_PULL_MS, VoiceService } from '../../services/VoiceService';
+import { BUDGET_PULL_MS, GeminiSpeechBudget } from '../../services/GeminiSpeechBudget';
 import { VoiceSettings } from '../../services/VoiceSettings';
 import { claudeUser } from '../../utils/Isolation';
 import { PROGRESS_HEARTBEAT_MS } from '../../utils/ProgressRecord';
@@ -73,7 +73,7 @@ export class WorkerLane {
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(Interactions) private readonly interactions: Interactions,
-    @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(GeminiSpeechBudget) private readonly speechBudget: GeminiSpeechBudget,
     @inject(VoiceSettings) private readonly voiceSettings: VoiceSettings,
     @inject(PendingWork) private readonly pendingVoices: PendingWork,
     @inject(FailureReporter) private readonly failures: FailureReporter,
@@ -105,7 +105,7 @@ export class WorkerLane {
         () => this.persistence.save()
       );
     };
-    this.voice.onUsageChanged = () => this.pinned.scheduleUpdate();
+    this.speechBudget.onUsageChanged = () => this.pinned.scheduleUpdate();
     // Something waits for the owner: the progress record says so (the fast lane leaves the text answer to the
     // worker) and "⏳ Working…" points at the question
     this.interactions.onWaiting = () => {
@@ -192,7 +192,7 @@ export class WorkerLane {
   private async pullSpeechBudget(): Promise<void> {
     await this.bestEffort.run(
       { reason: 'speech budget', service: 'Google', operation: 'pubsubPull' },
-      () => this.voice.pullSpeechBudget()
+      () => this.speechBudget.pullSpeechBudget()
     );
   }
 

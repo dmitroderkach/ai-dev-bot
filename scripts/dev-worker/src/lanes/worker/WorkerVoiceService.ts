@@ -1,7 +1,6 @@
 import { inject, injectable } from '../../di/decorators';
 import { GeminiSpeechClient } from '../../clients/GeminiSpeechClient';
 import { GoogleAuth } from '../../clients/GoogleAuth';
-import { PubSubClient } from '../../clients/PubSubClient';
 import { StateStore } from '../../clients/StateStore';
 import { TranscribeClient } from '../../clients/TranscribeClient';
 import { TtsClient } from '../../clients/TtsClient';
@@ -10,7 +9,7 @@ import { Config } from '../../core/Config';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
-import { OwnerTimeZone } from '../../services/OwnerTimeZone';
+import { GeminiSpeechBudget } from '../../services/GeminiSpeechBudget';
 import { VoiceService } from '../../services/VoiceService';
 import { VoiceSettings } from '../../services/VoiceSettings';
 import { readPlainFile } from '../../utils/Isolation';
@@ -30,9 +29,8 @@ export class WorkerVoiceService extends VoiceService {
     @inject(GoogleAuth) google: GoogleAuth,
     @inject(GeminiSpeechClient) gemini: GeminiSpeechClient,
     @inject(TtsClient) tts: TtsClient,
-    @inject(PubSubClient) pubsub: PubSubClient,
     @inject(TranscribeClient) transcribeClient: TranscribeClient,
-    @inject(OwnerTimeZone) zone: OwnerTimeZone,
+    @inject(GeminiSpeechBudget) budget: GeminiSpeechBudget,
     @inject(BestEffort) bestEffort: BestEffort,
     @inject(Translator) i18n: Translator,
     @inject(Config) config: Config,
@@ -47,9 +45,8 @@ export class WorkerVoiceService extends VoiceService {
       google,
       gemini,
       tts,
-      pubsub,
       transcribeClient,
-      zone,
+      budget,
       bestEffort,
       i18n,
       config,

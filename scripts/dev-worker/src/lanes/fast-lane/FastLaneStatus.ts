@@ -9,6 +9,7 @@ import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { PinnedStatusSource } from '../../services/PinnedStatus';
 import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
+import { GeminiSpeechBudget } from '../../services/GeminiSpeechBudget';
 import { VoiceService } from '../../services/VoiceService';
 import type { ProgressRecord } from '../../types/progress';
 import type { MetaFile, SettingsFile } from '../../types/settings';
@@ -41,6 +42,7 @@ export class FastLaneStatus implements PinnedStatusSource {
     @inject(StateStore) private readonly store: StateStore,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
     @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(GeminiSpeechBudget) private readonly speechBudget: GeminiSpeechBudget,
     @inject(FastLaneSession) private readonly session: FastLaneSession,
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
@@ -77,7 +79,7 @@ export class FastLaneStatus implements PinnedStatusSource {
     const contextUsage = await this.session.contextUsage();
     const usage = await this.bestEffort.run(
       { reason: 'speech budget read', service: 'S3', operation: 'getObject' },
-      () => this.voice.speechUsage()
+      () => this.speechBudget.speechUsage()
     );
     const records = await this.bestEffort.run(
       { reason: 'scheduled tasks read', service: 'S3', operation: 'listObjects' },

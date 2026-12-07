@@ -7,6 +7,7 @@ import { MODES, VOICE_MODELS } from '../../constants/chat';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import type { PinnedStatusSource } from '../../services/PinnedStatus';
 import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
+import { GeminiSpeechBudget } from '../../services/GeminiSpeechBudget';
 import { VoiceService } from '../../services/VoiceService';
 import { countScheduled } from '../../utils/ScheduledRecords';
 import { budgetLevel } from '../../utils/SpeechBudget';
@@ -41,6 +42,7 @@ export class WorkerStatus implements PinnedStatusSource {
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
     @inject(RateLimits) private readonly limits: RateLimits,
     @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(GeminiSpeechBudget) private readonly speechBudget: GeminiSpeechBudget,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
     @inject(StateStore) private readonly store: StateStore,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
@@ -78,7 +80,7 @@ export class WorkerStatus implements PinnedStatusSource {
         { reason: 'plan windows', service: 'Claude', operation: 'usage' },
         () => this.limits.planWindows()
       )) ?? {};
-    const usage = await this.read('speech usage', () => this.voice.speechUsage());
+    const usage = await this.read('speech usage', () => this.speechBudget.speechUsage());
     const spend =
       !usage || budgetLevel(usage) === 'none'
         ? undefined

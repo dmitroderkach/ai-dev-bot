@@ -5,6 +5,8 @@ import { Config } from '../../../core/Config';
 import { TaintGate } from '../../../services/TaintGate';
 import { createTestContainer } from '../../../test-utils';
 import { AssistantTools } from '../AssistantTools';
+import { GitHubTools } from '../GitHubTools';
+import { ScheduleTools } from '../ScheduleTools';
 import { FastLaneState } from '../FastLaneState';
 import { GATED_TOOLS, FastLaneTools, type ToolDefinition, type ToolResult } from '../FastLaneTools';
 import { HandOverService } from '../HandOverService';
@@ -37,6 +39,8 @@ describe('FastLaneTools', () => {
     const container = createTestContainer();
     container.bind(ClaudeSdk).toInstance(mock<ClaudeSdk>());
     container.bind(AssistantTools).toInstance(mock<AssistantTools>());
+    container.bind(GitHubTools).toInstance(mock<GitHubTools>());
+    container.bind(ScheduleTools).toInstance(mock<ScheduleTools>());
     container.bind(TaintGate).toInstance(gate);
     container.bind(IsolatedSessions).toInstance(mock<IsolatedSessions>());
     container.bind(HandOverService).toInstance(mock<HandOverService>());

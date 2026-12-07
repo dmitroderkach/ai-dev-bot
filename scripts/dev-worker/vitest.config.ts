@@ -14,7 +14,7 @@ const SCENARIOS_AT_ONCE = 3;
  * Coverage of src/ by the unit tests (the integration tests run the bundles in their own processes, so they do not count
  * here): today's level, rounded down a little. Raise it as tests are added; never lower it to make a change pass.
  */
-const COVERAGE_THRESHOLDS = { lines: 53, branches: 50, functions: 53, statements: 52 };
+const COVERAGE_THRESHOLDS = { lines: 74, branches: 71, functions: 73, statements: 73 };
 
 /** Vitest for the TypeScript code (src/) and the integration tests (tests/). */
 export default defineConfig({

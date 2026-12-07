@@ -3,11 +3,13 @@ import { GeocodingClient } from '../clients/GeocodingClient';
 import { CompactCommand } from '../commands/CompactCommand';
 import { LanguageCommand } from '../commands/LanguageCommand';
 import { SettingsCommands } from '../commands/SettingsCommands';
+import { VoiceCommand } from '../commands/VoiceCommand';
 import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../services/TelegramChatNotifier';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
 import { ChatLog } from '../services/ChatLog';
 import { ChatMenu } from '../services/ChatMenu';
+import { GeminiSpeechBudget } from '../services/GeminiSpeechBudget';
 import { IncomingAssembler } from '../services/IncomingAssembler';
 import { Interactions } from '../services/Interactions';
 import { OwnerTimeZone } from '../services/OwnerTimeZone';
@@ -31,6 +33,7 @@ export function bindSharedChatServices(container: Container): void {
     AnthropicTokenProxy,
     ChatLog,
     ChatMenu,
+    GeminiSpeechBudget,
     IncomingAssembler,
     Interactions,
     OwnerTimeZone,
@@ -42,6 +45,7 @@ export function bindSharedChatServices(container: Container): void {
     CompactCommand,
     LanguageCommand,
     SettingsCommands,
+    VoiceCommand,
   ]) {
     container.bind(service).toSelf();
   }

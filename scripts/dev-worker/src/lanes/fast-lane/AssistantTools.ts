@@ -1,6 +1,4 @@
 import { inject, injectable } from '../../di/decorators';
-import { Translator } from '../../i18n/Translator';
-import { ONCALL } from '../../constants/oncall';
 import { CloudWatchLogsClient } from '../../clients/CloudWatchLogsClient';
 import { StateStore } from '../../clients/StateStore';
 import { STATE_KEYS } from '../../constants/state';
@@ -8,32 +6,10 @@ import { Clock } from '../../core/Clock';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
-import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
-import { SeriesConfirmations } from '../../services/SeriesConfirmations';
-import { TaintGate } from '../../services/TaintGate';
 import type { ProgressRecord } from '../../types/progress';
-import type { RepeatRule, ScheduledRecord } from '../../types/scheduled';
-import { describeRule } from '../../utils/Recurrence';
-import { describeTask, newScheduledTask } from '../../utils/OneOffTasks';
-import {
-  isSeries,
-  SCHEDULED_PREFIX,
-  scheduledKey,
-  validTaskId,
-} from '../../utils/ScheduledRecords';
-import { describeSeries, localWhen } from '../../utils/ScheduledText';
-import {
-  draftExpired,
-  MAX_SERIES,
-  newSeriesDraft,
-  pauseSeries,
-  resumeSeries,
-  seriesInUse,
-  skipNext,
-  unskipSeries,
-  updateSeries,
-} from '../../utils/SeriesLifecycle';
 import { workerAsleepFromRead } from '../../utils/ProgressRecord';
+import { projectConfig } from '../../utils/Project';
+import { clipCounted } from '../../utils/TextClip';
 import {
   dataNote,
   LIMITS,
@@ -41,114 +17,43 @@ import {
   logTime,
   logWindow,
   newestEvents,
-  OUTSIDE_TITLES_NOTE,
-  plainJobLog,
   safeLogGroup,
   safeName,
-  safePath,
-  stepSection,
-  trustedGithubUser,
-  trustedRef,
-  trustedRun,
   withIndexLine,
   WRITE_MAX_CHARS,
-  type GitHubUser,
-  type JobStep,
-  type WorkflowRun,
 } from '../../utils/ToolGuards';
-import { projectConfig } from '../../utils/Project';
-import { FastLaneGitHub } from './FastLaneGitHub';
 import { HandOverService } from './HandOverService';
-import { cutText, wellFormed } from '../../utils/TextClip';
 
-const clip = (text: unknown, max: number): string => {
-  const value = wellFormed(String(text ?? ''));
-  return value.length > max
-    ? `${cutText(value, max)}\n… (${value.length - max} more characters)`
-    : value;
-};
-const errorText = (error: unknown, max: number): string =>
-  String((error as Error)?.message ?? error).slice(0, max);
-const ERROR_SHOWN_MAX = 200;
 const PATTERN_MAX = 200;
-const QUERY_MAX = 200;
-const RUNS_PER_PAGE = 10;
-const JOBS_PER_PAGE = 100;
-const CHECKS_PER_PAGE = 50;
-const SHA_SHOWN = 7;
-/** The on-call tool's answer in a project without a daily on-call (module input oncall_enabled off). */
-const NO_ONCALL =
-  'This project has no daily on-call (oncall_enabled is off in its stack): there are no on-call reports.';
-
-/** A pull request as the tools read it. */
-interface PullRequest {
-  number: number;
-  title: string;
-  state: string;
-  draft?: boolean;
-  merged?: boolean;
-  merged_at?: string | null;
-  html_url: string;
-  body?: string | null;
-  mergeable_state?: string;
-  user?: GitHubUser;
-  head: { ref: string; sha: string };
-  base: { ref: string };
-}
-
-/** A workflow job as run_logs reads it. */
-interface WorkflowJob {
-  id: number;
-  name: string;
-  status: string;
-  conclusion?: string | null;
-  html_url?: string;
-  steps?: JobStep[];
-}
 
 /**
- * The fast lane's tools (the MCP server of FastLaneTools calls them). They run in the Lambda handler, not in the
- * agent: the GitHub token and the AWS credentials stay in the handler, the agent only sees the results. Every tool
- * reads; the writes are the owner's scheduled tasks (a recurring series as a draft, activated only by the owner's ✅
- * under its confirmation), and the worker's memory and plans while the worker sleeps (handed over otherwise). Log
- * text and outside authors' GitHub text are untrusted data: returned marked as such.
+ * The fast lane's tools over the project's AWS side (the MCP server of FastLaneTools calls them; the GitHub ones are
+ * GitHubTools, the scheduled tasks ScheduleTools): the shared chat log and the worker's progress record, the worker's
+ * memory and saved plans, and the project's CloudWatch logs. They run in the Lambda handler, not in the agent: the AWS
+ * credentials stay in the handler, the agent only sees the results. The only writes are the worker's memory and plans,
+ * directly while the worker sleeps (handed over otherwise). Log text is untrusted data: returned marked as such.
  */
 @injectable()
 export class AssistantTools {
   private readonly logger: Logger;
-  private readonly repo: string;
-  /** The project's on-call workflow; empty: no daily on-call. */
-  private readonly oncallWorkflow: string;
   private readonly memoryPrefix: string;
 
   constructor(
     @inject(StateStore) private readonly store: StateStore,
-    @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
-    @inject(SeriesConfirmations) private readonly confirmations: SeriesConfirmations,
-    @inject(FastLaneGitHub) private readonly github: FastLaneGitHub,
     @inject(CloudWatchLogsClient) private readonly logs: CloudWatchLogsClient,
     @inject(HandOverService) private readonly handOver: HandOverService,
-    @inject(TaintGate) private readonly taint: TaintGate,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(Clock) private readonly clock: Clock,
-    @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('AssistantTools');
     const project = projectConfig();
-    this.repo = project.repo;
-    this.oncallWorkflow = project.oncallWorkflow;
     // Claude Code's memory project of the worker (memory/<project>/ in the state bucket): its working copy's path
     this.memoryPrefix = `${STATE_KEYS.MEMORY_PREFIX}${process.env.MEMORY_PROJECT ?? `-home-worker-${project.repoName}`}/`;
   }
 
   private now(): number {
     return this.clock.now();
-  }
-
-  /** The owner's working time zone, read fresh (the other lane may have changed it). */
-  private ownerZone(): Promise<string> {
-    return this.confirmations.timeZone();
   }
 
   /**
@@ -171,15 +76,6 @@ export class AssistantTools {
       task,
       "A change of the worker's own files asked in the fast lane."
     );
-  }
-
-  private announceSeries(id: string): Promise<boolean> {
-    return this.confirmations
-      .announce(id, { tainted: this.taint.tainted() })
-      .catch((error: unknown) => {
-        this.logger.warn(`series ${id}: confirmation not sent`, { error });
-        return false;
-      });
   }
 
   /**
@@ -215,7 +111,7 @@ export class AssistantTools {
   public async progress(): Promise<string> {
     const text = await this.store.get(STATE_KEYS.PROGRESS);
     return text
-      ? clip(text, LIMITS.FILE_CHARS)
+      ? clipCounted(text, LIMITS.FILE_CHARS)
       : '(no progress record: the worker has not written one)';
   }
 
@@ -228,7 +124,7 @@ export class AssistantTools {
     const file = safeName(name);
     if (!file) return 'Invalid memory file name.';
     const text = await this.store.get(`${this.memoryPrefix}${file}`);
-    return text ? clip(text, LIMITS.MEMORY_CHARS) : `No memory file ${file}.`;
+    return text ? clipCounted(text, LIMITS.MEMORY_CHARS) : `No memory file ${file}.`;
   }
 
   /** A memory file and its MEMORY.md line, while the worker sleeps (otherwise handed over to the worker). */
@@ -282,235 +178,7 @@ export class AssistantTools {
     const file = safeName(name);
     if (!file) return 'Invalid plan name.';
     const text = await this.store.get(`${STATE_KEYS.PLANS_PREFIX}${file}`);
-    return text ? clip(text, LIMITS.PLAN_CHARS) : `No plan ${file}.`;
-  }
-
-  /** Open (or recently closed) pull requests with their state. */
-  public async pullRequests({ state }: { state?: string } = {}): Promise<string> {
-    const which = ['open', 'closed', 'all'].includes(String(state)) ? String(state) : 'open';
-    const pulls = await this.github.getJson<PullRequest[]>(
-      `repos/${this.repo}/pulls?state=${which}&per_page=${LIMITS.LIST_ITEMS}`
-    );
-    if (!pulls.length) return `No ${which} pull requests.`;
-    const outside = pulls.some((pr) => !trustedGithubUser(pr.user));
-    // An outside author's title and branch name never reach the main session (pull_request shows them analysed)
-    const lines = pulls.map((pr) =>
-      trustedGithubUser(pr.user)
-        ? `#${pr.number} ${pr.title} [${pr.draft ? 'draft' : pr.state}${pr.merged_at ? ', merged' : ''}] ${pr.head?.ref} ${pr.html_url}`
-        : `#${pr.number} (outside: title and branch withheld; use pull_request for an analysed view) [${pr.draft ? 'draft' : pr.state}${pr.merged_at ? ', merged' : ''}] ${pr.html_url}`
-    );
-    return [...(outside ? [OUTSIDE_TITLES_NOTE] : []), ...lines].join('\n');
-  }
-
-  /** One pull request: its description, mergeability and the check runs of its head. */
-  public async pullRequest({ number }: { number?: number }): Promise<string> {
-    const id = Number(number);
-    if (!Number.isInteger(id) || id <= 0) return 'Invalid pull request number.';
-    const pr = await this.github.getJson<PullRequest>(`repos/${this.repo}/pulls/${id}`);
-    const checks = await this.github.getJson<{
-      check_runs?: { name: string; status: string; conclusion?: string | null }[];
-    }>(`repos/${this.repo}/commits/${pr.head.sha}/check-runs?per_page=${CHECKS_PER_PAGE}`);
-    const runs = (checks.check_runs ?? [])
-      .map((run) => `${run.name}: ${run.status}${run.conclusion ? `/${run.conclusion}` : ''}`)
-      .join(', ');
-    const trusted = trustedGithubUser(pr.user);
-    // A PR of an outside author: its title and body are untrusted text, analysed in the isolated sub-session
-    return clip(
-      [
-        ...(trusted ? [] : [dataNote(`Pull request #${pr.number} by ${pr.user?.login ?? '?'}`)]),
-        `#${pr.number} ${pr.title} (${pr.state}${pr.merged ? ', merged' : ''}${pr.draft ? ', draft' : ''})`,
-        `${pr.html_url}`,
-        `author ${pr.user?.login ?? '?'}${trusted ? '' : ' (outside author)'}`,
-        `head ${pr.head.ref} @ ${pr.head.sha.slice(0, SHA_SHOWN)}, base ${pr.base.ref}, mergeable_state ${pr.mergeable_state ?? '?'}`,
-        `checks: ${runs || 'none yet'}`,
-        '',
-        pr.body ?? '',
-      ].join('\n'),
-      LIMITS.FILE_CHARS
-    );
-  }
-
-  /** Recent workflow runs (all workflows or one by file name). */
-  public async workflowRuns({ workflow }: { workflow?: string } = {}): Promise<string> {
-    const file = workflow ? safeName(workflow) : null;
-    if (workflow && !file) return 'Invalid workflow file name.';
-    const path = file
-      ? `repos/${this.repo}/actions/workflows/${file}/runs?per_page=${RUNS_PER_PAGE}`
-      : `repos/${this.repo}/actions/runs?per_page=${RUNS_PER_PAGE}`;
-    const { workflow_runs: runs = [] } = await this.github.getJson<{
-      workflow_runs?: WorkflowRun[];
-    }>(path);
-    if (!runs.length) return 'No runs.';
-    // An outside run's workflow name, branch and title come from the fork: withheld
-    const outside = runs.some((run) => !trustedRun(run, this.repo));
-    const lines = runs.map((run) =>
-      trustedRun(run, this.repo)
-        ? `${run.name} #${run.run_number} ${run.event} ${run.head_branch}: ${run.status}${run.conclusion ? `/${run.conclusion}` : ''} ${run.created_at} ${run.html_url}`
-        : `(outside run: workflow name and branch withheld) #${run.run_number} ${run.event}: ${run.status}${run.conclusion ? `/${run.conclusion}` : ''} ${run.created_at} ${run.html_url}`
-    );
-    return [...(outside ? [OUTSIDE_TITLES_NOTE] : []), ...lines].join('\n');
-  }
-
-  /** A file of the repository (main or another ref). */
-  public async readFile({ path, ref }: { path?: string; ref?: string }): Promise<string> {
-    const file = safePath(path);
-    if (!file) return 'Invalid path.';
-    const at = ref ? safePath(ref) : 'main';
-    if (!at) return 'Invalid ref.';
-    const data = await this.github.getJson<
-      { type: string; path: string }[] | { encoding?: string; content: string }
-    >(
-      `repos/${this.repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(at)}`
-    );
-    if (Array.isArray(data)) {
-      const listing = data.map((entry) => `${entry.type} ${entry.path}`).join('\n');
-      // File names on another branch or a PR head are anyone's text too
-      return trustedRef(at) ? listing : `${dataNote(`Directory ${file} at ${at}`)}\n${listing}`;
-    }
-    if (data.encoding !== 'base64') return `Not a file: ${file}`;
-    const content = clip(Buffer.from(data.content, 'base64').toString('utf8'), LIMITS.FILE_CHARS);
-    // Only main is the project's reviewed code; another branch or a PR head is anyone's text
-    return trustedRef(at) ? content : `${dataNote(`${file} at ${at}`)}\n${content}`;
-  }
-
-  /**
-   * A one-off scheduled task ("YYYY-MM-DD HH:MM" in the owner's working time zone, or the given zone), or with
-   * `repeat` a recurring series: written as a draft, and the owner gets the confirmation with ✅ / ✖️; it runs only
-   * after the owner's ✅.
-   */
-  public async scheduleAdd({
-    when,
-    text,
-    zone,
-    repeat,
-  }: {
-    when?: string;
-    text?: string;
-    zone?: string;
-    repeat?: Record<string, unknown>;
-  }): Promise<string> {
-    const owner = await this.ownerZone();
-    if (repeat) {
-      const records = await this.scheduled.readAll();
-      if (seriesInUse(records, this.now()) >= MAX_SERIES)
-        return `Not created: the owner already has ${MAX_SERIES} series (the limit); cancel one first.`;
-      const { record, error } = newSeriesDraft({ repeat, text }, { now: this.now(), zone: owner });
-      if (error || !record) return `Not created: ${error}.`;
-      await this.store.put(scheduledKey(record.id), JSON.stringify(record));
-      const shown = await this.announceSeries(record.id);
-      return (
-        `Draft series ${record.id}: ${describeRule(this.i18n, record.repeat as RepeatRule)} (${owner}). ` +
-        (shown
-          ? 'The owner got the confirmation with the rule, the next dates and the buttons ✅ / ✖️; it runs only after ✅ (the draft is dropped after a day). Tell the owner in one line to check it and press ✅; do not repeat the rule at length.'
-          : 'The confirmation could not be sent now: the owner can confirm it in /scheduled (✅).')
-      );
-    }
-    const { task, error } = newScheduledTask({ when, text, zone: zone || owner });
-    if (error || !task) return `Not scheduled: ${error}.`;
-    await this.store.put(`${SCHEDULED_PREFIX}${task.id}.json`, JSON.stringify(task));
-    return `Scheduled ${task.id}: ${describeTask(this.i18n, task)}`;
-  }
-
-  public async scheduleList(): Promise<string> {
-    const records = await this.scheduled.readAll();
-    const zone = await this.ownerZone();
-    const shown = records.filter((record) =>
-      isSeries(record) ? !draftExpired(record, this.now()) : record.dueAt
-    );
-    if (!shown.length) return 'No scheduled tasks.';
-    return shown
-      .slice(0, LIMITS.LIST_ITEMS)
-      .map((record) =>
-        isSeries(record)
-          ? describeSeries(this.i18n, record, zone, this.now())
-          : describeTask(this.i18n, record)
-      )
-      .join('\n');
-  }
-
-  /** Cancel a one-off task or a whole series. */
-  public async scheduleCancel({ id }: { id?: string }): Promise<string> {
-    const task = validTaskId(id);
-    if (!task) return 'Invalid task id.';
-    if (!(await this.store.get(`${SCHEDULED_PREFIX}${task}.json`)))
-      return `No scheduled task ${task}.`;
-    await this.store.delete(`${SCHEDULED_PREFIX}${task}.json`);
-    return `Cancelled ${task}.`;
-  }
-
-  /** A change of a series' text and / or rule: kept as pending, and the owner gets ✅ / ✖️ to apply or drop it. */
-  public async scheduleUpdate({
-    id,
-    text,
-    repeat,
-  }: {
-    id?: string;
-    text?: string;
-    repeat?: Record<string, unknown>;
-  }): Promise<string> {
-    const task = validTaskId(id);
-    if (!task) return 'Invalid task id.';
-    const zone = await this.ownerZone();
-    const result = await this.scheduled.changeSeries(task, (record) =>
-      updateSeries(record, { text, repeat }, this.now(), zone)
-    );
-    if (result.error) return `Not changed: ${result.error}.`;
-    const shown = await this.announceSeries(task);
-    return shown
-      ? `The change of ${task} waits for the owner's ✅ (sent with the new rule and dates); the series runs as before until then.`
-      : `The change of ${task} waits for the owner's ✅ in /scheduled (the confirmation could not be sent now).`;
-  }
-
-  /** Skip the next occurrence of a series only. */
-  public async scheduleSkip({ id }: { id?: string }): Promise<string> {
-    const task = validTaskId(id);
-    if (!task) return 'Invalid task id.';
-    const zone = await this.ownerZone();
-    const result = await this.scheduled.changeSeries(task, (record) => {
-      const out = skipNext(record, this.now(), zone);
-      return out.finished ? { ...out, delete: true } : out;
-    });
-    if (result.error) return `Not skipped: ${result.error}.`;
-    if (result.deleted)
-      return `Skipped ${result.skipped}; no occurrence was left, so the series was removed.`;
-    const dueAt = String(result.record?.dueAt);
-    return `Skipped ${result.skipped}; next ${dueAt} (${localWhen(this.i18n, dueAt, zone)} ${zone}).`;
-  }
-
-  /** Bring back a skipped occurrence: `date` (YYYY-MM-DD) or the nearest skipped one still ahead. */
-  public async scheduleUnskip({ id, date }: { id?: string; date?: string }): Promise<string> {
-    const task = validTaskId(id);
-    if (!task) return 'Invalid task id.';
-    const zone = await this.ownerZone();
-    const result = await this.scheduled.changeSeries(task, (record) =>
-      unskipSeries(record, { date }, this.now(), zone)
-    );
-    if (result.error) return `Not brought back: ${result.error}.`;
-    const record = result.record as ScheduledRecord;
-    const next =
-      record.state === 'active' && record.dueAt
-        ? `; next ${record.dueAt} (${localWhen(this.i18n, record.dueAt, zone)} ${zone})`
-        : ` (the series is ${record.state}: it runs once resumed)`;
-    return `Brought back ${result.restored}${next}.`;
-  }
-
-  public async schedulePause({ id }: { id?: string }): Promise<string> {
-    const task = validTaskId(id);
-    if (!task) return 'Invalid task id.';
-    const result = await this.scheduled.changeSeries(task, (record) => pauseSeries(record));
-    return result.error ? `Not paused: ${result.error}.` : `Paused ${task}.`;
-  }
-
-  public async scheduleResume({ id }: { id?: string }): Promise<string> {
-    const task = validTaskId(id);
-    if (!task) return 'Invalid task id.';
-    const zone = await this.ownerZone();
-    const result = await this.scheduled.changeSeries(task, (record) =>
-      resumeSeries(record, this.now(), zone)
-    );
-    if (result.error) return `Not resumed: ${result.error}.`;
-    const dueAt = String(result.record?.dueAt);
-    return `Resumed ${task}; next ${dueAt} (${localWhen(this.i18n, dueAt, zone)} ${zone}).`;
+    return text ? clipCounted(text, LIMITS.PLAN_CHARS) : `No plan ${file}.`;
   }
 
   /** The project's log groups (Lambdas, ECS tasks, CodeBuild projects). */
@@ -572,95 +240,5 @@ export class AssistantTools {
     if (body.length > LIMITS.LOG_CHARS)
       body = `… (${body.length - LIMITS.LOG_CHARS} earlier characters)\n${body.slice(-LIMITS.LOG_CHARS)}`;
     return `${head}\n${body}`;
-  }
-
-  /** A workflow run's failed jobs: their failed steps and the tail of each job's log. */
-  public async runLogs({ run }: { run?: string } = {}): Promise<string> {
-    const id = /(?:runs\/)?(\d{6,})/.exec(String(run ?? ''))?.[1];
-    if (!id) return 'Invalid run: give its id or URL.';
-    const info = await this.github.getJson<WorkflowRun>(`repos/${this.repo}/actions/runs/${id}`);
-    // A fork's run: even its job names (from the fork's workflow file) are untrusted, so all of it is marked as data
-    const mark = trustedRun(info, this.repo) ? '' : `${dataNote(`Outside run ${id}`)}\n`;
-    const { jobs = [] } = await this.github.getJson<{ jobs?: WorkflowJob[] }>(
-      `repos/${this.repo}/actions/runs/${id}/jobs?per_page=${JOBS_PER_PAGE}`
-    );
-    const failed = jobs.filter((job) =>
-      ['failure', 'timed_out', 'cancelled'].includes(String(job.conclusion))
-    );
-    if (!jobs.length) return `Run ${id}: no jobs.`;
-    if (!failed.length)
-      return `${mark}Run ${id}: no failed job (${jobs.map((job) => `${job.name}: ${job.status}${job.conclusion ? `/${job.conclusion}` : ''}`).join(', ')}).`;
-    const parts = [dataNote(`Logs of run ${id}`)];
-    for (const job of failed.slice(0, LIMITS.RUN_LOG_JOBS)) {
-      const failedSteps = (job.steps ?? []).filter((step) => step.conclusion === 'failure');
-      const steps = failedSteps.map((step) => step.name);
-      let tail: string;
-      try {
-        const raw = await this.github.getText(`repos/${this.repo}/actions/jobs/${job.id}/logs`);
-        // The failed steps' own sections (by the steps' times); the job's tail when they cannot be cut out
-        const sections = failedSteps
-          .map((step) => {
-            const section = stepSection(raw, step);
-            return section ? `-- step "${step.name}":\n${plainJobLog(section)}` : null;
-          })
-          .filter(Boolean);
-        const text = sections.length ? sections.join('\n') : plainJobLog(raw);
-        tail =
-          text.length > LIMITS.RUN_LOG_TAIL_CHARS
-            ? `… (${text.length - LIMITS.RUN_LOG_TAIL_CHARS} earlier characters)\n${text.slice(-LIMITS.RUN_LOG_TAIL_CHARS)}`
-            : text;
-      } catch (error) {
-        tail = `(log not readable: ${errorText(error, ERROR_SHOWN_MAX)})`;
-      }
-      parts.push(
-        `== ${job.name}: ${job.conclusion}${steps.length ? `, failed step(s): ${steps.join(', ')}` : ''} ${job.html_url ?? ''}`,
-        tail
-      );
-    }
-    if (failed.length > LIMITS.RUN_LOG_JOBS)
-      parts.push(`(${failed.length - LIMITS.RUN_LOG_JOBS} more failed job(s) not shown)`);
-    return parts.join('\n');
-  }
-
-  /**
-   * The latest on-call reports (the `oncall` artifact of the runs of the project's on-call workflow, its report.txt): the newest `count`
-   * completed runs (default 1, at most 3) with their report text. Untrusted text: the fast lane passes it to its
-   * analysis sub-session.
-   */
-  public async oncallReports({ count }: { count?: number } = {}): Promise<string> {
-    if (!this.oncallWorkflow) return NO_ONCALL;
-    const n = Math.min(Math.max(Number(count) || 1, 1), ONCALL.REPORTS_MAX);
-    const { workflow_runs: runs = [] } = await this.github.getJson<{
-      workflow_runs?: WorkflowRun[];
-    }>(
-      `repos/${this.repo}/actions/workflows/${this.oncallWorkflow}/runs?status=completed&per_page=${RUNS_PER_PAGE}`
-    );
-    if (!runs.length) return 'No on-call runs.';
-    const zone = this.zone.get();
-    const parts = [dataNote('On-call reports')];
-    for (const run of runs.slice(0, n)) {
-      let report: string;
-      try {
-        report =
-          (await this.github.oncallReport(this.repo, Number(run.id))) ?? '(no report in this run)';
-      } catch (error) {
-        report = `(report not readable: ${errorText(error, ERROR_SHOWN_MAX)})`;
-      }
-      parts.push(
-        `== run ${run.id} ${run.conclusion ?? run.status}, ${new Date(String(run.created_at)).toLocaleString('en-GB', { timeZone: zone })} ${zone} ${run.html_url}`,
-        clip(report, LIMITS.LOG_CHARS)
-      );
-    }
-    return parts.join('\n');
-  }
-
-  /** Code search in the repository (GitHub code search: needs a token). */
-  public async searchCode({ query }: { query?: string }): Promise<string> {
-    const text = String(query ?? '').trim();
-    if (!text || text.length > QUERY_MAX) return 'Invalid query.';
-    const { items = [] } = await this.github.getJson<{ items?: { path: string }[] }>(
-      `search/code?q=${encodeURIComponent(`${text} repo:${this.repo}`)}&per_page=${LIMITS.LIST_ITEMS}`
-    );
-    return items.length ? items.map((item) => item.path).join('\n') : 'Nothing found.';
   }
 }

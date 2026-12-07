@@ -23,6 +23,7 @@ import {
 } from '../../test-utils';
 import { Chat } from '../Chat';
 import { OwnerTimeZone } from '../OwnerTimeZone';
+import { GeminiSpeechBudget } from '../GeminiSpeechBudget';
 import { voiceNote, VoiceService } from '../VoiceService';
 import { VoiceSettings } from '../VoiceSettings';
 import { voiceFile } from './__mocks__/VoiceService.mock';
@@ -95,6 +96,7 @@ function world(
   container.bind(VoiceSettings).toInstance(settings);
   container.bind(Chat).toInstance(mock<Chat>());
   container.bind(OwnerTimeZone).toInstance(mock<OwnerTimeZone>());
+  container.bind(GeminiSpeechBudget).toSelf();
   container.bind(VoiceService).toSelf();
   return {
     voice: container.get<VoiceService>(VoiceService),

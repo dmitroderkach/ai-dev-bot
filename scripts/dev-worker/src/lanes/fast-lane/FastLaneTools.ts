@@ -10,6 +10,8 @@ import { TaintGate } from '../../services/TaintGate';
 import { FREQUENCIES, WEEKDAYS } from '../../utils/Recurrence';
 import { OUTSIDE_TITLES_NOTE } from '../../utils/ToolGuards';
 import { AssistantTools } from './AssistantTools';
+import { GitHubTools } from './GitHubTools';
+import { ScheduleTools } from './ScheduleTools';
 import { FastLaneState } from './FastLaneState';
 import { HandOverService } from './HandOverService';
 import { IsolatedSessions } from './IsolatedSessions';
@@ -94,9 +96,9 @@ export const EXPECTED_TOOLS = [
 type Args = Record<string, unknown>;
 
 /**
- * The in-process MCP server of the fast lane's session: the tools of AssistantTools wrapped for the model (errors as
- * tool errors, untrusted text through the isolated analyst, the taint gate on the action tools), view_attachment for
- * the owner's files, and the hand-over / stop of the worker.
+ * The in-process MCP server of the fast lane's session: the tools of AssistantTools, GitHubTools and ScheduleTools
+ * wrapped for the model (errors as tool errors, untrusted text through the isolated analyst, the taint gate on the
+ * action tools), view_attachment for the owner's files, and the hand-over / stop of the worker.
  */
 @injectable()
 export class FastLaneTools {
@@ -105,6 +107,8 @@ export class FastLaneTools {
   constructor(
     @inject(ClaudeSdk) private readonly sdk: ClaudeSdk,
     @inject(AssistantTools) private readonly tools: AssistantTools,
+    @inject(GitHubTools) private readonly github: GitHubTools,
+    @inject(ScheduleTools) private readonly schedule: ScheduleTools,
     @inject(TaintGate) private readonly taint: TaintGate,
     @inject(IsolatedSessions) private readonly isolated: IsolatedSessions,
     @inject(HandOverService) private readonly handOver: HandOverService,
@@ -229,6 +233,8 @@ export class FastLaneTools {
   public mcpServer(): ReturnType<ClaudeSdk['createSdkMcpServer']> {
     const tool = this.sdk.tool;
     const t = this.tools;
+    const gh = this.github;
+    const schedule = this.schedule;
     const wrap = (fn: (args: Args) => Promise<unknown>) => this.wrap(fn);
     const repeat = (optional: boolean) =>
       z
@@ -301,7 +307,7 @@ export class FastLaneTools {
         wrap(
           this.checked(
             () => 'pull request titles',
-            (a) => t.pullRequests(a)
+            (a) => gh.pullRequests(a)
           )
         )
       ),
@@ -312,7 +318,7 @@ export class FastLaneTools {
         wrap(
           this.checked(
             (a) => `pull request #${a.number}`,
-            (a) => t.pullRequest(a)
+            (a) => gh.pullRequest(a)
           )
         )
       ),
@@ -323,7 +329,7 @@ export class FastLaneTools {
         wrap(
           this.checked(
             () => 'workflow run titles',
-            (a) => t.workflowRuns(a)
+            (a) => gh.workflowRuns(a)
           )
         )
       ),
@@ -334,7 +340,7 @@ export class FastLaneTools {
         wrap(
           this.checked(
             (a) => `${a.path} at ${a.ref}`,
-            (a) => t.readFile(a)
+            (a) => gh.readFile(a)
           )
         )
       ),
@@ -342,7 +348,7 @@ export class FastLaneTools {
         'search_code',
         'Code search in the repository.',
         { query: z.string() },
-        wrap((a) => t.searchCode(a))
+        wrap((a) => gh.searchCode(a))
       ),
       tool(
         'schedule_add',
@@ -356,13 +362,13 @@ export class FastLaneTools {
         // A series needs the owner's ✅ anyway, so only a one-off task goes through the taint gate
         wrap((a) =>
           a.repeat
-            ? t.scheduleAdd(a)
+            ? schedule.scheduleAdd(a)
             : this.taint.guard(
                 this.i18n.t('fastLane.reminderAction', {
                   when: String(a.when),
                   text: String(a.text),
                 }),
-                () => t.scheduleAdd(a)
+                () => schedule.scheduleAdd(a)
               )
         )
       ),
@@ -370,43 +376,43 @@ export class FastLaneTools {
         'schedule_list',
         "The owner's scheduled tasks: one-off tasks and recurring series (rule, state, next run).",
         {},
-        wrap(() => t.scheduleList())
+        wrap(() => schedule.scheduleList())
       ),
       tool(
         'schedule_cancel',
         'Cancel a scheduled task or a whole recurring series by id.',
         { id: z.string() },
-        wrap((a) => t.scheduleCancel(a))
+        wrap((a) => schedule.scheduleCancel(a))
       ),
       tool(
         'schedule_update',
         "Change a recurring series' text and / or rule (repeat: only the fields to change). The change waits for the owner's ✅ (sent by the handler); the series runs as before until then.",
         { id: z.string(), text: z.string().optional(), repeat: repeat(true) },
-        wrap((a) => t.scheduleUpdate(a))
+        wrap((a) => schedule.scheduleUpdate(a))
       ),
       tool(
         'schedule_skip',
         'Skip only the next occurrence of a recurring series.',
         { id: z.string() },
-        wrap((a) => t.scheduleSkip(a))
+        wrap((a) => schedule.scheduleSkip(a))
       ),
       tool(
         'schedule_unskip',
         'Bring back a skipped occurrence of a recurring series (undo schedule_skip): `date` YYYY-MM-DD, or without it the nearest skipped occurrence still ahead. A skipped date already past is not run late. schedule_list shows the skipped dates ahead.',
         { id: z.string(), date: z.string().optional() },
-        wrap((a) => t.scheduleUnskip(a))
+        wrap((a) => schedule.scheduleUnskip(a))
       ),
       tool(
         'schedule_pause',
         'Pause a recurring series (it keeps its rule; nothing runs until resumed).',
         { id: z.string() },
-        wrap((a) => t.schedulePause(a))
+        wrap((a) => schedule.schedulePause(a))
       ),
       tool(
         'schedule_resume',
         'Resume a paused series from the next occurrence after now (paused ones are not caught up).',
         { id: z.string() },
-        wrap((a) => t.scheduleResume(a))
+        wrap((a) => schedule.scheduleResume(a))
       ),
       tool(
         'view_attachment',
@@ -471,7 +477,7 @@ export class FastLaneTools {
             'run logs',
             this.analysed(
               (a) => `CI run ${a.run}`,
-              (a) => t.runLogs(a)
+              (a) => gh.runLogs(a)
             )
           )
         )
@@ -485,7 +491,7 @@ export class FastLaneTools {
             'on-call reports',
             this.analysed(
               () => 'on-call reports',
-              (a) => t.oncallReports(a)
+              (a) => gh.oncallReports(a)
             )
           )
         )

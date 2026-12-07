@@ -217,7 +217,7 @@ describe('FastLaneCommands', () => {
       expect(fixture.voice.voiceCommand).toHaveBeenCalledWith('');
 
       build({ [PROGRESS]: RUNNING });
-      await commands.setShared({ voiceMode: 'on' });
+      await fixture.workerLink.setShared({ voiceMode: 'on' });
       expect(settings().shared).toEqual({ voiceMode: 'on' });
       expect(fixture.toWorker).toEqual([{ text: '/voice on', control: { voiceMode: 'on' } }]);
     });

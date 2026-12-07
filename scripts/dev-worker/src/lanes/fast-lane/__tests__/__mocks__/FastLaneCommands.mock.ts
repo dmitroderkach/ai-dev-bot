@@ -16,7 +16,6 @@ import { OwnerTimeZone } from '../../../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../../../services/PinnedStatus';
 import { ScheduledTaskStore } from '../../../../services/ScheduledTaskStore';
 import { SeriesConfirmations } from '../../../../services/SeriesConfirmations';
-import { VoiceService } from '../../../../services/VoiceService';
 import { MemoryS3 } from '../../../../test-utils/MemoryS3';
 import type { IncomingMessage } from '../../../../types/chat';
 import type { ContextUsage } from '../../../../types/settings';
@@ -25,6 +24,12 @@ import { CompactCommand } from '../../../../commands/CompactCommand';
 import { LanguageCommand } from '../../../../commands/LanguageCommand';
 import { FastLaneCommands } from '../../FastLaneCommands';
 import { SettingsCommands } from '../../../../commands/SettingsCommands';
+import { VoiceCommand } from '../../../../commands/VoiceCommand';
+import { FastLanePlans } from '../../FastLanePlans';
+import { FastLaneScheduledCommands } from '../../FastLaneScheduledCommands';
+import { FastLaneTimeZone } from '../../FastLaneTimeZone';
+import { FastLaneWorkerCommands } from '../../FastLaneWorkerCommands';
+import { FastLaneWorkerLink } from '../../FastLaneWorkerLink';
 
 /** One thing the commands sent to the chat, in the order sent. */
 export interface SentItem {
@@ -52,11 +57,13 @@ export interface CommandsFixture {
   chat: MockProxy<Chat>;
   handOver: MockProxy<HandOverService>;
   session: MockProxy<FastLaneSession>;
-  voice: MockProxy<VoiceService>;
+  voice: MockProxy<VoiceCommand>;
   geocoding: MockProxy<GeocodingClient>;
   pinned: MockProxy<PinnedStatus>;
   /** The owner chat's command menu (set on a /language change). */
   menu: MockProxy<ChatMenu>;
+  /** The fast lane's link to the worker and the shared settings (real, over the bucket and the hand-over mock). */
+  workerLink: FastLaneWorkerLink;
   /** An object of the bucket as JSON (undefined when missing). */
   json(key: string): Record<string, unknown> | undefined;
 }
@@ -112,7 +119,10 @@ export function bindStateStore(container: Container, objects: Record<string, unk
   return bucket;
 }
 
-/** Bind FastLaneCommands on an in-memory bucket; the fast lane's session, hand-overs, voice and geocoding as mocks. */
+/**
+ * Bind FastLaneCommands and the classes it routes to on an in-memory bucket; the fast lane's session, hand-overs, the
+ * /voice command and geocoding as mocks.
+ */
 export function bindCommandsFixture(
   container: Container,
   objects: Record<string, unknown> = {},
@@ -128,10 +138,13 @@ export function bindCommandsFixture(
     chat: recordingChat(sent),
     handOver: mock<HandOverService>(),
     session: mock<FastLaneSession>(),
-    voice: mock<VoiceService>(),
+    voice: mock<VoiceCommand>(),
     geocoding: mock<GeocodingClient>(),
     pinned: mock<PinnedStatus>(),
     menu: mock<ChatMenu>(),
+    get workerLink() {
+      return container.get<FastLaneWorkerLink>(FastLaneWorkerLink);
+    },
     json: (key) => {
       const text = bucket.read(key);
       return text === null ? undefined : (JSON.parse(text) as Record<string, unknown>);
@@ -149,7 +162,7 @@ export function bindCommandsFixture(
   container.bind(Chat).toInstance(fixture.chat);
   container.bind(ScheduledTaskStore).toSelf();
   container.bind(SeriesConfirmations).toSelf();
-  container.bind(VoiceService).toInstance(fixture.voice);
+  container.bind(VoiceCommand).toInstance(fixture.voice);
   container.bind(SettingsCommands).toSelf();
   container.bind(CompactCommand).toSelf();
   container.bind(LanguageCommand).toSelf();
@@ -159,6 +172,14 @@ export function bindCommandsFixture(
   container.bind(PinnedStatus).toInstance(fixture.pinned);
   container.bind(OwnerTimeZone).toSelf();
   container.bind(ChatMenu).toInstance(fixture.menu);
-  container.bind(FastLaneCommands).toSelf();
+  for (const service of [
+    FastLaneWorkerLink,
+    FastLaneScheduledCommands,
+    FastLaneTimeZone,
+    FastLanePlans,
+    FastLaneWorkerCommands,
+    FastLaneCommands,
+  ])
+    container.bind(service).toSelf();
   return fixture;
 }

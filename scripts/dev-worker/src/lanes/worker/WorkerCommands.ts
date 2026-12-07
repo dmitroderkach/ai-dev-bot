@@ -6,13 +6,13 @@ import type { Logger } from '../../core/Logger';
 import { CompactCommand } from '../../commands/CompactCommand';
 import { LANGUAGE_CALLBACK, LanguageCommand } from '../../commands/LanguageCommand';
 import { SettingsCommands } from '../../commands/SettingsCommands';
+import { VoiceCommand } from '../../commands/VoiceCommand';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/Chat';
 import { Interactions } from '../../services/Interactions';
 import { OwnerTimeZone } from '../../services/OwnerTimeZone';
 import { PinnedStatus } from '../../services/PinnedStatus';
 import { ScheduledTaskStore } from '../../services/ScheduledTaskStore';
-import { VoiceService } from '../../services/VoiceService';
 import { scheduledHtml, scheduledKeyboard, scheduledOrder } from '../../utils/ScheduledKeyboards';
 import { SCHEDULED_PREFIX, isSeries } from '../../utils/ScheduledRecords';
 import { draftExpired } from '../../utils/SeriesLifecycle';
@@ -78,7 +78,7 @@ export class WorkerCommands {
     @inject(WorkerTimeZone) private readonly timeZone: WorkerTimeZone,
     @inject(RateLimits) private readonly limits: RateLimits,
     @inject(Interactions) private readonly interactions: Interactions,
-    @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(VoiceCommand) private readonly voice: VoiceCommand,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
