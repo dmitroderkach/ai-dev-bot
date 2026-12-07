@@ -148,6 +148,18 @@ variable "dev_worker_tts_monthly_budget_usd" {
   default     = 10
 }
 
+variable "dev_worker_tts_budget_subscription" {
+  description = "The Pub/Sub pull subscription (an id, in the Google service account's project) the worker and the fast lane read the Gemini speech budget from, on the `tts-budget` topic. Bots sharing one GCP project each need their own subscription on that topic: on a shared one each budget message reaches only one of them (docs/SETUP.md, step 4)."
+  type        = string
+  default     = "tts-budget-worker"
+
+  validation {
+    # Pub/Sub's rules for a subscription id
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9._~+%-]{2,254}$", var.dev_worker_tts_budget_subscription)) && !startswith(var.dev_worker_tts_budget_subscription, "goog")
+    error_message = "dev_worker_tts_budget_subscription must be a Pub/Sub subscription id: 3-255 characters, starting with a letter, only letters, digits and - _ . ~ + %, not starting with \"goog\"."
+  }
+}
+
 variable "dev_worker_idle_alert_minutes" {
   description = "The dev-bot warns when the worker is still up this long after its last answer with no turn running (above the idle stop)."
   type        = number

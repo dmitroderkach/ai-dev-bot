@@ -18,4 +18,11 @@ export const GOOGLE = {
   TTS_GEMINI_TIMEOUT_BASE_MS: 30_000,
   TTS_GEMINI_MS_PER_CHAR: 60,
   TTS_GEMINI_TIMEOUT_MAX_MS: 180_000,
+  /**
+   * The Pub/Sub pull subscription of the Gemini speech budget (an id in the service account's project) when
+   * TTS_BUDGET_SUBSCRIPTION is unset, empty or not a valid id (module input dev_worker_tts_budget_subscription).
+   */
+  BUDGET_SUBSCRIPTION_DEFAULT: 'tts-budget-worker',
+  /** Pub/Sub's rules for a subscription id: 3-255 characters, a letter first, not starting with "goog". */
+  BUDGET_SUBSCRIPTION_PATTERN: /^(?!goog)[A-Za-z][A-Za-z0-9._~+%-]{2,254}$/,
 } as const;

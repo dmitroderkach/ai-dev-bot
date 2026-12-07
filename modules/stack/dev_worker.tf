@@ -269,6 +269,7 @@ locals {
       { name = "TRANSCRIBE_LANGUAGE", value = var.transcribe_language },
       { name = "IDLE_TIMEOUT_SECONDS", value = tostring(var.dev_worker_idle_timeout_seconds) },
       { name = "TTS_MONTHLY_BUDGET_USD", value = tostring(var.dev_worker_tts_monthly_budget_usd) },
+      { name = "TTS_BUDGET_SUBSCRIPTION", value = var.dev_worker_tts_budget_subscription },
       { name = "GIT_USER_NAME", value = var.dev_worker_git_user_name },
       { name = "GIT_USER_EMAIL", value = var.dev_worker_git_user_email },
       # Dimensions of the DevWorker/Errors metric (scripts/dev-worker/src/core/Metrics.ts; alarms.tf filters on them)

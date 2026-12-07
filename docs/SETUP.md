@@ -65,14 +65,16 @@ What it gives: voice messages transcribed by Gemini 3.5 Flash on Vertex AI (`gem
    gcloud iam service-accounts keys create tts-worker.json --iam-account "$SA"
    ```
    The key file goes, as one string, into `google_tts_api_key` of **both** `<project>-dev-worker` and `<project>-oncall` (step 3 above). The worker reads it at the task's start, the fast lane at a cold start. A plain API key in its place gives Chirp 3 HD replies only (Gemini transcription, Gemini-TTS and the budget need the service account).
-4. **The Gemini speech budget** (Gemini-TTS is billed under Cloud Text-to-Speech, which Google's spend caps do not cover): a Pub/Sub topic `tts-budget` (no default subscription), a pull subscription **`tts-budget-worker`** on it in the key's project (the code pulls `projects/<project_id>/subscriptions/tts-budget-worker`), Pub/Sub Subscriber on that subscription for the service account, and a Cloud Billing budget named exactly **`tts-voice-monthly`** (scope: the project, the Cloud Text-to-Speech service; the amount is the limit, e.g. $10) connected to the topic (Billing → Budgets & alerts → the budget → Manage notifications → Connect a Pub/Sub topic → `tts-budget`):
+4. **The Gemini speech budget** (Gemini-TTS is billed under Cloud Text-to-Speech, which Google's spend caps do not cover): a Pub/Sub topic `tts-budget` (no default subscription), a pull subscription on it in the key's project named as the module input **`dev_worker_tts_budget_subscription`** (default `tts-budget-worker`; env `TTS_BUDGET_SUBSCRIPTION` of the worker and the fast lane: the code pulls `projects/<project_id>/subscriptions/<subscription>`), Pub/Sub Subscriber on that subscription for the service account, and a Cloud Billing budget named exactly **`tts-voice-monthly`** (scope: the project, the Cloud Text-to-Speech service; the amount is the limit, e.g. $10) connected to the topic (Billing → Budgets & alerts → the budget → Manage notifications → Connect a Pub/Sub topic → `tts-budget`):
    ```sh
+   SUB=tts-budget-worker   # the value of dev_worker_tts_budget_subscription
    gcloud pubsub topics create tts-budget --project <gcp project>
-   gcloud pubsub subscriptions create tts-budget-worker --topic tts-budget --ack-deadline 60 \
+   gcloud pubsub subscriptions create "$SUB" --topic tts-budget --ack-deadline 60 \
      --message-retention-duration 7d --expiration-period never --project <gcp project>
-   gcloud pubsub subscriptions add-iam-policy-binding tts-budget-worker --project <gcp project> \
+   gcloud pubsub subscriptions add-iam-policy-binding "$SUB" --project <gcp project> \
      --member "serviceAccount:$SA" --role roles/pubsub.subscriber
    ```
+   **Two bots in one GCP project** (one service account's project, one budget and topic): give each its own subscription on the same `tts-budget` topic and set `dev_worker_tts_budget_subscription` of each stack to its own (e.g. `tts-budget-worker` and `tts-budget-<second project>`). Pub/Sub delivers every message to each subscription, but on one shared subscription each message reaches only one of the bots, so the other's figure goes stale. For the second bot skip `topics create` and run the other two commands with its `SUB`.
    Both lanes pull it (the worker at start and every 15 minutes, the fast lane with an invocation when the last pull is older) and keep only notifications of the budget `tts-voice-monthly`. At 80% of the amount one silent `🟡`, at 100% one `🔇` and Chirp 3 HD until the month ends; no figure for 48 h while a Gemini model is chosen: one `🟡` naming the topic, the subscription and the role to check. Without the budget Gemini speech still works, with no limit (and that one `🟡`).
 5. **Module input** `dev_worker_tts_monthly_budget_usd` (default 10, `TTS_MONTHLY_BUDGET_USD` of the worker and the fast lane) is only an off switch, not the limit: `0` turns Gemini speech off in both (Chirp 3 HD only); the limit is the budget's amount.
 
