@@ -10,6 +10,7 @@ import {
 import type { AddressInfo } from 'node:net';
 import {
   AnthropicTokenProxy,
+  loopbackUpstream,
   newPlaceholder,
   presentedToken,
   upstreamHeaders,
@@ -182,4 +183,25 @@ test('a simulated limit: model requests refused like the plan limit until the re
     proxy.simulatedLimit = null;
     vi.useRealTimers();
   }
+});
+
+const LOOPBACK_PORT = 41234;
+
+test("the isolation test's upstream: only http://127.0.0.1:<port>, so the token never leaves the machine", () => {
+  assert.equal(loopbackUpstream(undefined), null);
+  assert.equal(loopbackUpstream(''), null);
+  const upstream = loopbackUpstream(`http://127.0.0.1:${LOOPBACK_PORT}`);
+  assert.equal(upstream?.host, '127.0.0.1');
+  assert.equal(upstream?.port, LOOPBACK_PORT);
+  assert.equal(upstream?.request, httpRequest);
+  for (const value of [
+    `https://127.0.0.1:${LOOPBACK_PORT}`,
+    `http://localhost:${LOOPBACK_PORT}`,
+    `http://127.0.0.1.example.com:${LOOPBACK_PORT}`,
+    `http://example.com:${LOOPBACK_PORT}`,
+    'http://127.0.0.1:0',
+    'http://127.0.0.1:70000',
+    'http://127.0.0.1',
+  ])
+    assert.throws(() => loopbackUpstream(value), /is not http:\/\/127\.0\.0\.1:<port>/, value);
 });

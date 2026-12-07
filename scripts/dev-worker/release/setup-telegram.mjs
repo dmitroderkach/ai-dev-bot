@@ -45890,12 +45890,16 @@ var menu = {
 
 // src/i18n/en/oncall.ts
 var oncall = {
-  "oncall.header": "On-call: {reasons}",
-  "oncall.checksFailed": "the project checks failed",
-  "oncall.failed": "{count} failed",
-  "oncall.flaky": "{count} flaky",
-  "oncall.forced": "run by hand with force_report",
-  "oncall.investigationFailed": "The investigation failed: see the run."
+  "oncall.title": "On-call",
+  "oncall.header": "{title}: {reasons}",
+  "oncall.noDecision": "the project's checks left no decision",
+  "oncall.reported": "the project's checks report something",
+  "oncall.forced": "a report was asked for this run",
+  "oncall.investigationFailed": "The investigation failed: see the run.",
+  "oncall.fallback": "The investigation failed; the project's raw results:",
+  "oncall.followUp": "To continue with the dev worker: Investigate the on-call run {url}",
+  "oncall.failureTitle": "\u{1F534} {title}: the run broke",
+  "oncall.failureBody": "The job failed before its report went out: see the run."
 };
 
 // src/i18n/en/index.ts
@@ -46174,12 +46178,16 @@ var menu2 = {
 
 // src/i18n/pl/oncall.ts
 var oncall2 = {
-  "oncall.header": "On-call: {reasons}",
-  "oncall.checksFailed": "sprawdzenia projektu nie przesz\u0142y",
-  "oncall.failed": "nieudane: {count}",
-  "oncall.flaky": "niestabilne: {count}",
-  "oncall.forced": "uruchomienie r\u0119czne z force_report",
-  "oncall.investigationFailed": "Analiza si\u0119 nie uda\u0142a: zob. przebieg."
+  "oncall.title": "Dy\u017Cur",
+  "oncall.header": "{title}: {reasons}",
+  "oncall.noDecision": "sprawdzenia projektu nie zostawi\u0142y decyzji",
+  "oncall.reported": "sprawdzenia projektu co\u015B zg\u0142aszaj\u0105",
+  "oncall.forced": "raport zam\xF3wiony dla tego przebiegu",
+  "oncall.investigationFailed": "Analiza si\u0119 nie uda\u0142a: zob. przebieg.",
+  "oncall.fallback": "Analiza si\u0119 nie uda\u0142a; surowe wyniki projektu:",
+  "oncall.followUp": "Aby kontynuowa\u0107 z dev workerem: Przeanalizuj przebieg dy\u017Curu {url}",
+  "oncall.failureTitle": "\u{1F534} {title}: przebieg si\u0119 zepsu\u0142",
+  "oncall.failureBody": "Zadanie nie powiod\u0142o si\u0119 przed wys\u0142aniem raportu: zob. przebieg."
 };
 
 // src/i18n/pl/scheduled.ts
@@ -46808,12 +46816,16 @@ var menu3 = {
 
 // src/i18n/uk/oncall.ts
 var oncall3 = {
-  "oncall.header": "On-call: {reasons}",
-  "oncall.checksFailed": "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0432\u043F\u0430\u043B\u0438",
-  "oncall.failed": "{count} \u0432\u043F\u0430\u043B\u0438",
-  "oncall.flaky": "{count} \u0444\u043B\u0435\u0439\u043A\u0456",
-  "oncall.forced": "\u0437\u0430\u043F\u0443\u0441\u043A \u0432\u0440\u0443\u0447\u043D\u0443 \u0437 force_report",
-  "oncall.investigationFailed": "\u0420\u043E\u0437\u0441\u043B\u0456\u0434\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F: \u0434\u0438\u0432. \u043F\u0440\u043E\u0433\u0456\u043D."
+  "oncall.title": "\u041E\u043D\u043A\u043E\u043B",
+  "oncall.header": "{title}: {reasons}",
+  "oncall.noDecision": "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u043D\u0435 \u0437\u0430\u043B\u0438\u0448\u0438\u043B\u0438 \u0440\u0456\u0448\u0435\u043D\u043D\u044F",
+  "oncall.reported": "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0449\u043E\u0441\u044C \u0437\u043D\u0430\u0439\u0448\u043B\u0438",
+  "oncall.forced": "\u0437\u0432\u0456\u0442 \u043F\u043E\u043F\u0440\u043E\u0441\u0438\u043B\u0438 \u0434\u043B\u044F \u0446\u044C\u043E\u0433\u043E \u043F\u0440\u043E\u0433\u043E\u043D\u0443",
+  "oncall.investigationFailed": "\u0420\u043E\u0437\u0441\u043B\u0456\u0434\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F: \u0434\u0438\u0432. \u043F\u0440\u043E\u0433\u0456\u043D.",
+  "oncall.fallback": "\u0420\u043E\u0437\u0441\u043B\u0456\u0434\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F; \u0441\u0438\u0440\u0456 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u0438 \u043F\u0440\u043E\u0454\u043A\u0442\u0443:",
+  "oncall.followUp": "\u0429\u043E\u0431 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u0437 \u0434\u0435\u0432-\u0432\u043E\u0440\u043A\u0435\u0440\u043E\u043C: \u0420\u043E\u0437\u0431\u0435\u0440\u0438 \u043E\u043D\u043A\u043E\u043B-\u043F\u0440\u043E\u0433\u0456\u043D {url}",
+  "oncall.failureTitle": "\u{1F534} {title}: \u043F\u0440\u043E\u0433\u0456\u043D \u0437\u043B\u0430\u043C\u0430\u0432\u0441\u044F",
+  "oncall.failureBody": "\u0414\u0436\u043E\u0431\u0430 \u0432\u043F\u0430\u043B\u0430 \u0434\u043E \u0442\u043E\u0433\u043E, \u044F\u043A \u0437\u0432\u0456\u0442 \u043F\u0456\u0448\u043E\u0432: \u0434\u0438\u0432. \u043F\u0440\u043E\u0433\u0456\u043D."
 };
 
 // src/i18n/uk/scheduled.ts

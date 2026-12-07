@@ -43,11 +43,11 @@ Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), 
 | Path                     | What                                                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `modules/stack/`         | the Terraform module: worker, dev-bot, fast lane, gate, scheduler, CI role (GitHub OIDC), boundaries, budget    |
-| `examples/project/`      | a root configuration that calls the module                                                                      |
+| `examples/project/`      | a root configuration that calls the module, and an example on-call (its caller workflow, instructions, a check) |
 | `scripts/dev-worker/`    | the worker and the fast lane (TypeScript, DI, one client per service), their prompts and tests                  |
 | `scripts/claude-update/` | the weekly Claude Code update job's end-to-end check (its CLIs are in `scripts/dev-worker/src/cli/`)            |
-| `scripts/oncall/`        | the on-call frame: the isolated agent and its prompt (scrubbing, upload, report: `scripts/dev-worker/src/cli/`) |
-| `.github/workflows/`     | CI, the worker image, the on-call and update jobs (GitHub-hosted runners)                                       |
+| `scripts/oncall/`        | the agent run's isolated agent, its rules and its isolation test (CLIs: `scripts/dev-worker/src/cli/oncall/`)   |
+| `.github/workflows/`     | CI, the worker image, the update job, and the agent run projects call (`agent-run.yml`; GitHub-hosted runners)  |
 | `docs/`                  | setup, the worker, the workflow overview, the on-call, architecture decisions                                   |
 
 ## Docs
@@ -55,7 +55,7 @@ Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), 
 - [SETUP.md](docs/SETUP.md): the owner's checklist for a new project.
 - [AI_DEV_WORKFLOW.md](docs/AI_DEV_WORKFLOW.md): the overview and the safety model.
 - [DEV_WORKER.md](docs/DEV_WORKER.md): the worker, the fast lane and the gate in detail.
-- [ONCALL.md](docs/ONCALL.md): the on-call and the Claude Code update jobs.
+- [ONCALL.md](docs/ONCALL.md): agent runs in a project (the on-call: the reusable `agent-run.yml` and its contract) and the Claude Code update job.
 - [TEMPLATE_UPDATES.md](docs/TEMPLATE_UPDATES.md): how a new template version reaches the projects (publish a release; a subscribed project gets one request in the chat and its ✅ does the rest).
 - [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md): why it is built this way.
 

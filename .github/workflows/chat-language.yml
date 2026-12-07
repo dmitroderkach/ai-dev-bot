@@ -1,0 +1,75 @@
+name: Chat language
+
+# The owner's chat language for a project's own jobs (docs/ONCALL.md, "Agent runs in a project"): a project that writes
+# texts for the report itself (its reasons in oncall/decision, oncall/message-extra.txt) calls this first and gives its
+# jobs `needs.<job>.outputs.language`. The same source as everything else: /language's shared.language in
+# state/settings.json of the state bucket, read with the stack's ci role (no file or key: English; a failed read fails
+# the job). Its own job: the project's check jobs get no AWS rights. Called by the template's tag, like agent-run.yml:
+#   uses: dmitroderkach/ai-dev-bot/.github/workflows/chat-language.yml@vX.Y.Z
+on:
+  workflow_call:
+    inputs:
+      aws-role-arn:
+        description: "The stack's ci role (module output ci_role_arn). Empty: English, without AWS"
+        type: string
+        default: ''
+      aws-region:
+        description: "The stack's region"
+        type: string
+        default: ''
+      state-bucket:
+        description: "The worker's state bucket (module output state_bucket)"
+        type: string
+        default: ''
+    outputs:
+      language:
+        description: "The chat language's code (en, uk, pl)"
+        value: ${{ jobs.language.outputs.language }}
+      name:
+        description: "The chat language's English name (English, Ukrainian, Polish)"
+        value: ${{ jobs.language.outputs.name }}
+
+jobs:
+  language:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      language: ${{ steps.language.outputs.language || 'en' }}
+      name: ${{ steps.language.outputs.name || 'English' }}
+    steps:
+      - name: Checkout the template at the called ref
+        if: inputs.aws-role-arn != ''
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: inputs.aws-role-arn != ''
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Build the template's CLIs
+        if: inputs.aws-role-arn != ''
+        run: |
+          npm ci --prefix scripts/dev-worker --no-audit --no-fund
+          npm run build --prefix scripts/dev-worker
+
+      - name: AWS credentials (GitHub OIDC, the stack's ci role)
+        if: inputs.aws-role-arn != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.aws-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+
+      - name: Chat language
+        id: language
+        if: inputs.aws-role-arn != ''
+        env:
+          STATE_BUCKET: ${{ inputs.state-bucket }}
+        run: node scripts/dev-worker/dist/cli/oncall-report.js language

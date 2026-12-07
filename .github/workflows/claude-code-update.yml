@@ -119,7 +119,7 @@ jobs:
           cd scripts/dev-worker
           npm install --save-exact --no-audit --no-fund "@anthropic-ai/claude-agent-sdk@${{ steps.versions.outputs.sdk }}"
           cd ../..
-          sed -i -E "s#@anthropic-ai/claude-code@[0-9][0-9.]*#@anthropic-ai/claude-code@${{ steps.versions.outputs.cli }}#" .github/workflows/oncall.yml
+          sed -i -E "s#@anthropic-ai/claude-code@[0-9][0-9.]*#@anthropic-ai/claude-code@${{ steps.versions.outputs.cli }}#" .github/workflows/agent-run.yml
           git diff --stat
 
       - name: Unit tests of the worker

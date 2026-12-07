@@ -16,6 +16,11 @@ mock_provider "aws" {
     target = data.aws_caller_identity.current
     values = { account_id = "123456789012" }
   }
+  # The account's GitHub OIDC provider (one per account), when the stack reads it instead of creating it
+  override_data {
+    target = data.aws_iam_openid_connect_provider.github
+    values = { arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+  }
   # Secrets named by inputs, none of them <project_name>-… (the longest gate-boundary: each by its exact ARN)
   override_data {
     target = data.aws_secretsmanager_secret.oncall
@@ -197,7 +202,7 @@ run "every_role_has_a_boundary" {
 
   assert {
     condition = alltrue([
-      for role in concat([aws_iam_role.tf_apply, aws_iam_role.fast_lane, aws_iam_role.oncall_schedule_lambda, aws_iam_role.oncall_scheduler], aws_iam_role.ci) :
+      for role in [aws_iam_role.tf_apply, aws_iam_role.fast_lane, aws_iam_role.oncall_schedule_lambda, aws_iam_role.oncall_scheduler, aws_iam_role.ci] :
       role.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
     ])
     error_message = "A role a gated apply may change is not under the project's boundary"
@@ -479,5 +484,138 @@ run "gate_boundary_covers_the_gate_roles" {
         ]
       ]
     ]))}"
+  }
+}
+
+# (c) The CI role comes with the module (ci_oidc.tf; the template's agent run needs it), whatever ci_oidc_enabled says:
+# a project that had it off (youtube-pip) gets the role with the template update, and template-apply may create it
+# with the gate's rights: a new role under the project's boundary by a <project>-* name (project_apply's
+# ProjectRoleRights, ProjectRoles for its tags; gate-boundary allows everything on the project's roles), the same
+# boundary checked by template_apply.boundary_changes; no boundary changes. GitHub's OIDC provider is read, never
+# created then: no boundary allows creating one (gate-boundary reaches no identity provider: "boundaries_reach").
+run "the_ci_role_comes_with_the_module" {
+  command = plan
+  variables {
+    ci_oidc_enabled = false
+  }
+  plan_options {
+    target = [aws_iam_role.ci, aws_iam_role_policy.ci, aws_iam_policy.project_apply, aws_iam_policy.gate_boundary]
+  }
+
+  assert {
+    condition     = aws_iam_role.ci.name == "example-project-prod-ci-role" && aws_iam_role.ci.permissions_boundary == "arn:aws:iam::123456789012:policy/example-project-prod-permissions-boundary"
+    error_message = "The CI role is not created under the project's boundary"
+  }
+
+  assert {
+    condition     = length(aws_iam_openid_connect_provider.github) == 0 && length(data.aws_iam_openid_connect_provider.github) == 1
+    error_message = "With ci_oidc_enabled = false the stack must read the account's OIDC provider, not create it"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.ci.assume_role_policy).Statement[0].Principal.Federated == "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+    error_message = "The CI role does not trust the account's OIDC provider"
+  }
+
+  # template-apply's rights (project_apply): create the role and put its policy, with the project's boundary, on its name
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.project_apply.policy).Statement :
+      statement.Effect == "Allow"
+      && length(setsubtract(["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy"], flatten([statement.Action]))) == 0
+      && can(regex("^${replace(statement.Resource, "*", ".*")}$", "arn:aws:iam::123456789012:role/${aws_iam_role.ci.name}"))
+      && try(statement.Condition.StringEquals["iam:PermissionsBoundary"], "") == aws_iam_role.ci.permissions_boundary
+    ])
+    error_message = "project_apply does not let template-apply create the CI role and its policy"
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.project_apply.policy).Statement :
+      statement.Effect == "Allow" && contains(flatten([statement.Action]), "iam:TagRole")
+      && can(regex("^${replace(statement.Resource, "*", ".*")}$", "arn:aws:iam::123456789012:role/${aws_iam_role.ci.name}"))
+    ])
+    error_message = "project_apply does not let template-apply tag the CI role (default_tags)"
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+      statement.Effect == "Allow" && statement.Action == "*"
+      && contains(flatten([statement.Resource]), "arn:aws:iam::*:role/example-project-*")
+    ])
+    error_message = "gate-boundary does not let template-apply reach the CI role"
+  }
+}
+
+run "a_stack_creates_the_oidc_provider_by_default" {
+  command = plan
+  plan_options {
+    target = [aws_iam_role.ci]
+  }
+
+  assert {
+    condition     = length(aws_iam_openid_connect_provider.github) == 1 && length(data.aws_iam_openid_connect_provider.github) == 0
+    error_message = "By default the stack creates the account's OIDC provider (the first project of an account)"
+  }
+}
+
+run "an_account_with_the_oidc_provider" {
+  command = plan
+  variables {
+    create_github_oidc_provider = false
+  }
+  plan_options {
+    target = [aws_iam_role.ci]
+  }
+
+  assert {
+    condition     = length(aws_iam_openid_connect_provider.github) == 0 && length(data.aws_iam_openid_connect_provider.github) == 1
+    error_message = "create_github_oidc_provider = false must read the account's OIDC provider"
+  }
+}
+
+# (d) The on-call workflow calls the template's agent run by the template's tag: it is a template update file of every
+# project with the on-call (oncall_schedule.tf), so the update itself brings it to dev-ops and template-apply (gate
+# inputs a project's own PR could change only with a local apply)
+run "the_oncall_workflow_is_a_template_update_file" {
+  command = plan
+  variables {
+    oncall_enabled        = true
+    oncall_workflow       = "e2e-manual.yml"
+    template_source_file  = "terraform/stack.tf"
+    template_update_files = ["terraform/stack.tf", "docs/ONCALL.md"]
+  }
+  plan_options {
+    target = [aws_lambda_function.dev_ops, aws_codebuild_project.template_apply]
+  }
+
+  assert {
+    condition     = aws_lambda_function.dev_ops.environment[0].variables.TEMPLATE_UPDATE_FILES == "terraform/stack.tf,docs/ONCALL.md,.github/workflows/e2e-manual.yml"
+    error_message = "dev-ops does not check the on-call workflow's pins"
+  }
+
+  assert {
+    condition = anytrue([
+      for variable in aws_codebuild_project.template_apply[0].environment[0].environment_variable :
+      variable.name == "TEMPLATE_UPDATE_FILES" && variable.value == "terraform/stack.tf,docs/ONCALL.md,.github/workflows/e2e-manual.yml"
+    ])
+    error_message = "template-apply does not check the on-call workflow's pins"
+  }
+}
+
+run "without_the_oncall_only_the_listed_files" {
+  command = plan
+  variables {
+    oncall_enabled        = false
+    template_update_files = ["terraform/stack.tf", "terraform/stack.tf"]
+  }
+  plan_options {
+    target = [aws_lambda_function.dev_ops]
+  }
+
+  assert {
+    condition     = aws_lambda_function.dev_ops.environment[0].variables.TEMPLATE_UPDATE_FILES == "terraform/stack.tf"
+    error_message = "Without the on-call the update files are the listed ones, once each"
   }
 }

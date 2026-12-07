@@ -113,6 +113,80 @@ class PinBump(unittest.TestCase):
         self.assertEqual(pin_bump(TEMPLATE, FILES, modified("terraform/main.tf"), base, head), ("v1.2.0", "v1.3.0"))
 
 
+# A project's workflow that calls the template's reusable workflows (docs/ONCALL.md, "Agent runs in a project")
+CALLER = (
+    "jobs:\n"
+    "  language:\n"
+    "    uses: example-owner/ai-dev-bot/.github/workflows/chat-language.yml@v1.2.0\n"
+    "  agent:\n"
+    "    uses: 'example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0'\n"
+    "  other:\n"
+    "    uses: example-owner/other/.github/workflows/agent-run.yml@v1.2.0\n"
+)
+CALLER_FILE = ".github/workflows/oncall.yml"
+
+
+class WorkflowPins(unittest.TestCase):
+    """The `uses:` pin of the template's reusable workflows: found, rewritten and bumped like the module source."""
+
+    def test_found_and_rewritten_with_the_other_pins(self):
+        self.assertEqual(template_pins.find_pins(CALLER, TEMPLATE), ["v1.2.0", "v1.2.0"])
+        self.assertEqual(template_pins.module_pins(CALLER, TEMPLATE), [])
+        for version in ("v1.3.0-rc.1", "v1.3.0"):
+            rewritten = template_pins.rewrite_pins(CALLER, TEMPLATE, version)
+            self.assertEqual(template_pins.find_pins(rewritten, TEMPLATE), [version, version])
+            self.assertIn(f"agent-run.yml@{version}'", rewritten)
+            # Another repository's workflow keeps its pin
+            self.assertIn("example-owner/other/.github/workflows/agent-run.yml@v1.2.0", rewritten)
+
+    def test_only_the_template_itself_at_a_version(self):
+        others = [
+            "uses: someone/ai-dev-bot/.github/workflows/agent-run.yml@v9.0.0",
+            "uses: example-owner/ai-dev-bot-fork/.github/workflows/agent-run.yml@v9.0.0",
+            "uses: attacker/example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v9.0.0",
+            "uses: xexample-owner/ai-dev-bot/.github/workflows/agent-run.yml@v9.0.0",
+            "uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@main",
+            "uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@" + "a" * 40,
+            "uses: example-owner/ai-dev-bot/.github/actions/x@v9.0.0",
+            "uses: ./.github/workflows/agent-run.yml",
+        ]
+        for text in others:
+            self.assertEqual(template_pins.find_pins(text, TEMPLATE), [], text)
+        # Not inside a longer version (the same end rule as the module source)
+        text = "uses: example-owner/ai-dev-bot/.github/workflows/agent-run.yml@v1.2.0-beta\n"
+        self.assertEqual(template_pins.find_pins(text, TEMPLATE), [])
+        self.assertEqual(template_pins.rewrite_pins(text, TEMPLATE, "v1.3.0"), text)
+
+    def test_a_pure_bump_with_the_caller_workflow(self):
+        files = ["terraform/main.tf", CALLER_FILE]
+        base = {"terraform/main.tf": MAIN_TF, CALLER_FILE: CALLER}
+        for version in ("v1.3.0-rc.1", "v1.3.0"):
+            head = {name: template_pins.rewrite_pins(text, TEMPLATE, version) for name, text in base.items()}
+            self.assertEqual(pin_bump(TEMPLATE, files, modified(*files), base, head), ("v1.2.0", version))
+
+    def test_the_caller_workflow_left_out_or_alone_is_refused(self):
+        files = ["terraform/main.tf", CALLER_FILE]
+        base = {"terraform/main.tf": MAIN_TF, CALLER_FILE: CALLER}
+        head = {"terraform/main.tf": bumped(MAIN_TF), CALLER_FILE: CALLER}
+        with self.assertRaises(NotPinBump) as refused:
+            pin_bump(TEMPLATE, files, modified("terraform/main.tf"), base, head)
+        self.assertIn(f"{CALLER_FILE} pins the template too", str(refused.exception))
+        # Only the workflow moves: the module would stay where it was
+        with self.assertRaises(NotPinBump) as refused:
+            pin_bump(TEMPLATE, [CALLER_FILE], modified(CALLER_FILE), {CALLER_FILE: CALLER}, {CALLER_FILE: template_pins.rewrite_pins(CALLER, TEMPLATE, "v1.3.0")})
+        self.assertIn("no module source", str(refused.exception))
+
+    def test_a_caller_without_pins_stays_out_of_the_bump(self):
+        # The on-call workflow is an update file whether or not it calls the template (modules/stack: oncall_workflow)
+        files = ["terraform/main.tf", CALLER_FILE]
+        plain = "jobs:\n  checks:\n    runs-on: ubuntu-latest\n"
+        base = {"terraform/main.tf": MAIN_TF, CALLER_FILE: plain}
+        head = {"terraform/main.tf": bumped(MAIN_TF), CALLER_FILE: plain}
+        self.assertEqual(pin_bump(TEMPLATE, files, modified("terraform/main.tf"), base, head), ("v1.2.0", "v1.3.0"))
+        with self.assertRaises(NotPinBump):
+            pin_bump(TEMPLATE, files, modified(*files), base, head)
+
+
 class FakeGitHub:
     """GET routes of the GitHub API for the update PR and the template's tags."""
 

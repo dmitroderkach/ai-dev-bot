@@ -5,17 +5,19 @@ import { ONCALL } from '../../../constants/oncall';
 import { oncallReportSent, oncallRunsPath } from '../Oncall';
 import { DEFAULT_ONCALL_WORKFLOW, projectConfig } from '../../Project';
 
-/** The template's on-call workflow, the one the module's default (oncall.yml) names. */
-const TEMPLATE_WORKFLOW = readFileSync(
-  fileURLToPath(
-    new URL(`../../../../../../.github/workflows/${DEFAULT_ONCALL_WORKFLOW}`, import.meta.url)
-  ),
-  'utf8'
+const REPOSITORY_ROOT = '../../../../../../';
+const readRepositoryFile = (path: string): string =>
+  readFileSync(fileURLToPath(new URL(`${REPOSITORY_ROOT}${path}`, import.meta.url)), 'utf8');
+/** The template's agent run, the reusable workflow every project's on-call calls. */
+const AGENT_RUN = readRepositoryFile('.github/workflows/agent-run.yml');
+/** The example project's on-call workflow: what a project copies under the module's default name (oncall.yml). */
+const EXAMPLE_CALLER = readRepositoryFile(
+  `examples/project/.github/workflows/${DEFAULT_ONCALL_WORKFLOW}`
 );
-/** The `- name:` of every step of the workflow. */
-const STEP_NAMES = [...TEMPLATE_WORKFLOW.matchAll(/^\s*- name: (.+)$/gm)].map((match) =>
-  match[1].trim()
-);
+/** How the agent run lays out the public artifact (stage). */
+const AGENT_RUN_FILES = readRepositoryFile('scripts/oncall/agent-run-files.sh');
+/** The `- name:` of every step of the agent run. */
+const STEP_NAMES = [...AGENT_RUN.matchAll(/^\s*- name: (.+)$/gm)].map((match) => match[1].trim());
 
 const REPO = 'example-owner/example-project';
 const PROJECT_WORKFLOW = 'e2e-manual.yml';
@@ -43,13 +45,14 @@ describe('the on-call workflow both lanes look up (module input oncall_workflow)
   });
 });
 
-describe("the template's on-call workflow as both lanes detect its reports", () => {
-  it('its step that sends the report to the chat is one the lanes look for', () => {
+describe("the template's agent run as both lanes detect its reports", () => {
+  it('its steps that post to the chat are the ones the lanes look for: the report and the failure notice', () => {
     const sending = STEP_NAMES.filter((name) =>
       (ONCALL.CHAT_STEPS as readonly string[]).includes(name)
     );
-    expect(sending).toEqual(['Send the report']);
-    expect(oncallReportSent([{ steps: [{ name: sending[0], conclusion: 'success' }] }])).toBe(true);
+    expect(sending).toEqual(['Send the report', 'Report on-call failure']);
+    for (const name of sending)
+      expect(oncallReportSent([{ steps: [{ name, conclusion: 'success' }] }])).toBe(true);
   });
 
   it('a report step that was skipped or failed is no report; other steps are none either', () => {
@@ -59,22 +62,50 @@ describe("the template's on-call workflow as both lanes detect its reports", () 
     expect(
       oncallReportSent([{ steps: [{ name: 'Send the report', conclusion: 'failure' }] }])
     ).toBe(false);
-    expect(oncallReportSent([{ steps: [{ name: 'Project checks', conclusion: 'success' }] }])).toBe(
-      false
-    );
+    expect(oncallReportSent([{ steps: [{ name: 'Decide', conclusion: 'success' }] }])).toBe(false);
   });
 
-  it("an older or a project's own workflow: its report steps still count", () => {
-    for (const name of ['Send to Telegram', 'Report on-call failure'])
-      expect(oncallReportSent([{ steps: [{ name, conclusion: 'success' }] }])).toBe(true);
+  it("an older or a project's own workflow: its report step still counts", () => {
+    expect(
+      oncallReportSent([{ steps: [{ name: 'Send to Telegram', conclusion: 'success' }] }])
+    ).toBe(true);
   });
 
-  it('it uploads the artifact the lanes download, without the agent transcript', () => {
-    const upload = TEMPLATE_WORKFLOW.slice(TEMPLATE_WORKFLOW.indexOf('actions/upload-artifact'));
+  it('it uploads the artifact the lanes download, staged from its root, without the agent transcript', () => {
+    const upload = AGENT_RUN.slice(AGENT_RUN.indexOf('actions/upload-artifact'));
     expect(upload).toMatch(new RegExp(`\\n\\s+name: ${ONCALL.ARTIFACT}\\n`));
-    expect(upload).toContain('oncall/report.txt');
-    expect(upload).toContain('oncall/message.txt');
-    expect(upload).not.toMatch(/^\s*oncall\/\s*$/m);
-    expect(upload).not.toContain('claude-transcript');
+    expect(upload).toContain('path: ${{ runner.temp }}/oncall-public/');
+    expect(AGENT_RUN).toContain('agent-run-files.sh" stage "$RUNNER_TEMP/oncall-public"');
+    expect(AGENT_RUN_FILES).toContain('report.txt message.txt reasons.txt failure.txt');
+    expect(AGENT_RUN_FILES).toContain("the agent's transcript is never public");
+  });
+
+  it('it runs the template at the called ref, never the copy in the project', () => {
+    expect(AGENT_RUN).toContain('repository: ${{ job.workflow_repository }}');
+    expect(AGENT_RUN).toContain('ref: ${{ job.workflow_sha }}');
+    expect(AGENT_RUN).not.toMatch(/node scripts\//);
+    expect(AGENT_RUN).not.toMatch(/bash scripts\//);
+  });
+});
+
+describe("the example project's on-call workflow", () => {
+  it("calls the template's agent run and chat language by a version tag, after its own checks", () => {
+    expect(EXAMPLE_CALLER).toMatch(
+      /uses: [\w.-]+\/ai-dev-bot\/\.github\/workflows\/agent-run\.yml@v\d+\.\d+\.\d+\n/
+    );
+    expect(EXAMPLE_CALLER).toMatch(
+      /uses: [\w.-]+\/ai-dev-bot\/\.github\/workflows\/chat-language\.yml@v\d+\.\d+\.\d+\n/
+    );
+    expect(EXAMPLE_CALLER).toContain('instructions: scripts/oncall/instructions.md');
+  });
+
+  it("its checks job holds no AWS rights: OIDC is only the template's jobs'", () => {
+    const checks = EXAMPLE_CALLER.slice(
+      EXAMPLE_CALLER.indexOf('\n  checks:'),
+      EXAMPLE_CALLER.indexOf('\n  agent:')
+    );
+    expect(checks).toContain('permissions:\n      contents: read\n');
+    expect(checks).not.toContain('id-token');
+    expect(checks).not.toContain('aws-actions');
   });
 });

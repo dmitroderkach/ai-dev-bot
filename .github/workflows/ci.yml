@@ -29,6 +29,22 @@ jobs:
         run: npm run lint
       - name: Prettier
         run: npm run prettier
+      # The workflows and the example project's on-call caller (examples/project/.github/workflows/oncall.yml, what a
+      # project copies), pinned and checksum-checked. The job.workflow_* properties (a reusable workflow's own repository
+      # and commit: agent-run.yml, chat-language.yml) are newer than actionlint's schema
+      - name: actionlint (the workflows and the example's on-call caller)
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$tarball"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -shellcheck= \
+            -ignore 'property "workflow_(repository|sha|ref)" is not defined in object type' \
+            .github/workflows/*.yml examples/project/.github/workflows/*.yml
 
   node-tests:
     runs-on: ubuntu-latest
@@ -43,7 +59,20 @@ jobs:
       - name: Syntax of the entry points
         run: |
           node --check scripts/dev-worker/fast-lane.mjs
-          bash -n scripts/dev-worker/*.sh scripts/oncall/*.sh scripts/claude-update/*.sh scripts/build-dev-worker-image.sh
+          bash -n scripts/dev-worker/*.sh scripts/oncall/*.sh scripts/claude-update/*.sh scripts/build-dev-worker-image.sh \
+            examples/project/scripts/oncall/*.sh
+      - name: The example project's on-call check (examples/project/scripts/oncall/project-checks.sh)
+        working-directory: ${{ runner.temp }}
+        run: |
+          check=$GITHUB_WORKSPACE/examples/project/scripts/oncall/project-checks.sh
+          ONCALL_CHECKS=$'true\ntrue' bash "$check"
+          grep -qx 'report=no' oncall/decision
+          rm -rf oncall
+          ONCALL_CHECKS=$'true\necho broken; exit 3' CHAT_LANGUAGE=uk bash "$check"
+          grep -qx 'report=yes' oncall/decision
+          grep -qx 'reason=1 з 2 перевірок впали' oncall/decision
+          jq -e '.total == 2 and (.failed | length) == 1 and .failed[0].exit == 3' oncall/results-summary.json
+          grep -q broken oncall/fallback.txt
       - name: Type check (scripts/dev-worker, TypeScript)
         working-directory: scripts/dev-worker
         run: npm run type-check

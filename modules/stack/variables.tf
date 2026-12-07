@@ -308,7 +308,7 @@ variable "template_update_schedule" {
 }
 
 variable "template_update_files" {
-  description = "Files of the project repository whose template pins the update PR moves (the module source `?ref=vX.Y.Z`, links to the template at `tree|blob/vX.Y.Z`). Empty: template_source_file."
+  description = "Files of the project repository whose template pins the update PR moves (the module source `?ref=vX.Y.Z`, links to the template at `tree|blob/vX.Y.Z`, the template's reusable workflows `<template>/.github/workflows/<file>@vX.Y.Z`). Empty: template_source_file. With oncall_enabled the on-call workflow (`.github/workflows/<oncall_workflow>`, which calls the template's agent run) is always one of them, listed or not."
   type        = list(string)
   default     = []
 }
@@ -338,13 +338,13 @@ variable "oncall_transcript_retention_days" {
 }
 
 variable "ci_oidc_enabled" {
-  description = "GitHub OIDC provider and the `<prefix>-ci-role` for the on-call, Claude Code update and publish-request workflows on GitHub-hosted runners (main / schedule / workflow_dispatch of the project repository only). False: the project gives those workflows AWS rights its own way (e.g. a self-hosted runner)."
+  description = "Deprecated (1.0.0): the `<prefix>-ci-role` of the project's workflows on GitHub-hosted runners (the template's agent run, the Claude Code update, the publish request; main of the project repository only) is always created now. False only keeps its old effect on the account's GitHub OIDC provider: the stack does not create it and reads the existing one (as with create_github_oidc_provider = false). Drop it, or replace it with create_github_oidc_provider = false: the plan stays the same."
   type        = bool
   default     = true
 }
 
 variable "create_github_oidc_provider" {
-  description = "Create the account's GitHub OIDC provider (token.actions.githubusercontent.com). False when the account already has one."
+  description = "Create the account's GitHub OIDC provider (token.actions.githubusercontent.com: one per AWS account, shared by its projects) in this stack: the first project of an account, at its first local apply. False when the account already has one (another project's stack or anything else made it): the stack reads it. Only the owner's local apply creates or removes it (no permissions boundary allows it)."
   type        = bool
   default     = true
 }
