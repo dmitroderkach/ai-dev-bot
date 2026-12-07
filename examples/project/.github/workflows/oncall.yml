@@ -1,0 +1,80 @@
+name: On-call
+
+# The example project's daily on-call (docs/ONCALL.md, "Agent runs in a project"): a project copies this file to
+# .github/workflows/oncall.yml (the module's oncall_workflow), with scripts/oncall/project-checks.sh and
+# scripts/oncall/instructions.md, and replaces the checks with its own. EventBridge Scheduler dispatches it on main
+# (modules/stack/oncall_schedule.tf, oncall_enabled). Its own jobs run the checks and decide; the template's agent run
+# (agent-run.yml, called by the template's tag, which the template update moves) investigates, keeps the transcript and
+# sends the report. The checks job gets no AWS rights and no secret: only the agent run's job has them. Repository
+# variables (docs/SETUP.md, step 7): AWS_CI_ROLE_ARN, AWS_REGION, ONCALL_SECRET_NAME, STATE_BUCKET.
+on:
+  workflow_dispatch:
+    inputs:
+      force_report:
+        description: 'Investigate and send the report even if the checks found nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  # The agent run's GitHub OIDC (the stack's ci role); the checks job does not ask for it
+  id-token: write
+
+concurrency:
+  group: oncall
+  cancel-in-progress: false
+
+jobs:
+  # The owner's chat language early, for the project's own texts (the reason in oncall/decision)
+  language:
+    uses: dmitroderkach/ai-dev-bot/.github/workflows/chat-language.yml@v1.0.0
+    with:
+      aws-role-arn: ${{ vars.AWS_CI_ROLE_ARN }}
+      aws-region: ${{ vars.AWS_REGION }}
+      state-bucket: ${{ vars.STATE_BUCKET }}
+
+  checks:
+    needs: language
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Project checks
+        env:
+          CHAT_LANGUAGE: ${{ needs.language.outputs.language }}
+          # One command per line (scripts/oncall/project-checks.sh)
+          ONCALL_CHECKS: |
+            npm ci --no-audit --no-fund && npm test
+        run: bash scripts/oncall/project-checks.sh
+
+      - name: Keep the results (for the agent run)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: oncall-checks
+          path: oncall/
+          retention-days: 7
+
+  agent:
+    # Also when the checks job broke: without its decision the run reports that
+    needs: checks
+    if: always()
+    uses: dmitroderkach/ai-dev-bot/.github/workflows/agent-run.yml@v1.0.0
+    with:
+      instructions: scripts/oncall/instructions.md
+      artifacts: oncall-checks
+      report: ${{ inputs.force_report && 'always' || 'decision' }}
+      public-files: results-summary.json
+      aws-role-arn: ${{ vars.AWS_CI_ROLE_ARN }}
+      aws-region: ${{ vars.AWS_REGION }}
+      oncall-secret: ${{ vars.ONCALL_SECRET_NAME }}
+      state-bucket: ${{ vars.STATE_BUCKET }}

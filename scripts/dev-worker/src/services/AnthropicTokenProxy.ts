@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingHttpHeaders,
+  type Server,
+} from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { injectable } from '../di/decorators';
@@ -64,6 +69,25 @@ export interface ProxyUpstream {
   host: string;
   port: number;
   request: typeof httpsRequest;
+}
+
+const LOOPBACK_UPSTREAM = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/?$/;
+const PORT_MAX = 65535;
+
+/**
+ * The upstream of a test run (ANTHROPIC_PROXY_UPSTREAM: the agent run's isolation test, a stand-in of the API on this
+ * machine), or null when unset. Only `http://127.0.0.1:<port>`: the token the proxy holds never leaves the machine
+ * through it; anything else throws.
+ */
+export function loopbackUpstream(value: string | undefined): ProxyUpstream | null {
+  if (!value) return null;
+  const match = LOOPBACK_UPSTREAM.exec(value);
+  const port = match ? Number(match[1]) : 0;
+  if (!port || port > PORT_MAX)
+    throw new AppInitializationError(
+      `anthropic-proxy: the upstream ${value} is not http://127.0.0.1:<port>`
+    );
+  return { host: '127.0.0.1', port, request: httpRequest as typeof httpsRequest };
 }
 
 /**

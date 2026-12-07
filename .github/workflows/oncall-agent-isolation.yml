@@ -1,31 +1,39 @@
 name: On-call agent isolation
 
-# Runs scripts/oncall/run-agent.sh (docs/ONCALL.md, "Agent isolation") on a PR that changes it or the on-call job
-# that starts it (oncall.yml, also where the weekly update bumps Claude Code): its self-checks must
-# pass (own user, the runner's checkout and environment out of reach, only the Claude token in its environment) and a
-# secret value in the agent's output must be scrubbed. Fake secrets only: Claude Code starts and fails to log in.
+# The agent run end to end on a PR that changes it (docs/ONCALL.md, "Agent isolation"): a tiny project job leaves a
+# decision and a marker as an artifact, then the reusable workflow agent-run.yml runs from this PR's commit exactly as
+# a project calls it, with `isolation-test: true` (scripts/oncall/isolation-test.sh): fakes instead of AWS and Telegram,
+# and the token proxy forwards to a stand-in of the Anthropic API, so the pinned Claude Code (the version the weekly
+# update bumps in agent-run.yml) runs a real tool round trip with a fake token. Inside the agent run's job: the
+# isolation self-checks, the agent's copy and tool set, the denied /proc, the scrub of a leaked token, the message in the
+# chat language (the fake bucket's /language: Ukrainian) and the transcript in the state bucket; here, after it, its
+# outputs and the public artifact `oncall` as the lanes read it.
 on:
   pull_request:
     paths:
-      - 'scripts/oncall/run-agent.sh'
-      - 'scripts/dev-worker/src/cli/oncall/anthropic-proxy.ts'
-      - 'scripts/dev-worker/src/services/AnthropicTokenProxy.ts'
-      - 'scripts/oncall/agent-settings.json'
-      - 'scripts/dev-worker/src/cli/oncall/oncall-scrub-secrets.ts'
-      - 'scripts/dev-worker/src/utils/workflows/ScrubSecrets.ts'
-      - 'scripts/dev-worker/src/utils/workflows/__tests__/ScrubSecrets.test.ts'
+      - '.github/workflows/agent-run.yml'
       - '.github/workflows/oncall-agent-isolation.yml'
-      - '.github/workflows/oncall.yml'
+      - 'scripts/oncall/**'
+      - 'scripts/dev-worker/src/cli/oncall/**'
+      - 'scripts/dev-worker/src/services/AnthropicTokenProxy.ts'
+      - 'scripts/dev-worker/src/services/ChatLanguageLoader.ts'
+      - 'scripts/dev-worker/src/utils/workflows/OncallReport.ts'
+      - 'scripts/dev-worker/src/utils/workflows/ScrubSecrets.ts'
+      - 'scripts/dev-worker/src/i18n/*/oncall.ts'
+      - 'scripts/dev-worker/tests/fakes/**'
+      - 'examples/project/scripts/oncall/**'
+      - 'examples/project/.github/workflows/oncall.yml'
 
 permissions:
   contents: read
+  # agent-run.yml's job asks for it (GitHub OIDC in a project); the test itself never assumes a role
+  id-token: write
 
 jobs:
-  oncall-agent-isolation:
-    # GitHub-hosted (Ubuntu 24.04 like the on-call job; passwordless sudo): no real secrets
+  unit:
+    # The scrub, the proxy and the report texts by themselves
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-
+    timeout-minutes: 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -35,46 +43,88 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Build the dev worker CLIs (the token proxy, the scrub)
+      - name: Scrub, token proxy and report unit tests
         run: |
           npm ci --prefix scripts/dev-worker --no-audit --no-fund
-          npm run build --prefix scripts/dev-worker
-
-      - name: Scrub and token proxy unit tests
-        run: |
           cd scripts/dev-worker
-          npx vitest run src/utils/workflows/__tests__/ScrubSecrets.test.ts src/services/__tests__/AnthropicTokenProxyCases.test.ts
+          npx vitest run src/utils/workflows/__tests__/ScrubSecrets.test.ts \
+            src/services/__tests__/AnthropicTokenProxyCases.test.ts src/utils/workflows/__tests__/OncallReport.test.ts
 
-      - name: Run the agent with a fake token
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: sk-ant-oat01-fake-token-for-the-isolation-check
-          TELEGRAM_BOT_TOKEN: 123456:fake-bot-token-for-the-isolation-check
-        run: |
-          set -o pipefail
-          mkdir -p oncall
-          echo '{}' > oncall/results-summary.json
-          echo 'Reply with exactly: ok' > /tmp/prompt.md
-          # The version oncall.yml runs (the weekly update bumps it there)
-          spec=$(grep -oE '@anthropic-ai/claude-code@[0-9][0-9.]*' .github/workflows/oncall.yml | head -1)
-          status=0
-          bash scripts/oncall/run-agent.sh "$spec" /tmp/prompt.md oncall/claude-transcript.jsonl 2>&1 |
-            tee /tmp/run-agent.log || status=$?
-          echo "run-agent exit status: $status (Claude Code cannot log in with the fake token)"
-          grep -q 'run-agent: isolation checks passed' /tmp/run-agent.log
-          # The agent's copy: the inputs and the repository without .git
-          sudo -n test -f /home/oncall-agent/work/oncall/results-summary.json
-          sudo -n test -f /home/oncall-agent/work/scripts/oncall/agent-settings.json
-          ! sudo -n test -e /home/oncall-agent/work/.git
-          # Its tool set (the init event comes before the failed login): the three read-only tools, nothing else
-          tools=$(jq -c 'select(.type == "system" and .subtype == "init") | .tools | sort' oncall/claude-transcript.jsonl)
-          echo "agent tools: $tools"
-          test "$tools" = '["Glob","Grep","Read"]'
+  checks:
+    # The project's side: the example's check (examples/project/scripts/oncall/project-checks.sh) with one failing
+    # check, so it decides to report, and the marker the agent must read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
 
-      - name: Scrub a leaked value
+      - name: Project checks (the example's)
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: sk-ant-oat01-fake-token-for-the-isolation-check
+          ONCALL_CHECKS: |
+            true
+            test -f README.md
+            false
         run: |
-          printf '{"text":"leak %s"}\n' "$CLAUDE_CODE_OAUTH_TOKEN" >> oncall/claude-transcript.jsonl
-          node scripts/dev-worker/dist/cli/oncall-scrub-secrets.js oncall/claude-transcript.jsonl
-          ! grep -q "$CLAUDE_CODE_OAUTH_TOKEN" oncall/claude-transcript.jsonl
-          grep -q '\[redacted\]' oncall/claude-transcript.jsonl
+          bash examples/project/scripts/oncall/project-checks.sh
+          echo "agent-run-marker-${{ github.run_id }}-${{ github.run_attempt }}" > oncall/marker.txt
+          grep -qx 'report=yes' oncall/decision
+          jq -e '.failed | length == 1' oncall/results-summary.json
+
+      - name: Keep the results
+        uses: actions/upload-artifact@v7
+        with:
+          name: isolation-checks
+          path: oncall/
+          retention-days: 1
+
+  agent:
+    needs: checks
+    uses: ./.github/workflows/agent-run.yml
+    with:
+      isolation-test: true
+      instructions: examples/project/scripts/oncall/instructions.md
+      artifacts: isolation-checks
+      public-files: results-summary.json
+      timeout-minutes: 20
+
+  language:
+    # The early chat language without a stack: English, nothing read
+    uses: ./.github/workflows/chat-language.yml
+
+  outputs:
+    # What a caller and the lanes see of the run
+    needs: [agent, language]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The agent run's outputs
+        env:
+          REPORT: ${{ needs.agent.outputs.report }}
+          SENT: ${{ needs.agent.outputs.sent }}
+          INVESTIGATED: ${{ needs.agent.outputs.investigated }}
+          LANGUAGE: ${{ needs.agent.outputs.language }}
+          EARLY_LANGUAGE: ${{ needs.language.outputs.language }}
+          EARLY_NAME: ${{ needs.language.outputs.name }}
+        run: |
+          echo "report=$REPORT sent=$SENT investigated=$INVESTIGATED language=$LANGUAGE"
+          test "$REPORT" = true && test "$SENT" = true && test "$INVESTIGATED" = success && test "$LANGUAGE" = uk
+          echo "chat-language.yml without a stack: $EARLY_LANGUAGE ($EARLY_NAME)"
+          test "$EARLY_LANGUAGE" = en && test "$EARLY_NAME" = English
+
+      - name: Download the artifact oncall
+        uses: actions/download-artifact@v7
+        with:
+          name: oncall
+          path: oncall-artifact
+
+      - name: The artifact as the lanes read it
+        run: |
+          ls -lR oncall-artifact
+          test -s oncall-artifact/report.txt
+          test -s oncall-artifact/message.txt
+          test -s oncall-artifact/reasons.txt
+          test -s oncall-artifact/results-summary.json
+          test ! -e oncall-artifact/claude-transcript.jsonl
+          test ! -e oncall-artifact/marker.txt
+          grep -q 'leak=\[redacted\]' oncall-artifact/report.txt

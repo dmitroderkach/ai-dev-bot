@@ -53,7 +53,10 @@ module "stack" {
   automation_github_app_id              = "123456"
   automation_github_app_installation_id = "12345678"
 
-  oncall_enabled = false
+  # The daily on-call (docs/ONCALL.md): the scheduler dispatches .github/workflows/oncall.yml (oncall_workflow), this
+  # example's own checks with the template's agent run (examples/project/.github/workflows/oncall.yml); with template
+  # updates its `uses:` pin moves with the module source
+  oncall_enabled = true
 
   # Template updates (docs/TEMPLATE_UPDATES.md): the worker image and telegram-setup from the template at the pinned
   # version, and a PR in this repository for each newer published release

@@ -2,7 +2,8 @@
 template pins and its update PR.
 
 - The pins: the template versions a project's files pin (the module source `?ref=vX.Y.Z`, links to the template's docs
-  at `tree|blob/vX.Y.Z`), found and rewritten the same way everywhere (find_pins, rewrite_pins).
+  at `tree|blob/vX.Y.Z`, the template's reusable workflows `<template>/.github/workflows/<file>@vX.Y.Z` that a project's
+  workflow calls), found and rewritten the same way everywhere (find_pins, rewrite_pins).
 - The pure pin bump: a PR that changes only the template update files, each to exactly its text on main with every pin
   set to one newer version (pin_bump, re-computed byte for byte), one commit on top of main's head (update_pr).
 - The template's tag of that version: its commit, and whether the template's main contains it (tag_commit).
@@ -114,6 +115,10 @@ def _pin_patterns(template):
         re.compile(r"(github\.com/" + repo + r"\.git//[^\"'\s?]*\?ref=)(" + VERSION_PATTERN + ")" + _PIN_END),
         # Links to the template's docs at the pinned version: github.com/<template>/tree|blob/vX.Y.Z
         re.compile(r"(github\.com/" + repo + r"/(?:tree|blob)/)(" + VERSION_PATTERN + ")" + _PIN_END),
+        # A reusable workflow of the template a project's workflow calls (`uses:`, docs/ONCALL.md):
+        # <template>/.github/workflows/<file>.yml@vX.Y.Z, the template's own name only (not inside another owner's path
+        # or name: nothing of a name character or / before it)
+        re.compile(r"((?<![\w./-])" + repo + r"/\.github/workflows/[\w.-]+\.ya?ml@)(" + VERSION_PATTERN + ")" + _PIN_END),
     )
 
 

@@ -77,6 +77,10 @@ def _github_app_jwt():
 # Installation tokens by their permissions, reused within the container until shortly before they expire (an hour)
 _token_cache = {}
 TOKEN_REUSE_MARGIN_SECONDS = 600
+# The project's workflows (GitHub refuses a push that changes one without the Workflows permission) and the token that
+# pushes such a template update
+WORKFLOWS_DIR = ".github/workflows/"
+PUSH_WORKFLOWS_PERMISSIONS = {"contents": "write", "pull_requests": "write", "workflows": "write"}
 
 
 def _github_installation_token(permissions=None):
@@ -540,6 +544,11 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
             "tag_sha": tag_sha,
         }
 
+    # A commit that changes a workflow (the `uses:` pin of the template's agent run in the project's on-call workflow,
+    # docs/ONCALL.md) needs the App's Workflows permission: asked for only then, so a project whose App lacks it still
+    # gets every other update
+    if any(name.startswith(WORKFLOWS_DIR) for name in changed):
+        token = _github_installation_token(PUSH_WORKFLOWS_PERMISSIONS)
     base_tree = _github(f"/repos/{project}/git/commits/{base_sha}", token)["tree"]["sha"]
     tree = _github(
         f"/repos/{project}/git/trees",

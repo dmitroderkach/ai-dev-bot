@@ -18,7 +18,7 @@ Most "Claude Code from your phone" setups bridge to a session on a laptop that h
 
 - `/up` in Telegram starts a Fargate task with Claude Code (Claude Agent SDK); it restores the conversation, the working copy and its memory from S3 and continues where it stopped. It stops itself after 10 idle minutes (or on `/down`), saving everything first.
 - The worker can do the whole development loop in the repository (branches, commits, PRs, CI, pre-releases; merges and releases through the gate) and **read** the project's AWS resources, but it holds no write credentials for AWS: infrastructure and image changes run in CodeBuild and wait for the owner's ✅ in the chat.
-- A daily on-call job runs the project's checks (in the first project: the end-to-end suite against the live site and a scan of the site's experiment flags), investigates failures with Claude and posts a report; the owner can answer "take it" and the worker continues from the report's artifacts.
+- A daily on-call job runs the project's checks (in the first project: the end-to-end suite against the live site and a scan of the site's experiment flags), and the template's agent run investigates failures with Claude and posts a report; the owner can answer "take it" and the worker continues from the report's artifacts.
 
 ## A task, end to end
 
@@ -106,4 +106,4 @@ Pay per use: the worker ≈ $0.10–0.12 per hour of work (2 vCPU / 4 GB on-dema
 
 ## Reproducing it
 
-Everything is in this repository: `modules/stack/` (the whole stack as a Terraform module, called from `examples/project/`), `scripts/dev-worker/` (the worker and the fast lane), `scripts/oncall/` and `.github/workflows/oncall.yml` (the on-call frame), and the setup steps in [SETUP.md](SETUP.md). What stays in a project is its own checks (`scripts/oncall/project-checks.sh`) and anything it needs besides the stack (e.g. self-hosted runners).
+Everything is in this repository: `modules/stack/` (the whole stack as a Terraform module, called from `examples/project/`), `scripts/dev-worker/` (the worker and the fast lane), `.github/workflows/agent-run.yml` with `scripts/oncall/` (the agent run a project's on-call calls by the template's tag), and the setup steps in [SETUP.md](SETUP.md). What stays in a project is its own on-call workflow, its checks and its instructions for the agent (`examples/project/` shows them) and anything it needs besides the stack (e.g. self-hosted runners).

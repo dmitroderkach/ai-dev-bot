@@ -18,8 +18,16 @@ locals {
   module_manifest = "${path.root}/.terraform/modules/modules.json"
   module_source   = fileexists(local.module_manifest) ? try([for m in jsondecode(file(local.module_manifest)).Modules : m.Source if m.Dir == path.module][0], "") : ""
   module_version  = try(regex("[?&]ref=(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-rc\\.[0-9]+)?)$", local.module_source)[0], "")
-  # The files whose template pins the update PR moves (the scheduler), dev-ops and template-apply check
-  template_update_files = length(var.template_update_files) > 0 ? var.template_update_files : [var.template_source_file]
+  # The files whose template pins the update PR moves (the scheduler), dev-ops and template-apply check: the project's
+  # list (or the module source's file) and, with the daily on-call, its workflow, which calls the template's agent run by
+  # the template's tag (docs/ONCALL.md). That one comes with the module, so a project gets it with the template update
+  # itself, not with a change of its own (template_update_files is a gate input: dev-ops and template-apply read it). A
+  # workflow without template pins stays out of every update PR
+  oncall_workflow_file = var.oncall_enabled && trimspace(var.oncall_workflow) != "" ? ".github/workflows/${trimspace(var.oncall_workflow)}" : ""
+  template_update_files = distinct(concat(
+    length(var.template_update_files) > 0 ? var.template_update_files : [var.template_source_file],
+    compact([local.oncall_workflow_file]),
+  ))
 }
 
 # The handler and the gate Lambdas' shared modules (lambda/gate_common.py, lambda/gate_messages.py: the chat phrases)
