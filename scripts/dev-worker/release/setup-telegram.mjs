@@ -2,8 +2,13 @@
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __esm = (fn, res) => function __init() {
-  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e11) {
+    throw err = [e11], e11;
+  }
 };
 var __export = (target, all) => {
   for (var name in all)
@@ -485,7 +490,9 @@ function parseQueryString(querystring) {
   querystring = querystring.replace(/^\?/, "");
   if (querystring) {
     for (const pair of querystring.split("&")) {
-      let [key, value = null] = pair.split("=");
+      const separatorIndex = pair.indexOf("=");
+      let key = separatorIndex < 0 ? pair : pair.slice(0, separatorIndex);
+      let value = separatorIndex < 0 ? null : pair.slice(separatorIndex + 1);
       key = decodeURIComponent(key);
       if (value) {
         value = decodeURIComponent(value);
@@ -907,7 +914,7 @@ var init_lazy_json = __esm({
 // node_modules/@smithy/core/dist-es/submodules/serde/quote-header.js
 function quoteHeader(part) {
   if (part.includes(",") || part.includes('"')) {
-    part = `"${part.replace(/"/g, '\\"')}"`;
+    part = `"${part.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   }
   return part;
 }
@@ -924,7 +931,7 @@ function range(v2, min, max) {
     throw new Error(`Value ${_v2} out of range [${min}, ${max}]`);
   }
 }
-var ddd, mmm, time, date, year, RFC3339_WITH_OFFSET2, IMF_FIXDATE2, RFC_850_DATE2, ASC_TIME2, months, _parseEpochTimestamp, _parseRfc3339DateTimeWithOffset, _parseRfc7231DateTime;
+var ddd, mmm, time, date, year, RFC3339_WITH_OFFSET2, IMF_FIXDATE_NATIVE, IMF_FIXDATE2, RFC_850_DATE2, ASC_TIME2, months, _parseEpochTimestamp, _parseRfc3339DateTimeWithOffset, _parseRfc7231DateTime;
 var init_schema_date_utils = __esm({
   "node_modules/@smithy/core/dist-es/submodules/serde/schema-serde-lib/schema-date-utils.js"() {
     "use strict";
@@ -934,6 +941,7 @@ var init_schema_date_utils = __esm({
     date = `(\\d?\\d)`;
     year = `(\\d{4})`;
     RFC3339_WITH_OFFSET2 = new RegExp(/^(\d{4})-(\d\d)-(\d\d)[tT](\d\d):(\d\d):(\d\d)(\.(\d+))?(([-+]\d\d:\d\d)|[zZ])$/);
+    IMF_FIXDATE_NATIVE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?:0[1-9]|[12]\d|3[01]) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [1-9]\d{3} (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d GMT$/;
     IMF_FIXDATE2 = new RegExp(`^${ddd}, ${date} ${mmm} ${year} ${time} GMT$`);
     RFC_850_DATE2 = new RegExp(`^${ddd}, ${date}-${mmm}-(\\d\\d) ${time} GMT$`);
     ASC_TIME2 = new RegExp(`^${ddd} ${mmm} ( [1-9]|\\d\\d) ${time} ${year}$`);
@@ -990,6 +998,9 @@ var init_schema_date_utils = __esm({
       }
       if (typeof value !== "string") {
         throw new TypeError("RFC7231 timestamps must be strings.");
+      }
+      if (IMF_FIXDATE_NATIVE.test(value)) {
+        return new Date(value);
       }
       let day;
       let month;
@@ -1064,13 +1075,13 @@ var init_split_header = __esm({
       const z2 = value.length;
       const values = [];
       let withinQuotes = false;
-      let prevChar = void 0;
+      let escaped = false;
       let anchor = 0;
       for (let i11 = 0; i11 < z2; ++i11) {
         const char = value[i11];
         switch (char) {
           case `"`:
-            if (prevChar !== "\\") {
+            if (!escaped) {
               withinQuotes = !withinQuotes;
             }
             break;
@@ -1082,7 +1093,7 @@ var init_split_header = __esm({
             break;
           default:
         }
-        prevChar = char;
+        escaped = char === "\\" && !escaped;
       }
       values.push(value.slice(anchor));
       return values.map((v2) => {
@@ -1093,6 +1104,7 @@ var init_split_header = __esm({
         }
         if (v2[0] === `"` && v2[z3 - 1] === `"`) {
           v2 = v2.slice(1, z3 - 1);
+          return v2.replace(/\\(["\\])/g, "$1");
         }
         return v2.replace(/\\"/g, '"');
       });
@@ -2431,15 +2443,15 @@ var init_NormalizedSchema = __esm({
     init_deref();
     init_translateTraits();
     anno = {
-      it: Symbol.for("@smithy/nor-struct-it"),
-      ns: Symbol.for("@smithy/ns")
+      it: /* @__PURE__ */ Symbol.for("@smithy/nor-struct-it"),
+      ns: /* @__PURE__ */ Symbol.for("@smithy/ns")
     };
     simpleSchemaCacheN = [];
     simpleSchemaCacheS = {};
     NormalizedSchema = class _NormalizedSchema {
       ref;
       memberName;
-      static symbol = Symbol.for("@smithy/nor");
+      static symbol = /* @__PURE__ */ Symbol.for("@smithy/nor");
       symbol = _NormalizedSchema.symbol;
       name;
       schema;
@@ -2887,7 +2899,7 @@ var init_command = __esm({
     init_MiddlewareStack();
     init_schemaLogFilter();
     init_schema();
-    operationEventStreamMarker = Symbol.for("@smithy/op-event-stream");
+    operationEventStreamMarker = /* @__PURE__ */ Symbol.for("@smithy/op-event-stream");
     Command = class {
       middlewareStack = constructStack();
       schema;
@@ -4878,36 +4890,55 @@ var init_toBase64_browser = __esm({
 });
 
 // node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.browser.js
-var getAwsChunkedEncodingStream;
+var toBytes, getAwsChunkedEncodingStream;
 var init_getAwsChunkedEncodingStream_browser = __esm({
   "node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.browser.js"() {
     "use strict";
+    toBytes = (chunk, encoder2) => {
+      if (chunk instanceof Uint8Array) {
+        return chunk;
+      }
+      if (typeof chunk === "string") {
+        return encoder2.encode(chunk);
+      }
+      throw new TypeError(`aws-chunked encoding: unsupported stream chunk type ${chunk?.constructor?.name ?? typeof chunk}`);
+    };
     getAwsChunkedEncodingStream = (readableStream, options) => {
       const { base64Encoder, bodyLengthChecker, checksumAlgorithmFn, checksumLocationName, streamHasher } = options;
       const checksumRequired = base64Encoder !== void 0 && bodyLengthChecker !== void 0 && checksumAlgorithmFn !== void 0 && checksumLocationName !== void 0 && streamHasher !== void 0;
-      const digest = checksumRequired ? streamHasher(checksumAlgorithmFn, readableStream) : void 0;
-      Promise.resolve(digest).catch(() => {
-      });
+      const hash = checksumRequired ? new checksumAlgorithmFn() : void 0;
+      const encoder2 = new TextEncoder();
       const reader = readableStream.getReader();
       return new ReadableStream({
         async pull(controller) {
-          const { value, done } = await reader.read();
-          if (done) {
-            controller.enqueue(`0\r
-`);
-            if (checksumRequired) {
-              const checksum = base64Encoder(await digest);
-              controller.enqueue(`${checksumLocationName}:${checksum}\r
-`);
-              controller.enqueue(`\r
-`);
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) {
+              controller.enqueue(encoder2.encode(`0\r
+`));
+              if (checksumRequired) {
+                const checksum = base64Encoder(await hash.digest());
+                controller.enqueue(encoder2.encode(`${checksumLocationName}:${checksum}\r
+\r
+`));
+              }
+              controller.close();
+              return;
             }
-            controller.close();
-          } else {
-            controller.enqueue(`${(bodyLengthChecker(value) || 0).toString(16)}\r
-${value}\r
-`);
+            const bytes = toBytes(value, encoder2);
+            if (bytes.byteLength === 0) {
+              continue;
+            }
+            hash?.update(bytes);
+            controller.enqueue(encoder2.encode(`${bytes.byteLength.toString(16)}\r
+`));
+            controller.enqueue(bytes);
+            controller.enqueue(encoder2.encode("\r\n"));
+            return;
           }
+        },
+        async cancel(reason) {
+          await reader.cancel(reason);
         }
       });
     };
@@ -5255,6 +5286,9 @@ var init_collect_stream_body = __esm({
 
 // node_modules/@smithy/core/dist-es/submodules/protocols/extended-encode-uri-component.js
 function extendedEncodeURIComponent(str) {
+  if (/^[\w.~-]+$/.test(str)) {
+    return str;
+  }
   return encodeURIComponent(str).replace(/[!'()*]/g, function(c11) {
     return "%" + c11.charCodeAt(0).toString(16).toUpperCase();
   });
@@ -5262,6 +5296,200 @@ function extendedEncodeURIComponent(str) {
 var init_extended_encode_uri_component = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/extended-encode-uri-component.js"() {
     "use strict";
+  }
+});
+
+// node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingNormalizedSchema.js
+var HTTP_BINDINGS, HttpBindingNormalizedSchema, buildHttpBindings, buildPathSegments, buildHttpOperationBindings, EMPTY_BINDINGS, getHttpOperationBindings, createBodySchema;
+var init_HttpBindingNormalizedSchema = __esm({
+  "node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingNormalizedSchema.js"() {
+    "use strict";
+    init_schema();
+    init_serde();
+    HTTP_BINDINGS = /* @__PURE__ */ Symbol.for("@smithy/schema-x");
+    HttpBindingNormalizedSchema = class _HttpBindingNormalizedSchema extends NormalizedSchema {
+      static identity = /* @__PURE__ */ Symbol.for("@smithy/HttpBindingNormalizedSchema");
+      identity = _HttpBindingNormalizedSchema.identity;
+      bindings;
+      constructor(schema) {
+        super(schema);
+      }
+      static of(schema) {
+        const ns = NormalizedSchema.of(schema);
+        if (ns.identity === _HttpBindingNormalizedSchema.identity) {
+          return ns;
+        }
+        const schemaCache = ns.isMemberSchema() ? ns : ns.getSchema();
+        const cache11 = typeof schemaCache === "object" && schemaCache !== null ? schemaCache : ns;
+        return cache11[HTTP_BINDINGS] ??= new _HttpBindingNormalizedSchema(ns);
+      }
+      getHttpBindingLocation(traits) {
+        if (traits.httpPayload) {
+          return 36;
+        }
+        if (traits.httpLabel) {
+          return 33;
+        }
+        if (traits.httpHeader) {
+          return 38;
+        }
+        if (typeof traits.httpPrefixHeaders === "string") {
+          return 39;
+        }
+        if (traits.httpQuery) {
+          return 34;
+        }
+        if (traits.httpQueryParams) {
+          return 35;
+        }
+        if (traits.httpResponseCode) {
+          return 37;
+        }
+        return 32;
+      }
+      getHttpBindingValue(location, traits, nested = false) {
+        const raw = this.getSchema();
+        const type = typeof raw === "number" ? raw & 255 : this.isListSchema() ? 64 : 255;
+        const slot = location & 7;
+        const media = traits.mediaType ? traits.mediaType === "application/json" || traits.mediaType.endsWith("+json") ? 2 : 1 : 0;
+        const stream = traits.streaming || type === 42 ? this.isStructSchema() ? 2 : 1 : 0;
+        const timestamp = type >= 4 && type <= 7 ? slot >= 6 ? 2 : slot > 0 && slot < 4 ? 1 : 0 : 0;
+        let flags = type | media << 8 | (traits.idempotencyToken ? 1 : 0) << 10 | stream << 11 | (traits.sparse ? 1 : 0) << 13 | timestamp << 14 | (traits.hostLabel ? 1 : 0) << 17 | (location === 36 && typeof raw !== "object" ? 1 : 0) << 18;
+        const category = type & 192;
+        const collectionValue = slot & 2 && (category === 64 || !nested && slot & 1) ? this.getHttpBindingCollectionValue(location, traits) : void 0;
+        const valueType = (collectionValue?.[1] ?? 0) & 255;
+        flags |= (slot >= 6 && (valueType === 4 || valueType === 6) ? 1 : 0) << 16;
+        return [this, flags, collectionValue];
+      }
+      getHttpBindingCollectionValue(location, traits = this.getMergedTraits()) {
+        const valueSchema = _HttpBindingNormalizedSchema.of(this.getValueSchema());
+        return valueSchema.getHttpBindingValue(location, { ...valueSchema.getMergedTraits(), ...traits }, true);
+      }
+      getHttpBindings() {
+        const source = this.getSchema();
+        return typeof source !== "object" || source === null ? EMPTY_BINDINGS : this.bindings ??= buildHttpBindings(this);
+      }
+    };
+    buildHttpBindings = (schema) => {
+      const bodyMemberNames = [];
+      const bodyMemberSchemas = [];
+      const requestBodyMemberNames = [];
+      const requestBodyMemberSchemas = [];
+      const memberBindings = [];
+      const byName = {};
+      const headers = {};
+      const prefixHeaders = [];
+      const responseBindings = { headers, prefixHeaders };
+      const bindings = {
+        request: { memberBindings, byName },
+        response: {
+          bodyMemberNames,
+          bindings: responseBindings
+        }
+      };
+      const { request, response } = bindings;
+      for (const [name, member2] of schema.structIterator()) {
+        const bindingSchema = HttpBindingNormalizedSchema.of(member2);
+        const traits = bindingSchema.getMergedTraits();
+        const location = bindingSchema.getHttpBindingLocation(traits);
+        const wireName = traits.httpHeader?.toLowerCase() ?? traits.httpPrefixHeaders?.toLowerCase() ?? traits.httpQuery;
+        const value = bindingSchema.getHttpBindingValue(location, traits);
+        const binding = [name, value, location, wireName];
+        if (name === "__proto__") {
+          writeKey(byName);
+        }
+        byName[name] = binding;
+        if (value[1] >> 10 & 1) {
+          request.hasIdempotency = true;
+        }
+        memberBindings.push(binding);
+        const slot = location & 7;
+        if (slot === 0) {
+          requestBodyMemberNames.push(name);
+          requestBodyMemberSchemas.push(member2);
+        }
+        if ((slot & 4) === 0) {
+          bodyMemberNames.push(name);
+          bodyMemberSchemas.push(member2);
+        } else if ((slot & 6) === 4) {
+          if (slot & 1) {
+            responseBindings.statusCode = binding;
+          } else {
+            responseBindings.payload = binding;
+            const type = value[1] & 255;
+            request.contentTypeInstruction = traits.mediaType ?? (type === 0 ? "text/plain" : type === 21 || type === 42 ? "application/octet-stream" : null);
+          }
+        } else if (slot & 1) {
+          request.hasPrefixHeaders = true;
+          prefixHeaders.push(binding);
+        } else {
+          if (wireName === "__proto__") {
+            writeKey(headers);
+          }
+          headers[wireName] = binding;
+        }
+      }
+      if (request.contentTypeInstruction === void 0 && requestBodyMemberNames.length) {
+        request.contentTypeInstruction = null;
+      }
+      request.syntheticBodySchema = createBodySchema(schema, requestBodyMemberNames, requestBodyMemberSchemas);
+      response.syntheticBodySchema = createBodySchema(schema, bodyMemberNames, bodyMemberSchemas);
+      return bindings;
+    };
+    buildPathSegments = (path) => {
+      const segments = [];
+      let offset = 0;
+      for (const match of path.matchAll(/\{([^{}+]+)(\+)?\}/g)) {
+        if (match.index > offset) {
+          segments.push([path.slice(offset, match.index), 0]);
+        }
+        segments.push([match[1], match[2] ? 2 : 1]);
+        offset = match.index + match[0].length;
+      }
+      if (segments.length && offset < path.length) {
+        segments.push([path.slice(offset), 0]);
+      }
+      return segments.length ? segments : void 0;
+    };
+    buildHttpOperationBindings = (schema) => {
+      const { http, endpoint } = translateTraits(schema.traits ?? {});
+      const [path, search] = http?.[1].split("?") ?? [];
+      return [
+        http?.[0],
+        path,
+        search ? [...new URLSearchParams(search)] : [],
+        path ? buildPathSegments(path) : void 0,
+        endpoint?.[0]
+      ];
+    };
+    EMPTY_BINDINGS = {
+      request: { memberBindings: [], byName: {} },
+      response: {
+        bodyMemberNames: [],
+        bindings: { headers: {}, prefixHeaders: [] }
+      }
+    };
+    getHttpOperationBindings = (schema) => schema[HTTP_BINDINGS] ??= buildHttpOperationBindings(schema);
+    createBodySchema = (schema, memberNames, memberSchemas) => {
+      if (!memberNames.length) {
+        return void 0;
+      }
+      const source = schema.getSchema();
+      const body = [
+        3,
+        source[1],
+        source[2],
+        schema.getMergedTraits(),
+        memberNames,
+        memberSchemas
+      ];
+      const required = source[6];
+      const bodyRequired = required && memberNames.reduce((count, name) => count + (source[4].indexOf(name) < required ? 1 : 0), 0);
+      if (bodyRequired) {
+        body[6] = bodyRequired;
+      }
+      return body;
+    };
   }
 });
 
@@ -5875,7 +6103,10 @@ var init_Int64 = __esm({
         }
       }
       static fromNumber(number) {
-        if (number > 9223372036854776e3 || number < -9223372036854776e3) {
+        if (!Number.isFinite(number)) {
+          throw new Error(`${number} must be finite to represent as an Int64`);
+        }
+        if (number >= 2 ** 63 || number < -(2 ** 63)) {
           throw new Error(`${number} is too large (or, if negative, too small) to represent as an Int64`);
         }
         const bytes = new Uint8Array(8);
@@ -6610,7 +6841,7 @@ var init_EventStreamSerde = __esm({
         const unionSchema = requestSchema.getMemberSchema(eventStreamMember);
         const serializer = this.serializer;
         const defaultContentType = this.defaultContentType;
-        const initialRequestMarker = Symbol("initialRequestMarker");
+        const initialRequestMarker = /* @__PURE__ */ Symbol("initialRequestMarker");
         const eventStreamIterable = {
           async *[Symbol.asyncIterator]() {
             if (initialRequest) {
@@ -6667,7 +6898,7 @@ var init_EventStreamSerde = __esm({
         const eventStreamMember = responseSchema.getEventStreamMember();
         const unionSchema = responseSchema.getMemberSchema(eventStreamMember);
         const memberSchemas = unionSchema.getMemberSchemas();
-        const initialResponseMarker = Symbol("initialResponseMarker");
+        const initialResponseMarker = /* @__PURE__ */ Symbol("initialResponseMarker");
         const asyncIterable = marshaller.deserialize(response.body, async (event) => {
           let unionMember = "";
           for (const key in event) {
@@ -6910,8 +7141,8 @@ var init_HttpProtocol = __esm({
     "use strict";
     init_transport();
     init_schema();
-    init_transport();
     init_SerdeContext();
+    init_HttpBindingNormalizedSchema();
     HttpProtocol = class extends SerdeContext {
       options;
       compositeErrorRegistry;
@@ -6980,30 +7211,28 @@ var init_HttpProtocol = __esm({
           return request;
         }
       }
-      setHostPrefix(request, operationSchema, input) {
+      setHostPrefix(request, operationSchema, input, operation2 = getHttpOperationBindings(operationSchema)) {
         if (this.serdeContext?.disableHostPrefix) {
           return;
         }
-        const inputNs = NormalizedSchema.of(operationSchema.input);
-        const opTraits = translateTraits(operationSchema.traits ?? {});
-        if (opTraits.endpoint) {
-          let hostPrefix = opTraits.endpoint?.[0];
-          if (typeof hostPrefix === "string") {
-            for (const [name, member2] of inputNs.structIterator()) {
-              if (!member2.getMergedTraits().hostLabel) {
-                continue;
-              }
-              const replacement = input[name];
-              if (typeof replacement !== "string") {
-                throw new Error(`@smithy/core/schema - ${name} in input must be a string as hostLabel.`);
-              }
-              hostPrefix = hostPrefix.replace(`{${name}}`, replacement);
-            }
-            request.hostname = hostPrefix + request.hostname;
-            if (!isValidHostname(request.hostname)) {
-              throw new Error(`[${request.hostname}] is not a valid hostname.`);
-            }
+        const hostPrefix = operation2[4];
+        if (typeof hostPrefix !== "string") {
+          return;
+        }
+        let resolvedHostPrefix = hostPrefix;
+        for (const [name, [, flags]] of HttpBindingNormalizedSchema.of(operationSchema.input).getHttpBindings().request.memberBindings) {
+          if (!(flags >> 17 & 1)) {
+            continue;
           }
+          const replacement = input[name];
+          if (typeof replacement !== "string") {
+            throw new Error(`@smithy/core/schema - ${name} in input must be a string as hostLabel.`);
+          }
+          resolvedHostPrefix = resolvedHostPrefix.replace(`{${name}}`, replacement);
+        }
+        request.hostname = resolvedHostPrefix + request.hostname;
+        if (!isValidHostname(request.hostname)) {
+          throw new Error(`[${request.hostname}] is not a valid hostname.`);
         }
       }
       deserializeMetadata(output) {
@@ -7115,175 +7344,192 @@ var init_HttpBindingProtocol = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingProtocol.js"() {
     "use strict";
     init_transport();
-    init_schema();
     init_serde();
-    init_transport();
+    init_HttpBindingNormalizedSchema();
     init_HttpProtocol();
     init_collect_stream_body();
     init_extended_encode_uri_component();
     HttpBindingProtocol = class extends HttpProtocol {
       async serializeRequest(operationSchema, _input, context) {
         const input = _input && typeof _input === "object" ? _input : {};
-        const serializer = this.serializer;
         const query = {};
         const headers = {};
         const endpoint = await context.endpoint();
-        const ns = NormalizedSchema.of(operationSchema?.input);
-        const payloadMemberNames = [];
-        const payloadMemberSchemas = [];
-        let hasNonHttpBindingMember = false;
-        let payload;
-        const request = new HttpRequest({
-          protocol: "",
-          hostname: "",
-          port: void 0,
-          path: "",
-          fragment: void 0,
-          query,
-          headers,
-          body: void 0
-        });
+        const ns = HttpBindingNormalizedSchema.of(operationSchema?.input);
+        const bindings = ns.getHttpBindings().request;
+        const operation2 = getHttpOperationBindings(operationSchema);
+        const request = new HttpRequest({ query, headers });
         if (endpoint) {
           this.updateServiceEndpoint(request, endpoint);
-          this.setHostPrefix(request, operationSchema, input);
-          const opTraits = translateTraits(operationSchema.traits);
-          if (opTraits.http) {
-            request.method = opTraits.http[0];
-            const [path, search] = opTraits.http[1].split("?");
-            if (request.path == "/") {
-              request.path = path;
-            } else {
-              request.path += path;
-            }
-            const traitSearchParams = new URLSearchParams(search ?? "");
-            for (const [key, value] of traitSearchParams) {
+          this.setHostPrefix(request, operationSchema, input, operation2);
+          const [method, path, staticQuery] = operation2;
+          if (method) {
+            request.method = method;
+            request.path = request.path === "/" ? path : request.path + path;
+            for (const [key, value] of staticQuery) {
               query[key] = value;
             }
           }
         }
-        for (const [memberName, memberNs] of ns.structIterator()) {
-          const memberTraits = memberNs.getMergedTraits() ?? {};
-          const inputMemberValue = input[memberName];
-          if (inputMemberValue == null && !memberNs.isIdempotencyToken()) {
-            if (memberTraits.httpLabel) {
-              if (request.path.includes(`{${memberName}+}`) || request.path.includes(`{${memberName}}`)) {
-                throw new Error(`No value provided for input HTTP label: ${memberName}.`);
-              }
-            }
+        request.query = query;
+        const eventStream = this.serializeHttpBindings(input, request, bindings, operation2);
+        if (eventStream) {
+          request.body = await this.serializeEventStream({ eventStream, requestSchema: ns });
+        }
+        return request;
+      }
+      serializeHttpBindings(input, request, bindings, operation2) {
+        const serializer = this.serializer;
+        const directSerializer = typeof serializer.writeCodec === "function" ? serializer : void 0;
+        const query = request.query;
+        const headers = request.headers;
+        const bodySchema = bindings.syntheticBodySchema;
+        let hasBodyValue = false;
+        let payload;
+        let eventStream;
+        let labels;
+        const names = Object.getOwnPropertyNames(input);
+        const prototype = Object.getPrototypeOf(input);
+        const sparse = (prototype === Object.prototype || prototype === null) && !bindings.hasIdempotency && !bindings.hasPrefixHeaders && names.length * 2 < bindings.memberBindings.length;
+        const length = sparse ? names.length : bindings.memberBindings.length;
+        for (let i11 = 0; i11 < length; ++i11) {
+          const binding = sparse ? hasOwn(bindings.byName, names[i11]) ? bindings.byName[names[i11]] : void 0 : bindings.memberBindings[i11];
+          if (!binding) {
             continue;
           }
-          if (memberTraits.httpPayload) {
-            const isStreaming = memberNs.isStreaming();
-            if (isStreaming) {
-              const isEventStream = memberNs.isStructSchema();
-              if (isEventStream) {
-                if (input[memberName]) {
-                  payload = await this.serializeEventStream({
-                    eventStream: input[memberName],
-                    requestSchema: ns
-                  });
-                }
+          const value = binding[1];
+          const memberName = binding[0];
+          const memberNs = value[0];
+          const flags = value[1];
+          const collectionValue = value[2];
+          const location = binding[2];
+          const wireName = binding[3];
+          const inputMemberValue = input[memberName];
+          if (inputMemberValue == null && !(flags >> 10 & 1)) {
+            continue;
+          }
+          if (location === 36) {
+            const stream = flags >> 11 & 3;
+            if (stream) {
+              if (stream === 2) {
+                eventStream = inputMemberValue || void 0;
               } else {
                 payload = inputMemberValue;
               }
             } else {
-              serializer.write(memberNs, inputMemberValue);
+              if (directSerializer) {
+                directSerializer.writeCodec(memberNs, inputMemberValue);
+              } else {
+                serializer.write(memberNs, inputMemberValue);
+              }
               payload = serializer.flush();
             }
-          } else if (memberTraits.httpLabel) {
-            serializer.write(memberNs, inputMemberValue);
-            const replacement = serializer.flush();
-            if (request.path.includes(`{${memberName}+}`)) {
-              request.path = request.path.replace(`{${memberName}+}`, replacement.split("/").map(extendedEncodeURIComponent).join("/"));
-            } else if (request.path.includes(`{${memberName}}`)) {
-              request.path = request.path.replace(`{${memberName}}`, extendedEncodeURIComponent(replacement));
+          } else if (location === 33 || location === 38) {
+            const serialized = this.serializeHttpValue(value, inputMemberValue, location, directSerializer);
+            if (location === 33) {
+              (labels ??= /* @__PURE__ */ Object.create(null))[memberName] = serialized;
+            } else {
+              headers[wireName] = serialized;
             }
-          } else if (memberTraits.httpHeader) {
-            serializer.write(memberNs, inputMemberValue);
-            headers[memberTraits.httpHeader.toLowerCase()] = String(serializer.flush());
-          } else if (typeof memberTraits.httpPrefixHeaders === "string") {
+          } else if (location === 39) {
             for (const key in inputMemberValue) {
               if (!hasOwn(inputMemberValue, key)) {
                 continue;
               }
-              const val = inputMemberValue[key];
-              const amalgam = memberTraits.httpPrefixHeaders + key;
-              serializer.write([memberNs.getValueSchema(), { httpHeader: amalgam }], val);
-              headers[amalgam.toLowerCase()] = serializer.flush();
+              const amalgam = wireName + key;
+              headers[amalgam.toLowerCase()] = this.serializeHttpValue(collectionValue, inputMemberValue[key], 38, directSerializer, directSerializer ? collectionValue[0] : [collectionValue[0], { httpHeader: amalgam }]);
             }
-          } else if (memberTraits.httpQuery || memberTraits.httpQueryParams) {
-            this.serializeQuery(memberNs, inputMemberValue, query);
+          } else if ((location & 62) === 34) {
+            this.serializeQuery(value, inputMemberValue, wireName, query, directSerializer);
           } else {
-            hasNonHttpBindingMember = true;
-            payloadMemberNames.push(memberName);
-            payloadMemberSchemas.push(memberNs);
+            hasBodyValue = true;
           }
         }
-        if (hasNonHttpBindingMember && input) {
-          const [namespace, name] = (ns.getName(true) ?? "#Unknown").split("#");
-          const requiredMembers = ns.getSchema()[6];
-          const payloadSchema = [
-            3,
-            namespace,
-            name,
-            ns.getMergedTraits(),
-            payloadMemberNames,
-            payloadMemberSchemas,
-            void 0
-          ];
-          if (requiredMembers) {
-            payloadSchema[6] = requiredMembers;
+        const operationPath = operation2[1];
+        const pathSegments = operation2[3];
+        if (operationPath && pathSegments && request.path.endsWith(operationPath)) {
+          request.path = request.path.slice(0, -operationPath.length) + this.serializePath(pathSegments, labels, bindings);
+        }
+        if (hasBodyValue && bodySchema) {
+          if (directSerializer) {
+            directSerializer.writeCodec(bodySchema, input);
           } else {
-            payloadSchema.pop();
+            serializer.write(bodySchema, input);
           }
-          serializer.write(payloadSchema, input);
           payload = serializer.flush();
         }
-        request.headers = headers;
-        request.query = query;
         request.body = payload;
-        return request;
+        return eventStream;
       }
-      serializeQuery(ns, data, query) {
-        const serializer = this.serializer;
-        const traits = ns.getMergedTraits();
-        if (traits.httpQueryParams) {
+      serializeQuery(value, data, wireName, query, directSerializer) {
+        const [ns, flags, collectionValue] = value;
+        const traits = directSerializer ? void 0 : ns.getMergedTraits();
+        if (wireName === void 0) {
           for (const key in data) {
-            if (!hasOwn(data, key)) {
+            if (!hasOwn(data, key) || key in query) {
               continue;
             }
-            if (!(key in query)) {
-              const val = data[key];
-              const valueSchema = ns.getValueSchema();
-              Object.assign(valueSchema.getMergedTraits(), {
+            if (!directSerializer) {
+              Object.assign(collectionValue[0].getMergedTraits(), {
                 ...traits,
                 httpQuery: key,
                 httpQueryParams: void 0
               });
-              this.serializeQuery(valueSchema, val, query);
             }
+            this.serializeQuery(collectionValue, data[key], key, query, directSerializer);
           }
           return;
         }
-        if (ns.isListSchema()) {
-          const sparse = !!ns.getMergedTraits().sparse;
+        if ((flags & 192) === 64) {
           const buffer = [];
           for (const item of data) {
-            serializer.write([ns.getValueSchema(), traits], item);
-            const serializable = serializer.flush();
-            if (sparse || serializable !== void 0) {
-              buffer.push(serializable);
+            const serialized = this.serializeHttpValue(collectionValue, item, 34, directSerializer, directSerializer ? collectionValue[0] : [collectionValue[0], traits]);
+            if (flags >> 13 & 1 || serialized !== void 0) {
+              buffer.push(serialized);
             }
           }
-          query[traits.httpQuery] = buffer;
+          query[wireName] = buffer;
         } else {
-          serializer.write([ns, traits], data);
-          query[traits.httpQuery] = serializer.flush();
+          query[wireName] = this.serializeHttpValue(value, data, 34, directSerializer, directSerializer ? ns : [ns, traits]);
         }
+      }
+      serializeHttpValue(value, data, location, directSerializer, schema = value[0]) {
+        const flags = value[1];
+        const type = flags & 255;
+        if (directSerializer && !(flags & 1792) && (type <= 2 || type === 17 || type === 19)) {
+          return String(data);
+        }
+        if (directSerializer) {
+          directSerializer.writeHttpBinding(value, data, location);
+        } else {
+          this.serializer.write(schema, data);
+        }
+        return this.serializer.flush();
+      }
+      serializePath(segments, labels, bindings) {
+        let path = "";
+        for (const [value, kind] of segments) {
+          if (kind === 0) {
+            path += value;
+            continue;
+          }
+          const replacement = labels?.[value];
+          if (replacement === void 0) {
+            if (hasOwn(bindings.byName, value) && bindings.byName[value][2] === 33) {
+              throw new Error(`No value provided for input HTTP label: ${value}.`);
+            }
+            path += `{${value}${kind === 2 ? "+" : ""}}`;
+          } else {
+            path += kind === 2 ? replacement.split("/").map(extendedEncodeURIComponent).join("/") : extendedEncodeURIComponent(replacement);
+          }
+        }
+        return path;
       }
       async deserializeResponse(operationSchema, context, response) {
         const deserializer = this.deserializer;
-        const ns = NormalizedSchema.of(operationSchema.output);
+        const directDeserializer = typeof deserializer.readCodec === "function" ? deserializer : void 0;
+        const ns = HttpBindingNormalizedSchema.of(operationSchema.output);
+        const responseBindings = ns.getHttpBindings().response;
         const dataObject = {};
         if (response.statusCode >= 300) {
           const bytes = await collectBody(response.body, context);
@@ -7293,106 +7539,93 @@ var init_HttpBindingProtocol = __esm({
           await this.handleError(operationSchema, context, response, dataObject, this.deserializeMetadata(response));
           throw new Error("@smithy/core/protocols - HTTP Protocol error handler failed to throw.");
         }
-        for (const header in response.headers) {
-          if (!hasOwn(response.headers, header)) {
-            continue;
-          }
-          const value = response.headers[header];
-          delete response.headers[header];
-          response.headers[header.toLowerCase()] = value;
-        }
         const nonHttpBindingMembers = await this.deserializeHttpMessage(ns, context, response, dataObject);
         if (nonHttpBindingMembers.length) {
           const bytes = await collectBody(response.body, context);
           if (bytes.byteLength > 0) {
-            const dataFromBody = await deserializer.read(ns, bytes);
+            const dataFromBody = await (directDeserializer ? directDeserializer.readCodec(responseBindings.syntheticBodySchema, bytes) : deserializer.read(responseBindings.syntheticBodySchema, bytes));
             for (const member2 of nonHttpBindingMembers) {
               if (dataFromBody[member2] != null) {
                 dataObject[member2] = dataFromBody[member2];
               }
             }
           }
-        } else if (nonHttpBindingMembers.discardResponseBody) {
+        } else if (!responseBindings.bindings.payload) {
           await collectBody(response.body, context);
         }
         dataObject.$metadata = this.deserializeMetadata(response);
         return dataObject;
       }
       async deserializeHttpMessage(schema, context, response, arg4, arg5) {
-        let dataObject;
-        if (arg4 instanceof Set) {
-          dataObject = arg5;
-        } else {
-          dataObject = arg4;
-        }
-        let discardResponseBody = true;
+        const dataObject = arg4 instanceof Set ? arg5 : arg4;
         const deserializer = this.deserializer;
-        const ns = NormalizedSchema.of(schema);
-        const nonHttpBindingMembers = [];
-        for (const [memberName, memberSchema] of ns.structIterator()) {
-          const memberTraits = memberSchema.getMemberTraits();
-          if (memberTraits.httpPayload) {
-            discardResponseBody = false;
-            const isStreaming = memberSchema.isStreaming();
-            if (isStreaming) {
-              const isEventStream = memberSchema.isStructSchema();
-              if (isEventStream) {
-                dataObject[memberName] = await this.deserializeEventStream({
-                  response,
-                  responseSchema: ns
-                });
-              } else {
-                dataObject[memberName] = sdkStreamMixin2(response.body);
-              }
-            } else if (response.body) {
-              const bytes = await collectBody(response.body, context);
-              if (bytes.byteLength > 0) {
-                dataObject[memberName] = await deserializer.read(memberSchema, bytes);
-              }
+        const directDeserializer = typeof deserializer.readCodec === "function" ? deserializer : void 0;
+        const ns = HttpBindingNormalizedSchema.of(schema);
+        const { bodyMemberNames, bindings: { payload, statusCode, headers: responseHeaders, prefixHeaders } } = ns.getHttpBindings().response;
+        const headers = response.headers;
+        if (payload) {
+          const [memberName, value] = payload;
+          const [memberSchema, flags] = value;
+          const stream = flags >> 11 & 3;
+          if (stream) {
+            if (stream === 2) {
+              dataObject[memberName] = await this.deserializeEventStream({
+                response,
+                responseSchema: ns
+              });
+            } else {
+              dataObject[memberName] = sdkStreamMixin2(response.body);
             }
-          } else if (memberTraits.httpHeader) {
-            const key = String(memberTraits.httpHeader).toLowerCase();
-            const value = response.headers[key];
-            if (null != value) {
-              if (memberSchema.isListSchema()) {
-                const headerListValueSchema = memberSchema.getValueSchema();
-                headerListValueSchema.getMergedTraits().httpHeader = key;
-                let sections;
-                if (headerListValueSchema.isTimestampSchema() && headerListValueSchema.getSchema() === 4) {
-                  sections = splitEvery(value, ",", 2);
-                } else {
-                  sections = splitHeader(value);
-                }
-                const list = [];
-                for (const section of sections) {
-                  list.push(await deserializer.read(headerListValueSchema, section.trim()));
-                }
-                dataObject[memberName] = list;
-              } else {
-                dataObject[memberName] = await deserializer.read(memberSchema, value);
-              }
+          } else if (response.body) {
+            const bytes = await collectBody(response.body, context);
+            if (bytes.byteLength > 0) {
+              dataObject[memberName] = await (directDeserializer ? directDeserializer.readPayload(value, bytes) : deserializer.read(memberSchema, bytes));
             }
-          } else if (memberTraits.httpPrefixHeaders !== void 0) {
-            dataObject[memberName] = {};
-            for (const header in response.headers) {
-              if (!hasOwn(response.headers, header)) {
-                continue;
-              }
-              if (header.startsWith(memberTraits.httpPrefixHeaders)) {
-                const value = response.headers[header];
-                const valueSchema = memberSchema.getValueSchema();
-                valueSchema.getMergedTraits().httpHeader = header;
-                dataObject[memberName][header.slice(memberTraits.httpPrefixHeaders.length)] = await deserializer.read(valueSchema, value);
-              }
-            }
-          } else if (memberTraits.httpResponseCode) {
-            dataObject[memberName] = response.statusCode;
-          } else {
-            nonHttpBindingMembers.push(memberName);
           }
         }
-        nonHttpBindingMembers.discardResponseBody = discardResponseBody;
-        return nonHttpBindingMembers;
+        for (const header in headers) {
+          if (!hasOwn(headers, header)) {
+            continue;
+          }
+          const lower = header.toLowerCase();
+          const headerValue = headers[header];
+          if (lower !== header) {
+            delete headers[header];
+            headers[lower] = headerValue;
+          }
+          const binding = hasOwn(responseHeaders, lower) ? responseHeaders[lower] : void 0;
+          if (!binding) {
+            continue;
+          }
+          const [memberName, [memberSchema, flags, collectionValue], , wireName] = binding;
+          if (collectionValue) {
+            const sections = flags >> 16 & 1 ? splitEvery(headerValue, ",", 2) : splitHeader(headerValue);
+            const list = [];
+            for (const section of sections) {
+              list.push(directDeserializer ? directDeserializer.readHttpBinding(collectionValue, section.trim(), 38) : await deserializer.read([collectionValue[0], { httpHeader: wireName }], section.trim()));
+            }
+            dataObject[memberName] = list;
+          } else {
+            dataObject[memberName] = directDeserializer ? directDeserializer.readHttpBinding(binding[1], headerValue, 38) : await deserializer.read(memberSchema, headerValue);
+          }
+        }
+        for (const [memberName, [, , collectionValue], , wireName] of prefixHeaders) {
+          dataObject[memberName] = {};
+          for (const header in headers) {
+            if (!hasOwn(headers, header)) {
+              continue;
+            }
+            if (!header.startsWith(wireName)) {
+              continue;
+            }
+            const headerValue = headers[header];
+            dataObject[memberName][header.slice(wireName.length)] = directDeserializer ? directDeserializer.readHttpBinding(collectionValue, headerValue, 38) : await deserializer.read([collectionValue[0], { httpHeader: header }], headerValue);
+          }
+        }
+        if (statusCode) {
+          dataObject[statusCode[0]] = response.statusCode;
+        }
+        return bodyMemberNames;
       }
     };
   }
@@ -7502,32 +7735,14 @@ var init_RpcProtocol = __esm({
   }
 });
 
-// node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js
-function determineTimestampFormat(ns, settings4) {
-  if (settings4.timestampFormat.useTrait) {
-    if (ns.isTimestampSchema() && (ns.getSchema() === 5 || ns.getSchema() === 6 || ns.getSchema() === 7)) {
-      return ns.getSchema();
-    }
-  }
-  const { httpLabel, httpPrefixHeaders, httpHeader, httpQuery } = ns.getMergedTraits();
-  const bindingFormat = settings4.httpBindings ? typeof httpPrefixHeaders === "string" || Boolean(httpHeader) ? 6 : Boolean(httpQuery) || Boolean(httpLabel) ? 5 : void 0 : void 0;
-  return bindingFormat ?? settings4.timestampFormat.default;
-}
-var init_determineTimestampFormat = __esm({
-  "node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js"() {
-    "use strict";
-  }
-});
-
 // node_modules/@smithy/core/dist-es/submodules/protocols/serde/FromStringShapeDeserializer.js
 var FromStringShapeDeserializer;
 var init_FromStringShapeDeserializer = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/serde/FromStringShapeDeserializer.js"() {
     "use strict";
-    init_schema();
     init_serde();
+    init_HttpBindingNormalizedSchema();
     init_SerdeContext();
-    init_determineTimestampFormat();
     FromStringShapeDeserializer = class extends SerdeContext {
       settings;
       constructor(settings4) {
@@ -7535,57 +7750,61 @@ var init_FromStringShapeDeserializer = __esm({
         this.settings = settings4;
       }
       read(_schema, data) {
-        const ns = NormalizedSchema.of(_schema);
-        if (ns.isListSchema()) {
-          return splitHeader(data).map((item) => this.read(ns.getValueSchema(), item));
-        }
-        if (ns.isBlobSchema()) {
-          return (this.serdeContext?.base64Decoder ?? fromBase64)(data);
-        }
-        if (ns.isTimestampSchema()) {
-          const format2 = determineTimestampFormat(ns, this.settings);
-          switch (format2) {
-            case 5:
-              return _parseRfc3339DateTimeWithOffset(data);
-            case 6:
-              return _parseRfc7231DateTime(data);
-            case 7:
-              return _parseEpochTimestamp(data);
-            default:
-              console.warn("Missing timestamp format, parsing value with Date constructor:", data);
-              return new Date(data);
-          }
-        }
-        if (ns.isStringSchema()) {
-          const mediaType = ns.getMergedTraits().mediaType;
-          let intermediateValue = data;
-          if (mediaType) {
-            if (ns.getMergedTraits().httpHeader) {
-              intermediateValue = this.base64ToUtf8(intermediateValue);
-            }
-            const isJson = mediaType === "application/json" || mediaType.endsWith("+json");
-            if (isJson) {
-              intermediateValue = LazyJsonString.from(intermediateValue);
-            }
-            return intermediateValue;
-          }
-        }
-        if (ns.isNumericSchema()) {
-          return Number(data);
-        }
-        if (ns.isBigIntegerSchema()) {
-          return BigInt(data);
-        }
-        if (ns.isBigDecimalSchema()) {
-          return new NumericValue(data, "bigDecimal");
-        }
-        if (ns.isBooleanSchema()) {
-          return String(data).toLowerCase() === "true";
-        }
-        return data;
+        const ns = HttpBindingNormalizedSchema.of(_schema);
+        const traits = ns.getMergedTraits();
+        const location = ns.getHttpBindingLocation(traits);
+        return this.readHttpBinding(ns.getHttpBindingValue(location, traits), data, location);
       }
-      base64ToUtf8(base64String) {
-        return (this.serdeContext?.utf8Encoder ?? toUtf8)((this.serdeContext?.base64Decoder ?? fromBase64)(base64String));
+      readHttpBinding([ns, flags, collectionValue], data, location) {
+        const schema = flags & 255;
+        if ((schema & 192) === 64) {
+          collectionValue ??= ns.getHttpBindingCollectionValue(location);
+          return splitHeader(data).map((item) => this.readHttpBinding(collectionValue, item, location));
+        }
+        switch (schema) {
+          case 21:
+          case 42:
+            return (this.serdeContext?.base64Decoder ?? fromBase64)(data);
+          case 4:
+          case 5:
+          case 6:
+          case 7: {
+            const bindingFormat = this.settings.httpBindings ? flags >> 14 & 3 : 0;
+            const format2 = this.settings.timestampFormat.useTrait && schema > 4 ? schema : bindingFormat ? bindingFormat + 4 : this.settings.timestampFormat.default;
+            switch (format2) {
+              case 5:
+                return _parseRfc3339DateTimeWithOffset(data);
+              case 6:
+                return _parseRfc7231DateTime(data);
+              case 7:
+                return _parseEpochTimestamp(data);
+              default:
+                console.warn("Missing timestamp format, parsing value with Date constructor:", data);
+                return new Date(data);
+            }
+          }
+          case 0: {
+            const media = flags >> 8 & 3;
+            if (!media) {
+              return data;
+            }
+            let intermediateValue = data;
+            if ((location & 6) === 6) {
+              intermediateValue = (this.serdeContext?.utf8Encoder ?? toUtf8)((this.serdeContext?.base64Decoder ?? fromBase64)(intermediateValue));
+            }
+            return media === 2 ? LazyJsonString.from(intermediateValue) : intermediateValue;
+          }
+          case 1:
+            return Number(data);
+          case 2:
+            return data.toLowerCase() === "true";
+          case 17:
+            return BigInt(data);
+          case 19:
+            return new NumericValue(data, "bigDecimal");
+          default:
+            return data;
+        }
       }
     };
   }
@@ -7596,8 +7815,8 @@ var HttpInterceptingShapeDeserializer;
 var init_HttpInterceptingShapeDeserializer = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeDeserializer.js"() {
     "use strict";
-    init_schema();
     init_serde();
+    init_HttpBindingNormalizedSchema();
     init_SerdeContext();
     init_FromStringShapeDeserializer();
     HttpInterceptingShapeDeserializer = class extends SerdeContext {
@@ -7614,27 +7833,33 @@ var init_HttpInterceptingShapeDeserializer = __esm({
         this.serdeContext = serdeContext;
       }
       read(schema, data) {
-        const ns = NormalizedSchema.of(schema);
+        const ns = HttpBindingNormalizedSchema.of(schema);
         const traits = ns.getMergedTraits();
-        const toString = this.serdeContext?.utf8Encoder ?? toUtf8;
         if (traits.httpHeader || traits.httpResponseCode) {
-          return this.stringDeserializer.read(ns, toString(data));
+          const value = ns.getHttpBindingValue(38, traits);
+          return this.readHttpBinding(value, data, 38);
         }
         if (traits.httpPayload) {
-          if (ns.isBlobSchema()) {
-            const toBytes = this.serdeContext?.utf8Decoder ?? fromUtf8;
-            if (typeof data === "string") {
-              return toBytes(data);
-            }
-            return data;
-          } else if (ns.isStringSchema()) {
-            if ("byteLength" in data) {
-              return toString(data);
-            }
-            return data;
-          }
+          return this.readPayload(ns.getHttpBindingValue(36, traits), data);
         }
-        return this.codecDeserializer.read(ns, data);
+        return this.readCodec(ns, data);
+      }
+      readHttpBinding(binding, data, location) {
+        const value = typeof data === "string" ? data : (this.serdeContext?.utf8Encoder ?? toUtf8)(data);
+        return this.stringDeserializer.readHttpBinding(binding, value, location);
+      }
+      readPayload([schema, flags], data) {
+        const type = flags & 255;
+        if (type === 21 || type === 42) {
+          return typeof data === "string" ? (this.serdeContext?.utf8Decoder ?? fromUtf8)(data) : data;
+        }
+        if (type === 0) {
+          return typeof data === "string" ? data : (this.serdeContext?.utf8Encoder ?? toUtf8)(data);
+        }
+        return this.readCodec(schema, data);
+      }
+      readCodec(schema, data) {
+        return this.codecDeserializer.read(schema, data);
       }
     };
   }
@@ -7645,10 +7870,9 @@ var ToStringShapeSerializer;
 var init_ToStringShapeSerializer = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/serde/ToStringShapeSerializer.js"() {
     "use strict";
-    init_schema();
     init_serde();
+    init_HttpBindingNormalizedSchema();
     init_SerdeContext();
-    init_determineTimestampFormat();
     ToStringShapeSerializer = class extends SerdeContext {
       settings;
       stringBuffer = "";
@@ -7657,18 +7881,25 @@ var init_ToStringShapeSerializer = __esm({
         this.settings = settings4;
       }
       write(schema, value) {
-        const ns = NormalizedSchema.of(schema);
+        const ns = HttpBindingNormalizedSchema.of(schema);
+        const traits = ns.getMergedTraits();
+        const location = ns.getHttpBindingLocation(traits);
+        this.writeHttpBinding(ns.getHttpBindingValue(location, traits), value, location);
+      }
+      writeHttpBinding([ns, flags, collectionValue], value, location) {
+        const schema = flags & 255;
         switch (typeof value) {
           case "object":
             if (value === null) {
               this.stringBuffer = "null";
               return;
             }
-            if (ns.isTimestampSchema()) {
+            if (schema >= 4 && schema <= 7) {
               if (!(value instanceof Date)) {
                 throw new Error(`@smithy/core/protocols - received non-Date value ${value} when schema expected Date in ${ns.getName(true)}`);
               }
-              const format2 = determineTimestampFormat(ns, this.settings);
+              const bindingFormat = this.settings.httpBindings ? flags >> 14 & 3 : 0;
+              const format2 = this.settings.timestampFormat.useTrait && schema > 4 ? schema : bindingFormat ? bindingFormat + 4 : this.settings.timestampFormat.default;
               switch (format2) {
                 case 5:
                   this.stringBuffer = value.toISOString().replace(".000Z", "Z");
@@ -7685,20 +7916,22 @@ var init_ToStringShapeSerializer = __esm({
               }
               return;
             }
-            if (ns.isBlobSchema() && "byteLength" in value) {
+            if ((schema === 21 || schema === 42) && "byteLength" in value) {
               this.stringBuffer = (this.serdeContext?.base64Encoder ?? toBase64)(value);
               return;
             }
-            if (ns.isListSchema() && Array.isArray(value)) {
+            if ((schema & 192) === 64 && Array.isArray(value)) {
+              collectionValue ??= ns.getHttpBindingCollectionValue(location);
+              const valueSchemaType = collectionValue[1] & 255;
+              const isTimestamp = valueSchemaType >= 4 && valueSchemaType <= 7;
               let buffer = "";
               for (const item of value) {
-                this.write([ns.getValueSchema(), ns.getMergedTraits()], item);
+                this.writeHttpBinding(collectionValue, item, location);
                 const headerItem = this.flush();
-                const serialized = ns.getValueSchema().isTimestampSchema() ? headerItem : quoteHeader(headerItem);
-                if (buffer !== "") {
+                if (buffer) {
                   buffer += ", ";
                 }
-                buffer += serialized;
+                buffer += isTimestamp ? headerItem : quoteHeader(headerItem);
               }
               this.stringBuffer = buffer;
               return;
@@ -7706,26 +7939,19 @@ var init_ToStringShapeSerializer = __esm({
             this.stringBuffer = JSON.stringify(value, null, 2);
             break;
           case "string":
-            const mediaType = ns.getMergedTraits().mediaType;
+            const media = flags >> 8 & 3;
             let intermediateValue = value;
-            if (mediaType) {
-              const isJson = mediaType === "application/json" || mediaType.endsWith("+json");
-              if (isJson) {
-                intermediateValue = LazyJsonString.from(intermediateValue);
-              }
-              if (ns.getMergedTraits().httpHeader) {
-                this.stringBuffer = (this.serdeContext?.base64Encoder ?? toBase64)(intermediateValue.toString());
-                return;
-              }
+            if (media === 2) {
+              intermediateValue = LazyJsonString.from(intermediateValue);
+            }
+            if (media && (location & 6) === 6) {
+              this.stringBuffer = (this.serdeContext?.base64Encoder ?? toBase64)(intermediateValue.toString());
+              return;
             }
             this.stringBuffer = value;
             break;
           default:
-            if (ns.isIdempotencyToken()) {
-              this.stringBuffer = generateIdempotencyToken();
-            } else {
-              this.stringBuffer = String(value);
-            }
+            this.stringBuffer = flags >> 10 & 1 ? generateIdempotencyToken() : String(value);
         }
       }
       flush() {
@@ -7742,7 +7968,7 @@ var HttpInterceptingShapeSerializer;
 var init_HttpInterceptingShapeSerializer = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeSerializer.js"() {
     "use strict";
-    init_schema();
+    init_HttpBindingNormalizedSchema();
     init_ToStringShapeSerializer();
     HttpInterceptingShapeSerializer = class {
       codecSerializer;
@@ -7757,14 +7983,21 @@ var init_HttpInterceptingShapeSerializer = __esm({
         this.stringSerializer.setSerdeContext(serdeContext);
       }
       write(schema, value) {
-        const ns = NormalizedSchema.of(schema);
+        const ns = HttpBindingNormalizedSchema.of(schema);
         const traits = ns.getMergedTraits();
         if (traits.httpHeader || traits.httpLabel || traits.httpQuery) {
-          this.stringSerializer.write(ns, value);
-          this.buffer = this.stringSerializer.flush();
+          const location = ns.getHttpBindingLocation(traits);
+          this.writeHttpBinding(ns.getHttpBindingValue(location, traits), value, location);
           return;
         }
-        return this.codecSerializer.write(ns, value);
+        this.writeCodec(ns, value);
+      }
+      writeHttpBinding(binding, value, location) {
+        this.stringSerializer.writeHttpBinding(binding, value, location);
+        this.buffer = this.stringSerializer.flush();
+      }
+      writeCodec(schema, value) {
+        this.codecSerializer.write(schema, value);
       }
       flush() {
         if (this.buffer !== void 0) {
@@ -7778,6 +8011,24 @@ var init_HttpInterceptingShapeSerializer = __esm({
   }
 });
 
+// node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js
+function determineTimestampFormat(ns, settings4) {
+  if (settings4.timestampFormat.useTrait) {
+    const schema = ns.getSchema();
+    if (schema === 5 || schema === 6 || schema === 7) {
+      return schema;
+    }
+  }
+  const { httpLabel, httpPrefixHeaders, httpHeader, httpQuery } = ns.getMergedTraits();
+  const bindingFormat = settings4.httpBindings ? typeof httpPrefixHeaders === "string" || Boolean(httpHeader) ? 6 : Boolean(httpQuery) || Boolean(httpLabel) ? 5 : void 0 : void 0;
+  return bindingFormat ?? settings4.timestampFormat.default;
+}
+var init_determineTimestampFormat = __esm({
+  "node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js"() {
+    "use strict";
+  }
+});
+
 // node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/extensions/httpExtensionConfiguration.js
 var getHttpHandlerExtensionConfiguration, resolveHttpHandlerRuntimeConfig;
 var init_httpExtensionConfiguration = __esm({
@@ -7785,10 +8036,10 @@ var init_httpExtensionConfiguration = __esm({
     "use strict";
     getHttpHandlerExtensionConfiguration = (runtimeConfig) => {
       if (runtimeConfig.logger && runtimeConfig.logger.constructor?.name !== "NoOpLogger") {
-        runtimeConfig.requestHandler?.updateHttpClientConfig?.(Symbol.for("logger"), runtimeConfig.logger);
+        runtimeConfig.requestHandler?.updateHttpClientConfig?.(/* @__PURE__ */ Symbol.for("logger"), runtimeConfig.logger);
       }
       if (runtimeConfig.defaultSocketTimeout) {
-        runtimeConfig.requestHandler?.updateHttpClientConfig?.(Symbol.for("@smithy/defaultSocketTimeout"), runtimeConfig.defaultSocketTimeout);
+        runtimeConfig.requestHandler?.updateHttpClientConfig?.(/* @__PURE__ */ Symbol.for("@smithy/defaultSocketTimeout"), runtimeConfig.defaultSocketTimeout);
       }
       return {
         setHttpHandler(handler) {
@@ -8130,7 +8381,7 @@ var init_needsReviver = __esm({
   "node_modules/@smithy/core/dist-es/submodules/protocols/json/needsReviver.js"() {
     "use strict";
     init_schema();
-    REVIVER_SYMBOL = Symbol.for("@aws-sdk/reviver");
+    REVIVER_SYMBOL = /* @__PURE__ */ Symbol.for("@aws-sdk/reviver");
   }
 });
 
@@ -9182,21 +9433,26 @@ var loggerMiddleware, loggerMiddlewareOptions, getLoggerPlugin;
 var init_loggerMiddleware = __esm({
   "node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-logger/loggerMiddleware.js"() {
     "use strict";
+    init_client2();
     loggerMiddleware = () => (next, context) => async (args) => {
       try {
         const response = await next(args);
-        const { clientName, commandName, logger: logger2, dynamoDbDocumentClientOptions = {} } = context;
-        const { overrideInputFilterSensitiveLog, overrideOutputFilterSensitiveLog } = dynamoDbDocumentClientOptions;
-        const inputFilterSensitiveLog = overrideInputFilterSensitiveLog ?? context.inputFilterSensitiveLog;
-        const outputFilterSensitiveLog = overrideOutputFilterSensitiveLog ?? context.outputFilterSensitiveLog;
-        const { $metadata, ...outputWithoutMetadata } = response.output;
-        logger2?.info?.({
-          clientName,
-          commandName,
-          input: inputFilterSensitiveLog(args.input),
-          output: outputFilterSensitiveLog(outputWithoutMetadata),
-          metadata: $metadata
-        });
+        const { logger: logger2 } = context;
+        const isNoOpLogger = logger2 instanceof NoOpLogger;
+        if (logger2 && !isNoOpLogger) {
+          const { clientName, commandName, dynamoDbDocumentClientOptions = {} } = context;
+          const { overrideInputFilterSensitiveLog, overrideOutputFilterSensitiveLog } = dynamoDbDocumentClientOptions;
+          const inputFilterSensitiveLog = overrideInputFilterSensitiveLog ?? context.inputFilterSensitiveLog;
+          const outputFilterSensitiveLog = overrideOutputFilterSensitiveLog ?? context.outputFilterSensitiveLog;
+          const { $metadata, ...outputWithoutMetadata } = response.output;
+          logger2.info?.({
+            clientName,
+            commandName,
+            input: inputFilterSensitiveLog(args.input),
+            output: outputFilterSensitiveLog(outputWithoutMetadata),
+            metadata: $metadata
+          });
+        }
         return response;
       } catch (error) {
         const { clientName, commandName, logger: logger2, dynamoDbDocumentClientOptions = {} } = context;
@@ -9247,12 +9503,12 @@ var init_invoke_store = __esm({
   "node_modules/@aws/lambda-invoke-store/dist-es/invoke-store.js"() {
     "use strict";
     PROTECTED_KEYS = {
-      REQUEST_ID: Symbol.for("_AWS_LAMBDA_REQUEST_ID"),
-      X_RAY_TRACE_ID: Symbol.for("_AWS_LAMBDA_X_RAY_TRACE_ID"),
-      TENANT_ID: Symbol.for("_AWS_LAMBDA_TENANT_ID"),
-      TRACEPARENT: Symbol.for("_AWS_LAMBDA_TRACEPARENT"),
-      TRACESTATE: Symbol.for("_AWS_LAMBDA_TRACESTATE"),
-      BAGGAGE: Symbol.for("_AWS_LAMBDA_BAGGAGE")
+      REQUEST_ID: /* @__PURE__ */ Symbol.for("_AWS_LAMBDA_REQUEST_ID"),
+      X_RAY_TRACE_ID: /* @__PURE__ */ Symbol.for("_AWS_LAMBDA_X_RAY_TRACE_ID"),
+      TENANT_ID: /* @__PURE__ */ Symbol.for("_AWS_LAMBDA_TENANT_ID"),
+      TRACEPARENT: /* @__PURE__ */ Symbol.for("_AWS_LAMBDA_TRACEPARENT"),
+      TRACESTATE: /* @__PURE__ */ Symbol.for("_AWS_LAMBDA_TRACESTATE"),
+      BAGGAGE: /* @__PURE__ */ Symbol.for("_AWS_LAMBDA_BAGGAGE")
     };
     NO_GLOBAL_AWS_LAMBDA = ["true", "1"].includes(process.env?.AWS_LAMBDA_NODEJS_NO_GLOBAL_AWSLAMBDA ?? "");
     if (!NO_GLOBAL_AWS_LAMBDA) {
@@ -10176,13 +10432,14 @@ var init_constants3 = __esm({
 function isNodeJsHttp2TransientError(error) {
   return error.code === "ERR_HTTP2_STREAM_ERROR" && error.message.includes("NGHTTP2_REFUSED_STREAM");
 }
-var isRetryableByTrait, isClockSkewCorrectedError, isBrowserNetworkError, isThrottlingError, isTransientError, isServerError;
+var isRetryableByTrait, isClockSkewCorrectedError, isCredentialsInvalidatedError, isBrowserNetworkError, isThrottlingError, isTransientError, isServerError;
 var init_service_error_classification = __esm({
   "node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/service-error-classification.js"() {
     "use strict";
     init_constants3();
     isRetryableByTrait = (error) => error?.$retryable !== void 0;
     isClockSkewCorrectedError = (error) => error.$metadata?.clockSkewCorrected;
+    isCredentialsInvalidatedError = (error) => error.$metadata?.credentialsInvalidated;
     isBrowserNetworkError = (error) => {
       const errorMessages = /* @__PURE__ */ new Set([
         "Failed to fetch",
@@ -10198,7 +10455,7 @@ var init_service_error_classification = __esm({
       return errorMessages.has(error.message);
     };
     isThrottlingError = (error) => error.$metadata?.httpStatusCode === 429 || THROTTLING_ERROR_CODES.includes(error.name) || error.$retryable?.throttling == true;
-    isTransientError = (error, depth = 0) => error?.name !== "AbortError" && (isRetryableByTrait(error) || isClockSkewCorrectedError(error) || error.name === "InvalidSignatureException" && error.message?.includes("Signature expired") || TRANSIENT_ERROR_CODES.includes(error.name) || NODEJS_TIMEOUT_ERROR_CODES.includes(error?.code || "") || NODEJS_NETWORK_ERROR_CODES.includes(error?.code || "") || TRANSIENT_ERROR_STATUS_CODES.includes(error.$metadata?.httpStatusCode || 0) || isBrowserNetworkError(error) || isNodeJsHttp2TransientError(error) || error.cause !== void 0 && depth <= 10 && isTransientError(error.cause, depth + 1));
+    isTransientError = (error, depth = 0) => error?.name !== "AbortError" && (isRetryableByTrait(error) || isClockSkewCorrectedError(error) || isCredentialsInvalidatedError(error) || error.name === "InvalidSignatureException" && error.message?.includes("Signature expired") || TRANSIENT_ERROR_CODES.includes(error.name) || NODEJS_TIMEOUT_ERROR_CODES.includes(error?.code || "") || NODEJS_NETWORK_ERROR_CODES.includes(error?.code || "") || TRANSIENT_ERROR_STATUS_CODES.includes(error.$metadata?.httpStatusCode || 0) || isBrowserNetworkError(error) || isNodeJsHttp2TransientError(error) || error.cause !== void 0 && depth <= 10 && isTransientError(error.cause, depth + 1));
     isServerError = (error) => {
       if (error.$metadata?.httpStatusCode !== void 0) {
         const statusCode = error.$metadata.httpStatusCode;
@@ -10224,7 +10481,7 @@ var init_race = __esm({
       let cleanup = () => {
       };
       const aborted = new Promise((_, reject) => {
-        const handler = () => reject(createAbortError());
+        const handler = () => reject(createAbortError(signal));
         if (signal.aborted) {
           handler();
         } else if (typeof signal.addEventListener === "function") {
@@ -10236,7 +10493,13 @@ var init_race = __esm({
       });
       return Promise.race([promise, aborted]).finally(cleanup);
     };
-    createAbortError = () => Object.assign(new Error("Request aborted"), { name: "AbortError" });
+    createAbortError = (signal) => {
+      const reason = signal.reason;
+      if (reason instanceof Error) {
+        return Object.assign(new Error("Request aborted"), { name: "AbortError", cause: reason });
+      }
+      return Object.assign(new Error(reason ? String(reason) : "Request aborted"), { name: "AbortError" });
+    };
     isAbortError = (error) => typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
   }
 });
@@ -10362,9 +10625,12 @@ function bindRetryMiddleware(isStreamingPayload2) {
             throw lastError;
           }
           try {
+            if (abortSignal?.aborted) {
+              throw lastError;
+            }
             retryToken = await race(retryStrategy.refreshRetryTokenForRetry(retryToken, retryErrorInfo), abortSignal);
           } catch (refreshError) {
-            if (abortSignal?.aborted && isAbortError(refreshError)) {
+            if (refreshError !== lastError && abortSignal?.aborted && isAbortError(refreshError)) {
               throw refreshError;
             }
             if (!lastError.$metadata) {
@@ -11798,6 +12064,9 @@ var init_getCanonicalQuery = __esm({
         }
         const encodedKey = escapeUri(key);
         keys.push(encodedKey);
+        if (encodedKey === "__proto__") {
+          writeKey(serialized);
+        }
         const value = query[key];
         if (typeof value === "string") {
           serialized[encodedKey] = `${encodedKey}=${escapeUri(value)}`;
@@ -12817,7 +13086,7 @@ var init_staticStabilityProvider = __esm({
 });
 
 // node_modules/@smithy/credential-provider-imds/dist-es/fromInstanceMetadata.js
-var IMDS_PATH, IMDS_TOKEN_PATH2, AWS_EC2_METADATA_V1_DISABLED, PROFILE_AWS_EC2_METADATA_V1_DISABLED, X_AWS_EC2_METADATA_TOKEN2, fromInstanceMetadata, getInstanceMetadataProvider, getMetadataToken, getProfile, getCredentialsFromProfile;
+var IMDS_PATH, IMDS_TOKEN_PATH2, AWS_EC2_METADATA_V1_DISABLED, PROFILE_AWS_EC2_METADATA_V1_DISABLED, X_AWS_EC2_METADATA_TOKEN2, fromInstanceMetadata, fromInstanceMetadataSource, getInstanceMetadataProvider, getMetadataToken, getProfile, getCredentialsFromProfile;
 var init_fromInstanceMetadata = __esm({
   "node_modules/@smithy/credential-provider-imds/dist-es/fromInstanceMetadata.js"() {
     "use strict";
@@ -12835,6 +13104,7 @@ var init_fromInstanceMetadata = __esm({
     PROFILE_AWS_EC2_METADATA_V1_DISABLED = "ec2_metadata_v1_disabled";
     X_AWS_EC2_METADATA_TOKEN2 = "x-aws-ec2-metadata-token";
     fromInstanceMetadata = (init = {}) => staticStabilityProvider(getInstanceMetadataProvider(init), { logger: init.logger });
+    fromInstanceMetadataSource = (init = {}) => getInstanceMetadataProvider(init);
     getInstanceMetadataProvider = (init = {}) => {
       let disableFetchToken = false;
       const { logger: logger2, profile } = init;
@@ -12864,12 +13134,15 @@ var init_fromInstanceMetadata = __esm({
           })();
           if (init.ec2MetadataV1Disabled || configValue) {
             const causes = [];
-            if (init.ec2MetadataV1Disabled)
+            if (init.ec2MetadataV1Disabled) {
               causes.push("credential provider initialization (runtime option ec2MetadataV1Disabled)");
-            if (fallbackBlockedFromProfile)
+            }
+            if (fallbackBlockedFromProfile) {
               causes.push(`config file profile (${PROFILE_AWS_EC2_METADATA_V1_DISABLED})`);
-            if (fallbackBlockedFromProcessEnv)
+            }
+            if (fallbackBlockedFromProcessEnv) {
               causes.push(`process environment variable (${AWS_EC2_METADATA_V1_DISABLED})`);
+            }
             throw new InstanceMetadataV1FallbackError(`AWS EC2 Metadata v1 fallback has been blocked by AWS SDK configuration in the following: [${causes.join(", ")}].`);
           }
         }
@@ -12963,6 +13236,7 @@ __export(dist_es_exports2, {
   Endpoint: () => Endpoint,
   fromContainerMetadata: () => fromContainerMetadata,
   fromInstanceMetadata: () => fromInstanceMetadata,
+  fromInstanceMetadataSource: () => fromInstanceMetadataSource,
   getInstanceMetadataEndpoint: () => getInstanceMetadataEndpoint,
   httpRequest: () => httpRequest,
   providerConfigFromInit: () => providerConfigFromInit
@@ -13482,11 +13756,11 @@ or increase socketAcquisitionWarningTimeout=(millis) in the NodeHttpHandler conf
         this.config = void 0;
         this.configProvider = this.configProvider.then((config) => {
           switch (key) {
-            case Symbol.for("logger"):
+            case /* @__PURE__ */ Symbol.for("logger"):
               key = "logger";
               value = config.logger ?? value;
               break;
-            case Symbol.for("@smithy/defaultSocketTimeout"):
+            case /* @__PURE__ */ Symbol.for("@smithy/defaultSocketTimeout"):
               key = "defaultSocketTimeout";
               value = resolveDefaultSocketTimeout(config) ?? value;
               break;
@@ -13702,7 +13976,10 @@ Set AWS_CONTAINER_CREDENTIALS_FULL_URI or AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
       }
       const url = new URL(host);
       checkUrl(url, options.logger);
-      const requestHandler = NodeHttpHandler.create({ connectionTimeout: options.timeout ?? 1e3 });
+      const requestHandler = NodeHttpHandler.create({
+        connectionTimeout: options.timeout ?? 1e3,
+        throwOnRequestTimeout: true
+      });
       const requestTimeout = options.timeout ?? 1e3;
       const provider = retryWrapper(async () => {
         const request = createGetRequest(url);
@@ -13852,7 +14129,7 @@ var init_package = __esm({
   "node_modules/@aws-sdk/nested-clients/package.json"() {
     package_default2 = {
       name: "@aws-sdk/nested-clients",
-      version: "3.998.3",
+      version: "3.998.6",
       description: "Nested clients for AWS SDK packages.",
       homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/packages/nested-clients",
       license: "Apache-2.0",
@@ -13952,13 +14229,13 @@ var init_package = __esm({
         "test:watch": "yarn g:vitest watch"
       },
       dependencies: {
-        "@aws-sdk/core": "^3.981.0",
-        "@aws-sdk/signature-v4-multi-region": "^3.996.52",
-        "@aws-sdk/types": "^3.975.1",
-        "@smithy/core": "^3.40.0",
+        "@aws-sdk/core": "^3.981.3",
+        "@aws-sdk/signature-v4-multi-region": "^3.996.53",
+        "@aws-sdk/types": "^3.975.2",
+        "@smithy/core": "^3.42.0",
         "@smithy/fetch-http-handler": "^5.8.1",
         "@smithy/node-http-handler": "^4.14.2",
-        "@smithy/types": "^4.20.0",
+        "@smithy/types": "^4.21.0",
         tslib: "^2.6.2"
       },
       devDependencies: {
@@ -18270,7 +18547,7 @@ var init_STSServiceException = __esm({
 });
 
 // node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/errors.js
-var ExpiredTokenException2, MalformedPolicyDocumentException, PackedPolicyTooLargeException, RegionDisabledException, IDPRejectedClaimException, InvalidIdentityTokenException, IDPCommunicationErrorException;
+var ExpiredTokenException2, InvalidContextAssertionException, MalformedPolicyDocumentException, PackedPolicyTooLargeException, RegionDisabledException, IDPRejectedClaimException, InvalidIdentityTokenException, IDPCommunicationErrorException;
 var init_errors3 = __esm({
   "node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/errors.js"() {
     "use strict";
@@ -18286,6 +18563,19 @@ var init_errors3 = __esm({
           ...opts
         });
         Object.setPrototypeOf(this, _ExpiredTokenException.prototype);
+      }
+    };
+    InvalidContextAssertionException = class _InvalidContextAssertionException extends STSServiceException {
+      static shapeId = "com.amazonaws.sts#InvalidContextAssertionException";
+      name = "InvalidContextAssertionException";
+      $fault = "client";
+      constructor(opts) {
+        super({
+          name: "InvalidContextAssertionException",
+          $fault: "client",
+          ...opts
+        });
+        Object.setPrototypeOf(this, _InvalidContextAssertionException.prototype);
       }
     };
     MalformedPolicyDocumentException = class _MalformedPolicyDocumentException extends STSServiceException {
@@ -18371,7 +18661,7 @@ var init_errors3 = __esm({
 });
 
 // node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/schemas/schemas_0.js
-var _A, _AKI, _AR, _ARI, _ARR, _ARRs, _ARU, _ARWWI, _ARWWIR, _ARWWIRs, _Au, _C, _CA, _DS, _E, _EI, _ETE2, _IDPCEE, _IDPRCE, _IITE, _K, _MPDE, _MSTS, _P, _PA, _PAr, _PC, _PCLT, _PCr, _PDT, _PI, _PPS, _PPTLE, _Pr, _RA, _RDE, _RSN, _SAK, _SFWIT, _SI, _SN, _ST, _STS, _STU, _T, _TC, _TTK, _Ta, _V, _WIT, _a, _aKST, _aQE, _c3, _cTT, _e3, _hE3, _m2, _pDLT, _s3, _tLT, n03, _s_registry3, STSServiceException$, n0_registry3, ExpiredTokenException$2, IDPCommunicationErrorException$, IDPRejectedClaimException$, InvalidIdentityTokenException$, MalformedPolicyDocumentException$, PackedPolicyTooLargeException$, RegionDisabledException$, errorTypeRegistries3, accessKeySecretType, clientTokenType, AssumedRoleUser$, AssumeRoleRequest$, AssumeRoleResponse$, AssumeRoleWithWebIdentityRequest$, AssumeRoleWithWebIdentityResponse$, Credentials$, PolicyDescriptorType$, ProvidedContext$, Tag$, policyDescriptorListType, ProvidedContextsListType, tagKeyListType, tagListType, AssumeRole$, AssumeRoleWithWebIdentity$;
+var _A, _AKI, _AR, _ARI, _ARR, _ARRs, _ARU, _ARWWI, _ARWWIR, _ARWWIRs, _Au, _C, _CA, _DS, _E, _EI, _ETE2, _FPA, _I, _ICAE, _IDPCEE, _IDPRCE, _IITE, _IP, _K, _MPDE, _MSTS, _OI, _P, _PA, _PAr, _PC, _PCLT, _PCr, _PDT, _PI, _PPS, _PPTLE, _Pr, _RA, _RDE, _RSN, _S, _SAK, _SFWIT, _SI, _SN, _ST, _STS, _STU, _STu, _T, _TC, _TCr, _TIPC, _TTK, _Ta, _V, _WIT, _a, _aKST, _aQE, _c3, _cTT, _e3, _hE3, _m2, _oIIT, _oIST, _oISTT, _pDLT, _s3, _tCIPMT, _tCVT, _tLT, n03, _s_registry3, STSServiceException$, n0_registry3, ExpiredTokenException$2, IDPCommunicationErrorException$, IDPRejectedClaimException$, InvalidContextAssertionException$, InvalidIdentityTokenException$, MalformedPolicyDocumentException$, PackedPolicyTooLargeException$, RegionDisabledException$, errorTypeRegistries3, accessKeySecretType, clientTokenType, originIdentityIssuerType, originIdentitySubjectType, originIdentitySubjectTypeType, transactionContextValueType, AssumedRoleUser$, AssumeRoleRequest$, AssumeRoleResponse$, AssumeRoleWithWebIdentityRequest$, AssumeRoleWithWebIdentityResponse$, Credentials$, OriginIdentity$, PolicyDescriptorType$, ProvidedContext$, Tag$, TransactionContext$, TrustedIdentityPropagationContext$, policyDescriptorListType, ProvidedContextsListType, tagKeyListType, tagListType, transactionContextIdentityProviderMapType, AssumeRole$, AssumeRoleWithWebIdentity$;
 var init_schemas_03 = __esm({
   "node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/schemas/schemas_0.js"() {
     "use strict";
@@ -18395,12 +18685,17 @@ var init_schemas_03 = __esm({
     _E = "Expiration";
     _EI = "ExternalId";
     _ETE2 = "ExpiredTokenException";
+    _FPA = "FederatedProviderArn";
+    _I = "Issuer";
+    _ICAE = "InvalidContextAssertionException";
     _IDPCEE = "IDPCommunicationErrorException";
     _IDPRCE = "IDPRejectedClaimException";
     _IITE = "InvalidIdentityTokenException";
+    _IP = "IdentityProvider";
     _K = "Key";
     _MPDE = "MalformedPolicyDocumentException";
     _MSTS = "MinimumSessionTokenSize";
+    _OI = "OriginIdentity";
     _P = "Policy";
     _PA = "PolicyArns";
     _PAr = "ProviderArn";
@@ -18415,6 +18710,7 @@ var init_schemas_03 = __esm({
     _RA = "RoleArn";
     _RDE = "RegionDisabledException";
     _RSN = "RoleSessionName";
+    _S = "Subject";
     _SAK = "SecretAccessKey";
     _SFWIT = "SubjectFromWebIdentityToken";
     _SI = "SourceIdentity";
@@ -18422,8 +18718,11 @@ var init_schemas_03 = __esm({
     _ST = "SessionToken";
     _STS = "SessionTokenSize";
     _STU = "SessionTokenUtilization";
+    _STu = "SubjectType";
     _T = "Tags";
     _TC = "TokenCode";
+    _TCr = "TransactionContext";
+    _TIPC = "TrustedIdentityPropagationContext";
     _TTK = "TransitiveTagKeys";
     _Ta = "Tag";
     _V = "Value";
@@ -18436,8 +18735,13 @@ var init_schemas_03 = __esm({
     _e3 = "error";
     _hE3 = "httpError";
     _m2 = "message";
+    _oIIT = "originIdentityIssuerType";
+    _oIST = "originIdentitySubjectType";
+    _oISTT = "originIdentitySubjectTypeType";
     _pDLT = "policyDescriptorListType";
     _s3 = "smithy.ts.sdk.synthetic.com.amazonaws.sts";
+    _tCIPMT = "transactionContextIdentityProviderMapType";
+    _tCVT = "transactionContextValueType";
     _tLT = "tagListType";
     n03 = "com.amazonaws.sts";
     _s_registry3 = new TypeRegistry(_s3);
@@ -18471,6 +18775,15 @@ var init_schemas_03 = __esm({
       [0]
     ];
     n0_registry3.registerError(IDPRejectedClaimException$, IDPRejectedClaimException);
+    InvalidContextAssertionException$ = [
+      -3,
+      n03,
+      _ICAE,
+      { [_aQE]: [`InvalidContextAssertion`, 400], [_e3]: _c3, [_hE3]: 400 },
+      [_m2],
+      [0]
+    ];
+    n0_registry3.registerError(InvalidContextAssertionException$, InvalidContextAssertionException);
     InvalidIdentityTokenException$ = [
       -3,
       n03,
@@ -18513,6 +18826,10 @@ var init_schemas_03 = __esm({
     ];
     accessKeySecretType = [0, n03, _aKST, 8, 0];
     clientTokenType = [0, n03, _cTT, 8, 0];
+    originIdentityIssuerType = [0, n03, _oIIT, 8, 0];
+    originIdentitySubjectType = [0, n03, _oIST, 8, 0];
+    originIdentitySubjectTypeType = [0, n03, _oISTT, 8, 0];
+    transactionContextValueType = [0, n03, _tCVT, 8, 0];
     AssumedRoleUser$ = [
       3,
       n03,
@@ -18553,8 +18870,8 @@ var init_schemas_03 = __esm({
       n03,
       _ARWWIRs,
       0,
-      [_C, _SFWIT, _ARU, _PPS, _Pr, _Au, _SI, _STU, _STS],
-      [[() => Credentials$, 0], 0, () => AssumedRoleUser$, 1, 0, 0, 0, 1, 1]
+      [_C, _SFWIT, _ARU, _PPS, _Pr, _Au, _SI, _STU, _STS, _TIPC],
+      [[() => Credentials$, 0], 0, () => AssumedRoleUser$, 1, 0, 0, 0, 1, 1, [() => TrustedIdentityPropagationContext$, 0]]
     ];
     Credentials$ = [
       3,
@@ -18564,6 +18881,14 @@ var init_schemas_03 = __esm({
       [_AKI, _SAK, _ST, _E],
       [0, [() => accessKeySecretType, 0], 0, 4],
       4
+    ];
+    OriginIdentity$ = [
+      3,
+      n03,
+      _OI,
+      0,
+      [_S, _STu, _I, _FPA],
+      [[() => originIdentitySubjectType, 0], [() => originIdentitySubjectTypeType, 0], [() => originIdentityIssuerType, 0], 0]
     ];
     PolicyDescriptorType$ = [
       3,
@@ -18590,6 +18915,22 @@ var init_schemas_03 = __esm({
       [0, 0],
       2
     ];
+    TransactionContext$ = [
+      3,
+      n03,
+      _TCr,
+      0,
+      [_IP],
+      [[() => transactionContextIdentityProviderMapType, 0]]
+    ];
+    TrustedIdentityPropagationContext$ = [
+      3,
+      n03,
+      _TIPC,
+      8,
+      [_OI, _TCr],
+      [[() => OriginIdentity$, 0], [() => TransactionContext$, 0]]
+    ];
     policyDescriptorListType = [
       1,
       n03,
@@ -18611,6 +18952,20 @@ var init_schemas_03 = __esm({
       _tLT,
       0,
       () => Tag$
+    ];
+    transactionContextIdentityProviderMapType = [
+      2,
+      n03,
+      _tCIPMT,
+      0,
+      [
+        0,
+        0
+      ],
+      [
+        () => transactionContextValueType,
+        0
+      ]
     ];
     AssumeRole$ = [
       9,
@@ -19110,10 +19465,13 @@ __export(sts_exports, {
   IDPCommunicationErrorException$: () => IDPCommunicationErrorException$,
   IDPRejectedClaimException: () => IDPRejectedClaimException,
   IDPRejectedClaimException$: () => IDPRejectedClaimException$,
+  InvalidContextAssertionException: () => InvalidContextAssertionException,
+  InvalidContextAssertionException$: () => InvalidContextAssertionException$,
   InvalidIdentityTokenException: () => InvalidIdentityTokenException,
   InvalidIdentityTokenException$: () => InvalidIdentityTokenException$,
   MalformedPolicyDocumentException: () => MalformedPolicyDocumentException,
   MalformedPolicyDocumentException$: () => MalformedPolicyDocumentException$,
+  OriginIdentity$: () => OriginIdentity$,
   PackedPolicyTooLargeException: () => PackedPolicyTooLargeException,
   PackedPolicyTooLargeException$: () => PackedPolicyTooLargeException$,
   PolicyDescriptorType$: () => PolicyDescriptorType$,
@@ -19125,6 +19483,8 @@ __export(sts_exports, {
   STSServiceException: () => STSServiceException,
   STSServiceException$: () => STSServiceException$,
   Tag$: () => Tag$,
+  TransactionContext$: () => TransactionContext$,
+  TrustedIdentityPropagationContext$: () => TrustedIdentityPropagationContext$,
   __Client: () => Client,
   decorateDefaultCredentialProvider: () => decorateDefaultCredentialProvider,
   errorTypeRegistries: () => errorTypeRegistries3,
@@ -20097,6 +20457,7 @@ var init_enums2 = __esm({
       CONFLICT: "CONFLICT",
       INSUFFICIENT_PERMISSIONS: "INSUFFICIENT_PERMISSIONS",
       INVALID_REQUEST: "INVALID_REQUEST",
+      OAUTH_INVALID_CLIENT: "invalid_client",
       OAUTH_INVALID_GRANT: "invalid_grant",
       OAUTH_INVALID_REQUEST: "invalid_request",
       OAUTH_INVALID_SCOPE: "invalid_scope",
@@ -20909,7 +21270,7 @@ var resolveClientEndpointParameters = (options) => {
 // node_modules/@aws-sdk/client-cloudwatch-logs/package.json
 var package_default = {
   name: "@aws-sdk/client-cloudwatch-logs",
-  version: "3.1169.0",
+  version: "3.1185.0",
   description: "AWS SDK for JavaScript Cloudwatch Logs Client for Node.js, Browser and React Native",
   homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-cloudwatch-logs",
   license: "Apache-2.0",
@@ -20961,13 +21322,13 @@ var package_default = {
     "test:index": "tsc -p tsconfig.test.json && node ./test/index-objects.spec.mjs"
   },
   dependencies: {
-    "@aws-sdk/core": "^3.981.0",
-    "@aws-sdk/credential-provider-node": "^3.972.97",
-    "@aws-sdk/types": "^3.975.1",
-    "@smithy/core": "^3.40.0",
+    "@aws-sdk/core": "^3.981.3",
+    "@aws-sdk/credential-provider-node": "^3.972.101",
+    "@aws-sdk/types": "^3.975.2",
+    "@smithy/core": "^3.42.0",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@smithy/node-http-handler": "^4.14.2",
-    "@smithy/types": "^4.20.0",
+    "@smithy/types": "^4.21.0",
     tslib: "^2.6.2"
   },
   devDependencies: {
@@ -23553,7 +23914,7 @@ var resolveClientEndpointParameters6 = (options) => {
 // node_modules/@aws-sdk/client-lambda/package.json
 var package_default3 = {
   name: "@aws-sdk/client-lambda",
-  version: "3.1169.0",
+  version: "3.1185.0",
   description: "AWS SDK for JavaScript Lambda Client for Node.js, Browser and React Native",
   homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-lambda",
   license: "Apache-2.0",
@@ -23605,13 +23966,13 @@ var package_default3 = {
     "test:index": "tsc -p tsconfig.test.json && node ./test/index-objects.spec.mjs"
   },
   dependencies: {
-    "@aws-sdk/core": "^3.981.0",
-    "@aws-sdk/credential-provider-node": "^3.972.97",
-    "@aws-sdk/types": "^3.975.1",
-    "@smithy/core": "^3.40.0",
+    "@aws-sdk/core": "^3.981.3",
+    "@aws-sdk/credential-provider-node": "^3.972.101",
+    "@aws-sdk/types": "^3.975.2",
+    "@smithy/core": "^3.42.0",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@smithy/node-http-handler": "^4.14.2",
-    "@smithy/types": "^4.20.0",
+    "@smithy/types": "^4.21.0",
     tslib: "^2.6.2"
   },
   devDependencies: {
@@ -24715,9 +25076,10 @@ var CallbackTimeoutException = class _CallbackTimeoutException extends LambdaSer
 // node_modules/@aws-sdk/client-lambda/dist-es/schemas/schemas_0.js
 var _A3 = "Action";
 var _AA = "AliasArn";
-var _AC = "AliasConfiguration";
+var _AC = "AcceleratorConfig";
 var _ACc = "AccessConfigs";
-var _ACl = "AllowCredentials";
+var _ACl = "AliasConfiguration";
+var _ACll = "AllowCredentials";
 var _AFSC = "AppliedFunctionScalingConfig";
 var _AH = "AllowHeaders";
 var _AIT = "AllowedInstanceTypes";
@@ -24730,6 +25092,7 @@ var _ALVPRd = "AddLayerVersionPermissionResponse";
 var _ALl = "AliasList";
 var _AM = "AllowMethods";
 var _AMKESC = "AmazonManagedKafkaEventSourceConfig";
+var _AMS = "AcceleratorMemorySize";
 var _AO = "AllowOrigins";
 var _AOp = "ApplyOn";
 var _AP = "AllowedPublishers";
@@ -24855,6 +25218,9 @@ var _DCSCR = "DeleteCodeSigningConfigRequest";
 var _DCSCRe = "DeleteCodeSigningConfigResponse";
 var _DCu = "DurableConfig";
 var _DDBESC = "DocumentDBEventSourceConfig";
+var _DDE = "DeleteDurableExecution";
+var _DDER = "DeleteDurableExecutionRequest";
+var _DDERe = "DeleteDurableExecutionResponse";
 var _DE = "DurableExecutions";
 var _DEA = "DurableExecutionArn";
 var _DEASE = "DurableExecutionAlreadyStartedException";
@@ -24881,6 +25247,7 @@ var _DPCCR = "DeleteProvisionedConcurrencyConfigRequest";
 var _DR = "DryRun";
 var _DRP = "DeleteResourcePolicy";
 var _DRPR = "DeleteResourcePolicyRequest";
+var _DRT = "DeletionRequestTimestamp";
 var _DSR = "DirectS3Read";
 var _De = "Destination";
 var _Du = "Duration";
@@ -24896,6 +25263,7 @@ var _EDr = "ErrorDetails";
 var _EDx = "ExecutionDetails";
 var _EE = "EnvironmentError";
 var _EEMGBPVC = "ExecutionEnvironmentMemoryGiBPerVCpu";
+var _EETT = "ExpectedExecutionTimeoutTimestamp";
 var _EEv = "EventError";
 var _EFD = "ExecutionFailedDetails";
 var _EFSIOE = "EFSIOException";
@@ -24911,8 +25279,12 @@ var _ENILRE = "ENILimitReachedException";
 var _ENINRE = "ENINotReadyException";
 var _EO = "ErrorObject";
 var _EP = "EntryPoint";
+var _EPD = "ExecutionPausedDetails";
+var _EPR = "EventPauseReason";
 var _ER = "EnvironmentResponse";
+var _ERD = "ExecutionResumedDetails";
 var _ERF = "EventRecordFormat";
+var _ERR = "EventResumeReason";
 var _ERv = "EventResult";
 var _ES = "EphemeralStorage";
 var _ESA = "EventSourceArn";
@@ -24929,6 +25301,7 @@ var _EST = "EventSourceToken";
 var _ESv = "EventStream";
 var _ET = "ErrorType";
 var _ETOD = "ExecutionTimedOutDetails";
+var _ETP = "ExecutionTimeoutPaused";
 var _ETn = "EndTimestamp";
 var _ETv = "EventType";
 var _ETve = "EventTimestamp";
@@ -25048,7 +25421,7 @@ var _GRPRe = "GetResourcePolicyResponse";
 var _H = "Handler";
 var _HT = "HeartbeatTimeout";
 var _HTS = "HeartbeatTimeoutSeconds";
-var _I = "Input";
+var _I2 = "Input";
 var _IA = "InvokeArgs";
 var _IAFDS = "Ipv6AllowedForDualStack";
 var _IAR = "InvokeAsyncRequest";
@@ -25062,7 +25435,7 @@ var _ICSE = "InvalidCodeSignatureException";
 var _ICn = "InvokeComplete";
 var _IED = "IncludeExecutionData";
 var _IM = "InvokeMode";
-var _IP = "InputPayload";
+var _IP2 = "InputPayload";
 var _IPVE = "InvalidParameterValueException";
 var _IR = "InstanceRequirements";
 var _IRCE = "InvalidRequestContentException";
@@ -25198,7 +25571,7 @@ var _NM = "NextMarker";
 var _NPVE = "NoPublishedVersionException";
 var _O = "Operations";
 var _OF = "OnFailure";
-var _OI = "OrganizationId";
+var _OI2 = "OrganizationId";
 var _OP = "OperationPayload";
 var _OPu = "OutputPayload";
 var _OS = "OnSuccess";
@@ -25214,6 +25587,10 @@ var _PCCLI = "ProvisionedConcurrencyConfigListItem";
 var _PCCNFE = "ProvisionedConcurrencyConfigNotFoundException";
 var _PCE = "ProvisionedConcurrentExecutions";
 var _PCa = "PayloadChunk";
+var _PD = "PauseDetails";
+var _PDE = "PauseDurableExecution";
+var _PDER = "PauseDurableExecutionRequest";
+var _PDERa = "PauseDurableExecutionResponse";
 var _PEEMC = "PerExecutionEnvironmentMaxConcurrency";
 var _PF = "ParallelizationFactor";
 var _PFC = "PutFunctionConcurrency";
@@ -25243,12 +25620,14 @@ var _PPCC = "PutProvisionedConcurrencyConfig";
 var _PPCCR = "PutProvisionedConcurrencyConfigRequest";
 var _PPCCRu = "PutProvisionedConcurrencyConfigResponse";
 var _PPE = "PublicPolicyException";
+var _PR2 = "PauseReason";
 var _PRMC = "PutRuntimeManagementConfig";
 var _PRMCR = "PutRuntimeManagementConfigRequest";
 var _PRMCRu = "PutRuntimeManagementConfigResponse";
 var _PRP = "PutResourcePolicy";
 var _PRPR = "PutResourcePolicyRequest";
 var _PRPRu = "PutResourcePolicyResponse";
+var _PRT = "PauseRequestTimestamp";
 var _PT2 = "PropagateTags";
 var _PTa2 = "PackageType";
 var _PTu = "PublishTo";
@@ -25272,6 +25651,9 @@ var _RCEe = "ReservedConcurrentExecutions";
 var _RCe = "ReplayChildren";
 var _RCu = "RuntimeConfig";
 var _RD = "RetryDetails";
+var _RDE2 = "ResumeDurableExecution";
+var _RDER = "ResumeDurableExecutionRequest";
+var _RDERe = "ResumeDurableExecutionResponse";
 var _RFSC = "RequestedFunctionScalingConfig";
 var _RI = "RevisionId";
 var _RIE = "RecursiveInvocationException";
@@ -25288,6 +25670,8 @@ var _RP = "RemovePermission";
 var _RPCE = "RequestedProvisionedConcurrentExecutions";
 var _RPID = "RetentionPeriodInDays";
 var _RPR = "RemovePermissionRequest";
+var _RR = "ResumeReason";
+var _RRT = "ResumeRequestTimestamp";
 var _RSCT = "ResponseStreamContentType";
 var _RSO = "ResolvedS3Object";
 var _RT3 = "RepositoryType";
@@ -25300,7 +25684,7 @@ var _Re = "Result";
 var _Res = "Resource";
 var _Ro = "Role";
 var _Ru = "Runtime";
-var _S = "Statement";
+var _S2 = "Statement";
 var _SA = "SourceArn";
 var _SAC = "SourceAccessConfigurations";
 var _SACo = "SourceAccessConfiguration";
@@ -25371,7 +25755,7 @@ var _STEt = "StackTraceEntries";
 var _STR = "StateTransitionReason";
 var _STt = "StartTimestamp";
 var _STto = "StopTimestamp";
-var _STu = "SubType";
+var _STu2 = "SubType";
 var _SVC = "SchemaValidationConfigs";
 var _Si = "Size";
 var _St = "State";
@@ -25383,7 +25767,7 @@ var _TC3 = "TelemetryConfig";
 var _TCR = "TracingConfigResponse";
 var _TCS = "TotalCodeSize";
 var _TCe = "TenancyConfig";
-var _TCr = "TracingConfig";
+var _TCr2 = "TracingConfig";
 var _TE2 = "TagsError";
 var _TH = "TraceHeader";
 var _TI = "TenantId";
@@ -26007,11 +26391,22 @@ var EnvironmentVariableValue = [0, n06, _EVV, 8, 0];
 var ErrorData = [0, n06, _ED, 8, 0];
 var ErrorMessage = [0, n06, _EM, 8, 0];
 var ErrorType = [0, n06, _ET, 8, 0];
-var InputPayload = [0, n06, _IP, 8, 0];
+var InputPayload = [0, n06, _IP2, 8, 0];
 var OperationPayload = [0, n06, _OP, 8, 0];
 var OutputPayload = [0, n06, _OPu, 8, 0];
+var PauseReason = [0, n06, _PR2, 8, 0];
+var ResumeReason = [0, n06, _RR, 8, 0];
 var SensitiveString = [0, n06, _SS2, 8, 0];
 var StackTraceEntry = [0, n06, _STE2, 8, 0];
+var AcceleratorConfig$ = [
+  3,
+  n06,
+  _AC,
+  0,
+  [_AMS],
+  [1],
+  1
+];
 var AccountLimit$ = [
   3,
   n06,
@@ -26033,7 +26428,7 @@ var AddLayerVersionPermissionRequest$ = [
   n06,
   _ALVPR,
   0,
-  [_LN, _VN, _SI2, _A3, _P2, _OI, _RI],
+  [_LN, _VN, _SI2, _A3, _P2, _OI2, _RI],
   [[0, 1], [1, 1], 0, 0, 0, 0, [0, { [_hQ2]: _RI }]],
   5
 ];
@@ -26042,7 +26437,7 @@ var AddLayerVersionPermissionResponse$ = [
   n06,
   _ALVPRd,
   0,
-  [_S, _RI],
+  [_S2, _RI],
   [0, 0]
 ];
 var AddPermissionRequest$ = [
@@ -26059,13 +26454,13 @@ var AddPermissionResponse$ = [
   n06,
   _APRd,
   0,
-  [_S],
+  [_S2],
   [0]
 ];
 var AliasConfiguration$ = [
   3,
   n06,
-  _AC,
+  _ACl,
   0,
   [_AA, _N, _FV, _D2, _RC2, _RI],
   [0, 0, 0, 0, () => AliasRoutingConfiguration$, 0]
@@ -26238,7 +26633,7 @@ var ChainedInvokeStartedDetails$ = [
   n06,
   _CISD,
   0,
-  [_FN, _TI, _I, _EV, _DEA],
+  [_FN, _TI, _I2, _EV, _DEA],
   [0, 0, [() => EventInput$, 0], 0, 0],
   1
 ];
@@ -26367,7 +26762,7 @@ var Cors$ = [
   n06,
   _Co,
   0,
-  [_ACl, _AH, _AM, _AO, _EH, _MA],
+  [_ACll, _AH, _AM, _AO, _EH, _MA],
   [2, 64 | 0, 64 | 0, 64 | 0, 64 | 0, 1]
 ];
 var CreateAliasRequest$ = [
@@ -26429,8 +26824,8 @@ var CreateFunctionRequest$ = [
   n06,
   _CFR,
   0,
-  [_FN, _Ro, _Cod, _Ru, _H, _D2, _Ti, _MS, _Pu, _PTu, _VC, _PTa2, _DLC, _Env, _KMSKA, _TCr, _Ta2, _L, _FSC, _CSCA, _IC, _Ar, _ES, _SSn, _LC, _TCe, _CPC, _DCu, _RCu],
-  [0, 0, [() => FunctionCode$, 0], 0, 0, 0, 1, 1, 2, 0, () => VpcConfig$, 0, () => DeadLetterConfig$, [() => Environment$, 0], 0, () => TracingConfig$, 128 | 0, 64 | 0, () => FileSystemConfigList, 0, () => ImageConfig$, 64 | 0, () => EphemeralStorage$, () => SnapStart$, () => LoggingConfig$, () => TenancyConfig$, () => CapacityProviderConfig$, () => DurableConfig$, () => FunctionRuntimeConfig$],
+  [_FN, _Ro, _Cod, _Ru, _H, _D2, _Ti, _MS, _Pu, _PTu, _VC, _PTa2, _DLC, _Env, _KMSKA, _TCr2, _Ta2, _L, _FSC, _CSCA, _IC, _Ar, _ES, _SSn, _LC, _TCe, _CPC, _DCu, _RCu, _AC],
+  [0, 0, [() => FunctionCode$, 0], 0, 0, 0, 1, 1, 2, 0, () => VpcConfig$, 0, () => DeadLetterConfig$, [() => Environment$, 0], 0, () => TracingConfig$, 128 | 0, 64 | 0, () => FileSystemConfigList, 0, () => ImageConfig$, 64 | 0, () => EphemeralStorage$, () => SnapStart$, () => LoggingConfig$, () => TenancyConfig$, () => CapacityProviderConfig$, () => DurableConfig$, () => FunctionRuntimeConfig$, () => AcceleratorConfig$],
   3
 ];
 var CreateFunctionUrlConfigRequest$ = [
@@ -26502,6 +26897,24 @@ var DeleteCodeSigningConfigResponse$ = [
   0,
   [],
   []
+];
+var DeleteDurableExecutionRequest$ = [
+  3,
+  n06,
+  _DDER,
+  0,
+  [_DEA],
+  [[0, 1]],
+  1
+];
+var DeleteDurableExecutionResponse$ = [
+  3,
+  n06,
+  _DDERe,
+  0,
+  [_DRT],
+  [4],
+  1
 ];
 var DeleteEventSourceMappingRequest$ = [
   3,
@@ -26662,8 +27075,8 @@ var Event$ = [
   n06,
   _Ev,
   0,
-  [_ETv, _STu, _EI2, _Id, _N, _ETve, _PI2, _ESD, _ESDx, _EFD, _ETOD, _ESDxe, _CSDo, _CSDon, _CFDo, _WSD, _WSDa, _WCD, _SSD, _SSDt, _SFD, _CISD, _CISDha, _CIFD, _CITOD, _CISDh, _CSD, _CSDa, _CFD, _CTOD, _ICD],
-  [0, 0, 1, 0, 0, 4, 0, [() => ExecutionStartedDetails$, 0], [() => ExecutionSucceededDetails$, 0], [() => ExecutionFailedDetails$, 0], [() => ExecutionTimedOutDetails$, 0], [() => ExecutionStoppedDetails$, 0], () => ContextStartedDetails$, [() => ContextSucceededDetails$, 0], [() => ContextFailedDetails$, 0], () => WaitStartedDetails$, () => WaitSucceededDetails$, [() => WaitCancelledDetails$, 0], () => StepStartedDetails$, [() => StepSucceededDetails$, 0], [() => StepFailedDetails$, 0], [() => ChainedInvokeStartedDetails$, 0], [() => ChainedInvokeSucceededDetails$, 0], [() => ChainedInvokeFailedDetails$, 0], [() => ChainedInvokeTimedOutDetails$, 0], [() => ChainedInvokeStoppedDetails$, 0], () => CallbackStartedDetails$, [() => CallbackSucceededDetails$, 0], [() => CallbackFailedDetails$, 0], [() => CallbackTimedOutDetails$, 0], [() => InvocationCompletedDetails$, 0]]
+  [_ETv, _STu2, _EI2, _Id, _N, _ETve, _PI2, _ESD, _ESDx, _EFD, _ETOD, _ESDxe, _CSDo, _CSDon, _CFDo, _WSD, _WSDa, _WCD, _SSD, _SSDt, _SFD, _CISD, _CISDha, _CIFD, _CITOD, _CISDh, _CSD, _CSDa, _CFD, _CTOD, _ICD, _EPD, _ERD],
+  [0, 0, 1, 0, 0, 4, 0, [() => ExecutionStartedDetails$, 0], [() => ExecutionSucceededDetails$, 0], [() => ExecutionFailedDetails$, 0], [() => ExecutionTimedOutDetails$, 0], [() => ExecutionStoppedDetails$, 0], () => ContextStartedDetails$, [() => ContextSucceededDetails$, 0], [() => ContextFailedDetails$, 0], () => WaitStartedDetails$, () => WaitSucceededDetails$, [() => WaitCancelledDetails$, 0], () => StepStartedDetails$, [() => StepSucceededDetails$, 0], [() => StepFailedDetails$, 0], [() => ChainedInvokeStartedDetails$, 0], [() => ChainedInvokeSucceededDetails$, 0], [() => ChainedInvokeFailedDetails$, 0], [() => ChainedInvokeTimedOutDetails$, 0], [() => ChainedInvokeStoppedDetails$, 0], () => CallbackStartedDetails$, [() => CallbackSucceededDetails$, 0], [() => CallbackFailedDetails$, 0], [() => CallbackTimedOutDetails$, 0], [() => InvocationCompletedDetails$, 0], [() => ExecutionPausedDetails$, 0], [() => ExecutionResumedDetails$, 0]]
 ];
 var EventError$ = [
   3,
@@ -26681,6 +27094,14 @@ var EventInput$ = [
   [_Pa, _Tr],
   [[() => InputPayload, 0], 2]
 ];
+var EventPauseReason$ = [
+  3,
+  n06,
+  _EPR,
+  0,
+  [_Pa, _Tr],
+  [[() => PauseReason, 0], 2]
+];
 var EventResult$ = [
   3,
   n06,
@@ -26688,6 +27109,14 @@ var EventResult$ = [
   0,
   [_Pa, _Tr],
   [[() => OperationPayload, 0], 2]
+];
+var EventResumeReason$ = [
+  3,
+  n06,
+  _ERR,
+  0,
+  [_Pa, _Tr],
+  [[() => ResumeReason, 0], 2]
 ];
 var EventSourceMappingConfiguration$ = [
   3,
@@ -26727,7 +27156,7 @@ var ExecutionDetails$ = [
   n06,
   _EDx,
   0,
-  [_IP],
+  [_IP2],
   [[() => InputPayload, 0]]
 ];
 var ExecutionFailedDetails$ = [
@@ -26739,12 +27168,30 @@ var ExecutionFailedDetails$ = [
   [[() => EventError$, 0]],
   1
 ];
+var ExecutionPausedDetails$ = [
+  3,
+  n06,
+  _EPD,
+  0,
+  [_PRT, _ETP, _R],
+  [4, 2, [() => EventPauseReason$, 0]],
+  2
+];
+var ExecutionResumedDetails$ = [
+  3,
+  n06,
+  _ERD,
+  0,
+  [_RRT, _R],
+  [4, [() => EventResumeReason$, 0]],
+  1
+];
 var ExecutionStartedDetails$ = [
   3,
   n06,
   _ESD,
   0,
-  [_I, _ETx],
+  [_I2, _ETx],
   [[() => EventInput$, 0], 1],
   2
 ];
@@ -26836,8 +27283,8 @@ var FunctionConfiguration$ = [
   n06,
   _FCun,
   0,
-  [_FN, _FA, _Ru, _Ro, _H, _CS2, _D2, _Ti, _MS, _LM, _CSo, _Ve, _VC, _DLC, _Env, _KMSKA, _TCr, _MAa, _RI, _L, _St, _SR, _SRCt, _LUS, _LUSR, _LUSRC, _FSC, _SPVAi, _SJA, _PTa2, _ICR, _Ar, _ES, _SSn, _RVC, _LC, _TCe, _CPC, _CSon, _DCu, _RCu],
-  [0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, () => VpcConfigResponse$, () => DeadLetterConfig$, [() => EnvironmentResponse$, 0], 0, () => TracingConfigResponse$, 0, 0, () => LayersReferenceList, 0, 0, 0, 0, 0, 0, () => FileSystemConfigList, 0, 0, 0, [() => ImageConfigResponse$, 0], 64 | 0, () => EphemeralStorage$, () => SnapStartResponse$, [() => RuntimeVersionConfig$, 0], () => LoggingConfig$, () => TenancyConfig$, () => CapacityProviderConfig$, 0, () => DurableConfig$, () => FunctionRuntimeConfig$]
+  [_FN, _FA, _Ru, _Ro, _H, _CS2, _D2, _Ti, _MS, _LM, _CSo, _Ve, _VC, _DLC, _Env, _KMSKA, _TCr2, _MAa, _RI, _L, _St, _SR, _SRCt, _LUS, _LUSR, _LUSRC, _FSC, _SPVAi, _SJA, _PTa2, _ICR, _Ar, _ES, _SSn, _RVC, _LC, _TCe, _CPC, _CSon, _DCu, _RCu, _AC],
+  [0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, () => VpcConfigResponse$, () => DeadLetterConfig$, [() => EnvironmentResponse$, 0], 0, () => TracingConfigResponse$, 0, 0, () => LayersReferenceList, 0, 0, 0, 0, 0, 0, () => FileSystemConfigList, 0, 0, 0, [() => ImageConfigResponse$, 0], 64 | 0, () => EphemeralStorage$, () => SnapStartResponse$, [() => RuntimeVersionConfig$, 0], () => LoggingConfig$, () => TenancyConfig$, () => CapacityProviderConfig$, 0, () => DurableConfig$, () => FunctionRuntimeConfig$, () => AcceleratorConfig$]
 ];
 var FunctionEventInvokeConfig$ = [
   3,
@@ -26975,8 +27422,8 @@ var GetDurableExecutionResponse$ = [
   n06,
   _GDERe,
   0,
-  [_DEA, _DEN, _FA, _STt, _Sta, _IP, _Re, _E3, _ETn, _Ve, _TH, _EDI, _DCu],
-  [0, 0, 0, 4, 0, [() => InputPayload, 0], [() => OutputPayload, 0], [() => ErrorObject$, 0], 4, 0, () => TraceHeader$, 2, () => DurableConfig$],
+  [_DEA, _DEN, _FA, _STt, _Sta, _IP2, _Re, _E3, _ETn, _Ve, _TH, _EDI, _DCu, _PD, _EETT],
+  [0, 0, 0, 4, 0, [() => InputPayload, 0], [() => OutputPayload, 0], [() => ErrorObject$, 0], 4, 0, () => TraceHeader$, 2, () => DurableConfig$, [() => PauseDetails$, 0], 4],
   5
 ];
 var GetDurableExecutionStateRequest$ = [
@@ -27702,7 +28149,7 @@ var Operation$ = [
   n06,
   _Op,
   0,
-  [_Id, _T2, _STt, _Sta, _PI2, _N, _STu, _ETn, _EDx, _CDo, _SD, _WDa, _CD, _CID],
+  [_Id, _T2, _STt, _Sta, _PI2, _N, _STu2, _ETn, _EDx, _CDo, _SD, _WDa, _CD, _CID],
   [0, 0, 4, 0, 0, 0, 0, 4, [() => ExecutionDetails$, 0], [() => ContextDetails$, 0], [() => StepDetails$, 0], () => WaitDetails$, [() => CallbackDetails$, 0], [() => ChainedInvokeDetails$, 0]],
   4
 ];
@@ -27711,9 +28158,35 @@ var OperationUpdate$ = [
   n06,
   _OU,
   0,
-  [_Id, _T2, _A3, _PI2, _N, _STu, _Pa, _E3, _COo, _SO, _WO, _CO, _CIO],
+  [_Id, _T2, _A3, _PI2, _N, _STu2, _Pa, _E3, _COo, _SO, _WO, _CO, _CIO],
   [0, 0, 0, 0, 0, 0, [() => OperationPayload, 0], [() => ErrorObject$, 0], () => ContextOptions$, () => StepOptions$, () => WaitOptions$, () => CallbackOptions$, () => ChainedInvokeOptions$],
   3
+];
+var PauseDetails$ = [
+  3,
+  n06,
+  _PD,
+  0,
+  [_PRT, _ETP, _R],
+  [4, 2, [() => PauseReason, 0]],
+  2
+];
+var PauseDurableExecutionRequest$ = [
+  3,
+  n06,
+  _PDER,
+  0,
+  [_DEA, _CTl, _R, _ETP],
+  [[0, 1], [0, 4], [() => PauseReason, 0], 2],
+  1
+];
+var PauseDurableExecutionResponse$ = [
+  3,
+  n06,
+  _PDERa,
+  0,
+  [],
+  []
 ];
 var PropagateTags$ = [
   3,
@@ -27912,6 +28385,23 @@ var ResolvedS3Object$ = [
   0,
   [_SB, _SK, _SOV],
   [0, 0, 0]
+];
+var ResumeDurableExecutionRequest$ = [
+  3,
+  n06,
+  _RDER,
+  0,
+  [_DEA, _CTl, _R],
+  [[0, 1], [0, 4], [() => ResumeReason, 0]],
+  1
+];
+var ResumeDurableExecutionResponse$ = [
+  3,
+  n06,
+  _RDERe,
+  0,
+  [],
+  []
 ];
 var RetryDetails$ = [
   3,
@@ -28151,7 +28641,7 @@ var TraceHeader$ = [
 var TracingConfig$ = [
   3,
   n06,
-  _TCr,
+  _TCr2,
   0,
   [_Mo],
   [0]
@@ -28241,8 +28731,8 @@ var UpdateFunctionConfigurationRequest$ = [
   n06,
   _UFCRp,
   0,
-  [_FN, _Ro, _H, _D2, _Ti, _MS, _VC, _Env, _Ru, _DLC, _KMSKA, _TCr, _RI, _L, _FSC, _IC, _ES, _SSn, _LC, _CPC, _DCu, _RCu],
-  [[0, 1], 0, 0, 0, 1, 1, () => VpcConfig$, [() => Environment$, 0], 0, () => DeadLetterConfig$, 0, () => TracingConfig$, 0, 64 | 0, () => FileSystemConfigList, () => ImageConfig$, () => EphemeralStorage$, () => SnapStart$, () => LoggingConfig$, () => CapacityProviderConfig$, () => DurableConfig$, () => FunctionRuntimeConfig$],
+  [_FN, _Ro, _H, _D2, _Ti, _MS, _VC, _Env, _Ru, _DLC, _KMSKA, _TCr2, _RI, _L, _FSC, _IC, _ES, _SSn, _LC, _CPC, _DCu, _RCu, _AC],
+  [[0, 1], 0, 0, 0, 1, 1, () => VpcConfig$, [() => Environment$, 0], 0, () => DeadLetterConfig$, 0, () => TracingConfig$, 0, 64 | 0, () => FileSystemConfigList, () => ImageConfig$, () => EphemeralStorage$, () => SnapStart$, () => LoggingConfig$, () => CapacityProviderConfig$, () => DurableConfig$, () => FunctionRuntimeConfig$, () => AcceleratorConfig$],
   1
 ];
 var UpdateFunctionEventInvokeConfigRequest$ = [
@@ -28665,6 +29155,14 @@ var DeleteCodeSigningConfig$ = [
   () => DeleteCodeSigningConfigRequest$,
   () => DeleteCodeSigningConfigResponse$
 ];
+var DeleteDurableExecution$ = [
+  9,
+  n06,
+  _DDE,
+  { [_h5]: ["DELETE", "/2025-12-01/durable-executions/{DurableExecutionArn}", 202] },
+  () => DeleteDurableExecutionRequest$,
+  () => DeleteDurableExecutionResponse$
+];
 var DeleteEventSourceMapping$ = [
   9,
   n06,
@@ -29065,6 +29563,14 @@ var ListVersionsByFunction$ = [
   () => ListVersionsByFunctionRequest$,
   () => ListVersionsByFunctionResponse$
 ];
+var PauseDurableExecution$ = [
+  9,
+  n06,
+  _PDE,
+  { [_h5]: ["POST", "/2025-12-01/durable-executions/{DurableExecutionArn}/pause", 202] },
+  () => PauseDurableExecutionRequest$,
+  () => PauseDurableExecutionResponse$
+];
 var PublishLayerVersion$ = [
   9,
   n06,
@@ -29160,6 +29666,14 @@ var RemovePermission$ = [
   { [_h5]: ["DELETE", "/2015-03-31/functions/{FunctionName}/policy/{StatementId}", 204] },
   () => RemovePermissionRequest$,
   () => __Unit
+];
+var ResumeDurableExecution$ = [
+  9,
+  n06,
+  _RDE2,
+  { [_h5]: ["POST", "/2025-12-01/durable-executions/{DurableExecutionArn}/resume", 202] },
+  () => ResumeDurableExecutionRequest$,
+  () => ResumeDurableExecutionResponse$
 ];
 var SendDurableExecutionCallbackFailure$ = [
   9,
@@ -32316,6 +32830,19 @@ var NoSuchAnnotation = class _NoSuchAnnotation extends S3ServiceException {
     Object.setPrototypeOf(this, _NoSuchAnnotation.prototype);
   }
 };
+var NoSuchPart = class _NoSuchPart extends S3ServiceException {
+  static shapeId = "com.amazonaws.s3#NoSuchPart";
+  name = "NoSuchPart";
+  $fault = "client";
+  constructor(opts) {
+    super({
+      name: "NoSuchPart",
+      $fault: "client",
+      ...opts
+    });
+    Object.setPrototypeOf(this, _NoSuchPart.prototype);
+  }
+};
 var NotFound = class _NotFound extends S3ServiceException {
   static shapeId = "com.amazonaws.s3#NotFound";
   name = "NotFound";
@@ -32702,6 +33229,8 @@ var _DR2 = "DataRedundancy";
 var _DRe = "DefaultRetention";
 var _DRel = "DeleteResult";
 var _DRes = "DestinationResult";
+var _DSC = "DefaultStorageClass";
+var _DSCC = "DefaultStorageClassConfiguration";
 var _Da = "Date";
 var _De2 = "Delete";
 var _Del = "Deleted";
@@ -32769,6 +33298,9 @@ var _GBAe = "GetBucketAcl";
 var _GBC = "GetBucketCors";
 var _GBCO = "GetBucketCorsOutput";
 var _GBCR = "GetBucketCorsRequest";
+var _GBDSC = "GetBucketDefaultStorageClass";
+var _GBDSCO = "GetBucketDefaultStorageClassOutput";
+var _GBDSCR = "GetBucketDefaultStorageClassRequest";
 var _GBE = "GetBucketEncryption";
 var _GBEO = "GetBucketEncryptionOutput";
 var _GBER = "GetBucketEncryptionRequest";
@@ -32855,9 +33387,12 @@ var _GOTOe = "GetObjectTorrentOutput";
 var _GOTR = "GetObjectTaggingRequest";
 var _GOTRe = "GetObjectTorrentRequest";
 var _GOTe = "GetObjectTorrent";
+var _GP2 = "GetPart";
 var _GPAB = "GetPublicAccessBlock";
 var _GPABO = "GetPublicAccessBlockOutput";
 var _GPABR = "GetPublicAccessBlockRequest";
+var _GPO = "GetPartOutput";
+var _GPR2 = "GetPartRequest";
 var _GR = "GrantRead";
 var _GRACP = "GrantReadACP";
 var _GW = "GrantWrite";
@@ -32873,7 +33408,7 @@ var _HO = "HeadObject";
 var _HOO = "HeadObjectOutput";
 var _HOR = "HeadObjectRequest";
 var _HRC = "HttpRedirectCode";
-var _I2 = "Id";
+var _I3 = "Id";
 var _IAN = "InvalidAnnotationName";
 var _IC2 = "InventoryConfiguration";
 var _ICL = "InventoryConfigurationList";
@@ -32897,7 +33432,7 @@ var _INM_ = "If-None-Match";
 var _IOF = "InventoryOptionalFields";
 var _IOS = "InvalidObjectState";
 var _IOV = "IncludedObjectVersions";
-var _IP2 = "InvalidPrefix";
+var _IP3 = "InvalidPrefix";
 var _IPA = "IgnorePublicAcls";
 var _IPM = "IdempotencyParameterMismatch";
 var _IPs = "IsPublic";
@@ -33023,6 +33558,7 @@ var _MTCR = "MetadataTableConfigurationResult";
 var _MTEC = "MetadataTableEncryptionConfiguration";
 var _MU = "MultipartUpload";
 var _MUL = "MultipartUploadList";
+var _MUS = "MultipartUploadStatus";
 var _MUa = "MaxUploads";
 var _Ma2 = "Marker";
 var _Me2 = "Metrics";
@@ -33043,6 +33579,7 @@ var _NPNM = "NextPartNumberMarker";
 var _NSA = "NoSuchAnnotation";
 var _NSB = "NoSuchBucket";
 var _NSK = "NoSuchKey";
+var _NSP = "NoSuchPart";
 var _NSU = "NoSuchUpload";
 var _NUIM = "NextUploadIdMarker";
 var _NVE = "NoncurrentVersionExpiration";
@@ -33050,6 +33587,7 @@ var _NVIM = "NextVersionIdMarker";
 var _NVT = "NoncurrentVersionTransitions";
 var _NVTL = "NoncurrentVersionTransitionList";
 var _NVTo = "NoncurrentVersionTransition";
+var _No = "Not";
 var _O2 = "Owner";
 var _OA = "ObjectAttributes";
 var _OAIATE = "ObjectAlreadyInActiveTierError";
@@ -33058,7 +33596,7 @@ var _OCR = "OwnershipControlsRule";
 var _OCRw = "OwnershipControlsRules";
 var _OE = "ObjectEncryption";
 var _OF2 = "OptionalFields";
-var _OI2 = "ObjectIdentifier";
+var _OI3 = "ObjectIdentifier";
 var _OIL = "ObjectIdentifierList";
 var _OIM = "ObjectIfMatch";
 var _OL = "OutputLocation";
@@ -33090,6 +33628,7 @@ var _OVI = "ObjectVersionId";
 var _OVL = "ObjectVersionList";
 var _Ob = "Objects";
 var _Obj = "Object";
+var _Or = "Or";
 var _P3 = "Prefix";
 var _PABC = "PublicAccessBlockConfiguration";
 var _PBA = "PutBucketAbac";
@@ -33102,6 +33641,8 @@ var _PBARu = "PutBucketAclRequest";
 var _PBAu = "PutBucketAcl";
 var _PBC = "PutBucketCors";
 var _PBCR = "PutBucketCorsRequest";
+var _PBDSC = "PutBucketDefaultStorageClass";
+var _PBDSCR = "PutBucketDefaultStorageClassRequest";
 var _PBE = "PutBucketEncryption";
 var _PBER = "PutBucketEncryptionRequest";
 var _PBIC = "PutBucketInventoryConfiguration";
@@ -33171,6 +33712,7 @@ var _Payl = "Payload";
 var _Pe = "Permission";
 var _Po2 = "Policy";
 var _Pr3 = "Progress";
+var _Pre = "Prefixes";
 var _Pri = "Priority";
 var _Pro2 = "Protocol";
 var _Q2 = "Quiet";
@@ -33210,10 +33752,13 @@ var _ROe = "RestoreObject";
 var _RP2 = "RequestPayer";
 var _RPB = "RestrictPublicBuckets";
 var _RPC = "RequestPaymentConfiguration";
+var _RPL = "ReplicationPrefixList";
 var _RPe = "RequestProgress";
-var _RR = "RoutingRules";
+var _RR2 = "RoutingRules";
 var _RRAO = "ReplicationRuleAndOperator";
 var _RRF = "ReplicationRuleFilter";
+var _RRNO = "ReplicationRuleNotOperator";
+var _RROO = "ReplicationRuleOrOperator";
 var _RRe = "ReplicationRule";
 var _RRep = "ReplicationRules";
 var _RReq = "RequestRoute";
@@ -33233,7 +33778,7 @@ var _Red = "Redirect";
 var _Ret = "Retention";
 var _Ru2 = "Rules";
 var _Rul = "Rule";
-var _S2 = "Status";
+var _S3 = "Status";
 var _SA2 = "StartAfter";
 var _SAK2 = "SecretAccessKey";
 var _SAs = "SseAlgorithm";
@@ -33345,6 +33890,7 @@ var _UPCR = "UploadPartCopyRequest";
 var _UPO = "UploadPartOutput";
 var _UPR = "UploadPartRequest";
 var _URI2 = "URI";
+var _USMRK = "UseSourceMultiRegionKey";
 var _Up = "Upload";
 var _V3 = "Value";
 var _VC2 = "VersioningConfiguration";
@@ -33508,6 +34054,7 @@ var _xamm = "x-amz-missing-meta";
 var _xamos = "x-amz-mp-object-size";
 var _xamp = "x-amz-max-parts";
 var _xampc = "x-amz-mp-parts-count";
+var _xamus = "x-amz-multipart-upload-status";
 var _xaoa = "x-amz-object-attributes";
 var _xaoad = "x-amz-object-annotation-directive";
 var _xaoim = "x-amz-object-if-match";
@@ -33642,7 +34189,7 @@ n0_registry7.registerError(InvalidObjectState$, InvalidObjectState);
 var InvalidPrefix$ = [
   -3,
   n07,
-  _IP2,
+  _IP3,
   { [_e7]: _c7, [_hE7]: 400 },
   [],
   []
@@ -33693,6 +34240,15 @@ var NoSuchKey$ = [
   []
 ];
 n0_registry7.registerError(NoSuchKey$, NoSuchKey);
+var NoSuchPart$ = [
+  -3,
+  n07,
+  _NSP,
+  { [_e7]: _c7, [_hE7]: 404 },
+  [],
+  []
+];
+n0_registry7.registerError(NoSuchPart$, NoSuchPart);
 var NoSuchUpload$ = [
   -3,
   n07,
@@ -33763,7 +34319,7 @@ var AbacStatus$ = [
   n07,
   _AS,
   0,
-  [_S2],
+  [_S3],
   [0]
 ];
 var AbortIncompleteMultipartUpload$ = [
@@ -33779,8 +34335,8 @@ var AbortMultipartUploadOutput$ = [
   n07,
   _AMUO,
   0,
-  [_RC3],
-  [[0, { [_hH3]: _xarc }]]
+  [_RC3, _VI2],
+  [[0, { [_hH3]: _xarc }], [0, { [_hH3]: _xavi }]]
 ];
 var AbortMultipartUploadRequest$ = [
   3,
@@ -33796,7 +34352,7 @@ var AccelerateConfiguration$ = [
   n07,
   _AC2,
   0,
-  [_S2],
+  [_S3],
   [0]
 ];
 var AccessControlPolicy$ = [
@@ -33829,7 +34385,7 @@ var AnalyticsConfiguration$ = [
   n07,
   _ACn,
   0,
-  [_I2, _SCA, _F2],
+  [_I3, _SCA, _F2],
   [0, () => StorageClassAnalysis$, [() => AnalyticsFilter$, 0]],
   2
 ];
@@ -34092,8 +34648,8 @@ var CreateMultipartUploadOutput$ = [
   n07,
   _CMUOr,
   { [_xN2]: _IMUR },
-  [_ADb, _ARI2, _B2, _K3, _UI, _SSE3, _SSECA, _SSECKMD, _SSEKMSKI, _SSEKMSEC, _BKE, _RC3, _CA3, _CT4],
-  [[4, { [_hH3]: _xaad }], [0, { [_hH3]: _xaari }], [0, { [_xN2]: _B2 }], 0, 0, [0, { [_hH3]: _xasse }], [0, { [_hH3]: _xasseca }], [0, { [_hH3]: _xasseckM }], [() => SSEKMSKeyId, { [_hH3]: _xasseakki }], [() => SSEKMSEncryptionContext, { [_hH3]: _xassec }], [2, { [_hH3]: _xassebke }], [0, { [_hH3]: _xarc }], [0, { [_hH3]: _xaca }], [0, { [_hH3]: _xact }]]
+  [_ADb, _ARI2, _B2, _K3, _UI, _SSE3, _SSECA, _SSECKMD, _SSEKMSKI, _SSEKMSEC, _BKE, _RC3, _CA3, _CT4, _VI2],
+  [[4, { [_hH3]: _xaad }], [0, { [_hH3]: _xaari }], [0, { [_xN2]: _B2 }], 0, 0, [0, { [_hH3]: _xasse }], [0, { [_hH3]: _xasseca }], [0, { [_hH3]: _xasseckM }], [() => SSEKMSKeyId, { [_hH3]: _xasseakki }], [() => SSEKMSEncryptionContext, { [_hH3]: _xassec }], [2, { [_hH3]: _xassebke }], [0, { [_hH3]: _xarc }], [0, { [_hH3]: _xaca }], [0, { [_hH3]: _xact }], [0, { [_hH3]: _xavi }]]
 ];
 var CreateMultipartUploadRequest$ = [
   3,
@@ -34146,6 +34702,15 @@ var DefaultRetention$ = [
   [_Mo2, _D3, _Y, _DEH],
   [0, 1, 1, () => EventHoldDuration$]
 ];
+var DefaultStorageClassConfiguration$ = [
+  3,
+  n07,
+  _DSCC,
+  { [_xN2]: _DSCC },
+  [_DSC],
+  [0],
+  1
+];
 var Delete$ = [
   3,
   n07,
@@ -34160,7 +34725,7 @@ var DeleteBucketAnalyticsConfigurationRequest$ = [
   n07,
   _DBACR,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34187,7 +34752,7 @@ var DeleteBucketIntelligentTieringConfigurationRequest$ = [
   n07,
   _DBITCR,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34196,7 +34761,7 @@ var DeleteBucketInventoryConfigurationRequest$ = [
   n07,
   _DBICR,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34232,7 +34797,7 @@ var DeleteBucketMetricsConfigurationRequest$ = [
   n07,
   _DBMCRe,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34311,7 +34876,7 @@ var DeleteMarkerReplication$ = [
   n07,
   _DMR,
   0,
-  [_S2],
+  [_S3],
   [0]
 ];
 var DeleteObjectAnnotationOutput$ = [
@@ -34422,8 +34987,8 @@ var EncryptionConfiguration$ = [
   n07,
   _EC2,
   0,
-  [_RKKID],
-  [0]
+  [_RKKID, _USMRK],
+  [0, () => UseSourceMultiRegionKey$]
 ];
 var EndEvent$ = [
   3,
@@ -34479,7 +35044,7 @@ var ExistingObjectReplication$ = [
   n07,
   _EOR,
   0,
-  [_S2],
+  [_S3],
   [0],
   1
 ];
@@ -34513,7 +35078,7 @@ var GetBucketAccelerateConfigurationOutput$ = [
   n07,
   _GBACO,
   { [_xN2]: _AC2 },
-  [_S2, _RC3],
+  [_S3, _RC3],
   [0, [0, { [_hH3]: _xarc }]]
 ];
 var GetBucketAccelerateConfigurationRequest$ = [
@@ -34555,7 +35120,7 @@ var GetBucketAnalyticsConfigurationRequest$ = [
   n07,
   _GBACRe,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34571,6 +35136,23 @@ var GetBucketCorsRequest$ = [
   3,
   n07,
   _GBCR,
+  0,
+  [_B2, _EBO],
+  [[0, 1], [0, { [_hH3]: _xaebo }]],
+  1
+];
+var GetBucketDefaultStorageClassOutput$ = [
+  3,
+  n07,
+  _GBDSCO,
+  0,
+  [_DSCC],
+  [[() => DefaultStorageClassConfiguration$, 16]]
+];
+var GetBucketDefaultStorageClassRequest$ = [
+  3,
+  n07,
+  _GBDSCR,
   0,
   [_B2, _EBO],
   [[0, 1], [0, { [_hH3]: _xaebo }]],
@@ -34606,7 +35188,7 @@ var GetBucketIntelligentTieringConfigurationRequest$ = [
   n07,
   _GBITCR,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34623,7 +35205,7 @@ var GetBucketInventoryConfigurationRequest$ = [
   n07,
   _GBICR,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34726,7 +35308,7 @@ var GetBucketMetadataTableConfigurationResult$ = [
   n07,
   _GBMTCR,
   0,
-  [_MTCR, _S2, _E4],
+  [_MTCR, _S3, _E4],
   [() => MetadataTableConfigurationResult$, 0, () => ErrorDetails$],
   2
 ];
@@ -34743,7 +35325,7 @@ var GetBucketMetricsConfigurationRequest$ = [
   n07,
   _GBMCRet,
   0,
-  [_B2, _I2, _EBO],
+  [_B2, _I3, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [0, { [_hH3]: _xaebo }]],
   2
 ];
@@ -34864,7 +35446,7 @@ var GetBucketVersioningOutput$ = [
   n07,
   _GBVO,
   { [_xN2]: _VC2 },
-  [_S2, _MFAD],
+  [_S3, _MFAD],
   [0, [0, { [_xN2]: _MDf }]]
 ];
 var GetBucketVersioningRequest$ = [
@@ -34881,7 +35463,7 @@ var GetBucketWebsiteOutput$ = [
   n07,
   _GBWO,
   { [_xN2]: _WC },
-  [_RART, _IDn, _EDr2, _RR],
+  [_RART, _IDn, _EDr2, _RR2],
   [() => RedirectAllRequestsTo$, () => IndexDocument$, () => ErrorDocument$, [() => RoutingRules, 0]]
 ];
 var GetBucketWebsiteRequest$ = [
@@ -35055,6 +35637,23 @@ var GetObjectTorrentRequest$ = [
   [[0, 1], [0, 1], [0, { [_hH3]: _xarp }], [0, { [_hH3]: _xaebo }]],
   2
 ];
+var GetPartOutput$ = [
+  3,
+  n07,
+  _GPO,
+  0,
+  [_Bo, _AR2, _CLo, _ET2, _MUS, _CCRC, _CCRCC, _CCRCNVME, _CSHA, _CSHAh, _CSHAhe, _CMD, _CXXHASH, _CXXHASHh, _CXXHASHhe, _VI2, _CR2, _SSE3, _SSEKMSKI, _BKE, _SC3, _RC3],
+  [[() => StreamingBlob, 16], [0, { [_hH3]: _ar2 }], [1, { [_hH3]: _CL__ }], [0, { [_hH3]: _ET2 }], [0, { [_hH3]: _xamus }], [0, { [_hH3]: _xacc }], [0, { [_hH3]: _xacc_ }], [0, { [_hH3]: _xacc__ }], [0, { [_hH3]: _xacs }], [0, { [_hH3]: _xacs_ }], [0, { [_hH3]: _xacs__ }], [0, { [_hH3]: _xacm }], [0, { [_hH3]: _xacx }], [0, { [_hH3]: _xacx_ }], [0, { [_hH3]: _xacx__ }], [0, { [_hH3]: _xavi }], [0, { [_hH3]: _CR_ }], [0, { [_hH3]: _xasse }], [() => SSEKMSKeyId, { [_hH3]: _xasseakki }], [2, { [_hH3]: _xassebke }], [0, { [_hH3]: _xasc }], [0, { [_hH3]: _xarc }]]
+];
+var GetPartRequest$ = [
+  3,
+  n07,
+  _GPR2,
+  0,
+  [_B2, _K3, _UI, _PN, _Ra, _RP2, _EBO, _CMh],
+  [[0, 1], [0, 1], [0, { [_hQ3]: _uI }], [1, { [_hQ3]: _pN2 }], [0, { [_hH3]: _Ra }], [0, { [_hH3]: _xarp }], [0, { [_hH3]: _xaebo }], [0, { [_hH3]: _xacm_ }]],
+  4
+];
 var GetPublicAccessBlockOutput$ = [
   3,
   n07,
@@ -35170,7 +35769,7 @@ var IntelligentTieringConfiguration$ = [
   n07,
   _ITC,
   0,
-  [_I2, _S2, _Tie, _F2],
+  [_I3, _S3, _Tie, _F2],
   [0, 0, [() => TieringList, { [_xF]: 1, [_xN2]: _Tier }], [() => IntelligentTieringFilter$, 0]],
   3
 ];
@@ -35187,7 +35786,7 @@ var InventoryConfiguration$ = [
   n07,
   _IC2,
   0,
-  [_Des, _IE, _I2, _IOV, _Sc, _F2, _OF2],
+  [_Des, _IE, _I3, _IOV, _Sc, _F2, _OF2],
   [[() => InventoryDestination$, 0], 2, 0, 0, () => InventorySchedule$, () => InventoryFilter$, [() => InventoryOptionalFields, 0]],
   5
 ];
@@ -35310,7 +35909,7 @@ var LambdaFunctionConfiguration$ = [
   n07,
   _LFC,
   0,
-  [_LFA, _Ev2, _I2, _F2],
+  [_LFA, _Ev2, _I3, _F2],
   [[0, { [_xN2]: _CF2 }], [64 | 0, { [_xF]: 1, [_xN2]: _Eve2 }], 0, [() => NotificationConfigurationFilter$, 0]],
   2
 ];
@@ -35327,7 +35926,7 @@ var LifecycleRule$ = [
   n07,
   _LR2,
   0,
-  [_S2, _Ex2, _ID, _P3, _F2, _Tr2, _NVT, _NVE, _AIMU],
+  [_S3, _Ex2, _ID, _P3, _F2, _Tr2, _NVT, _NVE, _AIMU],
   [0, () => LifecycleExpiration$, 0, 0, [() => LifecycleRuleFilter$, 0], [() => TransitionList, { [_xF]: 1, [_xN2]: _Tra }], [() => NoncurrentVersionTransitionList, { [_xF]: 1, [_xN2]: _NVTo }], () => NoncurrentVersionExpiration$, () => AbortIncompleteMultipartUpload$],
   1
 ];
@@ -35537,8 +36136,8 @@ var ListPartsOutput$ = [
   n07,
   _LPO,
   { [_xN2]: _LPR2 },
-  [_ADb, _ARI2, _B2, _K3, _UI, _PNM, _NPNM, _MP2, _IT3, _Pa2, _In2, _O2, _SC3, _RC3, _CA3, _CT4],
-  [[4, { [_hH3]: _xaad }], [0, { [_hH3]: _xaari }], 0, 0, 0, 0, 0, 1, 2, [() => Parts, { [_xF]: 1, [_xN2]: _Par }], () => Initiator$, () => Owner$, 0, [0, { [_hH3]: _xarc }], 0, 0]
+  [_ADb, _ARI2, _B2, _K3, _UI, _PNM, _NPNM, _MP2, _IT3, _Pa2, _In2, _O2, _SC3, _RC3, _CA3, _CT4, _VI2],
+  [[4, { [_hH3]: _xaad }], [0, { [_hH3]: _xaari }], 0, 0, 0, 0, 0, 1, 2, [() => Parts, { [_xF]: 1, [_xN2]: _Par }], () => Initiator$, () => Owner$, 0, [0, { [_hH3]: _xarc }], 0, 0, [0, { [_hH3]: _xavi }]]
 ];
 var ListPartsRequest$ = [
   3,
@@ -35624,7 +36223,7 @@ var Metrics$ = [
   n07,
   _Me2,
   0,
-  [_S2, _ETv2],
+  [_S3, _ETv2],
   [0, () => ReplicationTimeValue$],
   1
 ];
@@ -35641,7 +36240,7 @@ var MetricsConfiguration$ = [
   n07,
   _MCe,
   0,
-  [_I2, _F2],
+  [_I3, _F2],
   [0, [() => MetricsFilter$, 0]],
   1
 ];
@@ -35650,8 +36249,8 @@ var MultipartUpload$ = [
   n07,
   _MU,
   0,
-  [_UI, _K3, _Ini, _SC3, _O2, _In2, _CA3, _CT4],
-  [0, 0, 4, 0, () => Owner$, () => Initiator$, 0, 0]
+  [_UI, _K3, _Ini, _SC3, _O2, _In2, _CA3, _CT4, _VI2],
+  [0, 0, 4, 0, () => Owner$, () => Initiator$, 0, 0, 0]
 ];
 var NoncurrentVersionExpiration$ = [
   3,
@@ -35696,7 +36295,7 @@ var _Object$ = [
 var ObjectIdentifier$ = [
   3,
   n07,
-  _OI2,
+  _OI3,
   0,
   [_K3, _VI2, _ET2, _LMT2, _Si2],
   [0, 0, 0, 6, 1],
@@ -35715,7 +36314,7 @@ var ObjectLockLegalHold$ = [
   n07,
   _OLLH,
   0,
-  [_S2],
+  [_S3],
   [0]
 ];
 var ObjectLockRetention$ = [
@@ -35880,7 +36479,7 @@ var PutBucketAnalyticsConfigurationRequest$ = [
   n07,
   _PBACRu,
   0,
-  [_B2, _I2, _ACn, _EBO],
+  [_B2, _I3, _ACn, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [() => AnalyticsConfiguration$, { [_hP]: 1, [_xN2]: _ACn }], [0, { [_hH3]: _xaebo }]],
   3
 ];
@@ -35891,6 +36490,15 @@ var PutBucketCorsRequest$ = [
   0,
   [_B2, _CORSC, _CMDo, _CA3, _EBO],
   [[0, 1], [() => CORSConfiguration$, { [_hP]: 1, [_xN2]: _CORSC }], [0, { [_hH3]: _CM2 }], [0, { [_hH3]: _xasca }], [0, { [_hH3]: _xaebo }]],
+  2
+];
+var PutBucketDefaultStorageClassRequest$ = [
+  3,
+  n07,
+  _PBDSCR,
+  0,
+  [_B2, _DSCC, _CMDo, _CA3, _EBO],
+  [[0, 1], [() => DefaultStorageClassConfiguration$, { [_hP]: 1, [_xN2]: _DSCC }], [0, { [_hH3]: _CM2 }], [0, { [_hH3]: _xasca }], [0, { [_hH3]: _xaebo }]],
   2
 ];
 var PutBucketEncryptionRequest$ = [
@@ -35907,7 +36515,7 @@ var PutBucketIntelligentTieringConfigurationRequest$ = [
   n07,
   _PBITCR,
   0,
-  [_B2, _I2, _ITC, _EBO],
+  [_B2, _I3, _ITC, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [() => IntelligentTieringConfiguration$, { [_hP]: 1, [_xN2]: _ITC }], [0, { [_hH3]: _xaebo }]],
   3
 ];
@@ -35916,7 +36524,7 @@ var PutBucketInventoryConfigurationRequest$ = [
   n07,
   _PBICR,
   0,
-  [_B2, _I2, _IC2, _EBO],
+  [_B2, _I3, _IC2, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [() => InventoryConfiguration$, { [_hP]: 1, [_xN2]: _IC2 }], [0, { [_hH3]: _xaebo }]],
   3
 ];
@@ -35951,7 +36559,7 @@ var PutBucketMetricsConfigurationRequest$ = [
   n07,
   _PBMCR,
   0,
-  [_B2, _I2, _MCe, _EBO],
+  [_B2, _I3, _MCe, _EBO],
   [[0, 1], [0, { [_hQ3]: _i2 }], [() => MetricsConfiguration$, { [_hP]: 1, [_xN2]: _MCe }], [0, { [_hH3]: _xaebo }]],
   3
 ];
@@ -36160,7 +36768,7 @@ var QueueConfiguration$ = [
   n07,
   _QCue,
   0,
-  [_QA, _Ev2, _I2, _F2],
+  [_QA, _Ev2, _I3, _F2],
   [[0, { [_xN2]: _Qu2 }], [64 | 0, { [_xF]: 1, [_xN2]: _Eve2 }], 0, [() => NotificationConfigurationFilter$, 0]],
   2
 ];
@@ -36220,7 +36828,7 @@ var ReplicaModifications$ = [
   n07,
   _RM,
   0,
-  [_S2],
+  [_S3],
   [0],
   1
 ];
@@ -36238,7 +36846,7 @@ var ReplicationRule$ = [
   n07,
   _RRe,
   0,
-  [_S2, _Des, _ID, _Pri, _P3, _F2, _SSC, _EOR, _DMR],
+  [_S3, _Des, _ID, _Pri, _P3, _F2, _SSC, _EOR, _DMR],
   [0, () => Destination$, 0, 1, 0, [() => ReplicationRuleFilter$, 0], () => SourceSelectionCriteria$, () => ExistingObjectReplication$, () => DeleteMarkerReplication$],
   2
 ];
@@ -36247,23 +36855,39 @@ var ReplicationRuleAndOperator$ = [
   n07,
   _RRAO,
   0,
-  [_P3, _T3],
-  [0, [() => TagSet, { [_xF]: 1, [_xN2]: _Ta3 }]]
+  [_P3, _T3, _No],
+  [0, [() => TagSet, { [_xF]: 1, [_xN2]: _Ta3 }], [() => ReplicationRuleNotOperator$, 0]]
 ];
 var ReplicationRuleFilter$ = [
   3,
   n07,
   _RRF,
   0,
-  [_P3, _Ta3, _An],
-  [0, () => Tag$2, [() => ReplicationRuleAndOperator$, 0]]
+  [_P3, _Ta3, _An, _No],
+  [0, () => Tag$2, [() => ReplicationRuleAndOperator$, 0], [() => ReplicationRuleNotOperator$, 0]]
+];
+var ReplicationRuleNotOperator$ = [
+  3,
+  n07,
+  _RRNO,
+  0,
+  [_P3, _Ta3, _Or],
+  [0, () => Tag$2, [() => ReplicationRuleOrOperator$, 0]]
+];
+var ReplicationRuleOrOperator$ = [
+  3,
+  n07,
+  _RROO,
+  0,
+  [_Pre, _T3],
+  [[() => ReplicationPrefixList, { [_xF]: 1, [_xN2]: _P3 }], [() => TagSet, { [_xF]: 1, [_xN2]: _Ta3 }]]
 ];
 var ReplicationTime$ = [
   3,
   n07,
   _RT4,
   0,
-  [_S2, _Tim],
+  [_S3, _Tim],
   [0, () => ReplicationTimeValue$],
   2
 ];
@@ -36468,7 +37092,7 @@ var SseKmsEncryptedObjects$ = [
   n07,
   _SKEO,
   0,
-  [_S2],
+  [_S3],
   [0],
   1
 ];
@@ -36570,7 +37194,7 @@ var TopicConfiguration$ = [
   n07,
   _TCop,
   0,
-  [_TAo, _Ev2, _I2, _F2],
+  [_TAo, _Ev2, _I3, _F2],
   [[0, { [_xN2]: _Top }], [64 | 0, { [_xF]: 1, [_xN2]: _Eve2 }], 0, [() => NotificationConfigurationFilter$, 0]],
   2
 ];
@@ -36631,8 +37255,8 @@ var UploadPartCopyOutput$ = [
   n07,
   _UPCO,
   0,
-  [_CSVI, _CPR, _SSE3, _SSECA, _SSECKMD, _SSEKMSKI, _BKE, _RC3],
-  [[0, { [_hH3]: _xacsvi }], [() => CopyPartResult$, 16], [0, { [_hH3]: _xasse }], [0, { [_hH3]: _xasseca }], [0, { [_hH3]: _xasseckM }], [() => SSEKMSKeyId, { [_hH3]: _xasseakki }], [2, { [_hH3]: _xassebke }], [0, { [_hH3]: _xarc }]]
+  [_CSVI, _CPR, _SSE3, _SSECA, _SSECKMD, _SSEKMSKI, _BKE, _RC3, _VI2],
+  [[0, { [_hH3]: _xacsvi }], [() => CopyPartResult$, 16], [0, { [_hH3]: _xasse }], [0, { [_hH3]: _xasseca }], [0, { [_hH3]: _xasseckM }], [() => SSEKMSKeyId, { [_hH3]: _xasseakki }], [2, { [_hH3]: _xassebke }], [0, { [_hH3]: _xarc }], [0, { [_hH3]: _xavi }]]
 ];
 var UploadPartCopyRequest$ = [
   3,
@@ -36648,8 +37272,8 @@ var UploadPartOutput$ = [
   n07,
   _UPO,
   0,
-  [_SSE3, _ET2, _CCRC, _CCRCC, _CCRCNVME, _CSHA, _CSHAh, _CSHAhe, _CMD, _CXXHASH, _CXXHASHh, _CXXHASHhe, _SSECA, _SSECKMD, _SSEKMSKI, _BKE, _RC3],
-  [[0, { [_hH3]: _xasse }], [0, { [_hH3]: _ET2 }], [0, { [_hH3]: _xacc }], [0, { [_hH3]: _xacc_ }], [0, { [_hH3]: _xacc__ }], [0, { [_hH3]: _xacs }], [0, { [_hH3]: _xacs_ }], [0, { [_hH3]: _xacs__ }], [0, { [_hH3]: _xacm }], [0, { [_hH3]: _xacx }], [0, { [_hH3]: _xacx_ }], [0, { [_hH3]: _xacx__ }], [0, { [_hH3]: _xasseca }], [0, { [_hH3]: _xasseckM }], [() => SSEKMSKeyId, { [_hH3]: _xasseakki }], [2, { [_hH3]: _xassebke }], [0, { [_hH3]: _xarc }]]
+  [_SSE3, _ET2, _CCRC, _CCRCC, _CCRCNVME, _CSHA, _CSHAh, _CSHAhe, _CMD, _CXXHASH, _CXXHASHh, _CXXHASHhe, _SSECA, _SSECKMD, _SSEKMSKI, _BKE, _RC3, _VI2],
+  [[0, { [_hH3]: _xasse }], [0, { [_hH3]: _ET2 }], [0, { [_hH3]: _xacc }], [0, { [_hH3]: _xacc_ }], [0, { [_hH3]: _xacc__ }], [0, { [_hH3]: _xacs }], [0, { [_hH3]: _xacs_ }], [0, { [_hH3]: _xacs__ }], [0, { [_hH3]: _xacm }], [0, { [_hH3]: _xacx }], [0, { [_hH3]: _xacx_ }], [0, { [_hH3]: _xacx__ }], [0, { [_hH3]: _xasseca }], [0, { [_hH3]: _xasseckM }], [() => SSEKMSKeyId, { [_hH3]: _xasseakki }], [2, { [_hH3]: _xassebke }], [0, { [_hH3]: _xarc }], [0, { [_hH3]: _xavi }]]
 ];
 var UploadPartRequest$ = [
   3,
@@ -36660,12 +37284,21 @@ var UploadPartRequest$ = [
   [[0, 1], [0, 1], [1, { [_hQ3]: _pN2 }], [0, { [_hQ3]: _uI }], [() => StreamingBlob, 16], [1, { [_hH3]: _CL__ }], [0, { [_hH3]: _CM2 }], [0, { [_hH3]: _xasca }], [0, { [_hH3]: _xacc }], [0, { [_hH3]: _xacc_ }], [0, { [_hH3]: _xacc__ }], [0, { [_hH3]: _xacs }], [0, { [_hH3]: _xacs_ }], [0, { [_hH3]: _xacs__ }], [0, { [_hH3]: _xacm }], [0, { [_hH3]: _xacx }], [0, { [_hH3]: _xacx_ }], [0, { [_hH3]: _xacx__ }], [0, { [_hH3]: _xasseca }], [() => SSECustomerKey, { [_hH3]: _xasseck }], [0, { [_hH3]: _xasseckM }], [0, { [_hH3]: _xarp }], [0, { [_hH3]: _xaebo }]],
   4
 ];
+var UseSourceMultiRegionKey$ = [
+  3,
+  n07,
+  _USMRK,
+  0,
+  [_S3],
+  [0],
+  1
+];
 var VersioningConfiguration$ = [
   3,
   n07,
   _VC2,
   0,
-  [_MFAD, _S2],
+  [_MFAD, _S3],
   [[0, { [_xN2]: _MDf }], 0]
 ];
 var WebsiteConfiguration$ = [
@@ -36673,7 +37306,7 @@ var WebsiteConfiguration$ = [
   n07,
   _WC,
   0,
-  [_EDr2, _IDn, _RART, _RR],
+  [_EDr2, _IDn, _RART, _RR2],
   [() => ErrorDocument$, () => IndexDocument$, () => RedirectAllRequestsTo$, [() => RoutingRules, 0]]
 ];
 var WriteGetObjectResponseRequest$ = [
@@ -36928,6 +37561,16 @@ var QueueConfigurationList = [
     0
   ]
 ];
+var ReplicationPrefixList = [
+  1,
+  n07,
+  _RPL,
+  0,
+  [
+    0,
+    { [_xN2]: _P3 }
+  ]
+];
 var ReplicationRules = [
   1,
   n07,
@@ -36941,7 +37584,7 @@ var ReplicationRules = [
 var RoutingRules = [
   1,
   n07,
-  _RR,
+  _RR2,
   0,
   [
     () => RoutingRule$,
@@ -37309,6 +37952,14 @@ var GetBucketCors$ = [
   () => GetBucketCorsRequest$,
   () => GetBucketCorsOutput$
 ];
+var GetBucketDefaultStorageClass$ = [
+  9,
+  n07,
+  _GBDSC,
+  { [_h6]: ["GET", "/?default-storage-class", 200] },
+  () => GetBucketDefaultStorageClassRequest$,
+  () => GetBucketDefaultStorageClassOutput$
+];
 var GetBucketEncryption$ = [
   9,
   n07,
@@ -37525,6 +38176,14 @@ var GetObjectTorrent$ = [
   () => GetObjectTorrentRequest$,
   () => GetObjectTorrentOutput$
 ];
+var GetPart$ = [
+  9,
+  n07,
+  _GP2,
+  { [_hC]: "-", [_h6]: ["GET", "/{Key+}?part", 200] },
+  () => GetPartRequest$,
+  () => GetPartOutput$
+];
 var GetPublicAccessBlock$ = [
   9,
   n07,
@@ -37683,6 +38342,14 @@ var PutBucketCors$ = [
   _PBC,
   { [_hC]: "-", [_h6]: ["PUT", "/?cors", 200] },
   () => PutBucketCorsRequest$,
+  () => __Unit2
+];
+var PutBucketDefaultStorageClass$ = [
+  9,
+  n07,
+  _PBDSC,
+  { [_hC]: "-", [_h6]: ["PUT", "/?default-storage-class", 200] },
+  () => PutBucketDefaultStorageClassRequest$,
   () => __Unit2
 ];
 var PutBucketEncryption$ = [
@@ -37949,7 +38616,7 @@ var CreateSessionCommand = class extends command5(_ep4, _mw05, "CreateSession", 
 // node_modules/@aws-sdk/client-s3/package.json
 var package_default4 = {
   name: "@aws-sdk/client-s3",
-  version: "3.1169.0",
+  version: "3.1185.0",
   description: "AWS SDK for JavaScript S3 Client for Node.js, Browser and React Native",
   homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-s3",
   license: "Apache-2.0",
@@ -38003,20 +38670,20 @@ var package_default4 = {
     "test:index": "tsc -p tsconfig.test.json && node ./test/index-objects.spec.mjs"
   },
   dependencies: {
-    "@aws-sdk/checksums": "^3.1002.5",
-    "@aws-sdk/core": "^3.981.0",
-    "@aws-sdk/credential-provider-node": "^3.972.97",
-    "@aws-sdk/middleware-sdk-s3": "^3.972.89",
-    "@aws-sdk/signature-v4-multi-region": "^3.996.52",
-    "@aws-sdk/types": "^3.975.1",
-    "@smithy/core": "^3.40.0",
+    "@aws-sdk/checksums": "^3.1002.8",
+    "@aws-sdk/core": "^3.981.3",
+    "@aws-sdk/credential-provider-node": "^3.972.101",
+    "@aws-sdk/middleware-sdk-s3": "^3.972.93",
+    "@aws-sdk/signature-v4-multi-region": "^3.996.53",
+    "@aws-sdk/types": "^3.975.2",
+    "@smithy/core": "^3.42.0",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@smithy/node-http-handler": "^4.14.2",
-    "@smithy/types": "^4.20.0",
+    "@smithy/types": "^4.21.0",
     tslib: "^2.6.2"
   },
   devDependencies: {
-    "@aws-sdk/signature-v4-crt": "3.1169.0",
+    "@aws-sdk/signature-v4-crt": "3.1185.0",
     "@smithy/snapshot-testing": "^2.4.0",
     "@tsconfig/node20": "20.1.8",
     "@types/node": "^20.14.8",
@@ -38526,7 +39193,7 @@ var commonParams6 = {
 // node_modules/@aws-sdk/client-secrets-manager/package.json
 var package_default5 = {
   name: "@aws-sdk/client-secrets-manager",
-  version: "3.1169.0",
+  version: "3.1185.0",
   description: "AWS SDK for JavaScript Secrets Manager Client for Node.js, Browser and React Native",
   homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-secrets-manager",
   license: "Apache-2.0",
@@ -38576,13 +39243,13 @@ var package_default5 = {
     "test:index": "tsc -p tsconfig.test.json && node ./test/index-objects.spec.mjs"
   },
   dependencies: {
-    "@aws-sdk/core": "^3.981.0",
-    "@aws-sdk/credential-provider-node": "^3.972.97",
-    "@aws-sdk/types": "^3.975.1",
-    "@smithy/core": "^3.40.0",
+    "@aws-sdk/core": "^3.981.3",
+    "@aws-sdk/credential-provider-node": "^3.972.101",
+    "@aws-sdk/types": "^3.975.2",
+    "@smithy/core": "^3.42.0",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@smithy/node-http-handler": "^4.14.2",
-    "@smithy/types": "^4.20.0",
+    "@smithy/types": "^4.21.0",
     tslib: "^2.6.2"
   },
   devDependencies: {
@@ -38982,7 +39649,7 @@ var _NT = "NextToken";
 var _OS3 = "OwningService";
 var _PNME = "PreconditionNotMetException";
 var _PPE2 = "PublicPolicyException";
-var _PR2 = "PrimaryRegion";
+var _PR3 = "PrimaryRegion";
 var _PSARN = "PrimarySecretARN";
 var _PSV = "PutSecretValue";
 var _PSVR = "PutSecretValueRequest";
@@ -39003,7 +39670,7 @@ var _RSLT = "ReplicationStatusListType";
 var _RST = "ReplicationStatusType";
 var _RT5 = "RotationToken";
 var _RTT = "RotationTokenType";
-var _S3 = "Status";
+var _S4 = "Status";
 var _SB3 = "SecretBinary";
 var _SBT = "SecretBinaryType";
 var _SE3 = "ScheduleExpression";
@@ -39182,7 +39849,7 @@ var DescribeSecretResponse$ = [
   n08,
   _DSResc,
   0,
-  [_ARN, _N3, _Ty2, _D4, _KKI, _RE2, _RLARN, _RRo2, _ESRM, _ESRRA, _LRD, _LCD, _LAD, _DDe, _NRD, _T4, _VITS, _OS3, _CD3, _PR2, _RS2, _CAP, _CAR2],
+  [_ARN, _N3, _Ty2, _D4, _KKI, _RE2, _RLARN, _RRo2, _ESRM, _ESRRA, _LRD, _LCD, _LAD, _DDe, _NRD, _T4, _VITS, _OS3, _CD3, _PR3, _RS2, _CAP, _CAR2],
   [0, 0, 0, 0, 0, 2, 0, () => RotationRulesType$, () => ExternalSecretRotationMetadataType, 0, 4, 4, 4, 4, 4, () => TagListType, [2, n08, _SVTSMT, 0, 0, 64 | 0], 0, 4, 0, () => ReplicationStatusListType, () => CrossAccountPrimaryType$, () => CrossAccountReplicaListType]
 ];
 var ExternalSecretRotationMetadataItem$ = [
@@ -39249,7 +39916,7 @@ var ReplicationStatusType$ = [
   n08,
   _RST,
   0,
-  [_R3, _KKI, _S3, _SM3, _LAD],
+  [_R3, _KKI, _S4, _SM3, _LAD],
   [0, 0, 0, 0, 4]
 ];
 var RotationRulesType$ = [
@@ -39265,7 +39932,7 @@ var SecretListEntry$ = [
   n08,
   _SLE,
   0,
-  [_ARN, _N3, _Ty2, _D4, _KKI, _RE2, _RLARN, _RRo2, _ESRM, _ESRRA, _LRD, _LCD, _LAD, _DDe, _NRD, _T4, _SVTS, _OS3, _CD3, _PR2],
+  [_ARN, _N3, _Ty2, _D4, _KKI, _RE2, _RLARN, _RRo2, _ESRM, _ESRRA, _LRD, _LCD, _LAD, _DDe, _NRD, _T4, _SVTS, _OS3, _CD3, _PR3],
   [0, 0, 0, 0, 0, 2, 0, () => RotationRulesType$, () => ExternalSecretRotationMetadataType, 0, 4, 4, 4, 4, 4, () => TagListType, [2, n08, _SVTSMT, 0, 0, 64 | 0], 0, 4, 0]
 ];
 var SecretValueEntry$ = [
@@ -39648,7 +40315,7 @@ var resolveClientEndpointParameters9 = (options) => {
 // node_modules/@aws-sdk/client-sqs/package.json
 var package_default6 = {
   name: "@aws-sdk/client-sqs",
-  version: "3.1169.0",
+  version: "3.1185.0",
   description: "AWS SDK for JavaScript Sqs Client for Node.js, Browser and React Native",
   homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-sqs",
   license: "Apache-2.0",
@@ -39702,14 +40369,14 @@ var package_default6 = {
     "test:index": "tsc -p tsconfig.test.json && node ./test/index-objects.spec.mjs"
   },
   dependencies: {
-    "@aws-sdk/core": "^3.981.0",
-    "@aws-sdk/credential-provider-node": "^3.972.97",
-    "@aws-sdk/middleware-sdk-sqs": "^3.972.50",
-    "@aws-sdk/types": "^3.975.1",
-    "@smithy/core": "^3.40.0",
+    "@aws-sdk/core": "^3.981.3",
+    "@aws-sdk/credential-provider-node": "^3.972.101",
+    "@aws-sdk/middleware-sdk-sqs": "^3.972.52",
+    "@aws-sdk/types": "^3.975.2",
+    "@smithy/core": "^3.42.0",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@smithy/node-http-handler": "^4.14.2",
-    "@smithy/types": "^4.20.0",
+    "@smithy/types": "^4.21.0",
     tslib: "^2.6.2"
   },
   devDependencies: {
@@ -40272,7 +40939,7 @@ var _F4 = "Failed";
 var _FR2 = "FailureReason";
 var _GQAR = "GetQueueAttributesRequest";
 var _GQARe = "GetQueueAttributesResult";
-var _I3 = "Id";
+var _I4 = "Id";
 var _IA2 = "InvalidAddress";
 var _IAN2 = "InvalidAttributeName";
 var _IAV = "InvalidAttributeValue";
@@ -40340,7 +41007,7 @@ var _RMRe = "ReceiveMessageResult";
 var _RNFE5 = "ResourceNotFoundException";
 var _RRAI = "ReceiveRequestAttemptId";
 var _RT6 = "RequestThrottled";
-var _S4 = "Successful";
+var _S5 = "Successful";
 var _SA3 = "SourceArn";
 var _SF2 = "SenderFault";
 var _SL2 = "StringList";
@@ -40656,7 +41323,7 @@ var BatchResultErrorEntry$ = [
   n09,
   _BREE,
   0,
-  [_I3, _SF2, _C4, _M4],
+  [_I4, _SF2, _C4, _M4],
   [0, 2, 0, 0],
   3
 ];
@@ -40674,7 +41341,7 @@ var ChangeMessageVisibilityBatchRequestEntry$ = [
   n09,
   _CMVBRE,
   0,
-  [_I3, _RH, _VT],
+  [_I4, _RH, _VT],
   [0, 0, 1],
   2
 ];
@@ -40683,7 +41350,7 @@ var ChangeMessageVisibilityBatchResult$ = [
   n09,
   _CMVBRh,
   0,
-  [_S4, _F4],
+  [_S5, _F4],
   [[() => ChangeMessageVisibilityBatchResultEntryList, { [_xF2]: 1, [_xN3]: _CMVBREh }], [() => BatchResultErrorEntryList, { [_xF2]: 1, [_xN3]: _BREE }]],
   2
 ];
@@ -40692,7 +41359,7 @@ var ChangeMessageVisibilityBatchResultEntry$ = [
   n09,
   _CMVBREh,
   0,
-  [_I3],
+  [_I4],
   [0],
   1
 ];
@@ -40719,7 +41386,7 @@ var DeleteMessageBatchRequestEntry$ = [
   n09,
   _DMBRE,
   0,
-  [_I3, _RH],
+  [_I4, _RH],
   [0, 0],
   2
 ];
@@ -40728,7 +41395,7 @@ var DeleteMessageBatchResult$ = [
   n09,
   _DMBRe,
   0,
-  [_S4, _F4],
+  [_S5, _F4],
   [[() => DeleteMessageBatchResultEntryList, { [_xF2]: 1, [_xN3]: _DMBREe }], [() => BatchResultErrorEntryList, { [_xF2]: 1, [_xN3]: _BREE }]],
   2
 ];
@@ -40737,7 +41404,7 @@ var DeleteMessageBatchResultEntry$ = [
   n09,
   _DMBREe,
   0,
-  [_I3],
+  [_I4],
   [0],
   1
 ];
@@ -40856,7 +41523,7 @@ var SendMessageBatchRequestEntry$ = [
   n09,
   _SMBRE,
   0,
-  [_I3, _MB2, _DS2, _MA2, _MSA, _MDI, _MGI],
+  [_I4, _MB2, _DS2, _MA2, _MSA, _MDI, _MGI],
   [0, 0, 1, [() => MessageBodyAttributeMap, { [_xF2]: 1, [_xN3]: _MAe }], [() => MessageBodySystemAttributeMap, { [_xF2]: 1, [_xN3]: _MSAe }], 0, 0],
   2
 ];
@@ -40865,7 +41532,7 @@ var SendMessageBatchResult$ = [
   n09,
   _SMBRe,
   0,
-  [_S4, _F4],
+  [_S5, _F4],
   [[() => SendMessageBatchResultEntryList, { [_xF2]: 1, [_xN3]: _SMBREe }], [() => BatchResultErrorEntryList, { [_xF2]: 1, [_xN3]: _BREE }]],
   2
 ];
@@ -40874,7 +41541,7 @@ var SendMessageBatchResultEntry$ = [
   n09,
   _SMBREe,
   0,
-  [_I3, _MI2, _MDOMB, _MDOMA, _MDOMSA, _SN2],
+  [_I4, _MI2, _MDOMB, _MDOMA, _MDOMSA, _SN2],
   [0, 0, 0, 0, 0, 0],
   3
 ];
@@ -41304,7 +41971,7 @@ var resolveClientEndpointParameters10 = (options) => {
 // node_modules/@aws-sdk/client-transcribe/package.json
 var package_default7 = {
   name: "@aws-sdk/client-transcribe",
-  version: "3.1169.0",
+  version: "3.1185.0",
   description: "AWS SDK for JavaScript Transcribe Client for Node.js, Browser and React Native",
   homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-transcribe",
   license: "Apache-2.0",
@@ -41350,13 +42017,13 @@ var package_default7 = {
     "test:index": "tsc -p tsconfig.test.json && node ./test/index-objects.spec.mjs"
   },
   dependencies: {
-    "@aws-sdk/core": "^3.981.0",
-    "@aws-sdk/credential-provider-node": "^3.972.97",
-    "@aws-sdk/types": "^3.975.1",
-    "@smithy/core": "^3.40.0",
+    "@aws-sdk/core": "^3.981.3",
+    "@aws-sdk/credential-provider-node": "^3.972.101",
+    "@aws-sdk/types": "^3.975.2",
+    "@smithy/core": "^3.42.0",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@smithy/node-http-handler": "^4.14.2",
-    "@smithy/types": "^4.20.0",
+    "@smithy/types": "^4.21.0",
     tslib: "^2.6.2"
   },
   devDependencies: {
@@ -41530,6 +42197,7 @@ var BadRequestException = class _BadRequestException extends TranscribeServiceEx
   name = "BadRequestException";
   $fault = "client";
   Message;
+  Reason;
   constructor(opts) {
     super({
       name: "BadRequestException",
@@ -41538,6 +42206,7 @@ var BadRequestException = class _BadRequestException extends TranscribeServiceEx
     });
     Object.setPrototypeOf(this, _BadRequestException.prototype);
     this.Message = opts.Message;
+    this.Reason = opts.Reason;
   }
 };
 var ConflictException2 = class _ConflictException extends TranscribeServiceException {
@@ -41626,6 +42295,7 @@ var _CE4 = "ConflictException";
 var _CI2 = "ChannelId";
 var _CIT = "ContentIdentificationType";
 var _CIh = "ChannelIdentification";
+var _CL2 = "ChannelLabel";
 var _CLM = "CreateLanguageModel";
 var _CLMR = "CreateLanguageModelRequest";
 var _CLMRr = "CreateLanguageModelResponse";
@@ -41646,6 +42316,8 @@ var _CVFR = "CreateVocabularyFilterRequest";
 var _CVFRr = "CreateVocabularyFilterResponse";
 var _CVR = "CreateVocabularyRequest";
 var _CVRr = "CreateVocabularyResponse";
+var _Co3 = "Content";
+var _DA3 = "DisplayAs";
 var _DARA = "DataAccessRoleArn";
 var _DCAC = "DeleteCallAnalyticsCategory";
 var _DCACR = "DeleteCallAnalyticsCategoryRequest";
@@ -41678,6 +42350,7 @@ var _ET3 = "EndTime";
 var _F5 = "First";
 var _FR3 = "FailureReason";
 var _Fe = "Feature";
+var _Fi4 = "Filters";
 var _Fo2 = "Formats";
 var _GAS2 = "GenerateAbstractiveSummary";
 var _GCAC = "GetCallAnalyticsCategory";
@@ -41704,6 +42377,7 @@ var _GVFR = "GetVocabularyFilterRequest";
 var _GVFRe = "GetVocabularyFilterResponse";
 var _GVR = "GetVocabularyRequest";
 var _GVRe = "GetVocabularyResponse";
+var _I5 = "Id";
 var _IDC = "InputDataConfig";
 var _IF2 = "InterruptionFilter";
 var _IFE = "InternalFailureException";
@@ -41711,6 +42385,7 @@ var _IL2 = "IdentifyLanguage";
 var _ILS = "IdentifiedLanguageScore";
 var _IML = "IdentifyMultipleLanguages";
 var _IT4 = "InputType";
+var _It = "Items";
 var _JES = "JobExecutionSettings";
 var _JNC = "JobNameContains";
 var _K6 = "Key";
@@ -41727,6 +42402,7 @@ var _LCAJRi = "ListCallAnalyticsJobsResponse";
 var _LCI = "LanguageCodeItem";
 var _LCL = "LanguageCodeList";
 var _LCa = "LanguageCodes";
+var _LDM = "LanguageDetectionMode";
 var _LEE3 = "LimitExceededException";
 var _LIS = "LanguageIdSettings";
 var _LISM = "LanguageIdSettingsMap";
@@ -41759,8 +42435,10 @@ var _LVFR = "ListVocabularyFiltersRequest";
 var _LVFRi = "ListVocabularyFiltersResponse";
 var _LVR2 = "ListVocabulariesRequest";
 var _LVRi = "ListVocabulariesResponse";
+var _La2 = "Language";
 var _M5 = "Message";
 var _MA3 = "MaxAlternatives";
+var _MB3 = "MediaBytes";
 var _MF3 = "MediaFormat";
 var _MFU = "MediaFileUri";
 var _MN = "ModelName";
@@ -41788,36 +42466,45 @@ var _MTJS = "MedicalTranscriptionJobSummaries";
 var _MTJSe = "MedicalTranscriptionJobSummary";
 var _MTS = "MedicalTranscriptionSetting";
 var _Me4 = "Media";
+var _Met = "Metadata";
 var _Mo3 = "Models";
 var _N5 = "Negate";
 var _NC2 = "NameContains";
 var _NFE = "NotFoundException";
+var _NOC = "NumberOfChannels";
 var _NT3 = "NoteTemplate";
 var _NTTF = "NonTalkTimeFilter";
 var _NTe = "NextToken";
 var _OBN = "OutputBucketName";
+var _OC2 = "OutputConfiguration";
 var _OEKMSKI = "OutputEncryptionKMSKeyId";
 var _OK = "OutputKey";
 var _OL3 = "OutputLocation";
 var _OLT = "OutputLocationType";
+var _OMFU = "OutputMediaFileUri";
 var _OSI = "OutputStartIndex";
 var _P4 = "Pronouns";
 var _PC5 = "PatientContext";
 var _PET = "PiiEntityTypes";
-var _PR3 = "ParticipantRole";
+var _PR4 = "ParticipantRole";
 var _Ph = "Phrases";
-var _R5 = "Rules";
+var _R5 = "Reason";
 var _RA3 = "ResourceArn";
 var _RC4 = "ReasonCode";
 var _RL2 = "RuleList";
 var _RMFU = "RedactedMediaFileUri";
 var _RO3 = "RedactionOutput";
+var _RR3 = "RedactedResults";
 var _RT7 = "RedactionType";
 var _RTFU = "RedactedTranscriptFileUri";
 var _RTR = "RelativeTimeRange";
-var _Ru3 = "Rule";
-var _S5 = "Settings";
+var _Re3 = "Redactions";
+var _Res2 = "Results";
+var _Ru3 = "Rules";
+var _Rul2 = "Rule";
+var _S6 = "Settings";
 var _SA4 = "ShowAlternatives";
+var _SC4 = "SpeakersCount";
 var _SCAJ = "StartCallAnalyticsJob";
 var _SCAJR = "StartCallAnalyticsJobRequest";
 var _SCAJRt = "StartCallAnalyticsJobResponse";
@@ -41826,6 +42513,12 @@ var _SEt = "         StatusEquals";
 var _SEta = "StateEquals";
 var _SF3 = "SentimentFilter";
 var _SFU = "SubtitleFileUris";
+var _SI4 = "SyncItem";
+var _SIL2 = "SyncItemList";
+var _SL3 = "SpeakerLabel";
+var _SLCI = "SyncLanguageCodeItem";
+var _SLCL = "SyncLanguageCodeList";
+var _SM4 = "SyncMedia";
 var _SMSJ = "StartMedicalScribeJob";
 var _SMSJR = "StartMedicalScribeJobRequest";
 var _SMSJRt = "StartMedicalScribeJobResponse";
@@ -41833,7 +42526,10 @@ var _SMTJ = "StartMedicalTranscriptionJob";
 var _SMTJR = "StartMedicalTranscriptionJobRequest";
 var _SMTJRt = "StartMedicalTranscriptionJobResponse";
 var _SO2 = "SubtitlesOutput";
+var _SOC2 = "SyncOutputConfiguration";
 var _SP3 = "StartPercentage";
+var _SR3 = "SyncRedaction";
+var _SRL = "SyncRedactionList";
 var _SSL = "ShowSpeakerLabels";
 var _ST5 = "StartTime";
 var _STJ = "StartTranscriptionJob";
@@ -41847,6 +42543,11 @@ var _St4 = "Status";
 var _Su2 = "Summarization";
 var _Sub = "Subtitles";
 var _T6 = "Transcript";
+var _TA3 = "TranscribeAudio";
+var _TAM = "TranscribeAudioMetadata";
+var _TAR = "TranscribeAudioRequest";
+var _TARr = "TranscribeAudioResponse";
+var _TARra = "TranscribeAudioResults";
 var _TC5 = "ToxicityCategories";
 var _TD2 = "ToxicityDetection";
 var _TDS = "ToxicityDetectionSettings";
@@ -41861,12 +42562,14 @@ var _TJSr = "TranscriptionJobStatus";
 var _TJSra = "TranscriptionJobSummary";
 var _TK4 = "TagKeys";
 var _TL2 = "TagList";
-var _TR2 = "TagResource";
+var _TR2 = "TranscriptResponse";
 var _TRR3 = "TagResourceRequest";
 var _TRRa = "TagResourceResponse";
+var _TRa = "TagResource";
 var _Ta6 = "Tags";
 var _Tag2 = "Tag";
 var _Tar = "Targets";
+var _Te = "Text";
 var _Th = "Threshold";
 var _Ty3 = "Type";
 var _UA2 = "UpgradeAvailability";
@@ -41890,14 +42593,23 @@ var _UVR = "UpdateVocabularyRequest";
 var _UVRp = "UpdateVocabularyResponse";
 var _V6 = "Vocabularies";
 var _VF = "VocabularyFilters";
+var _VFE = "VocabularyFilterEntry";
+var _VFEL = "VocabularyFilterEntryList";
 var _VFFU = "VocabularyFilterFileUri";
 var _VFI = "VocabularyFilterInfo";
 var _VFM = "VocabularyFilterMethod";
+var _VFMo = "VocabularyFilterMatch";
 var _VFN = "VocabularyFilterName";
+var _VFS = "VocabularyFilterSettings";
 var _VFU = "VocabularyFileUri";
 var _VI4 = "VocabularyInfo";
 var _VN2 = "VocabularyName";
+var _VP = "VocabularyPhrase";
+var _VPL = "VocabularyPhraseList";
 var _VS2 = "VocabularyState";
+var _VSE = "VocabularySettingsEntry";
+var _VSL = "VocabularySettingsList";
+var _VSo = "VocabularySettings";
 var _Va2 = "Value";
 var _W = "Words";
 var _c10 = "client";
@@ -41918,8 +42630,8 @@ var BadRequestException$ = [
   n010,
   _BRE,
   { [_e10]: _c10, [_hE9]: 400 },
-  [_M5],
-  [0]
+  [_M5, _R5],
+  [0, 0]
 ];
 n0_registry10.registerError(BadRequestException$, BadRequestException);
 var ConflictException$2 = [
@@ -41976,7 +42688,7 @@ var CallAnalyticsJob$ = [
   n010,
   _CAJ,
   0,
-  [_CAJN, _CAJS, _CAJD, _LC3, _MSRH, _MF3, _Me4, _T6, _ST5, _CT5, _CTo2, _FR3, _DARA, _ILS, _S5, _CD4, _Ta6],
+  [_CAJN, _CAJS, _CAJD, _LC3, _MSRH, _MF3, _Me4, _T6, _ST5, _CT5, _CTo2, _FR3, _DARA, _ILS, _S6, _CD4, _Ta6],
   [0, 0, () => CallAnalyticsJobDetails$, 0, 1, 0, () => Media$, () => Transcript$, 4, 4, 4, 0, 0, 1, () => CallAnalyticsJobSettings$, () => ChannelDefinitions, () => TagList2]
 ];
 var CallAnalyticsJobDetails$ = [
@@ -42016,7 +42728,7 @@ var CategoryProperties$ = [
   n010,
   _CP3,
   0,
-  [_CN2, _R5, _CTr2, _LUT, _Ta6, _IT4],
+  [_CN2, _Ru3, _CTr2, _LUT, _Ta6, _IT4],
   [0, () => RuleList, 4, 4, () => TagList2, 0]
 ];
 var ChannelDefinition$ = [
@@ -42024,7 +42736,7 @@ var ChannelDefinition$ = [
   n010,
   _CDh,
   0,
-  [_CI2, _PR3],
+  [_CI2, _PR4],
   [1, 0]
 ];
 var ClinicalNoteGenerationSettings$ = [
@@ -42049,7 +42761,7 @@ var CreateCallAnalyticsCategoryRequest$ = [
   n010,
   _CCACR,
   0,
-  [_CN2, _R5, _Ta6, _IT4],
+  [_CN2, _Ru3, _Ta6, _IT4],
   [[0, 1], () => RuleList, () => TagList2, 0],
   2
 ];
@@ -42402,7 +43114,7 @@ var InterruptionFilter$ = [
   n010,
   _IF2,
   0,
-  [_Th, _PR3, _ATR, _RTR, _N5],
+  [_Th, _PR4, _ATR, _RTR, _N5],
   [1, 0, () => AbsoluteTimeRange$, () => RelativeTimeRange$, 2]
 ];
 var JobExecutionSettings$ = [
@@ -42611,7 +43323,7 @@ var MedicalScribeChannelDefinition$ = [
   n010,
   _MSCD,
   0,
-  [_CI2, _PR3],
+  [_CI2, _PR4],
   [1, 0],
   2
 ];
@@ -42628,7 +43340,7 @@ var MedicalScribeJob$ = [
   n010,
   _MSJ,
   0,
-  [_MSJN, _MSJSe, _LC3, _Me4, _MSO, _ST5, _CT5, _CTo2, _FR3, _S5, _DARA, _CD4, _MSCP, _Ta6],
+  [_MSJN, _MSJSe, _LC3, _Me4, _MSO, _ST5, _CT5, _CTo2, _FR3, _S6, _DARA, _CD4, _MSCP, _Ta6],
   [0, 0, 0, () => Media$, () => MedicalScribeOutput$, 4, 4, 4, 0, () => MedicalScribeSettings$, 0, () => MedicalScribeChannelDefinitions, 2, () => TagList2]
 ];
 var MedicalScribeJobSummary$ = [
@@ -42677,7 +43389,7 @@ var MedicalTranscriptionJob$ = [
   n010,
   _MTJ,
   0,
-  [_MTJN, _TJSr, _LC3, _MSRH, _MF3, _Me4, _T6, _ST5, _CT5, _CTo2, _FR3, _S5, _CIT, _Sp, _Ty3, _Ta6],
+  [_MTJN, _TJSr, _LC3, _MSRH, _MF3, _Me4, _T6, _ST5, _CT5, _CTo2, _FR3, _S6, _CIT, _Sp, _Ty3, _Ta6],
   [0, 0, 0, 1, 0, () => Media$, () => MedicalTranscript$, 4, 4, 4, 0, () => MedicalTranscriptionSetting$, 0, 0, 0, () => TagList2]
 ];
 var MedicalTranscriptionJobSummary$ = [
@@ -42725,14 +43437,14 @@ var SentimentFilter$ = [
   n010,
   _SF3,
   0,
-  [_Se, _ATR, _RTR, _PR3, _N5],
+  [_Se, _ATR, _RTR, _PR4, _N5],
   [64 | 0, () => AbsoluteTimeRange$, () => RelativeTimeRange$, 0, 2],
   1
 ];
 var Settings$ = [
   3,
   n010,
-  _S5,
+  _S6,
   0,
   [_VN2, _SSL, _MSL, _CIh, _SA4, _MA3, _VFN, _VFM],
   [0, 2, 1, 2, 2, 1, 0, 0]
@@ -42742,7 +43454,7 @@ var StartCallAnalyticsJobRequest$ = [
   n010,
   _SCAJR,
   0,
-  [_CAJN, _Me4, _OL3, _OEKMSKI, _DARA, _S5, _Ta6, _CD4],
+  [_CAJN, _Me4, _OL3, _OEKMSKI, _DARA, _S6, _Ta6, _CD4],
   [[0, 1], () => Media$, 0, 0, 0, () => CallAnalyticsJobSettings$, () => TagList2, () => ChannelDefinitions],
   2
 ];
@@ -42759,7 +43471,7 @@ var StartMedicalScribeJobRequest$ = [
   n010,
   _SMSJR,
   0,
-  [_MSJN, _Me4, _OBN, _DARA, _S5, _OEKMSKI, _KMSEC, _CD4, _Ta6, _MSC],
+  [_MSJN, _Me4, _OBN, _DARA, _S6, _OEKMSKI, _KMSEC, _CD4, _Ta6, _MSC],
   [[0, 1], () => Media$, 0, 0, () => MedicalScribeSettings$, 0, 128 | 0, () => MedicalScribeChannelDefinitions, () => TagList2, [() => MedicalScribeContext$, 0]],
   5
 ];
@@ -42776,7 +43488,7 @@ var StartMedicalTranscriptionJobRequest$ = [
   n010,
   _SMTJR,
   0,
-  [_MTJN, _LC3, _Me4, _OBN, _Sp, _Ty3, _MSRH, _MF3, _OK, _OEKMSKI, _KMSEC, _S5, _CIT, _Ta6],
+  [_MTJN, _LC3, _Me4, _OBN, _Sp, _Ty3, _MSRH, _MF3, _OK, _OEKMSKI, _KMSEC, _S6, _CIT, _Ta6],
   [[0, 1], 0, () => Media$, 0, 0, 0, 1, 0, 0, 0, 128 | 0, () => MedicalTranscriptionSetting$, 0, () => TagList2],
   6
 ];
@@ -42793,7 +43505,7 @@ var StartTranscriptionJobRequest$ = [
   n010,
   _STJR,
   0,
-  [_TJN, _Me4, _LC3, _MSRH, _MF3, _OBN, _OK, _OEKMSKI, _KMSEC, _S5, _MSo, _JES, _CR3, _IL2, _IML, _LO2, _Sub, _Ta6, _LIS, _TD2],
+  [_TJN, _Me4, _LC3, _MSRH, _MF3, _OBN, _OK, _OEKMSKI, _KMSEC, _S6, _MSo, _JES, _CR3, _IL2, _IML, _LO2, _Sub, _Ta6, _LIS, _TD2],
   [[0, 1], () => Media$, 0, 1, 0, 0, 0, 0, 128 | 0, () => Settings$, () => ModelSettings$, () => JobExecutionSettings$, () => ContentRedaction$, 2, 2, 64 | 0, () => Subtitles$, () => TagList2, () => LanguageIdSettingsMap, () => ToxicityDetection],
   2
 ];
@@ -42830,6 +43542,39 @@ var Summarization$ = [
   [2],
   1
 ];
+var SyncItem$ = [
+  3,
+  n010,
+  _SI4,
+  0,
+  [_I5, _Co3, _ST5, _ET3, _LC3, _CL2, _SL3, _VFMo, _Re3],
+  [1, 0, 1, 1, 0, 0, 0, 2, () => SyncRedactionList]
+];
+var SyncLanguageCodeItem$ = [
+  3,
+  n010,
+  _SLCI,
+  0,
+  [_LC3, _DIS],
+  [0, 1]
+];
+var SyncOutputConfiguration$ = [
+  3,
+  n010,
+  _SOC2,
+  0,
+  [_OMFU],
+  [0],
+  1
+];
+var SyncRedaction$ = [
+  3,
+  n010,
+  _SR3,
+  0,
+  [_Ty3],
+  [0]
+];
 var Tag$4 = [
   3,
   n010,
@@ -42865,6 +43610,39 @@ var ToxicityDetectionSettings$ = [
   [64 | 0],
   1
 ];
+var TranscribeAudioMetadata$ = [
+  3,
+  n010,
+  _TAM,
+  0,
+  [_LC3, _LCa, _MF3, _MSRH, _SC4, _NOC],
+  [0, () => SyncLanguageCodeList, 0, 1, 1, 1]
+];
+var TranscribeAudioRequest$ = [
+  3,
+  n010,
+  _TAR,
+  0,
+  [_Me4, _La2, _LDM, _LO2, _CIh, _SSL, _MSL, _VSo, _VFS, _CR3, _OC2],
+  [() => SyncMedia$, 0, 0, 64 | 0, 2, 2, 1, () => VocabularySettingsList, () => VocabularyFilterSettings$, () => ContentRedaction$, () => SyncOutputConfiguration$],
+  1
+];
+var TranscribeAudioResponse$ = [
+  3,
+  n010,
+  _TARr,
+  0,
+  [_OC2, _TR2],
+  [() => SyncOutputConfiguration$, () => TranscriptResponse$]
+];
+var TranscribeAudioResults$ = [
+  3,
+  n010,
+  _TARra,
+  0,
+  [_T6, _It],
+  [0, () => SyncItemList]
+];
 var Transcript$ = [
   3,
   n010,
@@ -42878,7 +43656,7 @@ var TranscriptFilter$ = [
   n010,
   _TF2,
   0,
-  [_TFT, _Tar, _ATR, _RTR, _PR3, _N5],
+  [_TFT, _Tar, _ATR, _RTR, _PR4, _N5],
   [0, 64 | 0, () => AbsoluteTimeRange$, () => RelativeTimeRange$, 0, 2],
   2
 ];
@@ -42887,7 +43665,7 @@ var TranscriptionJob$ = [
   n010,
   _TJ,
   0,
-  [_TJN, _TJSr, _LC3, _MSRH, _MF3, _Me4, _T6, _ST5, _CT5, _CTo2, _FR3, _S5, _MSo, _JES, _CR3, _IL2, _IML, _LO2, _ILS, _LCa, _Ta6, _Sub, _LIS, _TD2],
+  [_TJN, _TJSr, _LC3, _MSRH, _MF3, _Me4, _T6, _ST5, _CT5, _CTo2, _FR3, _S6, _MSo, _JES, _CR3, _IL2, _IML, _LO2, _ILS, _LCa, _Ta6, _Sub, _LIS, _TD2],
   [0, 0, 0, 1, 0, () => Media$, () => Transcript$, 4, 4, 4, 0, () => Settings$, () => ModelSettings$, () => JobExecutionSettings$, () => ContentRedaction$, 2, 2, 64 | 0, 1, () => LanguageCodeList, () => TagList2, () => SubtitlesOutput$, () => LanguageIdSettingsMap, () => ToxicityDetection]
 ];
 var TranscriptionJobSummary$ = [
@@ -42897,6 +43675,14 @@ var TranscriptionJobSummary$ = [
   0,
   [_TJN, _CT5, _ST5, _CTo2, _LC3, _TJSr, _FR3, _OLT, _CR3, _MSo, _IL2, _IML, _ILS, _LCa, _TD2],
   [0, 4, 4, 4, 0, 0, 0, 0, () => ContentRedaction$, () => ModelSettings$, 2, 2, 1, () => LanguageCodeList, () => ToxicityDetection]
+];
+var TranscriptResponse$ = [
+  3,
+  n010,
+  _TR2,
+  0,
+  [_Met, _Res2, _RR3],
+  [() => TranscribeAudioMetadata$, () => TranscribeAudioResults$, () => TranscribeAudioResults$]
 ];
 var UntagResourceRequest$4 = [
   3,
@@ -42920,7 +43706,7 @@ var UpdateCallAnalyticsCategoryRequest$ = [
   n010,
   _UCACR,
   0,
-  [_CN2, _R5, _IT4],
+  [_CN2, _Ru3, _IT4],
   [[0, 1], () => RuleList, 0],
   2
 ];
@@ -43000,6 +43786,15 @@ var UpdateVocabularyResponse$ = [
   [_VN2, _LC3, _LMT3, _VS2],
   [0, 0, 4, 0]
 ];
+var VocabularyFilterEntry$ = [
+  3,
+  n010,
+  _VFE,
+  0,
+  [_La2, _VFN, _W],
+  [0, 0, 64 | 0],
+  1
+];
 var VocabularyFilterInfo$ = [
   3,
   n010,
@@ -43008,6 +43803,15 @@ var VocabularyFilterInfo$ = [
   [_VFN, _LC3, _LMT3],
   [0, 0, 4]
 ];
+var VocabularyFilterSettings$ = [
+  3,
+  n010,
+  _VFS,
+  0,
+  [_VFM, _Fi4],
+  [0, () => VocabularyFilterEntryList],
+  2
+];
 var VocabularyInfo$ = [
   3,
   n010,
@@ -43015,6 +43819,24 @@ var VocabularyInfo$ = [
   0,
   [_VN2, _LC3, _LMT3, _VS2],
   [0, 0, 4, 0]
+];
+var VocabularyPhrase$ = [
+  3,
+  n010,
+  _VP,
+  0,
+  [_Te, _DA3],
+  [0, 0],
+  1
+];
+var VocabularySettingsEntry$ = [
+  3,
+  n010,
+  _VSE,
+  0,
+  [_La2, _VN2, _Ph],
+  [0, 0, () => VocabularyPhraseList],
+  1
 ];
 var __Unit3 = "unit";
 var CallAnalyticsJobSummaries = [
@@ -43094,6 +43916,28 @@ var SentimentValueList = 64 | 0;
 var StringTargetList = 64 | 0;
 var SubtitleFileUris = 64 | 0;
 var SubtitleFormats = 64 | 0;
+var SyncItemList = [
+  1,
+  n010,
+  _SIL2,
+  0,
+  () => SyncItem$
+];
+var SyncLanguageCodeList = [
+  1,
+  n010,
+  _SLCL,
+  0,
+  () => SyncLanguageCodeItem$
+];
+var SyncLanguageOptions = 64 | 0;
+var SyncRedactionList = [
+  1,
+  n010,
+  _SRL,
+  0,
+  () => SyncRedaction$
+];
 var TagKeyList4 = 64 | 0;
 var TagList2 = [
   1,
@@ -43124,12 +43968,33 @@ var Vocabularies = [
   0,
   () => VocabularyInfo$
 ];
+var VocabularyFilterEntryList = [
+  1,
+  n010,
+  _VFEL,
+  0,
+  () => VocabularyFilterEntry$
+];
 var VocabularyFilters = [
   1,
   n010,
   _VF,
   0,
   () => VocabularyFilterInfo$
+];
+var VocabularyPhraseList = [
+  1,
+  n010,
+  _VPL,
+  0,
+  () => VocabularyPhrase$
+];
+var VocabularySettingsList = [
+  1,
+  n010,
+  _VSL,
+  0,
+  () => VocabularySettingsEntry$
 ];
 var Words = 64 | 0;
 var KMSEncryptionContextMap = 128 | 0;
@@ -43144,10 +44009,18 @@ var LanguageIdSettingsMap = [
 var Rule$ = [
   4,
   n010,
-  _Ru3,
+  _Rul2,
   0,
   [_NTTF, _IF2, _TF2, _SF3],
   [() => NonTalkTimeFilter$, () => InterruptionFilter$, () => TranscriptFilter$, () => SentimentFilter$]
+];
+var SyncMedia$ = [
+  4,
+  n010,
+  _SM4,
+  0,
+  [_MB3, _MFU],
+  [21, 0]
 ];
 var CreateCallAnalyticsCategory$ = [
   9,
@@ -43448,10 +44321,18 @@ var StartTranscriptionJob$ = [
 var TagResource$2 = [
   9,
   n010,
-  _TR2,
+  _TRa,
   { [_h7]: ["PUT", "/tags/{ResourceArn}", 200] },
   () => TagResourceRequest$3,
   () => TagResourceResponse$
+];
+var TranscribeAudio$ = [
+  9,
+  n010,
+  _TA3,
+  { [_h7]: ["POST", "/synctranscriptions", 200] },
+  () => TranscribeAudioRequest$,
+  () => TranscribeAudioResponse$
 ];
 var UntagResource$2 = [
   9,
@@ -43740,6 +44621,7 @@ var Config = class {
   constructor(env3) {
     this.env = env3;
   }
+  env;
   /** A required string; fails the start when missing or empty. */
   required(name) {
     const value = this.env[name];
@@ -43847,6 +44729,9 @@ var ExternalServiceError = class extends AppError {
     this.attempts = attempts;
     this.name = "ExternalServiceError";
   }
+  service;
+  operation;
+  attempts;
 };
 
 // src/utils/AwsErrors.ts
@@ -43864,6 +44749,8 @@ var SecretsProvider = class {
     this.aws = aws;
     this.clock = clock;
   }
+  aws;
+  clock;
   cache = /* @__PURE__ */ new Map();
   /** The secret's string value. */
   async get(secretId) {
@@ -43977,6 +44864,9 @@ var HttpError = class extends AppError {
     this.attempts = attempts;
     this.name = "HttpError";
   }
+  status;
+  body;
+  attempts;
 };
 
 // src/errors/NetworkError.ts
@@ -43986,6 +44876,7 @@ var NetworkError = class extends AppError {
     this.attempts = attempts;
     this.name = "NetworkError";
   }
+  attempts;
 };
 
 // src/errors/TimeoutError.ts
@@ -43996,6 +44887,8 @@ var TimeoutError = class extends AppError {
     this.attempts = attempts;
     this.name = "TimeoutError";
   }
+  timeoutMs;
+  attempts;
 };
 
 // src/core/Logger.ts
@@ -44022,6 +44915,10 @@ var Logger = class _Logger {
     this.context = context;
     this.now = now;
   }
+  sink;
+  scope;
+  context;
+  now;
   /** A logger with extra fields on every line (e.g. a correlation id per message or turn). */
   withContext(fields) {
     return new _Logger(this.sink, this.scope, { ...this.context, ...fields }, this.now);
@@ -44083,6 +44980,7 @@ var LoggerFactory = class {
   constructor(sink) {
     this.sink = sink;
   }
+  sink;
   create(scope) {
     return new Logger(this.sink, scope);
   }
@@ -44098,6 +44996,7 @@ var HttpClient = class {
     this.clock = clock;
     this.logger = loggerFactory.create("HttpClient");
   }
+  clock;
   logger;
   /** Send the request; resolves with a 2xx (or accepted) response, throws after the last failed attempt. */
   async request(request) {
@@ -44221,6 +45120,7 @@ var TelegramGate = class {
   constructor(clock) {
     this.clock = clock;
   }
+  clock;
   pausedUntil = 0;
   deadline = null;
   downSince = null;
@@ -44290,6 +45190,7 @@ var TelegramRateLimitError = class extends TelegramApiError {
     this.retryAfterMs = retryAfterMs2;
     this.name = "TelegramRateLimitError";
   }
+  retryAfterMs;
 };
 
 // src/i18n/en/language.ts
@@ -46207,6 +47108,9 @@ var TelegramClient = class {
     this.token = config.required("TELEGRAM_BOT_TOKEN");
     this.chatId = config.string("TELEGRAM_CHAT_ID", "");
   }
+  http;
+  gate;
+  i18n;
   logger;
   token;
   chatId;
@@ -46551,6 +47455,9 @@ var Metrics = class {
     this.config = config;
     this.clock = clock;
   }
+  sink;
+  config;
+  clock;
   /** Count one final failure of `service` (metric FAILURES.METRIC_NAME). */
   countError(service, operation2) {
     this.sink.write(
@@ -46593,6 +47500,11 @@ var TelegramOutage = class {
     this.logger = loggerFactory.create("TelegramOutage");
     gate.onRecovered(() => this.schedule());
   }
+  gate;
+  chat;
+  clock;
+  i18n;
+  metrics;
   logger;
   failures = 0;
   since = null;
@@ -46696,6 +47608,11 @@ var FailureReporter = class {
     this.outage = outage;
     this.logger = loggerFactory.create("FailureReporter");
   }
+  metrics;
+  chat;
+  clock;
+  i18n;
+  outage;
   logger;
   /** Critical what + service → when its chat line was sent. */
   folded = /* @__PURE__ */ new Map();
@@ -46789,6 +47706,7 @@ var BestEffort = class {
   constructor(failures) {
     this.failures = failures;
   }
+  failures;
   async run(call, action) {
     try {
       return await action();
@@ -46926,6 +47844,8 @@ var TelegramSetup = class {
     this.telegram = telegram;
     this.secrets = secrets;
   }
+  telegram;
+  secrets;
   /** Run the setup; `print` gets one status line per step (they go to the owner's chat from CodeBuild). */
   async run(target, print) {
     const secret = await this.webhookSecret(target.devSecret, print);

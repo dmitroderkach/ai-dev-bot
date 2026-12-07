@@ -243,7 +243,7 @@ export class WorkerLane {
     const { state } = this;
     let skipped = 0;
     while (!state.stopReason) {
-      let messages: QueuedMessage[] = [];
+      let messages: QueuedMessage[];
       try {
         messages = await this.receive();
       } catch (error) {

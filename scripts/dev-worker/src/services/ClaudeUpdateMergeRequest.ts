@@ -62,7 +62,7 @@ export class ClaudeUpdateMergeRequest {
     if (!number) throw new Error(`no PR number in PR_URL=${prUrl}`);
 
     const deadline = this.clock.now() + timeoutMs;
-    let last: CheckSummary = { total: 0, pending: [], failed: [] };
+    let last: CheckSummary;
     let settledOnce = false;
     for (;;) {
       const pr = await this.github.getJson<PullRequest>(`repos/${repo}/pulls/${number}`);

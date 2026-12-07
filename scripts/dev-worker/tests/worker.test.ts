@@ -332,7 +332,9 @@ async function runIn(
     await world.stop(worker);
   } catch (error) {
     await world.stop(worker);
-    throw new Error(`${String(error)}\n--- worker log ---\n${world.workerLog().slice(-6000)}`);
+    throw new Error(`${String(error)}\n--- worker log ---\n${world.workerLog().slice(-6000)}`, {
+      cause: error,
+    });
   }
   const record = world.record(scenario.record);
   expect(record).toEqual(fixture('worker', name, record));

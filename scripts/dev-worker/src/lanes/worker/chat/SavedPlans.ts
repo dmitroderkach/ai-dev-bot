@@ -44,7 +44,7 @@ export class SavedPlans {
         // "<date>-<title>.md" before "<date>-<title>-v2.md": compared without the extension
         .sort((a, b) => (a.slice(0, -3) < b.slice(0, -3) ? 1 : -1))
         .map((name) => {
-          let text = '';
+          let text: string;
           try {
             text = readPlainFile(join(dir, name), 'utf8');
           } catch {

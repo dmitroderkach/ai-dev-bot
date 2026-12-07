@@ -95,7 +95,7 @@ export class WorkerTimeZone {
       return;
     }
     if (isTimeZone(query)) return this.setTimeZone(query, null);
-    let results: GeocodedPlace[] = [];
+    let results: GeocodedPlace[];
     try {
       results = await this.geocoding.searchPlaces(query, languagesFrom(this.i18n.current));
     } catch (error) {

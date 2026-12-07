@@ -232,7 +232,7 @@ export class FastLane {
       const idle =
         !this.state.turnActive && !this.interactions.getTextTarget() && !this.replies.busy();
       if (idle && Date.now() - lastActivity > this.idleMs) break;
-      let messages: IncomingMessage[] = [];
+      let messages: IncomingMessage[];
       try {
         messages = await this.receive();
       } catch (error) {

@@ -146,7 +146,10 @@ async function invoke(
     return await result;
   } catch (error) {
     lane.kill('SIGKILL');
-    throw new Error(`${String(error)}\n--- fast lane log ---\n${world.fastLaneLog().slice(-6000)}`);
+    throw new Error(
+      `${String(error)}\n--- fast lane log ---\n${world.fastLaneLog().slice(-6000)}`,
+      { cause: error }
+    );
   }
 }
 
