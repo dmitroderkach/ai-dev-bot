@@ -12,9 +12,9 @@
 #   the owner presses ✅ under the request the dev-ops Lambda posted.
 # - telegram-setup (CodeBuild): runs the committed, self-contained bundle of the setup-telegram CLI
 #   (scripts/dev-worker/release/setup-telegram.mjs, built from scripts/dev-worker/src/cli/setup-telegram.ts; no npm
-#   install, no build) of a main commit (the bot's webhook to dev-bot, its command menu). The only role besides
-#   dev-bot's that reads the bot token and the webhook secret. Started only by dev-bot on the owner's ✅ under the
-#   request the dev-ops Lambda posted.
+#   install, no build) of a main commit (the bot's webhook to dev-bot; the old default command menu removed and the
+#   fast lane invoked to set the owner chat's menu when it changed). The only role besides dev-bot's that reads the bot
+#   token and the webhook secret. Started only by dev-bot on the owner's ✅ under the request the dev-ops Lambda posted.
 # - github-gate (CodeBuild): squash-merges a PR at the approved head commit, or tags a release on the approved main
 #   commit, with the gate GitHub App (the only identity besides the owner's that may update main and create version
 #   tags: repository rulesets). Its script (codebuild/github_gate.py) comes from the gate bundle; the only role that
@@ -1630,6 +1630,14 @@ resource "aws_iam_role_policy" "telegram_setup" {
         Effect   = "Allow"
         Action   = "s3:PutObject"
         Resource = "${aws_s3_bucket.dev_ops.arn}/published/telegram.json"
+      },
+      {
+        # The owner chat's menu after a deploy: the fast lane invoked with {"action": "refresh_menu"} (it sets the menu
+        # only when it changed). The live fast lane only: the candidate one runs a branch image the owner is trying,
+        # and sets its own menu at its cold start anyway
+        Effect   = "Allow"
+        Action   = "lambda:InvokeFunction"
+        Resource = aws_lambda_function.fast_lane.arn
       }
     ]
   })
@@ -1637,7 +1645,7 @@ resource "aws_iam_role_policy" "telegram_setup" {
 
 resource "aws_codebuild_project" "telegram_setup" {
   name                   = local.telegram_setup_project
-  description            = "Dev worker: Telegram bot webhook and command menu from a main commit (started by dev-bot only, dev_worker_ops.tf)."
+  description            = "Dev worker: Telegram bot webhook and the chat menu's refresh from a main commit (started by dev-bot only, dev_worker_ops.tf)."
   service_role           = aws_iam_role.telegram_setup.arn
   build_timeout          = 10
   concurrent_build_limit = 1
@@ -1654,6 +1662,11 @@ resource "aws_codebuild_project" "telegram_setup" {
     environment_variable {
       name  = "WEBHOOK_URL"
       value = aws_lambda_function_url.dev_bot.function_url
+    }
+    # The fast lane the setup asks to set the owner chat's menu (setup-telegram, FAST_LANE_FUNCTION)
+    environment_variable {
+      name  = "FAST_LANE_FUNCTION"
+      value = aws_lambda_function.fast_lane.function_name
     }
     # Set by dev-bot: the main commit the owner approved, the owner's chat language (the result line); by
     # template-apply also QUIET=true: no result line (it reports itself)

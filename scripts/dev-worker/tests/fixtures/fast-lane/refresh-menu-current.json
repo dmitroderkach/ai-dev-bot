@@ -1,0 +1,13 @@
+{
+  "telegram": [],
+  "claude": [],
+  "lambda": [],
+  "other": [],
+  "s3": {},
+  "s3Written": [],
+  "results": [
+    {
+      "menu": "current"
+    }
+  ]
+}

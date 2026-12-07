@@ -1,7 +1,8 @@
 /**
  * Dev worker (docs/DEV_WORKER.md): one-time Telegram setup after `terraform apply` (services/TelegramSetup): the
  * webhook secret in `<project>-dev-worker` (generated when missing, never printed), the on-call bot's webhook to the
- * dev-bot Lambda URL with that secret, and the bot's command menu (constants/botCommands). Safe to re-run.
+ * dev-bot Lambda URL with that secret, the bot's old default command menu removed, and the fast lane asked to set the
+ * owner chat's menu when it changed (the chat language's; FAST_LANE_FUNCTION). Safe to re-run.
  *
  * Usage: from the dev worker, `dev-ops telegram` (the owner approves; CodeBuild telegram-setup runs the committed bundle
  * of this CLI of a main commit, modules/stack/dev_worker_ops.tf), or locally with AWS credentials of the account, from
@@ -10,9 +11,12 @@
  *   node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=terraform output -raw dev_bot_webhook_url)"
  * Env: ONCALL_SECRET_NAME / DEV_WORKER_SECRET_NAME (default <project>-oncall / <project>-dev-worker, the project from
  * PROJECT_NAME, else the name prefix without its environment suffix, else `project` outside a stack: utils/Project;
- * set PROJECT_NAME or the two secret names when running it by hand), AWS_REGION (default AWS.DEFAULT_REGION).
+ * set PROJECT_NAME or the two secret names when running it by hand), FAST_LANE_FUNCTION (the fast lane asked to refresh
+ * the chat menu; telegram-setup's project sets it; unset: none asked, the fast lane sets it at its next cold start),
+ * AWS_REGION (default AWS.DEFAULT_REGION).
  */
 import { AwsClients } from '../clients/aws/AwsClients';
+import { LambdaInvoker } from '../clients/aws/LambdaInvoker';
 import { SecretsProvider } from '../clients/aws/SecretsProvider';
 import { TelegramClient } from '../clients/telegram/TelegramClient';
 import { AWS } from '../constants/aws';
@@ -42,9 +46,13 @@ await runCli('setup-telegram', bootstrap, async () => {
   const botToken = await secrets.field(oncallSecret, 'telegram_bot_token');
   const container = createCoreContainer({ ...env, TELEGRAM_BOT_TOKEN: botToken });
   container.bind(SecretsProvider).toInstance(secrets);
+  container.bind(AwsClients).toInstance(bootstrap.get<AwsClients>(AwsClients));
+  container.bind(LambdaInvoker).toSelf();
   container.bind(TelegramClient).toSelf();
   container.bind(TelegramSetup).toSelf();
   await container
     .get<TelegramSetup>(TelegramSetup)
-    .run({ webhookUrl, devSecret }, (line) => console.log(line));
+    .run({ webhookUrl, devSecret, fastLaneFunction: env.FAST_LANE_FUNCTION }, (line) =>
+      console.log(line)
+    );
 });

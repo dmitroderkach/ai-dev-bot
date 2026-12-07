@@ -48,10 +48,11 @@ GATE_PATHS = (
 )
 # The steps of a template update that run template code outside terraform (dev_worker_ops.tf): the dev worker image
 # (image-publish of dev-worker: the worker's :latest and the fast lane's :latest-lambda, one build) and the bot's setup
-# (telegram-setup: webhook, command menu, bot settings). Each build that succeeded records in the ops bucket what it ran
-# from (gate/published.py: the template's tag and commit). An update runs a step when the template's compare from the
-# recorded commit to the new tag's commit (one compare over the whole span, however the pins reached main) touches one
-# of the step's inputs below; no record, an unreadable one or an unreadable compare runs it (published_steps)
+# (telegram-setup: webhook, the chat menu's refresh by the fast lane). Each build that succeeded records in the ops
+# bucket what it ran from (gate/published.py: the template's tag and commit). An update runs a step when the template's
+# compare from the recorded commit to the new tag's commit (one compare over the whole span, however the pins reached
+# main) touches one of the step's inputs below; no record, an unreadable one or an unreadable compare runs it
+# (published_steps)
 PUBLISHED_KEYS = {"image": "published/dev-worker.json", "telegram": "published/telegram.json"}
 # The image's inputs: what modules/stack/dev-worker/Dockerfile copies and the script that builds and pushes it (the
 # build context is the template's root). Tests and their helpers are not in the image.
@@ -68,12 +69,18 @@ IMAGE_EXCLUDED_PATHS = (
 IMAGE_EXCLUDED_PARTS = ("/__tests__/",)
 IMAGE_EXCLUDED_SUFFIXES = (".test.ts", ".test.mjs", ".test.js")
 # telegram-setup's inputs: the committed bundle it runs (every dependency inlined; CI checks it is the build of
-# src/cli/setup-telegram.ts), the menu it sets (in the bundle too), its buildspec (dev_worker_ops.tf: the template
-# checkout, the command), the webhook it sets (dev-bot's function URL, dev_worker.tf) and the secrets' names it reads and
-# writes (main.tf, dev_worker.tf)
+# src/cli/setup-telegram.ts), its buildspec (dev_worker_ops.tf: the template checkout, the command, the fast lane it
+# invokes), the webhook it sets (dev-bot's function URL, dev_worker.tf) and the secrets' names it reads and writes
+# (main.tf, dev_worker.tf); and the owner chat's menu, which the fast lane it invokes sets when it changed: the commands
+# (botCommands.ts), their texts in each language (i18n/<language>/menu.ts), how the menu is built (ChatMenu.ts) and what
+# puts /simlimit in it (LimitSimulationScope.ts, constants/limits.ts). A `*` stands for one path segment.
 TELEGRAM_PATHS = (
     "scripts/dev-worker/release/setup-telegram.mjs",
     "scripts/dev-worker/src/constants/botCommands.ts",
+    "scripts/dev-worker/src/i18n/*/menu.ts",
+    "scripts/dev-worker/src/services/chat/ChatMenu.ts",
+    "scripts/dev-worker/src/services/limits/LimitSimulationScope.ts",
+    "scripts/dev-worker/src/constants/limits.ts",
     "modules/stack/dev_worker_ops.tf",
     "modules/stack/dev_worker.tf",
     "modules/stack/main.tf",
@@ -228,9 +235,17 @@ def _file_names(files):
     return [entry.get("filename", "") if isinstance(entry, dict) else entry for entry in files or []]
 
 
+def _matches(name, path):
+    """`name` is `path`, or under it when it ends with /; a `*` of `path` stands for one path segment (no /)."""
+    if "*" in path:
+        pattern = "[^/]*".join(re.escape(part) for part in path.split("*"))
+        return re.fullmatch(pattern + (".*" if path.endswith("/") else ""), name) is not None
+    return name.startswith(path) if path.endswith("/") else name == path
+
+
 def _under(name, paths):
-    """`name` is one of `paths` (a trailing / marks a directory)."""
-    return any(name.startswith(path) if path.endswith("/") else name == path for path in paths)
+    """`name` is one of `paths` (a trailing / marks a directory, a `*` one path segment)."""
+    return any(_matches(name, path) for path in paths)
 
 
 def gate_files(files):

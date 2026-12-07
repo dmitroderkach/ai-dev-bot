@@ -5,6 +5,7 @@ Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
 
 import base64
+import glob
 import os
 import sys
 import unittest
@@ -254,6 +255,34 @@ class Changes(unittest.TestCase):
             "docs/SETUP.md",
         ]
         self.assertEqual(template_pins.telegram_files(files), files[:5])
+
+    def test_telegram_files_include_the_chat_menus_sources(self):
+        # The fast lane telegram-setup invokes sets the chat menu from these: a changed menu text runs the bot step
+        menu = [
+            "scripts/dev-worker/src/i18n/en/menu.ts",
+            "scripts/dev-worker/src/i18n/uk/menu.ts",
+            "scripts/dev-worker/src/i18n/pl/menu.ts",
+            "scripts/dev-worker/src/services/chat/ChatMenu.ts",
+            "scripts/dev-worker/src/services/limits/LimitSimulationScope.ts",
+            "scripts/dev-worker/src/constants/limits.ts",
+        ]
+        others = [
+            # `*` is one path segment, and the file name is exact
+            "scripts/dev-worker/src/i18n/en/sub/menu.ts",
+            "scripts/dev-worker/src/i18n/en/menus.ts",
+            "scripts/dev-worker/src/i18n/en/chat.ts",
+            "scripts/dev-worker/src/i18n/menu.ts",
+            "scripts/dev-worker/src/services/chat/ChatMenu.test.ts",
+            "scripts/dev-worker/src/lanes/fast-lane/chat/FastLaneChatMenu.ts",
+        ]
+        self.assertEqual(template_pins.telegram_files(menu + others), menu)
+
+    def test_the_chat_menus_sources_exist(self):
+        # Every exact path and every pattern of TELEGRAM_PATHS names a file of this repository
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+        for path in template_pins.TELEGRAM_PATHS:
+            with self.subTest(path=path):
+                self.assertTrue(glob.glob(os.path.join(root, path)), path)
 
     def test_an_unreadable_or_cut_compare_is_unknown(self):
         github = FakeGitHub()

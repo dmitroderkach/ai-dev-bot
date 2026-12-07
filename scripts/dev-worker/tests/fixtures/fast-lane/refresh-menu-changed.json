@@ -1,0 +1,100 @@
+{
+  "telegram": [
+    {
+      "method": "setMyCommands",
+      "commands": [
+        {
+          "command": "up",
+          "description": "Підняти воркера (Claude Code)"
+        },
+        {
+          "command": "down",
+          "description": "Зупинити воркера, зберегти контекст"
+        },
+        {
+          "command": "stop",
+          "description": "Зупинити поточну задачу воркера одразу"
+        },
+        {
+          "command": "mode",
+          "description": "Режим воркера: bypass, auto, manual, plan"
+        },
+        {
+          "command": "model",
+          "description": "Модель Claude: окремо Лямбди і воркера"
+        },
+        {
+          "command": "effort",
+          "description": "Effort: low … max, окремо Лямбди і воркера"
+        },
+        {
+          "command": "autocompact",
+          "description": "Автокомпакт: вікно стиснення контексту, окремо Лямбди і воркера"
+        },
+        {
+          "command": "agents",
+          "description": "Агенти: основний і субагенти, чиї повідомлення дивитись"
+        },
+        {
+          "command": "plans",
+          "description": "Збережені плани (режим plan)"
+        },
+        {
+          "command": "compact",
+          "description": "Стиснути контекст сесії [інструкція]"
+        },
+        {
+          "command": "context",
+          "description": "Контекст сесії і ліміти Claude (<dur>, тиждень)"
+        },
+        {
+          "command": "background",
+          "description": "Фонові задачі Claude"
+        },
+        {
+          "command": "voice",
+          "description": "Голосові відповіді: режим, голос, зразки"
+        },
+        {
+          "command": "language",
+          "description": "Мова чату"
+        },
+        {
+          "command": "status",
+          "description": "Статус угорі чату: показати й закріпити заново"
+        },
+        {
+          "command": "scheduled",
+          "description": "Заплановані задачі (скасувати)"
+        },
+        {
+          "command": "timezone",
+          "description": "Робоча таймзона: назва міста або Europe/Kyiv"
+        }
+      ],
+      "scope": {
+        "type": "chat",
+        "chat_id": "4242"
+      }
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [],
+  "s3": {
+    "fast-lane/chat-menu.json": {
+      "hash": "<menu-hash>"
+    },
+    "state/settings.json": {
+      "shared": {
+        "language": "uk"
+      }
+    }
+  },
+  "s3Written": ["put fast-lane/chat-menu.json"],
+  "results": [
+    {
+      "menu": "set"
+    }
+  ]
+}
