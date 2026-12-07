@@ -3,7 +3,7 @@ import type { SectionOf } from '../types';
 
 /**
  * Polish: /model, /effort, /autocompact, /mode, /compact (utils/Settings, commands/SettingsCommands, constants/chat,
- * lanes/worker/WorkerSettings, commands/CompactCommand, utils/CompactText).
+ * lanes/worker/settings/WorkerSettings, commands/CompactCommand, utils/claude/CompactText).
  */
 export const settings: SectionOf<typeof en> = {
   'settings.modeAboutBypass': 'bez sprawdzeń, wszystko dozwolone',

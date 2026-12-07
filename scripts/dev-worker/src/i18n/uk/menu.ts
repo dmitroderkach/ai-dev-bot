@@ -1,7 +1,7 @@
 import type { menu as en } from '../en/menu';
 import type { SectionOf } from '../types';
 
-/** Ukrainian: the bot's command menu (the chat-scoped menu after `/language uk`: services/ChatMenu). */
+/** Ukrainian: the bot's command menu (the chat-scoped menu after `/language uk`: services/chat/ChatMenu). */
 export const menu: SectionOf<typeof en> = {
   'menu.up': 'Підняти воркера (Claude Code)',
   'menu.down': 'Зупинити воркера, зберегти контекст',
@@ -20,4 +20,5 @@ export const menu: SectionOf<typeof en> = {
   'menu.status': 'Статус угорі чату: показати й закріпити заново',
   'menu.scheduled': 'Заплановані задачі (скасувати)',
   'menu.timezone': 'Робоча таймзона: назва міста або Europe/Kyiv',
+  'menu.simlimit': 'Імітувати ліміт Claude (тест): 5h|week [хв], off',
 };

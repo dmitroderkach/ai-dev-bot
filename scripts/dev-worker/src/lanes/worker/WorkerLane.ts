@@ -1,34 +1,38 @@
 import { inject, injectable } from '../../di/decorators';
-import { QueueClient } from '../../clients/QueueClient';
+import { QueueClient } from '../../clients/aws/QueueClient';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import { FailureReporter } from '../../core/FailureReporter';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
+import { TelegramOutage } from '../../core/TelegramOutage';
 import { DEFAULT_MODE, MODES } from '../../constants/chat';
 import { WORKER } from '../../constants/worker';
 import { Translator } from '../../i18n/Translator';
-import { Chat } from '../../services/Chat';
-import { Interactions } from '../../services/Interactions';
-import { PendingWork } from '../../services/PendingWork';
-import { PinnedStatus } from '../../services/PinnedStatus';
-import { BUDGET_PULL_MS, VoiceService } from '../../services/VoiceService';
-import { VoiceSettings } from '../../services/VoiceSettings';
+import { Chat } from '../../services/chat/Chat';
+import { Interactions } from '../../services/chat/Interactions';
+import { PendingWork } from '../../services/chat/PendingWork';
+import { PinnedStatus } from '../../services/chat/PinnedStatus';
+import { BUDGET_PULL_MS, GeminiSpeechBudget } from '../../services/voice/GeminiSpeechBudget';
+import { VoiceSettings } from '../../services/voice/VoiceSettings';
 import { claudeUser } from '../../utils/Isolation';
-import { PROGRESS_HEARTBEAT_MS } from '../../utils/SessionState';
-import { BackgroundTasks } from './BackgroundTasks';
-import { ClaudeSessionRunner } from './ClaudeSessionRunner';
-import { GitHubBroker } from './GitHubBroker';
-import { IsolationRunner } from './IsolationRunner';
-import { MessageDelivery, type QueuedMessage } from './MessageDelivery';
-import { SessionPersistence } from './SessionPersistence';
+import { PROGRESS_HEARTBEAT_MS } from '../../utils/state/ProgressRecord';
+import { BackgroundTasks } from './background/BackgroundTasks';
+import { ClaudeSessionRunner } from './session/ClaudeSessionRunner';
+import { GitHubBroker } from './isolation/GitHubBroker';
+import { IsolationRunner } from './isolation/IsolationRunner';
+import { MessageDelivery, type QueuedMessage } from './session/MessageDelivery';
+import { InterruptedTask } from './turns/InterruptedTask';
+import { RateLimits } from './turns/RateLimits';
+import { SessionPersistence } from './session/SessionPersistence';
 import { WorkerActivity } from './WorkerActivity';
-import { WorkerCommands } from './WorkerCommands';
-import { WorkerPaths } from './WorkerPaths';
-import { WorkerSettings } from './WorkerSettings';
-import { WorkerState } from './WorkerState';
-import { WorkerStatus } from './WorkerStatus';
+import { WorkerCommands } from './chat/WorkerCommands';
+import { WorkerPaths } from './session/WorkerPaths';
+import { WorkerSettings } from './settings/WorkerSettings';
+import { WorkerState } from './session/WorkerState';
+import { WorkerStatus } from './chat/WorkerStatus';
 import { ownerReason } from '../../utils/OwnerErrorText';
+import { telegramUnavailable } from '../../utils/telegram/TelegramErrors';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
@@ -69,14 +73,17 @@ export class WorkerLane {
     @inject(SessionPersistence) private readonly persistence: SessionPersistence,
     @inject(ClaudeSessionRunner) private readonly session: ClaudeSessionRunner,
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
+    @inject(RateLimits) private readonly limits: RateLimits,
+    @inject(InterruptedTask) private readonly interrupted: InterruptedTask,
     @inject(GitHubBroker) private readonly broker: GitHubBroker,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(Interactions) private readonly interactions: Interactions,
-    @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(GeminiSpeechBudget) private readonly speechBudget: GeminiSpeechBudget,
     @inject(VoiceSettings) private readonly voiceSettings: VoiceSettings,
     @inject(PendingWork) private readonly pendingVoices: PendingWork,
     @inject(FailureReporter) private readonly failures: FailureReporter,
+    @inject(TelegramOutage) private readonly outage: TelegramOutage,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
@@ -84,7 +91,8 @@ export class WorkerLane {
   ) {
     this.logger = loggerFactory.create('WorkerLane');
     this.queueUrl = config.string('QUEUE_URL', '');
-    this.idleMs = config.number('IDLE_TIMEOUT_SECONDS', 600) * MS_PER_SECOND;
+    this.idleMs =
+      config.number('IDLE_TIMEOUT_SECONDS', WORKER.IDLE_TIMEOUT_SECONDS) * MS_PER_SECOND;
     this.limitsCheckMs = config.number('LIMITS_CHECK_MS', WORKER.LIMITS_CHECK_MS);
     this.periodicSaveMs = config.number('PERIODIC_SAVE_MS', WORKER.PERIODIC_SAVE_MS);
     this.upAt = config.number('UP_AT', 0);
@@ -95,6 +103,9 @@ export class WorkerLane {
     this.pinned.configure(this.status);
     this.commands.configure();
     this.state.onStop(() => void this.stop());
+    // The task a plan limit interrupted continues as an owner's turn (with the messages queued meanwhile)
+    this.interrupted.onResume = (queue, interrupted, prompt) =>
+      this.delivery.continueAfterLimit(queue, interrupted, prompt);
     // A voice setting changed by the owner (/voice): meta.json, settings.json, the status and a save
     this.voiceSettings.persist = (patch) => {
       this.state.patchMeta({ ...patch });
@@ -105,7 +116,7 @@ export class WorkerLane {
         () => this.persistence.save()
       );
     };
-    this.voice.onUsageChanged = () => this.pinned.scheduleUpdate();
+    this.speechBudget.onUsageChanged = () => this.pinned.scheduleUpdate();
     // Something waits for the owner: the progress record says so (the fast lane leaves the text answer to the
     // worker) and "⏳ Working…" points at the question
     this.interactions.onWaiting = () => {
@@ -114,7 +125,10 @@ export class WorkerLane {
       if (progress)
         void this.bestEffort.run(
           { reason: 'turn progress: waiting', service: 'Telegram', operation: 'editMessageText' },
-          () => this.chat.edit(progress.message_id, this.i18n.t('worker.waitingForAnswer'))
+          () =>
+            this.chat.edit(progress.message_id, this.i18n.t('worker.waitingForAnswer'), {
+              redraw: true,
+            })
         );
     };
   }
@@ -155,6 +169,11 @@ export class WorkerLane {
     await this.settings.loadSettingsFile();
     state.workerState = 'running';
     await this.sayReady(restored.workspace);
+    // A task a plan limit interrupted in an earlier run: its limit, and this run continues it after the reset
+    await this.bestEffort.run(
+      { reason: 'limit continuation', service: 'S3', operation: 'getObject' },
+      () => this.interrupted.load()
+    );
     // The pinned status at the top of the chat (sent and pinned on the first run)
     this.pinned.scheduleUpdate();
     // Background tasks the previous run left unfinished (read before this run records its own)
@@ -192,7 +211,7 @@ export class WorkerLane {
   private async pullSpeechBudget(): Promise<void> {
     await this.bestEffort.run(
       { reason: 'speech budget', service: 'Google', operation: 'pubsubPull' },
-      () => this.voice.pullSpeechBudget()
+      () => this.speechBudget.pullSpeechBudget()
     );
   }
 
@@ -223,9 +242,17 @@ export class WorkerLane {
     );
   }
 
-  /** The queue's messages for this run: at most once (a message that crashes the worker is not redelivered). */
+  /**
+   * The queue's messages for this run: at most once (a message that crashes the worker is not redelivered). One that
+   * arrives once the worker stops is left in the queue for the next start (dev-bot starts one after the stop).
+   */
   private async receive(): Promise<QueuedMessage[]> {
     const messages = await this.queue.receive(this.queueUrl, 1, WORKER.RECEIVE_WAIT_SECONDS);
+    if (this.state.stopReason) {
+      if (messages.length)
+        this.logger.info('stopping: a message left in the queue for the next start');
+      return [];
+    }
     for (const message of messages) await this.queue.delete(this.queueUrl, message.receiptHandle);
     return messages.map((message) => JSON.parse(message.body) as QueuedMessage);
   }
@@ -234,7 +261,7 @@ export class WorkerLane {
     const { state } = this;
     let skipped = 0;
     while (!state.stopReason) {
-      let messages: QueuedMessage[] = [];
+      let messages: QueuedMessage[];
       try {
         messages = await this.receive();
       } catch (error) {
@@ -264,6 +291,16 @@ export class WorkerLane {
         } catch (error) {
           // One boundary per message: reported once, the worker goes on
           this.logger.error('deliver failed', { error });
+          if (telegramUnavailable(error)) {
+            // Telegram itself: counted for the one outage line once it answers again (no line through it now)
+            await this.failures.critical({
+              what: 'failure.handleMessage',
+              service: 'Telegram',
+              operation: 'deliver',
+              error,
+            });
+            continue;
+          }
           await this.bestEffort.run(
             { reason: 'worker error notice', service: 'Telegram', operation: 'sendMessage' },
             () =>
@@ -282,12 +319,28 @@ export class WorkerLane {
     }
   }
 
-  /** The idle limit: no turn, no background task and no activity for IDLE_TIMEOUT_SECONDS. */
+  /**
+   * The idle limit: no turn, no background task and no activity for IDLE_TIMEOUT_SECONDS. While Claude's plan limit
+   * that refused a turn lasts, only the owner counts: IDLE_TIMEOUT_SECONDS after that turn and the owner's last message
+   * the worker stops, its background tasks with it (their notifications would only wake Claude to be refused again);
+   * the owner's interrupted task then continues by a scheduled task (InterruptedTask, at the stop).
+   */
   private checkLimits(): void {
     const { state } = this;
     if (state.stopReason) return;
     // A voice reply still being made or sent is work too (it would be cut by the stop)
     if (this.pendingVoices.busy()) state.lastActivity = Date.now();
+    const limitedSince = this.limits.limitedSince();
+    if (limitedSince !== null && !this.pendingVoices.busy()) {
+      const since = Math.max(limitedSince, state.lastOwnerActivity);
+      if (Date.now() - since >= this.idleMs) {
+        this.logger.info('idle under the plan limit: stopping with the background tasks', {
+          background: state.backgroundTasks.size,
+        });
+        state.requestStop('idle');
+      }
+      return;
+    }
     const idle = !state.turn && state.backgroundTasks.size === 0;
     if (idle && Date.now() - state.lastActivity >= this.idleMs) state.requestStop('idle');
   }
@@ -330,6 +383,11 @@ export class WorkerLane {
       saved = false;
       this.logger.error('save failed', { error });
     }
+    // The owner's task a plan limit interrupted, not continued yet: a scheduled task continues it after the reset
+    await this.bestEffort.run(
+      { reason: 'limit continuation at the stop', service: 'S3', operation: 'putObject' },
+      () => this.interrupted.scheduleAtStop()
+    );
     // The last progress record of this run: the fast lane knows the worker is gone (it routes and answers by it)
     state.workerState = 'stopped';
     state.turn = null;
@@ -349,6 +407,12 @@ export class WorkerLane {
       { reason: 'stop notice', service: 'Telegram', operation: 'sendMessage' },
       () => this.chat.say(text)
     );
+    // Answers kept through a Telegram outage go out once it answers (the stop notice above): not cut by the exit
+    await within(WORKER.STOP_WRITE_WAIT_MS, this.outage.settled());
+    if (this.outage.pending)
+      this.logger.error('answers kept for Telegram lost at the stop: Telegram still unavailable', {
+        answers: this.outage.pending,
+      });
     this.pinned.cancelScheduled();
     await within(WORKER.STOP_WRITE_WAIT_MS, this.pinned.update({ sleeping: true }));
     process.exit(0);

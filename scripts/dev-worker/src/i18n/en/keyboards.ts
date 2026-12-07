@@ -1,4 +1,4 @@
-/** English: buttons and the views next to them (utils/Keyboards). Keys `keyboards.<name>`. */
+/** English: buttons and the views next to them (utils/*Keyboards). Keys `keyboards.<name>`. */
 export const keyboards = {
   'keyboards.done': '✅ Done',
   'keyboards.ownAnswer': '✏️ Own answer',

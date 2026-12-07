@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { inject, injectable } from '../di/decorators';
-import { GeminiSpeechClient } from '../clients/GeminiSpeechClient';
-import { GoogleAuth } from '../clients/GoogleAuth';
-import { PubSubClient } from '../clients/PubSubClient';
-import { StateStore } from '../clients/StateStore';
-import { TranscribeClient } from '../clients/TranscribeClient';
-import { TtsClient } from '../clients/TtsClient';
+import { GeminiSpeechClient } from '../clients/google/GeminiSpeechClient';
+import { GoogleAuth } from '../clients/google/GoogleAuth';
+import { StateStore } from '../clients/aws/StateStore';
+import { TranscribeClient } from '../clients/aws/TranscribeClient';
+import { TtsClient } from '../clients/google/TtsClient';
 import { VOICE_MODELS } from '../constants/chat';
 import { GOOGLE } from '../constants/google';
 import { LANGUAGE_PROFILES, LANGUAGES, languagesFrom } from '../constants/i18n';
@@ -15,31 +14,20 @@ import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { AppRuntimeError } from '../errors/AppRuntimeError';
 import { Translator } from '../i18n/Translator';
-import type { SpeechUsage } from '../types/progress';
-import { voiceKeyboard, voiceText } from '../utils/Keyboards';
 import { projectConfig } from '../utils/Project';
-import {
-  budgetLevel,
-  budgetStates,
-  latestBudgetState,
-  mergeSpeechUsage,
-  SPEECH_BUDGET_NAME,
-  type ReceivedMessage,
-} from '../utils/SessionState';
-import { cleanTranscript } from '../utils/TranscriptCleanup';
+import { cleanTranscript } from '../utils/voice/TranscriptCleanup';
 import {
   audioSeconds,
   degenerateTranscript,
   transcriptTimeoutMs,
   transcriptTokenBudget,
 } from '../utils/TranscriptGuard';
-import { Chat } from './Chat';
-import { OwnerTimeZone } from './OwnerTimeZone';
-import { VoiceSettings } from './VoiceSettings';
+import { Chat } from './chat/Chat';
+import { GeminiSpeechBudget, SpeechBudgetError } from './voice/GeminiSpeechBudget';
+import { VoiceSettings } from './voice/VoiceSettings';
 
 /** Voice / audio uploaded for AWS Transcribe (deleted after; the bucket lifecycle covers leftovers). */
 const INBOX_PREFIX = 'inbox/';
-const SPEECH_USAGE_KEY = 'state/voice-usage.json';
 /** A Chirp 3 HD voice of a language: `<language code>-Chirp3-HD-<name>` (e.g. uk-UA-Chirp3-HD-Aoede). */
 const TTS_VOICE_INFIX = '-Chirp3-HD-';
 /**
@@ -104,17 +92,6 @@ export function transcribePrompt(unclear: string): string {
     'no comments, quotes or labels. If there is no speech, output nothing.'
   );
 }
-const BUDGET_SUBSCRIPTION_ID = 'tts-budget-worker';
-/** Pull Google's budget figure this often (and before a Gemini reply when the last pull is older). */
-export const BUDGET_PULL_MS = 15 * 60 * 1000;
-/** At most this many pulls in a row to empty the subscription's backlog (100 messages each). */
-const BUDGET_PULL_ROUNDS = 10;
-const BUDGET_PULL_MESSAGES = 100;
-const BUDGET_PULL_TIMEOUT_MS = 10_000;
-/** No figure from Google for this long while Gemini speech is in use: say so (the topic or the role may be missing). */
-const BUDGET_STALE_MS = 48 * 60 * 60 * 1000;
-const HOUR_MS = 3_600_000;
-const ERROR_SHOWN_MAX = 300;
 const FALLBACK_ERROR_MAX = 200;
 const SPEAKABLE_MIN_CUT = 200;
 /**
@@ -130,35 +107,26 @@ export function voiceNote(language: string): string {
   );
 }
 
-/** The Gemini speech budget is spent (or Gemini speech is off): Chirp 3 HD speaks instead. */
-export class SpeechBudgetError extends AppRuntimeError {}
-
-const usd = (value: unknown): string => `$${Number(value).toFixed(2)}`;
 const message = (error: unknown): string => String((error as Error)?.message ?? error);
 
 /**
  * Voice of the chat (both lanes): speech to text of the owner's voice messages (Gemini on Vertex AI, AWS Transcribe as
- * the fallback), speech synthesis of replies (Chirp 3 HD or Gemini-TTS) with the Gemini budget from Google's own
- * figures (the Cloud Billing budget's Pub/Sub notifications), and the `/voice` settings menu.
+ * the fallback), speech synthesis of replies (Chirp 3 HD or Gemini-TTS, within the Gemini budget: GeminiSpeechBudget)
+ * and the voice settings they use (changed by `/voice`: VoiceCommand).
  *
  * Speech out is in the chat language (Translator, `/language`): the TTS language code and the Chirp voice, the
  * Gemini-TTS style prompt. Speech in may be in any supported language whatever the chat language: the transcription
  * prompt names them all (the same prompt in every chat language) and AWS Transcribe identifies the language among them.
  *
  * Env: TRANSCRIBE_LANGUAGE (a regional variant of a supported language for AWS Transcribe, e.g. en-GB; ignored when
- * it is another language), TTS_VOICE, TTS_MONTHLY_BUDGET_USD (0 = no Gemini speech); GOOGLE_TTS_API_KEY (GoogleAuth).
+ * it is another language), TTS_VOICE; GOOGLE_TTS_API_KEY (GoogleAuth).
  */
 @injectable()
 export class VoiceService {
   private readonly logger: Logger;
   private readonly transcribeVariant: string;
   private readonly defaultVoice: string;
-  private readonly geminiSpeechOff: boolean;
-  private lastBudgetPull = 0;
-  private lastBudgetError = '';
   private speechDeadline: number | null = null;
-  /** The Gemini figure changed (the lane refreshes its pinned status). */
-  public onUsageChanged: () => void = () => undefined;
 
   constructor(
     @inject(Chat) private readonly chat: Chat,
@@ -167,9 +135,8 @@ export class VoiceService {
     @inject(GoogleAuth) private readonly google: GoogleAuth,
     @inject(GeminiSpeechClient) private readonly gemini: GeminiSpeechClient,
     @inject(TtsClient) private readonly tts: TtsClient,
-    @inject(PubSubClient) private readonly pubsub: PubSubClient,
     @inject(TranscribeClient) private readonly transcribeClient: TranscribeClient,
-    @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
+    @inject(GeminiSpeechBudget) private readonly budget: GeminiSpeechBudget,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Translator) private readonly i18n: Translator,
     @inject(Config) config: Config,
@@ -178,7 +145,6 @@ export class VoiceService {
     this.logger = loggerFactory.create('VoiceService');
     this.transcribeVariant = config.string('TRANSCRIBE_LANGUAGE', '');
     this.defaultVoice = config.string('TTS_VOICE', 'Aoede');
-    this.geminiSpeechOff = Number.parseFloat(config.string('TTS_MONTHLY_BUDGET_USD', '')) === 0;
   }
 
   // ------------------------------------------------------------------------------------------ settings
@@ -321,172 +287,6 @@ export class VoiceService {
     await this.store.upload(key, path);
   }
 
-  // ------------------------------------------------------------------------------------------ Gemini speech budget
-
-  /**
-   * The saved budget state or null. Only a missing object means "none yet": any other failure throws, so a failed
-   * read never replaces Google's figure.
-   */
-  public async speechUsage(): Promise<SpeechUsage | null> {
-    const usage = await this.store.getJson<SpeechUsage & { month?: string }>(SPEECH_USAGE_KEY);
-    if (usage === null) return null;
-    // The earlier estimate (`month`, `seconds`) is not Google's figure: ignored, replaced by the first pull
-    return usage?.period ? usage : { waitingSince: usage?.waitingSince ?? null };
-  }
-
-  /** Save the budget state, merged with what the other lane may have saved meanwhile (conditional write). */
-  private async saveSpeechUsage(usage: SpeechUsage): Promise<void> {
-    this.onUsageChanged();
-    await this.bestEffort.run(
-      { reason: 'speech budget record', service: 'S3', operation: 'updateObject' },
-      () =>
-        this.store.updateJson<Record<string, unknown>>(
-          SPEECH_USAGE_KEY,
-          (current) =>
-            (mergeSpeechUsage(current as SpeechUsage, usage) ?? {}) as Record<string, unknown>
-        )
-    );
-  }
-
-  /**
-   * Pull Google's budget notifications, keep the newest figure and acknowledge everything pulled (test messages too);
-   * the 80% warning and the stale-data note are sent from here.
-   */
-  public async pullSpeechBudget(): Promise<void> {
-    const account = this.google.serviceAccount();
-    if (!account || this.geminiSpeechOff) return;
-    this.lastBudgetPull = Date.now();
-    const subscription = `projects/${account.project_id}/subscriptions/${BUDGET_SUBSCRIPTION_ID}`;
-    const received: ReceivedMessage[] = [];
-    try {
-      // One pull returns only part of the backlog: pull until the subscription is empty, then keep the newest figure
-      for (let round = 0; round < BUDGET_PULL_ROUNDS; round++) {
-        const batch = await this.pubsub.pull(
-          subscription,
-          BUDGET_PULL_MESSAGES,
-          BUDGET_PULL_TIMEOUT_MS
-        );
-        if (!batch.length) break;
-        received.push(...batch);
-      }
-      this.lastBudgetError = '';
-      const states = budgetStates(received);
-      const saved = await this.speechUsage();
-      let usage: SpeechUsage = latestBudgetState(saved?.period ? saved : null, states) ?? {
-        waitingSince: saved?.waitingSince ?? new Date().toISOString(),
-      };
-      const level = budgetLevel(usage);
-      const warn = level === 'warn' && usage.warned !== usage.period;
-      if (warn) usage = { ...usage, warned: usage.period };
-      const stale = this.budgetStale(usage);
-      if (stale) usage = { ...usage, staleNoted: String(usage.updatedAt ?? usage.waitingSince) };
-      if (states.length || warn || stale || !saved) await this.saveSpeechUsage(usage);
-      // Acknowledged only once saved, so a failed save gets the figures again next time
-      if (received.length) {
-        await this.bestEffort.run(
-          { reason: 'budget acknowledge', service: 'Google', operation: 'acknowledge' },
-          () =>
-            this.pubsub.acknowledge(
-              subscription,
-              received.map((item) => String(item.ackId))
-            )
-        );
-      }
-      if (warn) {
-        await this.bestEffort.run(
-          { reason: 'speech budget warning', service: 'Telegram', operation: 'sendMessage' },
-          () =>
-            this.chat.say(
-              this.i18n.t('voice.budgetWarning', {
-                spent: usd(usage.usd),
-                budget: usd(usage.budget),
-              }),
-              { silent: true }
-            )
-        );
-      }
-      if (stale) await this.sayBudgetStale(usage);
-    } catch (error) {
-      this.lastBudgetError = message(error).slice(0, ERROR_SHOWN_MAX);
-      this.logger.warn('budget pull failed', { error });
-    }
-  }
-
-  /** Gemini speech is in use, but Google's figure is older than BUDGET_STALE_MS (said once per figure). */
-  private budgetStale(usage: SpeechUsage): boolean {
-    if (!VOICE_MODELS[this.voiceModel()]?.model) return false;
-    const since = usage.updatedAt ?? usage.waitingSince;
-    return (
-      Boolean(since) &&
-      Date.now() - Date.parse(String(since)) > BUDGET_STALE_MS &&
-      usage.staleNoted !== since
-    );
-  }
-
-  private async sayBudgetStale(usage: SpeechUsage): Promise<void> {
-    await this.bestEffort.run(
-      { reason: 'speech budget note', service: 'Telegram', operation: 'sendMessage' },
-      () =>
-        this.chat.say(
-          this.i18n.t('voice.budgetStale', {
-            budgetName: SPEECH_BUDGET_NAME,
-            last: usage.updatedAt
-              ? this.i18n.t('voice.budgetStaleLast', {
-                  spent: usd(usage.usd),
-                  time: this.zone.time(new Date(usage.updatedAt)),
-                })
-              : '',
-            subscription: BUDGET_SUBSCRIPTION_ID,
-            error: this.lastBudgetError ? `\n${this.lastBudgetError}` : '',
-          }),
-          { silent: true }
-        )
-    );
-  }
-
-  public async speechUsageText(): Promise<string> {
-    if (this.geminiSpeechOff) return this.i18n.t('voice.geminiOff');
-    const usage = await this.bestEffort.run(
-      { reason: 'speech budget read', service: 'S3', operation: 'getObject' },
-      () => this.speechUsage()
-    );
-    if (budgetLevel(usage) === 'none')
-      return this.i18n.t('voice.usageNone', { budgetName: SPEECH_BUDGET_NAME });
-    const age = Math.max(
-      0,
-      Math.round((Date.now() - Date.parse(String(usage?.updatedAt))) / HOUR_MS)
-    );
-    return this.i18n.t('voice.usage', {
-      spent: usd(usage?.usd),
-      budget: usd(usage?.budget),
-      hours: age,
-    });
-  }
-
-  /** A pull when the last one is older than BUDGET_PULL_MS (none yet in this process: at once). */
-  public async pullSpeechBudgetIfDue(): Promise<void> {
-    if (Date.now() - this.lastBudgetPull > BUDGET_PULL_MS) await this.pullSpeechBudget();
-  }
-
-  /** Throws SpeechBudgetError when Google's figure says the budget is spent (saying so once a period). */
-  private async checkSpeechBudget(): Promise<void> {
-    if (this.geminiSpeechOff) throw new SpeechBudgetError(this.i18n.t('voice.geminiOff'));
-    if (Date.now() - this.lastBudgetPull > BUDGET_PULL_MS) await this.pullSpeechBudget();
-    // Unreadable usage does not block speech (the next request checks again)
-    const usage = await this.bestEffort.run(
-      { reason: 'speech budget read', service: 'S3', operation: 'getObject' },
-      () => this.speechUsage()
-    );
-    if (!usage || budgetLevel(usage) !== 'exhausted') return;
-    if (usage.exhausted !== usage.period) {
-      await this.saveSpeechUsage({ ...usage, exhausted: usage.period });
-      await this.chat.say(
-        this.i18n.t('voice.budgetExhausted', { spent: usd(usage.usd), budget: usd(usage.budget) })
-      );
-    }
-    throw new SpeechBudgetError(this.i18n.t('voice.budgetExhaustedReason'));
-  }
-
   // ------------------------------------------------------------------------------------------ speech synthesis
 
   /**
@@ -508,7 +308,7 @@ export class VoiceService {
   ): Promise<Buffer> {
     const modelName = VOICE_MODELS[model]?.model;
     const { ttsLanguage, englishName } = this.i18n.profile;
-    if (modelName) await this.checkSpeechBudget();
+    if (modelName) await this.budget.checkSpeechBudget();
     const started = Date.now();
     const audio = await this.tts.synthesize(
       modelName
@@ -590,131 +390,5 @@ export class VoiceService {
       );
       return audio;
     }
-  }
-
-  // ------------------------------------------------------------------------------------------ /voice
-
-  /** The `/voice` message: settings and buttons (`messageId`: edit that message instead of sending one). */
-  public async voiceMenu(messageId?: number): Promise<void> {
-    const keyboard = voiceKeyboard(
-      this.i18n,
-      TTS_SAMPLE_VOICES,
-      this.voiceMode(),
-      this.voiceName(),
-      this.voiceModel()
-    );
-    const html = voiceText(
-      this.i18n,
-      this.voiceMode(),
-      this.voiceName(),
-      this.voiceModel(),
-      await this.speechUsageText()
-    );
-    if (messageId) await this.chat.editHtml(messageId, html, keyboard);
-    else await this.chat.sayHtml(html, keyboard);
-  }
-
-  private async voiceSamples(): Promise<void> {
-    for (const name of TTS_SAMPLE_VOICES) {
-      try {
-        await this.chat.sendVoice(
-          await this.synthesize(this.i18n.t('voice.sampleText'), name),
-          `${VOICE_MODELS[this.voiceModel()].label} · ${name} — /voice ${name}`
-        );
-      } catch (error) {
-        await this.chat.say(
-          this.i18n.t('voice.sampleFailed', {
-            name,
-            error: message(error).slice(0, ERROR_SHOWN_MAX),
-          })
-        );
-        return;
-      }
-    }
-  }
-
-  /** The same sentence in the current voice with every speech model, to compare them by ear. */
-  private async voiceCompare(): Promise<void> {
-    for (const [key, { label }] of Object.entries(VOICE_MODELS)) {
-      try {
-        await this.chat.sendVoice(
-          await this.synthesize(this.i18n.t('voice.sampleText'), this.voiceName(), key),
-          `${label} · ${this.voiceName()}`
-        );
-      } catch (error) {
-        await this.chat.say(
-          this.i18n.t('voice.sampleFailed', {
-            name: label,
-            error: message(error).slice(0, ERROR_SHOWN_MAX),
-          })
-        );
-      }
-    }
-  }
-
-  /** Switch to the speech model `key` after a sample of it; false when it does not work. */
-  private async setVoiceModel(key: string): Promise<boolean> {
-    const { label } = VOICE_MODELS[key];
-    try {
-      await this.chat.sendVoice(
-        await this.synthesize(this.i18n.t('voice.nowModel', { label }), this.voiceName(), key),
-        label
-      );
-    } catch (error) {
-      await this.chat.say(
-        this.i18n.t('voice.modelFailed', { label, error: message(error).slice(0, ERROR_SHOWN_MAX) })
-      );
-      return false;
-    }
-    this.settings.set({ voiceModel: key });
-    return true;
-  }
-
-  /** Switch to the voice `name` after a sample of it; false when it does not work. */
-  private async setVoice(name: string): Promise<boolean> {
-    try {
-      await this.chat.sendVoice(
-        await this.synthesize(this.i18n.t('voice.nowVoice', { name }), name),
-        name
-      );
-    } catch (error) {
-      await this.chat.say(
-        this.i18n.t('voice.voiceFailed', { name, error: message(error).slice(0, ERROR_SHOWN_MAX) })
-      );
-      return false;
-    }
-    this.settings.set({ voiceName: name });
-    return true;
-  }
-
-  /** `/voice` [auto | on | off | samples | compare | <voice name>]: voice reply settings, answered without a turn. */
-  public async voiceCommand(argument?: string): Promise<void> {
-    const arg = (argument ?? '').trim();
-    if (!arg) return this.voiceMenu();
-    if (VOICE_MODES.includes(arg.toLowerCase())) {
-      this.settings.set({ voiceMode: arg.toLowerCase() });
-      return this.voiceMenu();
-    }
-    if (arg.toLowerCase() === 'samples') return this.voiceSamples();
-    if (arg.toLowerCase() === 'compare') return this.voiceCompare();
-    const name = arg.charAt(0).toUpperCase() + arg.slice(1).toLowerCase();
-    if (!/^[A-Z][a-z]+$/.test(name)) {
-      await this.chat.say(this.i18n.t('voice.commandUsage'));
-      return;
-    }
-    if (await this.setVoice(name)) await this.voiceMenu();
-  }
-
-  /** A `/voice` button: `mode:<auto|on|off>`, `name:<voice>`, `model:<key>`, `samples`, `compare`; menu updated. */
-  public async onVoiceButton(messageId: number, id: string, value: string): Promise<void> {
-    if (id === 'samples') return this.voiceSamples();
-    if (id === 'compare') return this.voiceCompare();
-    if (id === 'model' && VOICE_MODELS[value] && value !== this.voiceModel())
-      await this.setVoiceModel(value);
-    if (id === 'mode' && VOICE_MODES.includes(value) && value !== this.voiceMode())
-      this.settings.set({ voiceMode: value });
-    if (id === 'name' && TTS_SAMPLE_VOICES.includes(value) && value !== this.voiceName())
-      await this.setVoice(value);
-    await this.voiceMenu(messageId);
   }
 }

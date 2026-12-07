@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { ClaudeUpdateMergeRequest } from '../ClaudeUpdateMergeRequest';
-import { GitHubClient } from '../../clients/GitHubClient';
-import { LambdaInvoker } from '../../clients/LambdaInvoker';
-import { TelegramClient } from '../../clients/TelegramClient';
+import { GitHubClient } from '../../clients/github/GitHubClient';
+import { LambdaInvoker } from '../../clients/aws/LambdaInvoker';
+import { TelegramClient } from '../../clients/telegram/TelegramClient';
 import { Clock } from '../../core/Clock';
 import { Config } from '../../core/Config';
 import { TelegramApiError } from '../../errors/TelegramApiError';

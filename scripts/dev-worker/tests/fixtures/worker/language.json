@@ -146,6 +146,9 @@
     }
   ],
   "s3": {
+    "fast-lane/chat-menu.json": {
+      "hash": "<menu-hash>"
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -216,6 +219,7 @@
     "state/workspace.tar.gz": ""
   },
   "s3Written": [
+    "put fast-lane/chat-menu.json",
     "put state/activity.json",
     "put state/meta.json",
     "put state/progress.json",

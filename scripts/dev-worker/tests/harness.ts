@@ -21,6 +21,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAST_LANE } from '../src/constants/fastLane';
+import { LIMIT_SIMULATION } from '../src/constants/limits';
+import { STATE_KEYS } from '../src/constants/state';
+import { botCommands, menuHash } from '../src/services/chat/ChatMenu';
+import type { MetaFile, SettingsFile } from '../src/types/settings';
+import { resolveSettings, SETTINGS_KEY } from '../src/utils/Settings';
 import type {
   IntegrationEvent,
   IntegrationRecord,
@@ -74,6 +80,10 @@ const LANE_TIMINGS = {
  * to reach its queue (the harness polls every POLL_MS, the queue fake answers an empty receive within 50 ms).
  */
 const FAST_LANE_IDLE_SECONDS = '1';
+/** The prefix of the fast lane's buttons, by which dev-bot routes a press to it (dev_bot.py FAST_LANE_CALLBACK_PREFIX). */
+const FAST_LANE_CALLBACK_PREFIX = 'f|';
+/** Where a press goes: a lane's queue, or the one dev-bot's routing picks. */
+export type PressRoute = 'worker' | 'fast-lane' | 'dev-bot';
 
 /** A throwaway service account (the fast lane and voice sign Google JWTs with it; the fake accepts any). */
 function fakeServiceAccount(): string {
@@ -121,6 +131,15 @@ export class IntegrationWorld {
     writeFileSync(join(this.root, name), JSON.stringify(value, null, 2));
   }
 
+  /**
+   * The owner chat's menu the fast lane set last (FAST_LANE.CHAT_MENU_KEY) is seeded as current before an invocation
+   * (for the chat language in the bucket and the invocation's repository), as a running stack has it, so a scenario's
+   * record shows no menu call; a scenario about the menu turns it off. The seeded object is the harness's: kept out of
+   * the record (`chatMenuSeeded`).
+   */
+  public seedChatMenu = true;
+  public chatMenuSeeded = false;
+
   /** An object of the state bucket before the run. */
   public seedS3(key: string, value: unknown): void {
     const file = join(this.root, 's3', key);
@@ -153,9 +172,11 @@ export class IntegrationWorld {
 
   /**
    * The owner presses a button: the newest Bot API message (sent or edited) with a button whose text matches; the
-   * press goes to the lane's queue as dev-bot puts it there ({ callback: { data, message_id }, date }).
+   * press goes to the lane's queue as dev-bot puts it there ({ callback: { data, message_id }, date }). `dev-bot`: the
+   * queue dev-bot's routing picks in a stack with the fast lane (modules/stack/lambda/dev_bot.py, callback: data with
+   * the fast lane's prefix to the fast lane, any other to the worker).
    */
-  public pressButton(pattern: RegExp, lane: 'worker' | 'fast-lane' = 'worker'): string {
+  public pressButton(pattern: RegExp, lane: PressRoute = 'worker'): string {
     const events = this.events()
       .filter((e) => e.kind === 'telegram')
       .reverse();
@@ -172,7 +193,13 @@ export class IntegrationWorld {
         callback: { data: button.callback_data, message_id: messageId },
         date: nowSeconds(),
       };
-      if (lane === 'worker') this.enqueueWorker(press);
+      const to =
+        lane === 'dev-bot'
+          ? button.callback_data.startsWith(FAST_LANE_CALLBACK_PREFIX)
+            ? 'fast-lane'
+            : 'worker'
+          : lane;
+      if (to === 'worker') this.enqueueWorker(press);
       else this.enqueueFastLane(press);
       return button.callback_data;
     }
@@ -182,7 +209,7 @@ export class IntegrationWorld {
   /** Wait for a message with a button matching `pattern`, then press it. */
   public async waitAndPress(
     pattern: RegExp,
-    lane: 'worker' | 'fast-lane' = 'worker',
+    lane: PressRoute = 'worker',
     options: WaitOptions = {}
   ): Promise<string> {
     await this.waitFor(
@@ -325,6 +352,9 @@ export class IntegrationWorld {
       IDLE_TIMEOUT_SECONDS: '600',
       ...extra,
     });
+    // The working copy of the repository it serves (the fake git clones nothing): another one than the example's too
+    const repoName = String(env.GITHUB_REPO ?? '').split('/')[1];
+    if (repoName) mkdirSync(join(this.root, 'home', repoName, '.git'), { recursive: true });
     const child = spawn(process.execPath, [WORKER_ENTRY], {
       cwd: join(this.root, 'home'),
       env,
@@ -387,6 +417,7 @@ export class IntegrationWorld {
       TRUSTED_GITHUB_LOGINS: 'example-owner',
       ...extra,
     });
+    this.seedCurrentChatMenu(String(env.GITHUB_REPO ?? ''));
     const child = spawn(
       process.execPath,
       [FAST_LANE_RUNNER, FAST_LANE_ENTRY, JSON.stringify(event)],
@@ -424,6 +455,21 @@ export class IntegrationWorld {
   /** The normalized record of the run (what the fixture holds). */
   public record(options: RecordOptions = {}): IntegrationRecord {
     return buildRecord(this, options);
+  }
+
+  /** The menu the fast lane would set (FastLaneChatMenu), seeded as the one it set last (`seedChatMenu`). */
+  private seedCurrentChatMenu(repo: string): void {
+    const file = (key: string) => join(this.root, 's3', key);
+    if (!this.seedChatMenu || existsSync(file(FAST_LANE.CHAT_MENU_KEY))) return;
+    const read = <T>(key: string): T | null =>
+      existsSync(file(key)) ? (JSON.parse(readFileSync(file(key), 'utf8')) as T) : null;
+    const { language } = resolveSettings(
+      read<SettingsFile>(SETTINGS_KEY),
+      read<MetaFile>(STATE_KEYS.META)
+    ).shared;
+    const simulation = repo.trim().toLowerCase() === LIMIT_SIMULATION.TEMPLATE_REPOSITORY;
+    this.seedS3(FAST_LANE.CHAT_MENU_KEY, { hash: menuHash(botCommands(language, simulation)) });
+    this.chatMenuSeeded = true;
   }
 
   /** The state bucket now: key → JSON (parsed) or text; binary objects as their size class. */
@@ -481,6 +527,26 @@ export function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
 }
 
+/**
+ * Claude Code's refusal text of a plan limit (`window`: "5-hour", "weekly"), its reset `hoursAhead` from now on the
+ * hour, written as Claude Code writes it in UTC: "resets 3pm (UTC)", or with the date beyond a day ("resets Dec 10, 7am
+ * (UTC)").
+ */
+export function claudeLimitText(window: string, hoursAhead: number): string {
+  const hourMs = 3_600_000;
+  const reset = new Date(Math.floor(Date.now() / hourMs + hoursAhead) * hourMs);
+  const withDate = hoursAhead > 24;
+  const when = reset
+    .toLocaleString('en-US', {
+      timeZone: 'UTC',
+      hour12: true,
+      hour: 'numeric',
+      ...(withDate ? { month: 'short', day: 'numeric' } : {}),
+    })
+    .replace(/[ \u202f]([AP]M)/i, (_all, half: string) => half.toLowerCase());
+  return `You've hit your ${window} limit · resets ${when} (UTC)`;
+}
+
 /** The texts of a reply markup's buttons. */
 function buttonTexts(markup: unknown): string[] {
   const parsed = (typeof markup === 'string' ? JSON.parse(markup) : markup) as {
@@ -525,6 +591,9 @@ function telegramEntry(call: TelegramCall): Record<string, unknown> {
   return entry;
 }
 
+/** The fast lane's record of the chat menu it set last (FAST_LANE.CHAT_MENU_KEY), as a key and as a write. */
+const CHAT_MENU_KEY_PATTERN = /(^|\s)fast-lane\/chat-menu\.json$/;
+
 /** Methods whose calls depend on timing only (typing indicators), left out of the record. */
 const TIMING_ONLY = new Set(['sendChatAction']);
 
@@ -549,13 +618,22 @@ function withoutIntermediateStatusEdits(events: IntegrationEvent[]): Integration
   return events.filter((e, index) => !isStatusEdit(e) || index === last);
 }
 
-function buildRecord(world: IntegrationWorld, options: RecordOptions): IntegrationRecord {
+function buildRecord(world: IntegrationWorld, given: RecordOptions): IntegrationRecord {
+  // The menu the harness seeded is not the scenario's (IntegrationWorld.seedChatMenu)
+  const options: RecordOptions = world.chatMenuSeeded
+    ? { ...given, dropS3: [...(given.dropS3 ?? []), CHAT_MENU_KEY_PATTERN] }
+    : given;
   const events = withoutIntermediateStatusEdits(world.events());
   const telegram = events
     .filter((e) => e.kind === 'telegram' && !TIMING_ONLY.has(String(e.method)))
-    .map((e) =>
-      telegramEntry({ method: String(e.method), body: (e.body ?? {}) as Record<string, unknown> })
-    )
+    .map((e) => ({
+      ...telegramEntry({
+        method: String(e.method),
+        body: (e.body ?? {}) as Record<string, unknown>,
+      }),
+      // A call Telegram failed (tests/fakes/fetch.mjs, telegram.json): its status
+      ...(e.failed !== undefined ? { failed: e.failed } : {}),
+    }))
     .filter(
       (entry) =>
         !(options.dropTelegram ?? []).some((pattern) => pattern.test(JSON.stringify(entry)))
@@ -614,7 +692,7 @@ export function normalize(value: unknown, root: string): unknown {
       '<date>'
     )
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
-    // Scheduled task ids (src/utils/ScheduledTasks.ts newId: the creation time and a random number)
+    // Scheduled task ids (src/utils/schedule/ScheduledRecords.ts newTaskId: the creation time and a random number)
     .replace(/(?<!\d)\d{8}T\d{6}-\d{1,6}(?!\d)/g, '<task-id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(-\d{2})?/g, '<stamp>')
     .replace(/(?<!\d)1[6-9]\d{8}(\d{3})?(?!\d)/g, '<epoch>')
@@ -647,7 +725,7 @@ function normalizeEpochNumbers(value: unknown): unknown {
 }
 
 /**
- * A generated id inside callback data ("p:1tt3h:bypass"; src/services/Interactions.ts: a sequence number and 4 random base36
+ * A generated id inside callback data ("p:1tt3h:bypass"; src/services/chat/Interactions.ts: a sequence number and 4 random base36
  * characters): base36 with a digit, at least 5 characters (option values such as "400k" are shorter).
  */
 const GENERATED_ID = /^(?=.*\d)[0-9a-z]{5,10}$/;

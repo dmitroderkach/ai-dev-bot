@@ -3,6 +3,10 @@ import { FailureReporter } from '../FailureReporter';
 import { ChatNotifier } from '../ChatNotifier';
 import { Clock } from '../Clock';
 import { Metrics } from '../Metrics';
+import { TelegramOutage } from '../TelegramOutage';
+import { HttpError } from '../../errors/HttpError';
+import { TelegramApiError } from '../../errors/TelegramApiError';
+import { TimeoutError } from '../../errors/TimeoutError';
 import { Translator } from '../../i18n/Translator';
 import { FAILURES } from '../../constants/failures';
 import type { Container } from '../../di/container';
@@ -25,6 +29,17 @@ const BEST_EFFORT = {
   error: new Error('slow'),
 } as const;
 const STEP_MS = 1000;
+const BAD_GATEWAY = 502;
+const BAD_REQUEST = 400;
+const TIMEOUT_MS = 15_000;
+/** A send that failed for good because Telegram was unavailable (a 502 through every attempt). */
+const telegramDown = () =>
+  new TelegramApiError(
+    'Telegram sendMessage: HTTP 502',
+    'sendMessage',
+    3,
+    new HttpError('HTTP 502', BAD_GATEWAY, '', 3)
+  );
 
 describe('FailureReporter', () => {
   let mocks: FailureReporterMocks;
@@ -37,6 +52,7 @@ describe('FailureReporter', () => {
     container.bind(Metrics).toInstance(mocks.metrics);
     container.bind(ChatNotifier).toInstance(mocks.chat);
     container.bind(Clock).toInstance(mocks.clock);
+    container.bind(TelegramOutage).toInstance(mocks.outage);
     container.bind(FailureReporter).toSelf();
     reporter = container.get<FailureReporter>(FailureReporter);
   });
@@ -68,6 +84,52 @@ describe('FailureReporter', () => {
     await reporter.critical({ ...CRITICAL, service: FAILURES.TELEGRAM_SERVICE });
     expect(mocks.chat.notify).not.toHaveBeenCalled();
     expect(mocks.metrics.countError).toHaveBeenCalledWith(FAILURES.TELEGRAM_SERVICE, 'putObject');
+  });
+
+  it('critical, caused by Telegram being unavailable: counted for the outage line, not told as the action', async () => {
+    await reporter.critical({
+      what: 'failure.sessionMessage',
+      service: 'Worker',
+      operation: 'sessionMessage',
+      error: telegramDown(),
+    });
+    await reporter.critical({
+      what: 'failure.sessionMessage',
+      service: 'Worker',
+      operation: 'sessionMessage',
+      error: new Error('wrapped', {
+        cause: new TelegramApiError(
+          'Telegram sendMessage: no answer',
+          'sendMessage',
+          3,
+          new TimeoutError('no answer', TIMEOUT_MS, 3)
+        ),
+      }),
+    });
+    expect(mocks.chat.notify).not.toHaveBeenCalled();
+    expect(mocks.outage.count).toHaveBeenCalledTimes(2);
+    expect(mocks.metrics.countError).toHaveBeenCalledWith('Worker', 'sessionMessage');
+  });
+
+  it('critical, a refusal by Telegram (it answered): told as before, no outage', async () => {
+    await reporter.critical({
+      ...CRITICAL,
+      service: 'Worker',
+      error: new TelegramApiError(
+        'Telegram sendMessage: 400 Bad Request: message is too long',
+        'sendMessage',
+        1,
+        new HttpError('HTTP 400', BAD_REQUEST, '', 1)
+      ),
+    });
+    expect(mocks.chat.notify).toHaveBeenCalledWith('⚠️ Failed: process a message (Worker)');
+    expect(mocks.outage.count).not.toHaveBeenCalled();
+  });
+
+  it('reported in its own words, caused by Telegram: counted for the outage line too', () => {
+    reporter.reported({ ...CRITICAL, error: telegramDown() });
+    reporter.reported(CRITICAL);
+    expect(mocks.outage.count).toHaveBeenCalledTimes(1);
   });
 
   it('caps the chat lines per window', async () => {

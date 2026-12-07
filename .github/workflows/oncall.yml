@@ -104,7 +104,7 @@ jobs:
           # Its own Linux user with only its Claude token (through a proxy), a copy of the repository and inputs,
           # read-only tools, no network / shell (scripts/oncall/run-agent.sh; docs/ONCALL.md, "Agent isolation")
           status=0
-          bash scripts/oncall/run-agent.sh @anthropic-ai/claude-code@2.1.332 scripts/oncall/investigate-prompt.md \
+          bash scripts/oncall/run-agent.sh @anthropic-ai/claude-code@2.1.337 scripts/oncall/investigate-prompt.md \
             oncall/claude-transcript.jsonl || status=$?
           node scripts/dev-worker/dist/cli/oncall-scrub-secrets.js oncall/claude-transcript.jsonl
           node -e '
@@ -132,3 +132,21 @@ jobs:
         run: |
           node scripts/dev-worker/dist/cli/oncall-report.js message
           node scripts/dev-worker/dist/cli/oncall-telegram-send.js oncall/message.txt
+
+      - name: Keep the report (artifact oncall)
+        # What both lanes read (scripts/dev-worker/src/constants/oncall.ts ARTIFACT): the worker downloads it for "take
+        # the fix", the fast lane's oncall_reports reads its report.txt. The agent's transcript stays in the private state
+        # bucket (the step above), never in the artifact
+        if: always() && steps.decide.outputs.report == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: oncall
+          # Only what both lanes read and the chat already saw: in a public repository the artifact is public, and the
+          # checks' own files and the transcript (in the private state bucket) stay out of it
+          path: |
+            oncall/report.txt
+            oncall/message.txt
+            oncall/reasons.txt
+            oncall/results-summary.json
+          retention-days: 14
+          if-no-files-found: ignore

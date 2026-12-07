@@ -1,21 +1,23 @@
 import { createTranslator } from '../../../../test-utils/translator';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { AwsClients } from '../../../../clients/AwsClients';
-import { CloudWatchLogsClient } from '../../../../clients/CloudWatchLogsClient';
-import { StateStore } from '../../../../clients/StateStore';
+import { AwsClients } from '../../../../clients/aws/AwsClients';
+import { CloudWatchLogsClient } from '../../../../clients/aws/CloudWatchLogsClient';
+import { StateStore } from '../../../../clients/aws/StateStore';
 import { BestEffort } from '../../../../core/BestEffort';
 import { Clock } from '../../../../core/Clock';
 import { Config } from '../../../../core/Config';
 import type { Container } from '../../../../di/container';
-import { Chat } from '../../../../services/Chat';
-import { OwnerTimeZone } from '../../../../services/OwnerTimeZone';
-import { ScheduledTaskStore } from '../../../../services/ScheduledTaskStore';
-import { SeriesConfirmations } from '../../../../services/SeriesConfirmations';
+import { Chat } from '../../../../services/chat/Chat';
+import { OwnerTimeZone } from '../../../../services/chat/OwnerTimeZone';
+import { ScheduledTaskStore } from '../../../../services/schedule/ScheduledTaskStore';
+import { SeriesConfirmations } from '../../../../services/schedule/SeriesConfirmations';
 import { TaintGate } from '../../../../services/TaintGate';
 import { MemoryS3 } from '../../../../test-utils/MemoryS3';
 import { AssistantTools } from '../../AssistantTools';
-import { FastLaneGitHub } from '../../FastLaneGitHub';
-import { HandOverService } from '../../HandOverService';
+import { FastLaneGitHub } from '../../tools/FastLaneGitHub';
+import { GitHubTools } from '../../tools/GitHubTools';
+import { HandOverService } from '../../tools/HandOverService';
+import { ScheduleTools } from '../../tools/ScheduleTools';
 
 /** GitHub as the tests answer it: a path → the parsed JSON (or text for a job log). */
 export type GitHubAnswer = (path: string) => unknown;
@@ -33,7 +35,7 @@ export interface ToolsFixture {
 }
 
 /**
- * Bind AssistantTools on an in-memory state bucket (the real StateStore, ScheduledTaskStore and SeriesConfirmations
+ * Bind AssistantTools, GitHubTools and ScheduleTools on an in-memory state bucket (the real StateStore, ScheduledTaskStore and SeriesConfirmations
  * over it) with GitHub, CloudWatch Logs, the hand-over, the taint gate and the chat as mocks.
  */
 export function bindToolsFixture(
@@ -80,5 +82,7 @@ export function bindToolsFixture(
   container.bind(TaintGate).toInstance(fixture.taint);
   container.bind(OwnerTimeZone).toInstance(fixture.zone);
   container.bind(AssistantTools).toSelf();
+  container.bind(GitHubTools).toSelf();
+  container.bind(ScheduleTools).toSelf();
   return fixture;
 }

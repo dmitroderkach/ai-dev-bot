@@ -1,7 +1,7 @@
 import type { commands as en } from '../en/commands';
 import type { SectionOf } from '../types';
 
-/** Ukrainian: the fast lane's commands (commands/FastLaneCommands). */
+/** Ukrainian: the fast lane's commands (lanes/fast-lane/commands/FastLaneCommands). */
 export const commands: SectionOf<typeof en> = {
   'commands.workerFromNextStart': 'робочий воркер застосує з наступного старту',
   'commands.passedToWorker': 'передано робочому воркеру: застосує одразу',
@@ -11,6 +11,13 @@ export const commands: SectionOf<typeof en> = {
   'commands.reasonStopBackground': 'зупинити фонову задачу',
   'commands.reasonStop': 'зупинити поточну задачу',
   'commands.reasonCompact': 'стиснути контекст',
+  'commands.reasonSimlimit': 'імітувати ліміт Claude (/simlimit)',
+  'commands.simlimitOn':
+    '🧪 Імітований {window} ліміт до {until} ({minutes} хв) в обох частинах{note}. /simlimit off вимикає його.',
+  'commands.simlimitProxyOff': ' (проксі токена воркера вимкнене: відмовляє лише fast lane)',
+  'commands.simlimitOff':
+    '🧪 Імітований ліміт вимкнено: наступне повідомлення одразу піде до Claude в обох частинах; те, що в черзі, йде зараз.',
+  'commands.simlimitUsage': '🧪 /simlimit 5h|week [хвилини] (типово {minutes}) або /simlimit off',
   'commands.timeZoneSet': '🕐 Таймзона: {zone}, зараз {time}.',
   'commands.timeZoneSetPlace': '🕐 Таймзона: {zone} ({place}), зараз {time}.',
   'commands.seriesMoved': '🔁 Регулярні задачі ({count}) тепер за цим часом.',

@@ -1,6 +1,6 @@
 /** Ported from anthropic-proxy.test.mjs (expectations unchanged): the Claude token proxy. */
 import assert from 'node:assert/strict';
-import { afterAll as after, beforeAll as before, test } from 'vitest';
+import { afterAll as after, beforeAll as before, test, vi } from 'vitest';
 import {
   createServer,
   request as httpRequest,
@@ -14,6 +14,7 @@ import {
   presentedToken,
   upstreamHeaders,
 } from '../AnthropicTokenProxy';
+import { SIMULATED_REFUSAL } from '../../utils/claude/SimulatedLimits';
 
 const REAL = 'sk-ant-oat01-real-token-for-the-test';
 interface Seen {
@@ -135,4 +136,50 @@ test('presentedToken and newPlaceholder', () => {
   const a = newPlaceholder();
   assert.match(a, /^sk-ant-oat01-proxy-[0-9a-f]{48}$/);
   assert.notEqual(a, newPlaceholder());
+});
+
+const SIM = {
+  NOW_MS: Date.UTC(2026, 11, 7, 12, 0, 0),
+  MINUTES_MS: 3 * 60 * 1000,
+  AFTER_MS: 1000,
+  MS_PER_SECOND: 1000,
+} as const;
+
+test('a simulated limit: model requests refused like the plan limit until the reset, forwarded after', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(SIM.NOW_MS);
+    const resetsAt = (SIM.NOW_MS + SIM.MINUTES_MS) / SIM.MS_PER_SECOND;
+    proxy.simulatedLimit = { claim: 'seven_day', resetsAt };
+    const headers = { authorization: `Bearer ${proxy.placeholder}` };
+    seen = [];
+    const refused = await call({ headers, body: '{"model":"x"}' });
+    assert.equal(refused.status, SIMULATED_REFUSAL.STATUS);
+    assert.deepEqual(JSON.parse(refused.text), SIMULATED_REFUSAL.BODY);
+    assert.equal(refused.headers.get('anthropic-ratelimit-unified-status'), 'rejected');
+    assert.equal(refused.headers.get('anthropic-ratelimit-unified-reset'), String(resetsAt));
+    assert.equal(
+      refused.headers.get('anthropic-ratelimit-unified-representative-claim'),
+      'seven_day'
+    );
+    assert.equal(refused.headers.get('anthropic-ratelimit-unified-7d-status'), 'rejected');
+    assert.equal(refused.headers.get('retry-after'), String(SIM.MINUTES_MS / SIM.MS_PER_SECOND));
+    // Other calls (not a model request) still reach the API
+    const other = await call({ method: 'GET', path: '/api/oauth/usage', headers });
+    assert.equal(other.status, 200);
+    assert.deepEqual(
+      seen.map((entry) => entry.url),
+      ['/api/oauth/usage']
+    );
+
+    vi.setSystemTime(SIM.NOW_MS + SIM.MINUTES_MS + SIM.AFTER_MS);
+    seen = [];
+    const forwarded = await call({ headers, body: '{"model":"x"}' });
+    assert.equal(forwarded.status, 200);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, '/v1/messages?beta=true');
+  } finally {
+    proxy.simulatedLimit = null;
+    vi.useRealTimers();
+  }
 });

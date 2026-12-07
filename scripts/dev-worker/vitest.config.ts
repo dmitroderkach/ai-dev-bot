@@ -10,6 +10,12 @@ const MIN_WORKERS = 2;
 /** Integration scenarios of a file running at once (describe.concurrent): each is a lane process that mostly waits. */
 const SCENARIOS_AT_ONCE = 3;
 
+/**
+ * Coverage of src/ by the unit tests (the integration tests run the bundles in their own processes, so they do not count
+ * here): today's level, rounded down a little. Raise it as tests are added; never lower it to make a change pass.
+ */
+const COVERAGE_THRESHOLDS = { lines: 74, branches: 71, functions: 73, statements: 73 };
+
 /** Vitest for the TypeScript code (src/) and the integration tests (tests/). */
 export default defineConfig({
   test: {
@@ -22,5 +28,13 @@ export default defineConfig({
     // Integration tests start real processes: generous timeouts
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    // `npm test` (CI) runs with --coverage: the thresholds below fail it when coverage drops
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/__tests__/**', 'src/test-utils/**'],
+      reporter: ['text-summary'],
+      thresholds: COVERAGE_THRESHOLDS,
+    },
   },
 });

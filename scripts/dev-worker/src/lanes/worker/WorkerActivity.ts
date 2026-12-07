@@ -1,13 +1,15 @@
 import { inject, injectable } from '../../di/decorators';
-import { StateStore } from '../../clients/StateStore';
+import { StateStore } from '../../clients/aws/StateStore';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
 import { WORKER, WORKER_KEYS } from '../../constants/worker';
-import { CHAT_LOG_KEY } from '../../services/ChatLog';
-import { Interactions } from '../../services/Interactions';
-import { OwnerTimeZone } from '../../services/OwnerTimeZone';
-import { laneDelta, lastEntryAt, progressRecord, syncNote } from '../../utils/SessionState';
-import { WorkerState } from './WorkerState';
+import { CHAT_LOG_KEY } from '../../services/chat/ChatLog';
+import { Interactions } from '../../services/chat/Interactions';
+import { OwnerTimeZone } from '../../services/chat/OwnerTimeZone';
+import { lastEntryAt } from '../../utils/state/ChatLogEntries';
+import { laneDelta, syncNote } from '../../utils/state/LaneSync';
+import { progressRecord } from '../../utils/state/ProgressRecord';
+import { WorkerState } from './session/WorkerState';
 
 type ProgressRecord = ReturnType<typeof progressRecord>;
 type WorkerProcessState = NonNullable<Parameters<typeof progressRecord>[0]['worker']>;

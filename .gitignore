@@ -24,3 +24,6 @@ __pycache__/
 
 # The dev worker build output (esbuild, scripts/dev-worker/build.mjs)
 scripts/dev-worker/dist/
+
+# Vitest coverage (npm test --coverage; only a summary is printed, an interrupted run may leave this)
+scripts/dev-worker/coverage/

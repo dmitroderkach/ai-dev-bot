@@ -1,7 +1,7 @@
 import type { keyboards as en } from '../en/keyboards';
 import type { SectionOf } from '../types';
 
-/** Polish: buttons and the views next to them (utils/Keyboards). */
+/** Polish: buttons and the views next to them (utils/*Keyboards). */
 export const keyboards: SectionOf<typeof en> = {
   'keyboards.done': '✅ Gotowe',
   'keyboards.ownAnswer': '✏️ Własna odpowiedź',

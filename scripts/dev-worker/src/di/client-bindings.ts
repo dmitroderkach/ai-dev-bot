@@ -1,20 +1,20 @@
-import { AppTokenProvider } from '../clients/AppTokenProvider';
-import { AwsClients } from '../clients/AwsClients';
-import { CloudWatchLogsClient } from '../clients/CloudWatchLogsClient';
-import { DevOpsGateClient } from '../clients/DevOpsGateClient';
-import { GeminiSpeechClient } from '../clients/GeminiSpeechClient';
-import { GhCli } from '../clients/GhCli';
-import { GitHubClient } from '../clients/GitHubClient';
-import { GitHubTokenSource } from '../clients/GitHubTokenSource';
-import { GoogleAuth } from '../clients/GoogleAuth';
-import { LambdaInvoker } from '../clients/LambdaInvoker';
-import { PubSubClient } from '../clients/PubSubClient';
-import { QueueClient } from '../clients/QueueClient';
-import { SecretsProvider } from '../clients/SecretsProvider';
-import { StateStore } from '../clients/StateStore';
-import { TelegramClient } from '../clients/TelegramClient';
-import { TranscribeClient } from '../clients/TranscribeClient';
-import { TtsClient } from '../clients/TtsClient';
+import { AppTokenProvider } from '../clients/github/AppTokenProvider';
+import { AwsClients } from '../clients/aws/AwsClients';
+import { CloudWatchLogsClient } from '../clients/aws/CloudWatchLogsClient';
+import { DevOpsGateClient } from '../clients/aws/DevOpsGateClient';
+import { GeminiSpeechClient } from '../clients/google/GeminiSpeechClient';
+import { GhCli } from '../clients/github/GhCli';
+import { GitHubClient } from '../clients/github/GitHubClient';
+import { GitHubTokenSource } from '../clients/github/GitHubTokenSource';
+import { GoogleAuth } from '../clients/google/GoogleAuth';
+import { LambdaInvoker } from '../clients/aws/LambdaInvoker';
+import { PubSubClient } from '../clients/google/PubSubClient';
+import { QueueClient } from '../clients/aws/QueueClient';
+import { SecretsProvider } from '../clients/aws/SecretsProvider';
+import { StateStore } from '../clients/aws/StateStore';
+import { TelegramClient } from '../clients/telegram/TelegramClient';
+import { TranscribeClient } from '../clients/aws/TranscribeClient';
+import { TtsClient } from '../clients/google/TtsClient';
 import type { Container } from './container';
 
 /**

@@ -1,7 +1,7 @@
 import type { menu as en } from '../en/menu';
 import type { SectionOf } from '../types';
 
-/** Polish: the bot's command menu (the chat-scoped menu after `/language pl`: services/ChatMenu). */
+/** Polish: the bot's command menu (the chat-scoped menu after `/language pl`: services/chat/ChatMenu). */
 export const menu: SectionOf<typeof en> = {
   'menu.up': 'Uruchom workera (Claude Code)',
   'menu.down': 'Zatrzymaj workera, zapisz kontekst',
@@ -20,4 +20,5 @@ export const menu: SectionOf<typeof en> = {
   'menu.status': 'Status na górze czatu: pokaż i przypnij ponownie',
   'menu.scheduled': 'Zaplanowane zadania (anuluj)',
   'menu.timezone': 'Robocza strefa czasowa: nazwa miasta lub Europe/Kyiv',
+  'menu.simlimit': 'Symuluj limit Claude (test): 5h|week [min], off',
 };

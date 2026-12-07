@@ -2,8 +2,8 @@ import type { chat as en } from '../en/chat';
 import type { SectionOf } from '../types';
 
 /**
- * Ukrainian: the shared chat services and formatting (services/Chat, Interactions, IncomingAssembler, TaintGate,
- * VoiceReplies; clients/TelegramClient; utils/TelegramFormat, OwnerErrorText, SessionState).
+ * Ukrainian: the shared chat services and formatting (services/chat/Chat, Interactions, IncomingAssembler, TaintGate,
+ * VoiceReplies; clients/telegram/TelegramClient; utils/telegram/TelegramFormat, OwnerErrorText, ClaudeMessages).
  */
 export const chat: SectionOf<typeof en> = {
   'chat.emptyAnswer': '(порожня відповідь)',

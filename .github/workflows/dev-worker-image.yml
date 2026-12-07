@@ -1,7 +1,7 @@
 name: Dev worker image
 
 # Builds the dev worker image on a PR that changes it (and on main, for the layer cache) and runs the isolation check inside it
-# (scripts/dev-worker/src/cli/isolation-check.ts; docs/DEV_WORKER.md, "Claude Code as a separate user"): Claude Code's user
+# (scripts/dev-worker/src/cli/worker/isolation-check.ts; docs/DEV_WORKER.md, "Claude Code as a separate user"): Claude Code's user
 # must not see or reach the worker's secrets. Fake secrets only; nothing is pushed.
 on:
   pull_request:

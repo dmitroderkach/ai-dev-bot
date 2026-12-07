@@ -1,0 +1,101 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧⏳🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [],
+  "lambda": [
+    {
+      "kind": "lambda",
+      "function": "example-project-prod-dev-bot",
+      "invocationType": "Event",
+      "payload": {
+        "action": "hand_over",
+        "key": "fast-lane/handover/<uuid>.json"
+      }
+    }
+  ],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "fast-lane/handover/<uuid>.json": {
+      "reason": "simulate a Claude limit (/simlimit)",
+      "since": "<epoch>",
+      "message": {
+        "text": "/simlimit off",
+        "date": "<epoch>",
+        "handover": true
+      }
+    },
+    "fast-lane/simlimit.json": {
+      "state": "off"
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/simlimit off\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: simulate a Claude limit (/simlimit)\"}\n",
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "handoverAt": "<time>",
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/handover/<uuid>.json",
+    "put fast-lane/simlimit.json",
+    "put state/chat-log.jsonl",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 1,
+      "wake": true
+    }
+  ]
+}

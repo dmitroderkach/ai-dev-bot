@@ -1,5 +1,3 @@
-import type { TextKey } from '../i18n/catalogues';
-
 /** The long-running worker (docs/DEV_WORKER.md): its timings, state keys and limits. */
 export const WORKER = {
   /** Exit code of a failure the worker has already reported in the chat (dev-bot does not report it again). */
@@ -11,6 +9,8 @@ export const WORKER = {
   CLAUDE_STOP_GRACE_MS: 10_000,
   /** How often the idle limit is checked (LIMITS_CHECK_MS overrides it: the integration tests shorten it). */
   LIMITS_CHECK_MS: 10_000,
+  /** The worker stops after this long without activity (IDLE_TIMEOUT_SECONDS overrides it). */
+  IDLE_TIMEOUT_SECONDS: 600,
   /** A Claude session that ends unexpectedly is restarted (resumed) at most this many times per run. */
   MAX_SESSION_RESTARTS: 3,
   /** The progress record is written this long after a change (debounced; PROGRESS_DEBOUNCE_MS overrides it in the integration tests). */
@@ -39,6 +39,21 @@ export const WORKER = {
   /** `/agents`: a subagent's text is sent in parts of this size; the steps message shows the last AGENT_STEPS_SHOWN. */
   AGENT_TEXT_MAX: 3500,
   AGENT_STEPS_SHOWN: 8,
+  /**
+   * `/agents`: a subagent shown from its history replays its brief and at most this many of its last messages, packed
+   * into as few chat messages as fit (one Telegram message per history entry hit its flood control, 2026-12-07).
+   */
+  AGENT_REPLAY_ENTRIES: 10,
+  /**
+   * The replay's messages at most (a brief needing more goes as a file), sent this far apart: Telegram's flood control
+   * answered after about 18 s of messages in a row (2026-12-07).
+   */
+  AGENT_REPLAY_MESSAGES_MAX: 8,
+  AGENT_REPLAY_SPACING_MS: 1000,
+  /** The file name of a brief too long for the replay's messages. */
+  AGENT_BRIEF_FILE: 'brief.txt',
+  /** A shown subagent's new messages go to the chat at most once per this interval (coalesced, the newest). */
+  AGENT_MIRROR_INTERVAL_MS: 3000,
   /** A finished subagent's view ends this long after its notification (its last streamed lines are sent first). */
   AGENT_VIEW_END_DELAY_MS: 1000,
   /** What the owner saw of a subagent that finished in view is not repeated by the main agent for this long. */
@@ -90,16 +105,6 @@ export const WORKSPACE_EXCLUDES = [
 
 /** Excluded at any depth: every package install and Python caches. */
 export const WORKSPACE_EXCLUDES_ANYWHERE = ['node_modules', '__pycache__'];
-
-/** Plan rate-limit window names as the owner reads them (keys of the `worker` catalogue section). */
-export const LIMIT_NAMES = {
-  five_hour: 'worker.limitFiveHour',
-  seven_day: 'worker.limitWeekly',
-  seven_day_opus: 'worker.limitWeeklyOpus',
-  seven_day_sonnet: 'worker.limitWeeklySonnet',
-  seven_day_overage_included: 'worker.limitWeekly',
-  overage: 'worker.limitOverage',
-} as const satisfies Record<string, TextKey>;
 
 /**
  * Worker mode → SDK permission mode. `bypass` and `manual` both run Claude Code's `default` mode, so every permission

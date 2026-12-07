@@ -1,35 +1,37 @@
 import { join } from 'node:path';
-import type { Environment } from '../../core/Config';
+import type { Environment } from '../../types/environment';
 import { bindClients } from '../../di/client-bindings';
 import type { Container } from '../../di/container';
 import { createCoreContainer } from '../../di/container-config';
 import { bindSharedChatServices } from '../../di/shared-bindings';
-import { Chat } from '../../services/Chat';
+import { Chat } from '../../services/chat/Chat';
 import { VoiceService } from '../../services/VoiceService';
 import { claudeHome } from '../../utils/Isolation';
-import { AgentsView } from './AgentsView';
-import { BackgroundTasks } from './BackgroundTasks';
-import { ClaudeInput } from './ClaudeInput';
-import { ClaudeSessionRunner } from './ClaudeSessionRunner';
-import { GitHubBroker } from './GitHubBroker';
-import { IsolationRunner } from './IsolationRunner';
-import { MessageDelivery } from './MessageDelivery';
-import { OncallNotes } from './OncallNotes';
-import { RateLimits } from './RateLimits';
-import { SavedPlans } from './SavedPlans';
-import { SessionPersistence } from './SessionPersistence';
-import { ToolPermissions } from './ToolPermissions';
-import { TurnTracker } from './TurnTracker';
+import { AgentsView } from './background/AgentsView';
+import { BackgroundTasks } from './background/BackgroundTasks';
+import { ClaudeInput } from './session/ClaudeInput';
+import { ClaudeSessionRunner } from './session/ClaudeSessionRunner';
+import { GitHubBroker } from './isolation/GitHubBroker';
+import { IsolationRunner } from './isolation/IsolationRunner';
+import { MessageDelivery } from './session/MessageDelivery';
+import { OncallNotes } from './chat/OncallNotes';
+import { InterruptedTask } from './turns/InterruptedTask';
+import { RateLimits } from './turns/RateLimits';
+import { SavedPlans } from './chat/SavedPlans';
+import { SessionPersistence } from './session/SessionPersistence';
+import { SimulatedLimit } from './session/SimulatedLimit';
+import { ToolPermissions } from './turns/ToolPermissions';
+import { TurnTracker } from './turns/TurnTracker';
 import { WorkerActivity } from './WorkerActivity';
-import { WorkerChat } from './WorkerChat';
-import { WorkerCommands } from './WorkerCommands';
+import { WorkerChat } from './chat/WorkerChat';
+import { WorkerCommands } from './chat/WorkerCommands';
 import { WorkerLane } from './WorkerLane';
-import { WorkerPaths } from './WorkerPaths';
-import { WorkerSettings } from './WorkerSettings';
-import { WorkerState } from './WorkerState';
-import { WorkerStatus } from './WorkerStatus';
-import { WorkerTimeZone } from './WorkerTimeZone';
-import { WorkerVoiceService } from './WorkerVoiceService';
+import { WorkerPaths } from './session/WorkerPaths';
+import { WorkerSettings } from './settings/WorkerSettings';
+import { WorkerState } from './session/WorkerState';
+import { WorkerStatus } from './chat/WorkerStatus';
+import { WorkerTimeZone } from './settings/WorkerTimeZone';
+import { WorkerVoiceService } from './chat/WorkerVoiceService';
 
 /** The environment of the worker's clients: the process's, and the inbox in Claude's home for downloaded files. */
 export function workerEnvironment(base: Environment): Environment {
@@ -60,8 +62,10 @@ export function createWorkerContainer(env: Environment): Container {
     ClaudeInput,
     WorkerActivity,
     RateLimits,
+    InterruptedTask,
     WorkerSettings,
     SessionPersistence,
+    SimulatedLimit,
     AgentsView,
     TurnTracker,
     BackgroundTasks,

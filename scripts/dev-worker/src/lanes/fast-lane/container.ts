@@ -1,29 +1,38 @@
-import { GitHubTokenSource } from '../../clients/GitHubTokenSource';
-import { FastLaneCommands } from '../../commands/FastLaneCommands';
-import type { Environment } from '../../core/Config';
+import { GitHubTokenSource } from '../../clients/github/GitHubTokenSource';
+import { FastLaneCommands } from './commands/FastLaneCommands';
+import type { Environment } from '../../types/environment';
 import { bindClients } from '../../di/client-bindings';
 import type { Container } from '../../di/container';
 import { createCoreContainer } from '../../di/container-config';
 import { bindSharedChatServices } from '../../di/shared-bindings';
-import { Chat } from '../../services/Chat';
-import { SeriesConfirmations } from '../../services/SeriesConfirmations';
+import { Chat } from '../../services/chat/Chat';
+import { SeriesConfirmations } from '../../services/schedule/SeriesConfirmations';
 import { TaintGate } from '../../services/TaintGate';
-import { TypingKeeper } from '../../services/TypingKeeper';
+import { TypingKeeper } from '../../services/chat/TypingKeeper';
 import { VoiceService } from '../../services/VoiceService';
 import { AssistantTools } from './AssistantTools';
-import { BusyMarker } from './BusyMarker';
-import { ClaudeProcesses } from './ClaudeProcesses';
+import { BusyMarker } from './session/BusyMarker';
+import { ClaudeProcesses } from './session/ClaudeProcesses';
 import { FastLane } from './FastLane';
-import { FastLaneChat } from './FastLaneChat';
-import { FastLaneGitHub } from './FastLaneGitHub';
-import { FastLaneNotes } from './FastLaneNotes';
-import { FastLaneSecrets } from './FastLaneSecrets';
-import { FastLaneSession } from './FastLaneSession';
-import { FastLaneState } from './FastLaneState';
-import { FastLaneStatus } from './FastLaneStatus';
-import { FastLaneTools } from './FastLaneTools';
-import { HandOverService } from './HandOverService';
-import { IsolatedSessions } from './IsolatedSessions';
+import { FastLaneChat } from './chat/FastLaneChat';
+import { FastLaneGitHub } from './tools/FastLaneGitHub';
+import { FastLaneNotes } from './session/FastLaneNotes';
+import { FastLaneSecrets } from './session/FastLaneSecrets';
+import { FastLaneSession } from './session/FastLaneSession';
+import { FastLaneState } from './session/FastLaneState';
+import { FastLaneChatMenu } from './chat/FastLaneChatMenu';
+import { FastLaneStatus } from './chat/FastLaneStatus';
+import { FastLaneTools } from './tools/FastLaneTools';
+import { FastLanePlans } from './commands/FastLanePlans';
+import { FastLaneScheduledCommands } from './commands/FastLaneScheduledCommands';
+import { FastLaneTimeZone } from './commands/FastLaneTimeZone';
+import { FastLaneWorkerCommands } from './commands/FastLaneWorkerCommands';
+import { FastLaneWorkerLink } from './commands/FastLaneWorkerLink';
+import { GitHubTools } from './tools/GitHubTools';
+import { ScheduleTools } from './tools/ScheduleTools';
+import { HandOverService } from './tools/HandOverService';
+import { IsolatedSessions } from './session/IsolatedSessions';
+import { LimitGate } from './session/LimitGate';
 
 /**
  * The fast lane's composition root: the core, the clients (GitHub with the read-only token), the chat services and the
@@ -51,9 +60,18 @@ export function createFastLaneContainer(env: Environment, secrets: FastLaneSecre
     FastLaneSession,
     FastLaneState,
     FastLaneStatus,
+    FastLaneChatMenu,
     FastLaneTools,
+    FastLanePlans,
+    FastLaneScheduledCommands,
+    FastLaneTimeZone,
+    FastLaneWorkerCommands,
+    FastLaneWorkerLink,
+    GitHubTools,
+    ScheduleTools,
     HandOverService,
     IsolatedSessions,
+    LimitGate,
   ]) {
     container.bind(service).toSelf();
   }

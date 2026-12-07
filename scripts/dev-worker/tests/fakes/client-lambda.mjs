@@ -20,7 +20,7 @@ export class LambdaClient {
 
   async send(command) {
     const { FunctionName, Payload, InvocationType } = command.input;
-    let payload = null;
+    let payload;
     try {
       payload = JSON.parse(Buffer.from(Payload ?? '').toString('utf8') || 'null');
     } catch {

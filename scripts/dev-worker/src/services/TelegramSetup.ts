@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { inject, injectable } from '../di/decorators';
-import { SecretsProvider } from '../clients/SecretsProvider';
-import { TelegramClient } from '../clients/TelegramClient';
+import { SecretsProvider } from '../clients/aws/SecretsProvider';
+import { TelegramClient } from '../clients/telegram/TelegramClient';
 import { BOT_COMMANDS } from '../constants/botCommands';
 
 /** Random bytes of a generated webhook secret, hex-encoded (Telegram allows A-Z, a-z, 0-9, _ and -, 1–256 chars). */

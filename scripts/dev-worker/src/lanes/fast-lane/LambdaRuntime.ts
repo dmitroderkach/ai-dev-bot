@@ -28,7 +28,7 @@ export async function runtimeLoop(
     const requestId = next.headers.get('lambda-runtime-aws-request-id');
     const deadline =
       Number(next.headers.get('lambda-runtime-deadline-ms')) || Date.now() + DEFAULT_DEADLINE_MS;
-    let event: Record<string, unknown> = {};
+    let event: Record<string, unknown>;
     try {
       event = (await next.json()) as Record<string, unknown>;
     } catch {

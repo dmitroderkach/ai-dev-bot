@@ -19,7 +19,7 @@ export class GoogleApiError extends ExternalServiceError {
     if (error instanceof GoogleApiError) return error;
     const attempts = (error as { attempts?: number })?.attempts ?? 1;
     if (error instanceof HttpError) {
-      let detail = '';
+      let detail: string;
       try {
         detail = (JSON.parse(error.body) as { error?: { message?: string } }).error?.message ?? '';
       } catch {

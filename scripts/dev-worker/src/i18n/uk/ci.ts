@@ -1,7 +1,7 @@
 import type { ci as en } from '../en/ci';
 import type { SectionOf } from '../types';
 
-/** Ukrainian: the Claude Code update reports (utils/ClaudeUpdateReport, services/ClaudeUpdateMergeRequest). */
+/** Ukrainian: the Claude Code update reports (utils/workflows/ClaudeUpdateReport, services/ClaudeUpdateMergeRequest). */
 export const ci: SectionOf<typeof en> = {
   'ci.unitTests': 'юніт-тести воркера',
   'ci.sdkContract': 'контракт SDK (живий Claude)',

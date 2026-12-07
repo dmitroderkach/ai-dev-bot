@@ -1,7 +1,7 @@
 import type { commands as en } from '../en/commands';
 import type { SectionOf } from '../types';
 
-/** Polish: the fast lane's commands (commands/FastLaneCommands). */
+/** Polish: the fast lane's commands (lanes/fast-lane/commands/FastLaneCommands). */
 export const commands: SectionOf<typeof en> = {
   'commands.workerFromNextStart': 'worker zastosuje od następnego startu',
   'commands.passedToWorker': 'przekazano workerowi: zastosuje od razu',
@@ -11,6 +11,14 @@ export const commands: SectionOf<typeof en> = {
   'commands.reasonStopBackground': 'zatrzymać zadanie w tle',
   'commands.reasonStop': 'zatrzymać bieżące zadanie',
   'commands.reasonCompact': 'skompresować kontekst',
+  'commands.reasonSimlimit': 'zasymulować limit Claude (/simlimit)',
+  'commands.simlimitOn':
+    '🧪 Symulowany {window} limit do {until} ({minutes} min) w obu częściach{note}. /simlimit off go wyłącza.',
+  'commands.simlimitProxyOff': ' (proxy tokenu workera wyłączone: odmawia tylko fast lane)',
+  'commands.simlimitOff':
+    '🧪 Symulowany limit wyłączony: następna wiadomość od razu trafi do Claude w obu częściach; to, co w kolejce, idzie teraz.',
+  'commands.simlimitUsage':
+    '🧪 /simlimit 5h|week [minuty] (domyślnie {minutes}) albo /simlimit off',
   'commands.timeZoneSet': '🕐 Strefa czasowa: {zone}, teraz {time}.',
   'commands.timeZoneSetPlace': '🕐 Strefa czasowa: {zone} ({place}), teraz {time}.',
   'commands.seriesMoved': '🔁 Zadania cykliczne ({count}) działają teraz według tego czasu.',

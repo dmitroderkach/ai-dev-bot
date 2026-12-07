@@ -1,6 +1,6 @@
 /**
  * English: /model, /effort, /autocompact, /mode, /compact (utils/Settings, commands/SettingsCommands, constants/chat,
- * lanes/worker/WorkerSettings, commands/CompactCommand, utils/CompactText). Keys `settings.<name>`.
+ * lanes/worker/settings/WorkerSettings, commands/CompactCommand, utils/claude/CompactText). Keys `settings.<name>`.
  */
 export const settings = {
   'settings.modeAboutBypass': 'no checks, everything allowed',

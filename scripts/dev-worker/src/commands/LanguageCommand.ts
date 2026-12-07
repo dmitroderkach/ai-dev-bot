@@ -6,11 +6,11 @@ import { BestEffort } from '../core/BestEffort';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import { Translator } from '../i18n/Translator';
-import { Chat } from '../services/Chat';
-import { ChatMenu } from '../services/ChatMenu';
+import { Chat } from '../services/chat/Chat';
+import { ChatMenu } from '../services/chat/ChatMenu';
 import type { InlineKeyboard } from '../types/telegram';
-import { inRows } from '../utils/Keyboards';
-import { callbackData, escapeHtml } from '../utils/TelegramFormat';
+import { inRows } from '../utils/telegram/Buttons';
+import { callbackData, escapeHtml } from '../utils/telegram/TelegramFormat';
 
 /** Callback data kind of the /language buttons (`lang:<code>`). */
 export const LANGUAGE_CALLBACK = 'lang';

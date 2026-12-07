@@ -6,7 +6,7 @@
  * each invocation.
  */
 import { join } from 'node:path';
-import { SecretsProvider } from '../../clients/SecretsProvider';
+import { SecretsProvider } from '../../clients/aws/SecretsProvider';
 import { FAST_LANE } from '../../constants/fastLane';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { bindClients } from '../../di/client-bindings';
@@ -14,7 +14,7 @@ import type { Container } from '../../di/container';
 import { createCoreContainer } from '../../di/container-config';
 import { createFastLaneContainer, fastLaneEnvironment } from './container';
 import { FastLane, type FastLaneEvent, type InvocationContext } from './FastLane';
-import { FastLaneSecrets } from './FastLaneSecrets';
+import { FastLaneSecrets } from './session/FastLaneSecrets';
 import { runtimeLoop } from './LambdaRuntime';
 
 let container: Container | null = null;

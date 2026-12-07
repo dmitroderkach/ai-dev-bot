@@ -8,16 +8,18 @@ import { BestEffort } from '../../../core/BestEffort';
 import { Clock } from '../../../core/Clock';
 import { Config } from '../../../core/Config';
 import { HttpClient } from '../../../core/HttpClient';
-import { GeminiSpeechClient } from '../../../clients/GeminiSpeechClient';
-import { GoogleAuth } from '../../../clients/GoogleAuth';
-import { PubSubClient } from '../../../clients/PubSubClient';
-import { StateStore } from '../../../clients/StateStore';
-import { TranscribeClient } from '../../../clients/TranscribeClient';
-import { TtsClient } from '../../../clients/TtsClient';
-import { Chat } from '../../Chat';
-import { OwnerTimeZone } from '../../OwnerTimeZone';
+import { GeminiSpeechClient } from '../../../clients/google/GeminiSpeechClient';
+import { GoogleAuth } from '../../../clients/google/GoogleAuth';
+import { PubSubClient } from '../../../clients/google/PubSubClient';
+import { StateStore } from '../../../clients/aws/StateStore';
+import type { Container } from '../../../di/container';
+import { TranscribeClient } from '../../../clients/aws/TranscribeClient';
+import { TtsClient } from '../../../clients/google/TtsClient';
+import { Chat } from '../../chat/Chat';
+import { GeminiSpeechBudget } from '../../voice/GeminiSpeechBudget';
+import { OwnerTimeZone } from '../../chat/OwnerTimeZone';
 import { VoiceService } from '../../VoiceService';
-import { VoiceSettings } from '../../VoiceSettings';
+import { VoiceSettings } from '../../voice/VoiceSettings';
 import { createTestContainer } from '../../../test-utils';
 
 const OAUTH_URL = 'https://oauth2.example/token';
@@ -47,10 +49,10 @@ export function voiceFile(): string {
 }
 
 /**
- * VoiceService with the real Google clients over the stubbed global fetch (the test stubs it) and mocks for the rest;
- * AWS (the state bucket upload, Transcribe) refuses and records each call in `awsCalls`.
+ * VoiceService and GeminiSpeechBudget with the real Google clients over the stubbed global fetch (the test stubs it)
+ * and mocks for the rest; AWS (the state bucket upload, Transcribe) refuses and records each call in `awsCalls`.
  */
-export function createVoiceService(awsCalls: string[] = []): VoiceService {
+function voiceContainer(awsCalls: string[]): Container {
   const container = createTestContainer();
   const clock = mock<Clock>();
   clock.now.mockImplementation(() => Date.now());
@@ -78,8 +80,19 @@ export function createVoiceService(awsCalls: string[] = []): VoiceService {
   container.bind(TtsClient).toInstance(mock<TtsClient>());
   container.bind(TranscribeClient).toInstance(mock<TranscribeClient>());
   container.bind(OwnerTimeZone).toInstance(mock<OwnerTimeZone>());
+  container.bind(GeminiSpeechBudget).toSelf();
   container.bind(VoiceService).toSelf();
-  return container.get<VoiceService>(VoiceService);
+  return container;
+}
+
+/** VoiceService over the real Google clients (voiceContainer). */
+export function createVoiceService(awsCalls: string[] = []): VoiceService {
+  return voiceContainer(awsCalls).get<VoiceService>(VoiceService);
+}
+
+/** GeminiSpeechBudget over the real Google clients (voiceContainer). */
+export function createSpeechBudget(): GeminiSpeechBudget {
+  return voiceContainer([]).get<GeminiSpeechBudget>(GeminiSpeechBudget);
 }
 
 /** Stub fetch with a handler of the URL (OAuth answered first); returns the stub. */

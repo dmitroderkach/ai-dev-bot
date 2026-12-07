@@ -7,6 +7,7 @@ export const fastLane = {
   'fastLane.compactNoSession':
     '🗜 Fast lane: no live session now, nothing to compact; the next one starts from the saved one',
   'fastLane.compactBusy': '⏳ The fast lane is answering now: /compact after the answer',
+  'fastLane.limitContinuationReason': "continue the task Claude's limit interrupted",
   'fastLane.stopReason': 'stop the current task',
   'fastLane.unavailable': '⚠️ The fast lane is unavailable: passing the message to the worker',
   'fastLane.attachmentMessage': 'a message with an attachment',

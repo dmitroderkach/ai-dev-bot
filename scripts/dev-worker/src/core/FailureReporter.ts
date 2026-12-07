@@ -2,11 +2,13 @@ import { inject, injectable } from '../di/decorators';
 import { FAILURES } from '../constants/failures';
 import { Translator } from '../i18n/Translator';
 import type { BestEffortFailure, CriticalFailure } from '../types/failures';
+import { telegramUnavailable } from '../utils/telegram/TelegramErrors';
 import { ChatNotifier } from './ChatNotifier';
 import { Clock } from './Clock';
 import type { Logger } from './Logger';
 import { LoggerFactory } from './LoggerFactory';
 import { Metrics } from './Metrics';
+import { TelegramOutage } from './TelegramOutage';
 
 /**
  * The final-failure policy, one place for every process (plan: "Error policy"; owner's decision 2026-12-05):
@@ -16,7 +18,10 @@ import { Metrics } from './Metrics';
  *   a repeat of the same what + service within FOLD_WINDOW_MS is folded into it (logged and counted only);
  * - best effort: WARN log with the reason and the metric; when the same service + operation fails
  *   DEGRADED_THRESHOLD times within DEGRADED_WINDOW_MS, one chat line that it works with interruptions;
- * - never through Telegram when Telegram is what failed; at most CHAT_LINES_PER_WINDOW chat lines per window;
+ * - never through Telegram when Telegram is what failed; a failure caused by Telegram being unavailable (a timeout, a
+ *   network error, a 5xx, its flood control) is not told as the action that failed: TelegramOutage counts it and says
+ *   once, when Telegram answers again, that Telegram was unavailable;
+ * - at most CHAT_LINES_PER_WINDOW chat lines per window;
  * - a chat line that cannot be sent is logged, never reported again (no loops).
  */
 @injectable()
@@ -34,7 +39,8 @@ export class FailureReporter {
     @inject(Metrics) private readonly metrics: Metrics,
     @inject(ChatNotifier) private readonly chat: ChatNotifier,
     @inject(Clock) private readonly clock: Clock,
-    @inject(Translator) private readonly i18n: Translator
+    @inject(Translator) private readonly i18n: Translator,
+    @inject(TelegramOutage) private readonly outage: TelegramOutage
   ) {
     this.logger = loggerFactory.create('FailureReporter');
   }
@@ -42,6 +48,10 @@ export class FailureReporter {
   /** A critical call failed for good: log, count and tell the owner once. */
   public async critical(failure: CriticalFailure): Promise<void> {
     this.logAndCount('error', `failed: ${failure.what}`, failure);
+    if (telegramUnavailable(failure.error)) {
+      this.outage.count();
+      return;
+    }
     const now = this.clock.now();
     const key = `${failure.service}\u0000${failure.what}`;
     const sentAt = this.folded.get(key);
@@ -62,6 +72,8 @@ export class FailureReporter {
    */
   public reported(failure: CriticalFailure): void {
     this.logAndCount('error', `failed (the owner was told): ${failure.what}`, failure);
+    // Telegram was unavailable: the owner's line most likely did not reach the chat either
+    if (telegramUnavailable(failure.error)) this.outage.count();
   }
 
   /** The log line (with the service, operation, error and context) and the `Errors` metric of a failure. */

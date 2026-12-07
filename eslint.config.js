@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import eslintConfigPrettier from 'eslint-config-prettier/flat';
 import globals from 'globals';
+import devWorkerLayers from './eslint/dev-worker-layers.js';
 
 /**
  * The "never quiet" rule (docs/DEV_WORKER.md, "Failures"): outside the clients and BestEffort, a failure is never
@@ -100,5 +101,7 @@ export default [
     ignores: ['scripts/**/__tests__/**', 'scripts/**/*.test.*', 'scripts/dev-worker/tests/**'],
     rules: { 'no-restricted-syntax': noSwallowedFailures },
   },
+  // The dev worker's layers: dependencies point down only (eslint/dev-worker-layers.js)
+  ...devWorkerLayers,
   eslintConfigPrettier,
 ];

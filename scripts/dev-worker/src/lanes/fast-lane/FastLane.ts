@@ -3,9 +3,9 @@ import { Translator } from '../../i18n/Translator';
 import { join } from 'node:path';
 import { fastLaneLanguageNote } from '../../constants/i18n';
 import { inject, injectable } from '../../di/decorators';
-import { QueueClient } from '../../clients/QueueClient';
-import { StateStore } from '../../clients/StateStore';
-import { FastLaneCommands } from '../../commands/FastLaneCommands';
+import { QueueClient } from '../../clients/aws/QueueClient';
+import { StateStore } from '../../clients/aws/StateStore';
+import { FastLaneCommands } from './commands/FastLaneCommands';
 import { FAST_LANE } from '../../constants/fastLane';
 import { STATE_KEYS } from '../../constants/state';
 import { BestEffort } from '../../core/BestEffort';
@@ -13,34 +13,45 @@ import { Config } from '../../core/Config';
 import { FailureReporter } from '../../core/FailureReporter';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
+import { TelegramGate } from '../../core/TelegramGate';
+import { TelegramOutage } from '../../core/TelegramOutage';
 import { ExternalServiceError } from '../../errors/ExternalServiceError';
 import { AnthropicTokenProxy } from '../../services/AnthropicTokenProxy';
-import { Chat } from '../../services/Chat';
-import { ChatLog } from '../../services/ChatLog';
-import { IncomingAssembler } from '../../services/IncomingAssembler';
-import { Interactions } from '../../services/Interactions';
-import { OwnerTimeZone } from '../../services/OwnerTimeZone';
-import { PendingWork } from '../../services/PendingWork';
-import { PinnedStatus } from '../../services/PinnedStatus';
+import { Chat } from '../../services/chat/Chat';
+import { ChatLog } from '../../services/chat/ChatLog';
+import { IncomingAssembler } from '../../services/chat/IncomingAssembler';
+import { Interactions } from '../../services/chat/Interactions';
+import { OwnerTimeZone } from '../../services/chat/OwnerTimeZone';
+import { PendingWork } from '../../services/chat/PendingWork';
+import { PinnedStatus } from '../../services/chat/PinnedStatus';
+import { SeriesConfirmations } from '../../services/schedule/SeriesConfirmations';
+import { ClaudeTokenIdentity } from '../../services/limits/ClaudeTokenIdentity';
+import { SimulatedLimitState } from '../../services/limits/SimulatedLimitState';
+import { LIMIT_SIMULATION } from '../../constants/limits';
+import { FAILURES } from '../../constants/failures';
 import { TaintGate } from '../../services/TaintGate';
-import { TypingKeeper } from '../../services/TypingKeeper';
-import { VoiceSettings } from '../../services/VoiceSettings';
+import { TypingKeeper } from '../../services/chat/TypingKeeper';
+import { VoiceSettings } from '../../services/voice/VoiceSettings';
+import { GeminiSpeechBudget } from '../../services/voice/GeminiSpeechBudget';
 import { voiceNote, VoiceService } from '../../services/VoiceService';
 import type { IncomingMessage } from '../../types/chat';
 import type { MetaFile, SettingsFile } from '../../types/settings';
 import type { TelegramMessage } from '../../types/telegram';
-import { stripCallbackPrefix } from '../../utils/FastLaneCore';
-import { voiceReplyWanted } from '../../utils/SessionState';
+import { stripCallbackPrefix } from '../../utils/fast-lane/FastLaneCallbacks';
+import { voiceReplyWanted } from '../../utils/voice/VoiceMode';
 import { resolveSettings, SETTINGS_KEY } from '../../utils/Settings';
-import { parseCallback } from '../../utils/TelegramFormat';
-import { BusyMarker } from './BusyMarker';
-import { ClaudeProcesses } from './ClaudeProcesses';
-import { FastLaneNotes } from './FastLaneNotes';
-import { FastLaneSecrets } from './FastLaneSecrets';
-import { FastLaneSession } from './FastLaneSession';
-import { FastLaneState } from './FastLaneState';
-import { FastLaneStatus } from './FastLaneStatus';
-import { HandOverService } from './HandOverService';
+import { parseCallback } from '../../utils/telegram/TelegramFormat';
+import { BusyMarker } from './session/BusyMarker';
+import { ClaudeProcesses } from './session/ClaudeProcesses';
+import { FastLaneNotes } from './session/FastLaneNotes';
+import { FastLaneSecrets } from './session/FastLaneSecrets';
+import { FastLaneSession } from './session/FastLaneSession';
+import { FastLaneState } from './session/FastLaneState';
+import { FastLaneChatMenu } from './chat/FastLaneChatMenu';
+import { FastLaneStatus } from './chat/FastLaneStatus';
+import { FastLaneWorkerLink } from './commands/FastLaneWorkerLink';
+import { LimitGate } from './session/LimitGate';
+import { HandOverService } from './tools/HandOverService';
 
 /** The event of one invocation (dev-bot's wake-up, a status refresh, a series to confirm). */
 export interface FastLaneEvent {
@@ -78,17 +89,22 @@ export class FastLane {
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(FastLaneSession) private readonly session: FastLaneSession,
     @inject(FastLaneCommands) private readonly commands: FastLaneCommands,
+    @inject(FastLaneWorkerLink) private readonly workerLink: FastLaneWorkerLink,
+    @inject(SeriesConfirmations) private readonly confirmations: SeriesConfirmations,
     @inject(FastLaneNotes) private readonly notes: FastLaneNotes,
     @inject(FastLaneStatus) private readonly status: FastLaneStatus,
     @inject(HandOverService) private readonly handOver: HandOverService,
+    @inject(LimitGate) private readonly limitGate: LimitGate,
     @inject(BusyMarker) private readonly busy: BusyMarker,
     @inject(ClaudeProcesses) private readonly processes: ClaudeProcesses,
     @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
+    @inject(ClaudeTokenIdentity) private readonly tokenIdentity: ClaudeTokenIdentity,
     @inject(Chat) private readonly chat: Chat,
     @inject(ChatLog) private readonly chatLog: ChatLog,
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(IncomingAssembler) private readonly incoming: IncomingAssembler,
     @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(GeminiSpeechBudget) private readonly speechBudget: GeminiSpeechBudget,
     @inject(VoiceSettings) private readonly voiceSettings: VoiceSettings,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -98,9 +114,13 @@ export class FastLane {
     @inject(QueueClient) private readonly queue: QueueClient,
     @inject(StateStore) private readonly store: StateStore,
     @inject(FailureReporter) private readonly failures: FailureReporter,
+    @inject(TelegramGate) private readonly telegramGate: TelegramGate,
+    @inject(TelegramOutage) private readonly outage: TelegramOutage,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
+    @inject(SimulatedLimitState) private readonly simulatedLimit: SimulatedLimitState,
+    @inject(FastLaneChatMenu) private readonly chatMenu: FastLaneChatMenu,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('FastLane');
@@ -122,7 +142,7 @@ export class FastLane {
       // message): a change is written in the background and awaited before the invocation ends
       this.voiceSettings.persist = (patch) => {
         this.state.settingWrites = this.state.settingWrites
-          .then(() => this.commands.setShared(patch))
+          .then(() => this.workerLink.setShared(patch))
           .catch((error: unknown) =>
             this.failures.critical({
               what: 'failure.saveVoiceSettings',
@@ -133,9 +153,15 @@ export class FastLane {
           );
       };
       // A new figure of the Gemini speech budget: the pinned status shows it
-      this.voice.onUsageChanged = () => void this.pinned.update();
+      this.speechBudget.onUsageChanged = () => void this.pinned.update();
       this.pinned.configure(this.status);
       this.proxy.onError = (line) => this.logger.warn(line);
+      // The plan limits this lane sees and the continuation record it writes belong to its token
+      this.tokenIdentity.set(this.secrets.claudeToken);
+      // The simulated limit ended (/simlimit off): the limit this lane remembered from its refusals is gone too
+      this.simulatedLimit.onEnded = () => {
+        this.state.claudeLimit = null;
+      };
     }
     if (!this.proxy.started) await this.proxy.start(this.secrets.claudeToken);
   }
@@ -151,6 +177,7 @@ export class FastLane {
     const [own, meta] = await Promise.all([
       read<SettingsFile>(SETTINGS_KEY),
       read<MetaFile>(STATE_KEYS.META),
+      this.loadSimulatedLimit(),
     ]);
     const resolved = resolveSettings(own, meta);
     this.state.settings = { ...resolved.fastLane, timeZone: resolved.shared.timeZone };
@@ -165,12 +192,30 @@ export class FastLane {
     await this.session.applyAutoCompact(this.state.settings.autoCompactWindow ?? null);
   }
 
+  /**
+   * The template's own stack: the simulated limit (/simlimit, its fast lane copy) read at each invocation and again as
+   * messages arrive (`cached`: a read of the last CACHE_MS is taken as current); while it lasts this lane's token proxy
+   * refuses its Claude like the plan limit, so the lane's own limit path runs. Any other stack reads nothing.
+   */
+  private async loadSimulatedLimit(cached = false): Promise<void> {
+    if (!this.simulatedLimit.enabled) return;
+    await this.bestEffort.run(
+      { reason: 'simulated limit', service: 'S3', operation: 'getObject' },
+      () =>
+        cached
+          ? this.simulatedLimit.refresh(LIMIT_SIMULATION.FAST_LANE_KEY)
+          : this.simulatedLimit.load(LIMIT_SIMULATION.FAST_LANE_KEY)
+    );
+  }
+
   /** One invocation: receive and answer until idle (or close to the deadline), then save the session. */
   public async handle(
     event: FastLaneEvent | null | undefined,
     context: InvocationContext = {}
   ): Promise<unknown> {
     const deadline = context.deadline ?? Date.now() + FAST_LANE.DEFAULT_DEADLINE_MS;
+    // A Telegram call never waits for its flood control past this invocation's end
+    this.telegramGate.setDeadline(deadline - FAST_LANE.DEADLINE_MARGIN_MS);
     const invoked = Date.now();
     if (event?.action === 'refresh_status') {
       // dev-bot started or saw a stopped worker: redraw the pinned status (both lanes, from S3) and nothing else
@@ -186,7 +231,7 @@ export class FastLane {
       await this.loadSettings();
       let sent = false;
       try {
-        sent = await this.commands.announceSeries(String(event.id));
+        sent = await this.confirmations.announce(String(event.id));
       } catch (error) {
         await this.failures.critical({
           what: 'failure.announceSeries',
@@ -211,7 +256,7 @@ export class FastLane {
     await this.loadSettings();
     this.timing('fast-lane-init', { ms: Date.now() - invoked });
     // Google's Gemini speech budget (Pub/Sub), in the background: awaited (10 s at most) only before the end
-    const budgetPull = this.voice.pullSpeechBudgetIfDue();
+    const budgetPull = this.speechBudget.pullSpeechBudgetIfDue();
     let lastActivity = Date.now();
     let handled = 0;
     for (;;) {
@@ -220,7 +265,7 @@ export class FastLane {
       const idle =
         !this.state.turnActive && !this.interactions.getTextTarget() && !this.replies.busy();
       if (idle && Date.now() - lastActivity > this.idleMs) break;
-      let messages: IncomingMessage[] = [];
+      let messages: IncomingMessage[];
       try {
         messages = await this.receive();
       } catch (error) {
@@ -230,6 +275,10 @@ export class FastLane {
       const receivedAt = Date.now();
       // Mark busy before handling (dev-bot then keeps the owner's next messages here, in order)
       if (messages.some((message) => !message.callback)) {
+        // Whether a plan limit holds the message back (LimitGate), read while the lane marks itself busy
+        this.limitGate.prefetch();
+        // A /simlimit of this invocation's: the simulated window read again (cached), usually before Claude's request
+        void this.loadSimulatedLimit(true);
         // "typing…" from the receipt (also through transcription and the session start) until the answer is sent
         this.typing.start();
         await this.busy.sync(true);
@@ -263,6 +312,15 @@ export class FastLane {
     if (!(await this.replies.settle(deadline - Date.now() - FAST_LANE.VOICE_SETTLE_MARGIN_MS)))
       this.logger.warn('a voice reply was still pending when the invocation ended');
     await this.busy.sync(false);
+    // The owner chat's command menu kept current, once per sandbox (after the answers: it never delays one)
+    await this.bestEffort.run(
+      {
+        reason: 'command menu kept current',
+        service: FAILURES.TELEGRAM_SERVICE,
+        operation: 'setMyCommands',
+      },
+      () => this.chatMenu.ensureCurrent()
+    );
     let budgetTimer: NodeJS.Timeout | undefined;
     await Promise.race([
       budgetPull,
@@ -272,6 +330,11 @@ export class FastLane {
     this.interactions.abortAll();
     await this.state.settingWrites;
     await this.end();
+    // Kept answers go out with the first call Telegram answers, in this invocation or a later one of this sandbox
+    if (this.outage.pending)
+      this.logger.warn('answers kept for Telegram, still unavailable', {
+        answers: this.outage.pending,
+      });
     this.logger.info(`invocation done: ${handled} message(s)`);
     return { handled, wake: Boolean(event?.wake) };
   }
@@ -351,6 +414,15 @@ export class FastLane {
       this.interactions.answerText(await this.incoming.spokenText(message));
       return;
     }
+    // While Claude's plan limit lasts no turn starts (it would only be refused): the message waits for the interrupted
+    // task's continuation, or gets the limit line; the worker's continuation goes to the worker, this lane's (the owner's
+    // messages its Claude refused) is answered here after the reset, its messages as if they had just come
+    const gate = await this.limitGate.handle(message);
+    if (Array.isArray(gate)) {
+      for (const queued of gate) await this.deliver(queued, receivedAt);
+      return;
+    }
+    if (gate) return;
     let status: TelegramMessage | null = null;
     const setStatus = async (line: string) => {
       if (status) await this.chat.edit(status.message_id, line);

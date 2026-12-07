@@ -1,7 +1,7 @@
 import { inject, injectable } from '../di/decorators';
-import { GitHubClient } from '../clients/GitHubClient';
-import { LambdaInvoker } from '../clients/LambdaInvoker';
-import { TelegramClient } from '../clients/TelegramClient';
+import { GitHubClient } from '../clients/github/GitHubClient';
+import { LambdaInvoker } from '../clients/aws/LambdaInvoker';
+import { TelegramClient } from '../clients/telegram/TelegramClient';
 import { CLAUDE_UPDATE } from '../constants/claude-update';
 import { Clock } from '../core/Clock';
 import { Config } from '../core/Config';
@@ -27,7 +27,7 @@ interface CheckRuns {
 }
 
 /**
- * Green Claude Code update, after cli/claude-update-open-pr: wait for the PR's own checks, then ask the dev-ops Lambda for the usual
+ * Green Claude Code update, after cli/claude-update/claude-update-open-pr: wait for the PR's own checks, then ask the dev-ops Lambda for the usual
  * merge request (✅ / 🚫 in Telegram; github-gate merges only on the owner's ✅). When the checks fail or do not finish
  * in time, the owner gets a note instead and the PR waits. Nothing is merged from here. A Telegram note that cannot be
  * sent is logged (the step stays green); a GitHub failure fails the step.
@@ -62,7 +62,7 @@ export class ClaudeUpdateMergeRequest {
     if (!number) throw new Error(`no PR number in PR_URL=${prUrl}`);
 
     const deadline = this.clock.now() + timeoutMs;
-    let last: CheckSummary = { total: 0, pending: [], failed: [] };
+    let last: CheckSummary;
     let settledOnce = false;
     for (;;) {
       const pr = await this.github.getJson<PullRequest>(`repos/${repo}/pulls/${number}`);

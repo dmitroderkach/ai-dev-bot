@@ -6,6 +6,13 @@ interface S3Command {
   input?: Record<string, unknown>;
 }
 
+/** Another writer's step run before a command (MemoryS3.before). */
+interface S3Hook {
+  command: string;
+  keyPrefix: string;
+  action: () => Promise<unknown>;
+}
+
 const awsError = (name: string, status: number): Error =>
   Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status } });
 
@@ -15,6 +22,8 @@ const awsError = (name: string, status: number): Error =>
  */
 export class MemoryS3 {
   public readonly objects = new Map<string, { text: string; etag: string }>();
+  /** One-shot actions run just before a matching command is applied (`before`). */
+  private readonly hooks: S3Hook[] = [];
 
   constructor(initial: Record<string, string> = {}) {
     for (const [key, text] of Object.entries(initial)) this.store(key, String(text));
@@ -25,9 +34,21 @@ export class MemoryS3 {
     return this.objects.get(key)?.text ?? null;
   }
 
+  /**
+   * A deterministic interleaving: `action` (another writer's step) runs once, just before the next `command` (e.g.
+   * 'PutObjectCommand') on a key starting with `keyPrefix` is applied; the command then sees what it did.
+   */
+  public before(command: string, keyPrefix: string, action: () => Promise<unknown>): void {
+    this.hooks.push({ command, keyPrefix, action });
+  }
+
   public async send(command: S3Command): Promise<unknown> {
     const input = command.input ?? {};
     const key = String(input.Key ?? '');
+    const hook = this.hooks.findIndex(
+      (item) => item.command === command.constructor.name && key.startsWith(item.keyPrefix)
+    );
+    if (hook >= 0) await this.hooks.splice(hook, 1)[0].action();
     switch (command.constructor.name) {
       case 'GetObjectCommand': {
         const object = this.objects.get(key);

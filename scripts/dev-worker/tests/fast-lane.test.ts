@@ -4,9 +4,10 @@
  * Claude calls, dev-bot invokes, the state bucket afterwards) with its fixture. INTEGRATION_UPDATE=1 records the fixtures
  * from the code under test (tests/README.md).
  */
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
-import { IntegrationWorld, nowSeconds } from './harness';
+import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
@@ -20,8 +21,22 @@ const RUNNING_WORKER = 'v1.0.0-rc.9';
  * placeholders: it follows the day the scenario runs (a series' next runs, a run's time).
  */
 const DAY_MONTH: [RegExp, string] = [/\d{2}\/\d{2}(?!\d)/g, '<dd/mm>'];
+/** A plan limit's reset: the weekday and the time left ("Mon 02:00 (in 2h00m)"). */
+const RESET_TEXT: [RegExp, string][] = [
+  [/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g, '<weekday>'],
+  [/\d+h\d{2}m/g, '<until>'],
+];
+/** The resets of the plan-limit scenario: the 5-hour window's on the hour after next, the weekly one in three days. */
+const FIVE_HOUR_RESET_HOURS = 2;
+const WEEKLY_RESET_HOURS = 72;
 /** The chat language of the "in Ukrainian" runs (state/settings.json, as Settings.ts reads it). */
 const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
+/** The template's own stack (GITHUB_REPO, in another case than LIMIT_SIMULATION's): it has the limit simulation. */
+const TEMPLATE_STACK = { GITHUB_REPO: 'DmitroDerkach/AI-Dev-Bot' };
+/** A simulated window that still lasts when the scenario turns it off. */
+const SIMULATED_MINUTES = 10;
+/** The hash of the menu the fast lane set last (fast-lane/chat-menu.json): a placeholder (it follows the menu's texts). */
+const MENU_HASH: [RegExp, string] = [/\b[0-9a-f]{64}\b/g, '<menu-hash>'];
 
 interface FastLaneScenario {
   seed?: Record<string, unknown>;
@@ -38,6 +53,8 @@ interface FastLaneScenario {
   event?: Record<string, unknown>;
   /** More of the function's environment (e.g. the versions the apply and the image set). */
   env?: Record<string, string>;
+  /** False: no chat menu seeded as current (IntegrationWorld.seedChatMenu), the scenario's own seed or none. */
+  seedChatMenu?: boolean;
   /** While the invocation runs (button presses, a message during a turn). */
   during?: (world: IntegrationWorld) => Promise<void>;
   /** A second invocation after the first (the kept session, a later message). */
@@ -138,7 +155,10 @@ async function invoke(
     return await result;
   } catch (error) {
     lane.kill('SIGKILL');
-    throw new Error(`${String(error)}\n--- fast lane log ---\n${world.fastLaneLog().slice(-6000)}`);
+    throw new Error(
+      `${String(error)}\n--- fast lane log ---\n${world.fastLaneLog().slice(-6000)}`,
+      { cause: error }
+    );
   }
 }
 
@@ -158,6 +178,7 @@ async function runIn(
   scenario: FastLaneScenario
 ): Promise<void> {
   for (const [key, value] of Object.entries(scenario.seed ?? {})) world.seedS3(key, value);
+  world.seedChatMenu = scenario.seedChatMenu ?? true;
   world.writeJson('claude.json', scenario.claude ?? {});
   if (scenario.google) world.writeJson('google.json', scenario.google);
   if (scenario.github) world.writeJson('github.json', scenario.github);
@@ -170,7 +191,8 @@ async function runIn(
   ];
   if (scenario.then) {
     for (const queued of scenario.then.messages ?? []) world.enqueueFastLane(queued);
-    if (scenario.then.press) world.pressButton(scenario.then.press, 'fast-lane');
+    // Where dev-bot gives the press (the data the lane sent decides it)
+    if (scenario.then.press) world.pressButton(scenario.then.press, 'dev-bot');
     results.push(await invoke(world, { wake: true }, scenario.then.during, scenario.env));
   }
   const record = { ...world.record(scenario.record), results };
@@ -220,6 +242,56 @@ describe.concurrent('integration: fast lane', () => {
   it(
     'answers a message; the kept session answers the next invocation',
     () => run('answer', SCENARIO_ANSWER),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a message the 5-hour limit refuses: the limit line in the chat language (not the SDK\'s text) with ✖️, once; it is queued with the next one, which gets only "📥 Queued" (no turn); a scheduled task sends them after the reset',
+    () =>
+      run('plan-limit', {
+        claude: {
+          turns: [
+            {
+              match: 'як справи',
+              steps: [{ result: claudeLimitText('5-hour', FIVE_HOUR_RESET_HOURS), isError: true }],
+            },
+          ],
+        },
+        messages: [message('як справи?')],
+        then: { messages: [message('а CI?', { message_id: 201 })] },
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a message the weekly limit refuses: the line names the weekly window and its reset (the rate-limit event)',
+    () =>
+      run('plan-limit-weekly', {
+        claude: {
+          turns: [
+            {
+              match: 'а CI',
+              steps: [
+                {
+                  message: {
+                    type: 'rate_limit_event',
+                    rate_limit_info: {
+                      status: 'rejected',
+                      rateLimitType: 'seven_day',
+                      resetsAt: nowSeconds() + WEEKLY_RESET_HOURS * 3600,
+                      utilization: 1,
+                    },
+                  },
+                },
+                { result: claudeLimitText('weekly', WEEKLY_RESET_HOURS), isError: true },
+              ],
+            },
+          ],
+        },
+        messages: [message('а CI?')],
+        record: { replace: RESET_TEXT },
+      }),
     SCENARIO_TIMEOUT_MS
   );
 
@@ -449,6 +521,320 @@ describe.concurrent('integration: fast lane', () => {
           await world.waitForTelegram('sendMessage', /America\/New_York/);
         },
       }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+/** The worker's continuation of a 5-hour limit (src/types/limits.ts), as it leaves it before it sleeps. */
+const LIMIT_KEY = 'fast-lane/limit-continuation.json';
+const CONTINUATION_TASK = '20261207T020000-4242';
+/** The seeded continuation's reset: the 5-hour window's, two hours ahead. */
+const LIMIT_RESET = nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600;
+/** The reset of a limit that is over (two minutes ago): its continuation has run. */
+const PAST_RESET = nowSeconds() - 120;
+/** The Claude token of the harness's secret (tests/harness.ts), and the start of a token's SHA-256 a record keeps. */
+const GOLDEN_TOKEN = 'sk-ant-oat01-golden-real-token';
+const TOKEN_HASH_CHARS = 16;
+const tokenHash = (token: string) =>
+  createHash('sha256').update(token).digest('hex').slice(0, TOKEN_HASH_CHARS);
+/** The chat message of the worker's limit line the presses come from. */
+const LIMIT_LINE_MESSAGE_ID = 42;
+/** "✖️ Don't continue" under the line of the limit resetting at `resetsAt`, as dev-bot puts the press on the queue. */
+const dontContinue = (resetsAt: number) => ({
+  callback: { data: `f|lc:${resetsAt}`, message_id: LIMIT_LINE_MESSAGE_ID },
+  date: nowSeconds(),
+});
+const DONT_CONTINUE = dontContinue(LIMIT_RESET);
+const continuation = (extra: Record<string, unknown> = {}) => ({
+  state: 'active',
+  limitType: 'five_hour',
+  resetsAt: LIMIT_RESET,
+  continueAt: LIMIT_RESET + 60,
+  taskId: CONTINUATION_TASK,
+  steps: 2,
+  createdAt: new Date().toISOString(),
+  queue: [],
+  ...extra,
+});
+const SCHEDULED_CONTINUATION = {
+  [`state/scheduled/${CONTINUATION_TASK}.json`]: {
+    id: CONTINUATION_TASK,
+    dueAt: new Date((nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600 + 60) * 1000).toISOString(),
+    timeZone: 'Europe/Warsaw',
+    text: "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
+  },
+};
+
+/** The worker's task a plan limit interrupted, as the fast lane sees it (docs/DEV_WORKER.md, "Claude plan limits"). */
+describe.concurrent('integration: fast lane under the plan limit', () => {
+  it(
+    'a message while the worker sleeps through a long limit: queued in the state bucket, only "📥 Queued", no worker start, no turn',
+    () =>
+      run('limit-queued', {
+        seed: { [LIMIT_KEY]: continuation(), ...SCHEDULED_CONTINUATION },
+        messages: [message('і додай графік')],
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  for (const [name, title, progress] of [
+    ['limit-continuation', 'dev-bot starts a sleeping worker', {}],
+    [
+      'limit-continuation-worker-running',
+      'a running worker takes it',
+      {
+        'state/progress.json': {
+          worker: 'running',
+          turnActive: false,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    ],
+  ] as const)
+    it(
+      `the scheduled continuation after the reset: to the worker as it came (${title})`,
+      () =>
+        run(name, {
+          seed: {
+            ...progress,
+            [LIMIT_KEY]: continuation({
+              resetsAt: nowSeconds() - 120,
+              continueAt: nowSeconds() - 60,
+              queue: [message('і додай графік')],
+            }),
+          },
+          messages: [
+            message(
+              "[Scheduled task: the owner set it …; it is due now. Do it as if the owner had just written it.]\n\n↪️ Continue the task Claude's limit interrupted",
+              { message_id: `scheduled-${CONTINUATION_TASK}` }
+            ),
+          ],
+        }),
+      SCENARIO_TIMEOUT_MS
+    );
+
+  it(
+    'the reset passed before the scheduled task came: the message joins the queue and the continuation goes to the worker at once',
+    () =>
+      run('limit-due', {
+        seed: {
+          [LIMIT_KEY]: continuation({
+            resetsAt: PAST_RESET,
+            continueAt: nowSeconds() + 30,
+            queue: [message('і додай графік')],
+          }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [message('а тепер?', { message_id: 201 })],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "the limit of this lane's own Claude token (its hash in the record): it lasts, the message only queued",
+    () =>
+      run('limit-token-same', {
+        seed: {
+          [LIMIT_KEY]: continuation({ tokenHash: tokenHash(GOLDEN_TOKEN) }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [message('і додай графік')],
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the owner replaced the Claude token during the limit (another hash in the record): no limit here, the queue and the message go to the worker at once',
+    () =>
+      run('limit-token-changed', {
+        seed: {
+          [LIMIT_KEY]: continuation({
+            tokenHash: tokenHash('sk-ant-oat01-the-replaced-token'),
+            queue: [message('і додай графік')],
+          }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [message('а тепер?', { message_id: 201 })],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" pressed while the worker sleeps, then Telegram\'s retry of the press: the scheduled task and the queue gone, the button removed, said once; a later message gets the limit line, no turn',
+    () =>
+      run('limit-cancel', {
+        seed: {
+          [LIMIT_KEY]: continuation({ queue: [message('і додай графік')] }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [DONT_CONTINUE, DONT_CONTINUE, message('а тепер?')],
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" while the continuation runs (the worker busy in it): too late, said plainly; the record and the turn untouched',
+    () =>
+      run('limit-cancel-started', {
+        seed: {
+          [LIMIT_KEY]: continuation({ state: 'done', taskId: null, resetsAt: PAST_RESET }),
+          'state/progress.json': {
+            worker: 'running',
+            turnActive: true,
+            purpose: 'The plan limit has reset: continue the interrupted task',
+            updatedAt: new Date().toISOString(),
+          },
+        },
+        messages: [dontContinue(PAST_RESET)],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" after the continuation completed (the worker asleep): nothing to cancel',
+    () =>
+      run('limit-cancel-done', {
+        seed: {
+          [LIMIT_KEY]: continuation({ state: 'done', taskId: null, resetsAt: PAST_RESET }),
+          'state/progress.json': { worker: 'stopped', updatedAt: new Date().toISOString() },
+        },
+        messages: [dontContinue(PAST_RESET)],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+/** The worker while the fast lane's own Claude is refused: asleep, or running and idle between turns (live 2026-12-07). */
+const WORKER_STATES = {
+  asleep: { worker: 'stopped' },
+  running: { worker: 'running', turnActive: false },
+} as const;
+
+/**
+ * The fast lane's own turn refused by the 5-hour limit: its line with "✖️ Don't continue", the next message only
+ * "📥 Queued", then the owner cancels with `cancel` (as dev-bot routes the press of the button the lane actually sent),
+ * and a later message gets the limit line, no turn.
+ */
+function ownLimitCancel(
+  worker: keyof typeof WORKER_STATES,
+  cancel: (world: IntegrationWorld) => Promise<unknown>,
+  messages: Record<string, unknown>[] = []
+): FastLaneScenario {
+  return {
+    seed: {
+      'state/progress.json': { ...WORKER_STATES[worker], updatedAt: new Date().toISOString() },
+    },
+    claude: {
+      turns: [
+        {
+          match: 'як справи',
+          steps: [{ result: claudeLimitText('5-hour', FIVE_HOUR_RESET_HOURS), isError: true }],
+        },
+      ],
+    },
+    messages: [message('як справи?')],
+    then: {
+      messages: [message('а CI?', { message_id: 201 }), ...messages],
+      during: async (world) => {
+        await world.waitForTelegram('sendMessage', /📥 Queued/);
+        await cancel(world);
+        await world.waitForTelegram('sendMessage', /queued messages \(2\) won't go to Claude/);
+        world.enqueueFastLane(message('а тепер?', { message_id: 203 }));
+        await world.waitForTelegram('sendMessage', /Write after that/);
+      },
+    },
+    // The /scheduled list names the task's day (dd/mm)
+    record: { replace: [...RESET_TEXT, DAY_MONTH] },
+  };
+}
+
+/** The limit the fast lane's own Claude hit: the line's button and /scheduled's cancel, whatever the worker does. */
+describe.concurrent("integration: the fast lane's own limit line", () => {
+  for (const worker of Object.keys(WORKER_STATES) as (keyof typeof WORKER_STATES)[]) {
+    it(
+      `"✖️ Don't continue" under the fast lane's own line (the worker ${worker}): the press reaches the fast lane, the continuation, its task and queue gone, never the stale-question line`,
+      () =>
+        run(
+          `limit-own-cancel-worker-${worker}`,
+          ownLimitCancel(worker, async (world) => world.pressButton(/Don't continue/, 'dev-bot'))
+        ),
+      SCENARIO_TIMEOUT_MS
+    );
+
+    it(
+      `/scheduled's cancel of the continuation's task (the worker ${worker}): the continuation cancelled too, not only its task`,
+      () =>
+        run(
+          `limit-own-scheduled-cancel-worker-${worker}`,
+          ownLimitCancel(worker, async (world) => world.waitAndPress(/🗑 Cancel 1/, 'dev-bot'), [
+            message('/scheduled', { message_id: 202 }),
+          ])
+        ),
+      SCENARIO_TIMEOUT_MS
+    );
+  }
+});
+
+describe.concurrent("integration: the owner chat's command menu", () => {
+  it(
+    "none set yet (the template's own stack): the first invocation sets it once, with /simlimit; the next one does not",
+    () =>
+      run('chat-menu-first', {
+        ...SCENARIO_ANSWER,
+        env: TEMPLATE_STACK,
+        seedChatMenu: false,
+        record: { replace: [MENU_HASH] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the menu changed since it was set (here: the chat language): set again, in the chat language, without /simlimit',
+    () =>
+      run('chat-menu-changed', {
+        ...SCENARIO_ANSWER,
+        then: undefined,
+        seed: {
+          ...UK_SETTINGS,
+          'fast-lane/chat-menu.json': { hash: 'the menu of an older version' },
+        },
+        seedChatMenu: false,
+        record: { replace: [MENU_HASH] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+describe.concurrent('integration: /simlimit', () => {
+  it(
+    "the template's own stack: applied here (the fast lane's copy written), then handed to the worker as it came",
+    () => run('simlimit-own-stack', { env: TEMPLATE_STACK, messages: [message('/simlimit 5h 2')] }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "the template's own stack, off: the off state written to the fast lane's copy (its role deletes nothing there), then handed to the worker",
+    () =>
+      run('simlimit-own-stack-off', {
+        env: TEMPLATE_STACK,
+        seed: {
+          'fast-lane/simlimit.json': {
+            state: 'on',
+            claim: 'five_hour',
+            resetsAt: nowSeconds() + SIMULATED_MINUTES * 60,
+          },
+        },
+        messages: [message('/simlimit off')],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'any other stack: an unknown command, nothing read, written or handed over',
+    () => run('simlimit-other-stack', { messages: [message('/simlimit 5h 2')] }),
     SCENARIO_TIMEOUT_MS
   );
 });

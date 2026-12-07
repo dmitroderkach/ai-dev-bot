@@ -5,7 +5,7 @@
 # - it runs as `oncall-agent`, not as the runner's user: the runner's processes (/proc/<pid>/environ with the
 #   Telegram and Claude tokens, the ECS credentials URI) belong to another uid, and the runner's home (the checkout
 #   with the job token in .git/config, the runner's credentials, step scripts) is closed to others;
-# - not even the Claude token: a proxy run by the runner's user (scripts/dev-worker/src/cli/anthropic-proxy.ts, built to dist/cli) holds it and
+# - not even the Claude token: a proxy run by the runner's user (scripts/dev-worker/src/cli/oncall/anthropic-proxy.ts, built to dist/cli) holds it and
 #   adds it to the agent's API requests; the agent gets ANTHROPIC_BASE_URL and a placeholder that only this proxy
 #   accepts. Every other variable is unset, and nothing passes on a command line (sudo --preserve-env);
 # - it works on a copy: the repository at HEAD (git archive, no .git) and the on-call inputs in its own home;

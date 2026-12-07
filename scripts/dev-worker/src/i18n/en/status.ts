@@ -1,4 +1,4 @@
-/** English: the pinned status (utils/StatusView, services/PinnedStatus). Keys `status.<name>`. */
+/** English: the pinned status (utils/state/StatusView, services/chat/PinnedStatus). Keys `status.<name>`. */
 export const status = {
   // The first line (the pinned bar shows only its start): Claude's 5-hour and weekly windows
   'status.summaryLimits': '5h {five} · wk {week}',

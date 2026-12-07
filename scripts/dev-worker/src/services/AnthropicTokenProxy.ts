@@ -4,6 +4,12 @@ import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { injectable } from '../di/decorators';
 import { AppInitializationError } from '../errors/AppInitializationError';
+import type { SimulatedPlanLimit } from '../types/limits';
+import {
+  isModelRequest,
+  SIMULATED_REFUSAL,
+  simulatedRefusalHeaders,
+} from '../utils/claude/SimulatedLimits';
 
 const UPSTREAM_HOST = 'api.anthropic.com';
 const UPSTREAM_PORT = 443;
@@ -11,6 +17,7 @@ const PLACEHOLDER_BYTES = 24;
 const BEARER_PREFIX = 7;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_BAD_GATEWAY = 502;
+const MS_PER_SECOND = 1000;
 /** Hop-by-hop headers (RFC 9110) and the ones set here. */
 const DROP_HEADERS = new Set([
   'host',
@@ -64,7 +71,8 @@ export interface ProxyUpstream {
  * token stays in this process; Claude Code gets ANTHROPIC_BASE_URL pointing here and a per-start placeholder token.
  * Every request is forwarded to the Anthropic API with the placeholder replaced by the real token, and only when it
  * carries this start's placeholder; requests without any token (Claude Code's connectivity check) go through without
- * one. A prompt injection that makes Claude send its environment somewhere gets no token.
+ * one. A prompt injection that makes Claude send its environment somewhere gets no token. In the template's own stack,
+ * a simulated plan limit (`/simlimit`: SimulatedLimitState sets `simulatedLimit`) refuses model requests here.
  */
 @injectable()
 export class AnthropicTokenProxy {
@@ -79,6 +87,11 @@ export class AnthropicTokenProxy {
   };
   /** Logs a forwarding failure (set by the lane). */
   public onError: (line: string) => void = () => undefined;
+  /**
+   * The simulated plan limit (only ever set in the template's own stack, SimulatedLimitState): until its reset, model
+   * requests are answered here as the real plan limit refuses them, without forwarding; after it they go to the API.
+   */
+  public simulatedLimit: SimulatedPlanLimit | null = null;
 
   public get started(): boolean {
     return this.server !== null;
@@ -99,6 +112,17 @@ export class AnthropicTokenProxy {
             error: { type: 'authentication_error', message: 'proxy: wrong token' },
           })
         );
+        return;
+      }
+      const simulated = this.simulatedLimit;
+      if (
+        simulated &&
+        simulated.resetsAt * MS_PER_SECOND > Date.now() &&
+        isModelRequest(req.method, req.url)
+      ) {
+        req.resume();
+        res.writeHead(SIMULATED_REFUSAL.STATUS, simulatedRefusalHeaders(simulated));
+        res.end(JSON.stringify(SIMULATED_REFUSAL.BODY));
         return;
       }
       const upstream = this.upstream;

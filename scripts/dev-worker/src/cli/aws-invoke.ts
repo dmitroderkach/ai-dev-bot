@@ -4,13 +4,13 @@
  * Usage: node scripts/dev-worker/dist/cli/aws-invoke.js <function name> '<json payload>'
  * Env: AWS_REGION (default AWS.DEFAULT_REGION).
  */
-import { AwsClients } from '../clients/AwsClients';
-import { LambdaInvoker } from '../clients/LambdaInvoker';
+import { AwsClients } from '../clients/aws/AwsClients';
+import { LambdaInvoker } from '../clients/aws/LambdaInvoker';
 import { AWS } from '../constants/aws';
 import { LogSink } from '../core/LogSink';
 import { StderrLogSink } from '../core/StderrLogSink';
 import { createCoreContainer } from '../di/container-config';
-import { runCli } from '../utils/runCli';
+import { runCli } from './runCli';
 
 const container = createCoreContainer({
   ...process.env,

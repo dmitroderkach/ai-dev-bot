@@ -3,19 +3,28 @@ import { GeocodingClient } from '../clients/GeocodingClient';
 import { CompactCommand } from '../commands/CompactCommand';
 import { LanguageCommand } from '../commands/LanguageCommand';
 import { SettingsCommands } from '../commands/SettingsCommands';
+import { VoiceCommand } from '../commands/VoiceCommand';
 import { ChatNotifier } from '../core/ChatNotifier';
-import { TelegramChatNotifier } from '../core/TelegramChatNotifier';
+import { TelegramChatNotifier } from '../services/chat/TelegramChatNotifier';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
-import { ChatLog } from '../services/ChatLog';
-import { ChatMenu } from '../services/ChatMenu';
-import { IncomingAssembler } from '../services/IncomingAssembler';
-import { Interactions } from '../services/Interactions';
-import { OwnerTimeZone } from '../services/OwnerTimeZone';
-import { PendingWork } from '../services/PendingWork';
-import { PinnedStatus } from '../services/PinnedStatus';
-import { ScheduledTaskStore } from '../services/ScheduledTaskStore';
-import { VoiceReplies } from '../services/VoiceReplies';
-import { VoiceSettings } from '../services/VoiceSettings';
+import { ChatLog } from '../services/chat/ChatLog';
+import { ClaudeLimitText } from '../services/chat/ClaudeLimitText';
+import { FinalAnswers } from '../services/chat/FinalAnswers';
+import { ChatMenu } from '../services/chat/ChatMenu';
+import { GeminiSpeechBudget } from '../services/voice/GeminiSpeechBudget';
+import { IncomingAssembler } from '../services/chat/IncomingAssembler';
+import { Interactions } from '../services/chat/Interactions';
+import { OwnerTimeZone } from '../services/chat/OwnerTimeZone';
+import { PendingWork } from '../services/chat/PendingWork';
+import { PinnedStatus } from '../services/chat/PinnedStatus';
+import { ClaudeTokenIdentity } from '../services/limits/ClaudeTokenIdentity';
+import { LimitCancelButton } from '../services/limits/LimitCancelButton';
+import { LimitContinuationStore } from '../services/limits/LimitContinuationStore';
+import { LimitSimulationScope } from '../services/limits/LimitSimulationScope';
+import { SimulatedLimitState } from '../services/limits/SimulatedLimitState';
+import { ScheduledTaskStore } from '../services/schedule/ScheduledTaskStore';
+import { VoiceReplies } from '../services/voice/VoiceReplies';
+import { VoiceSettings } from '../services/voice/VoiceSettings';
 import type { Container } from './container';
 
 /**
@@ -31,17 +40,26 @@ export function bindSharedChatServices(container: Container): void {
     AnthropicTokenProxy,
     ChatLog,
     ChatMenu,
+    ClaudeLimitText,
+    FinalAnswers,
+    GeminiSpeechBudget,
     IncomingAssembler,
     Interactions,
     OwnerTimeZone,
     PendingWork,
     PinnedStatus,
     ScheduledTaskStore,
+    ClaudeTokenIdentity,
+    LimitContinuationStore,
+    LimitCancelButton,
+    LimitSimulationScope,
+    SimulatedLimitState,
     VoiceReplies,
     VoiceSettings,
     CompactCommand,
     LanguageCommand,
     SettingsCommands,
+    VoiceCommand,
   ]) {
     container.bind(service).toSelf();
   }

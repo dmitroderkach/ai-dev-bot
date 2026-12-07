@@ -1,7 +1,7 @@
 import { inject, injectable } from '../di/decorators';
 import { Translator } from '../i18n/Translator';
 import type { AskQuestion } from '../types/chat';
-import { Interactions } from './Interactions';
+import { Interactions } from './chat/Interactions';
 
 const DESCRIPTION_MAX = 600;
 

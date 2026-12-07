@@ -1,4 +1,4 @@
-/** English: scheduled tasks and series (utils/Recurrence, utils/ScheduledTasks, services/SeriesConfirmations, the series buttons of commands/FastLaneCommands). Keys `scheduled.<name>`. */
+/** English: scheduled tasks and series (utils/Recurrence, utils/schedule/ScheduledText, services/schedule/SeriesConfirmations, the series buttons of lanes/fast-lane/commands/FastLaneCommands). Keys `scheduled.<name>`. */
 export const scheduled = {
   // A rule in words (describeRule): "every Monday at 09:00", "every 3 days at 08:30, until 31.12.2027, 10 times"
   'scheduled.ruleAt': '{rule} at {time}',

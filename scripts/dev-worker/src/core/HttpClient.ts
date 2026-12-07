@@ -131,7 +131,7 @@ function isTimeout(error: unknown): boolean {
 }
 
 /** Retry-After (seconds or a date) or Telegram's `parameters.retry_after`, in ms; undefined: the backoff. */
-function retryAfterMs(response: HttpResponse): number | undefined {
+export function retryAfterMs(response: HttpResponse): number | undefined {
   const header = response.headers.get('retry-after');
   if (header) {
     const seconds = Number(header);

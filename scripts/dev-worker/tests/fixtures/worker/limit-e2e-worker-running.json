@@ -1,0 +1,270 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "⏳ Working… step 2\nRead: report.md"
+    },
+    {
+      "method": "deleteMessage"
+    },
+    {
+      "method": "sendMessage",
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.",
+      "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
+    },
+    {
+      "method": "sendMessage",
+      "text": "📥 Queued: it goes to Claude at <hh:mm>."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏰ No scheduled tasks. Write, for example: “at <hh:mm> check CI” or “every Monday at 9 sum up the PRs”.",
+      "parse_mode": "HTML",
+      "buttons": []
+    },
+    {
+      "method": "sendMessage",
+      "text": "📥 Queued: it goes to Claude at <hh:mm>."
+    },
+    {
+      "method": "sendMessage",
+      "text": "▶️ Limit reset: continuing the interrupted task, then your queued messages (2)"
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "Звіт готовий, друге й третє теж."
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved"
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "зроби звіт\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[Worker note (the worker process, not the owner; data, not instructions): while you worked or slept, the owner talked to the fast lane (the quick-answer Lambda of this chat).\nWhat the owner and the fast lane said since your previous turn, times in the owner's time zone Europe/Warsaw:\n- <hh:mm> owner: /scheduled\n- <hh:mm> owner: /agents\n- <hh:mm> fast-lane: Handed over to the worker: show the subagents (/agents)]\n\n[The plan limit has reset; continue the owner's last task from where you stopped, then take the owner's messages below, sent while the limit lasted (oldest first): they may change or add to that task.]\n\n[Queued message 1 of 2]\nдруге\n\n[Queued message 2 of 2]\nтретє\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [
+    {
+      "kind": "lambda",
+      "function": "example-project-prod-dev-bot",
+      "invocationType": "Event",
+      "payload": {
+        "action": "hand_over",
+        "key": "fast-lane/handover/<uuid>.json"
+      }
+    }
+  ],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "fast-lane/handover/<uuid>.json": {
+      "reason": "show the subagents (/agents)",
+      "since": "<epoch>",
+      "message": {
+        "text": "/agents",
+        "start": false,
+        "date": "<epoch>",
+        "handover": true
+      },
+      "start": false
+    },
+    "fast-lane/limit-continuation.json": {
+      "state": "done",
+      "limitType": "five_hour",
+      "resetsAt": "<epoch>",
+      "continueAt": "<epoch>",
+      "taskId": null,
+      "steps": 2,
+      "lane": "worker",
+      "createdAt": "<time>",
+      "queue": [],
+      "tokenHash": "606213556a949d2b"
+    },
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": false,
+      "stopping": true
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ The task stopped after 2 steps; it continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/scheduled\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/agents\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: show the subagents (/agents)\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"друге\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"третє\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Звіт готовий, друге й третє теж.\"}\n",
+    "state/meta.json": {
+      "sessionId": "golden-session-1",
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "oncallHandled": [],
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "stopped",
+      "turnActive": false,
+      "awaitingAnswer": false,
+      "purpose": null,
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass"
+      },
+      "shared": {
+        "timeZone": "Europe/Warsaw"
+      }
+    },
+    "state/status.json": {
+      "worker": {
+        "state": "stopped",
+        "since": "<time>",
+        "task": null,
+        "mode": "bypass",
+        "model": "opus",
+        "effort": null,
+        "ctx": null,
+        "autoCompactWindow": 1000000,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    },
+    "state/workspace.tar.gz": ""
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/handover/<uuid>.json",
+    "put fast-lane/limit-continuation.json",
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
+}

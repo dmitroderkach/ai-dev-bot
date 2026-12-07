@@ -11,6 +11,50 @@ export const worker = {
   'worker.limitWarning': '🟡 Used {percent}% of the Claude limit ({limit}), {reset}',
   'worker.limitReached':
     '⛔ Claude limit reached{limit}, {reset}. Write after that; the bot commands (/context, /background, /mode …) work now too.',
+  'worker.limitSleep':
+    '\n💤 The worker goes to sleep after {minutes} min without your messages, and its background tasks ({count}) stop with it; your next message after the reset starts it again.',
+  'worker.limitSleepContinuing':
+    '\n💤 The worker goes to sleep after {minutes} min without your messages, and its background tasks ({count}) stop with it; after the reset the work continues by itself (the worker starts again).',
+  'worker.limitReachedContinuing':
+    '⛔ Claude limit reached{limit}, {reset}. The bot commands (/context, /background, /mode …) work now too.',
+  'worker.limitContinueSteps': {
+    one: '\n⏯ The task stopped after {count} step; it continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it.',
+    other:
+      '\n⏯ The task stopped after {count} steps; it continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it.',
+  },
+  'worker.limitContinueRequest':
+    '\n⏯ Your request goes to Claude by itself after the reset (at {at}). Your messages until then are queued and go with it.',
+  'worker.limitContinueBackground':
+    "\n⏯ Claude's turn for a background task's result continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it.",
+  'worker.limitDontContinue': "✖️ Don't continue",
+  'worker.limitQueued': '📥 Queued: it goes to Claude at {at}.',
+  'worker.limitResumed': '▶️ Limit reset: continuing the interrupted task',
+  'worker.limitResumedQueued': {
+    one: '▶️ Limit reset: continuing the interrupted task, then your queued message ({count})',
+    other: '▶️ Limit reset: continuing the interrupted task, then your queued messages ({count})',
+  },
+  'worker.limitCancelled':
+    "✖️ The interrupted task won't continue by itself; write to Claude after the reset.",
+  'worker.limitCancelledQueued': {
+    one: "✖️ The interrupted task won't continue by itself, and your queued message ({count}) is dropped; write to Claude after the reset.",
+    other:
+      "✖️ The interrupted task won't continue by itself, and your queued messages ({count}) are dropped; write to Claude after the reset.",
+  },
+  'worker.limitCancelledMessages': {
+    one: "✖️ Your queued message ({count}) won't go to Claude by itself; write after the reset.",
+    other:
+      "✖️ Your queued messages ({count}) won't go to Claude by themselves; write after the reset.",
+  },
+  'worker.limitResumedMessages': {
+    one: '▶️ Limit reset: your queued message ({count}) goes to Claude',
+    other: '▶️ Limit reset: your queued messages ({count}) go to Claude',
+  },
+  'worker.limitScheduledMessages': "↪️ Send Claude the messages queued during Claude's limit",
+  'worker.limitCancelStale': 'ℹ️ Nothing to cancel: the interrupted task has already continued.',
+  'worker.limitCancelStarted':
+    'ℹ️ Too late to cancel: the interrupted task has already continued and Claude is working on it now (/stop stops it).',
+  'worker.limitScheduledTask':
+    "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
   'worker.noDescription': '(no description)',
   'worker.mainAgentButton': '🧠 Main agent',
   'worker.agentsHeader': 'Agents: in the chat now <b>{shown}</b>',
@@ -26,6 +70,10 @@ export const worker = {
   'worker.viewingAgent':
     '👁 Now in the chat: 🤖 {name} ({type}). I pass your messages to it. /agents to switch',
   'worker.agentBrief': '📝 Brief from the main agent:\n',
+  'worker.agentEarlier': {
+    one: '… {count} earlier message',
+    other: '… {count} earlier messages',
+  },
   'worker.agentCompleted': 'finished',
   'worker.agentFailed': 'failed',
   'worker.agentStopped': 'stopped',

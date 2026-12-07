@@ -10,6 +10,7 @@ export const fastLane: SectionOf<typeof en> = {
   'fastLane.compactNoSession':
     '🗜 Лямбда: живої сесії зараз немає, стискати нічого; наступна почнеться зі збереженої',
   'fastLane.compactBusy': '⏳ Лямбда зараз відповідає: /compact — після відповіді',
+  'fastLane.limitContinuationReason': 'продовжити задачу, яку перервав ліміт Claude',
   'fastLane.stopReason': 'зупинити поточну задачу',
   'fastLane.unavailable': '⚠️ Швидка смуга недоступна: передаю повідомлення робочому воркеру',
   'fastLane.attachmentMessage': 'повідомлення з вкладенням',

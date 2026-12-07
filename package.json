@@ -10,7 +10,8 @@
     "url": "https://github.com/dmitroderkach/ai-dev-bot.git"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint . && npm run test:lint-rules",
+    "test:lint-rules": "node --test eslint/dev-worker-layers.test.js",
     "lint:fix": "eslint . --fix",
     "prettier": "prettier --check .",
     "prettier:fix": "prettier --write .",
@@ -22,12 +23,13 @@
     "test:worker": "npm --prefix scripts/dev-worker run build && GITHUB_REPO=example-owner/example-project DEV_OPS_FUNCTION= DEV_BOT_FUNCTION= NAME_PREFIX= PROJECT_NAME= npm --prefix scripts/dev-worker test"
   },
   "devDependencies": {
-    "@eslint/js": "^9.17.0",
-    "eslint": "^9.17.0",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.5",
-    "globals": "14.0.0",
+    "eslint-plugin-boundaries": "^7.4.5",
+    "globals": "17.15.0",
     "prettier": "^3.4.2",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   }
 }

@@ -1,12 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { GeminiSpeechClient } from '../../clients/GeminiSpeechClient';
-import { GoogleAuth } from '../../clients/GoogleAuth';
-import { PubSubClient } from '../../clients/PubSubClient';
-import { StateStore } from '../../clients/StateStore';
-import { TranscribeClient } from '../../clients/TranscribeClient';
-import { TtsClient } from '../../clients/TtsClient';
+import { GeminiSpeechClient } from '../../clients/google/GeminiSpeechClient';
+import { GoogleAuth } from '../../clients/google/GoogleAuth';
+import { PubSubClient } from '../../clients/google/PubSubClient';
+import { StateStore } from '../../clients/aws/StateStore';
+import { TranscribeClient } from '../../clients/aws/TranscribeClient';
+import { TtsClient } from '../../clients/google/TtsClient';
 import { LANGUAGE_PROFILES, LANGUAGES, type Language } from '../../constants/i18n';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
@@ -21,10 +21,11 @@ import {
   registerTestLanguage,
   TEST_LANGUAGE,
 } from '../../test-utils';
-import { Chat } from '../Chat';
-import { OwnerTimeZone } from '../OwnerTimeZone';
+import { Chat } from '../chat/Chat';
+import { OwnerTimeZone } from '../chat/OwnerTimeZone';
+import { GeminiSpeechBudget } from '../voice/GeminiSpeechBudget';
 import { voiceNote, VoiceService } from '../VoiceService';
-import { VoiceSettings } from '../VoiceSettings';
+import { VoiceSettings } from '../voice/VoiceSettings';
 import { voiceFile } from './__mocks__/VoiceService.mock';
 
 const AUDIO = Buffer.from('OggS');
@@ -95,6 +96,7 @@ function world(
   container.bind(VoiceSettings).toInstance(settings);
   container.bind(Chat).toInstance(mock<Chat>());
   container.bind(OwnerTimeZone).toInstance(mock<OwnerTimeZone>());
+  container.bind(GeminiSpeechBudget).toSelf();
   container.bind(VoiceService).toSelf();
   return {
     voice: container.get<VoiceService>(VoiceService),

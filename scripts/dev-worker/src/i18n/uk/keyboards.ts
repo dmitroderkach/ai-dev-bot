@@ -1,7 +1,7 @@
 import type { keyboards as en } from '../en/keyboards';
 import type { SectionOf } from '../types';
 
-/** Ukrainian: buttons and the views next to them (utils/Keyboards). */
+/** Ukrainian: buttons and the views next to them (utils/*Keyboards). */
 export const keyboards: SectionOf<typeof en> = {
   'keyboards.done': '✅ Готово',
   'keyboards.ownAnswer': '✏️ Свій варіант',

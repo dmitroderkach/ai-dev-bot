@@ -3,7 +3,7 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import { createTestContainer } from '../../test-utils';
 import type { AskQuestion } from '../../types/chat';
 import { Translator } from '../../i18n/Translator';
-import { Interactions } from '../Interactions';
+import { Interactions } from '../chat/Interactions';
 import { NOT_CONFIRMED, TaintGate } from '../TaintGate';
 
 const YES = 'Yes';

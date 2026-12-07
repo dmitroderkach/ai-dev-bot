@@ -57,4 +57,14 @@ export interface DownloadedFile {
 export interface CallOptions {
   chat?: boolean;
   timeoutMs?: number;
+  /**
+   * A redraw (it only shows the newest state: the pinned status, "⏳ Working…", a list redrawn): never waits for
+   * Telegram's flood control, it is skipped instead (TelegramRateLimitError; the client's edit methods return false).
+   */
+  redraw?: boolean;
+}
+
+/** Options of an edit: `redraw` as in CallOptions. */
+export interface EditOptions {
+  redraw?: boolean;
 }
