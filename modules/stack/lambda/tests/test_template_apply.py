@@ -262,6 +262,8 @@ class Case(unittest.TestCase):
             "terraform -chdir=terraform apply tfplan",
         ):
             self.assertIn(command, text)
+        # What follows the local apply: the scheduler's follow-up requests (oncall_schedule.py, Followups)
+        self.assertTrue(text.endswith("the bot setup, then the worker image publish, one request at a time."), text)
 
 
 class Done(Case):

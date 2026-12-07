@@ -110,6 +110,23 @@ class Catalogues(unittest.TestCase):
         # A value with braces is data, not a placeholder
         self.assertEqual(t("en", "scheduled.task", text="{x}"), "⏰ Scheduled task: {x}")
 
+    def test_the_local_apply_message_says_what_follows_it(self):
+        # template-apply stopped after the merge: after the owner's local apply the scheduler asks for the bot setup
+        # and the image publish itself (oncall_schedule.py, Followups), in every language
+        follows = {
+            "en": "After the local apply I ask for the rest myself where it is needed: the bot setup, then the worker "
+            "image publish, one request at a time.",
+            "uk": "Після локального застосування решту попрошу сам, де треба: налаштування бота, потім публікацію "
+            "образу воркера, по одному запиту.",
+            "pl": "Po lokalnym zastosowaniu o resztę poproszę sam, gdzie trzeba: konfigurację bota, potem publikację "
+            "obrazu workera, po jednej prośbie.",
+        }
+        self.assertEqual(set(follows), set(MESSAGES))
+        for lang, sentence in follows.items():
+            with self.subTest(lang=lang):
+                text = t(lang, "template.not_applied", version="v1.3.0", number=5, cause="c", log="l", commands="cmd")
+                self.assertTrue(text.endswith("\ncmd\n" + sentence), text)
+
 
 class LanguageSources(unittest.TestCase):
     def test_the_settings_file(self):

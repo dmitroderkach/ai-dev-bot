@@ -11,13 +11,20 @@ request dev-bot starts template-apply, which checks the PR again, merges it, app
 result message. The scheduler itself only tells the chat what stops the update (red checks, a moved pre-release tag, a
 request dev-ops refused).
 
+Follow-ups (Followups): an apply that did not publish (the owner's local apply, a template-apply that stopped before
+its publish step) leaves the worker image and the bot setup behind the applied version. Once main pins the applied
+version (MODULE_VERSION), the scheduler asks dev-ops itself for the bot setup and the image publish where the template
+changed their inputs since what they last ran from (template_pins.published_steps, as template-apply decides): each at
+most once per version, one request at a time, never while template-apply runs or the update request is open.
+
 Env: GITHUB_OWNER, GITHUB_REPO, GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY_SECRET_ARN,
 SCHEDULED_WORKFLOW, SCHEDULED_REF, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES (comma-separated),
 TEMPLATE_UPDATE_PRERELEASES ("true": release candidates too); for the template update flow: STATE_BUCKET,
 ONCALL_SECRET_ARN (telegram_bot_token, telegram_chat_id, github_read_token), DEV_OPS_FUNCTION, MODULE_VERSION (the
 template version this Lambda was applied from; empty when unknown), CI_CHECKS_REQUIRED, OPS_BUCKET (what the worker
-image and the bot last ran from: the update PR says whether the update runs those steps). FAST_LANE_FUNCTION: the
-fast lane, asked to redraw the pinned status when it does not show MODULE_VERSION yet (an apply happened).
+image and the bot last ran from: the update PR says whether the update runs those steps; the decisions of the
+follow-up requests), TEMPLATE_APPLY_PROJECT (template-apply; empty: no follow-ups). FAST_LANE_FUNCTION: the fast lane,
+asked to redraw the pinned status when it does not show MODULE_VERSION yet (an apply happened).
 
 The flow's chat messages are in the owner's chat language (/language: `shared.language` of state/settings.json in
 STATE_BUCKET; English by default; the phrases in gate_messages.py).
@@ -28,6 +35,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -45,6 +53,7 @@ from template_pins import (
     find_pins,
     gate_files,
     is_prerelease_version,
+    published_from,
     published_steps,
     rewrite_pins,
     semver,
@@ -53,6 +62,7 @@ from template_pins import (
 _secrets_client = boto3.client("secretsmanager")
 _s3_client = boto3.client("s3")
 _lambda_client = boto3.client("lambda")
+_codebuild_client = boto3.client("codebuild")
 _secret_cache = {}
 
 
@@ -392,14 +402,25 @@ def _release_commit(template, tag, token):
         return None
 
 
-def _published_steps(template, tag_sha, token):
-    """Which steps outside terraform an update to the tag's commit `tag_sha` runs (template_pins.published_steps): the
-    template's compare from what the worker image and the bot last ran from (published/*.json in the ops bucket,
-    OPS_BUCKET; read only, no s3:ListBucket: a missing record reads as AccessDenied). template-apply and dev-ops decide
-    the same way."""
+def _ops_store():
+    """The ops bucket (OPS_BUCKET), read only (no s3:ListBucket: a missing record reads as AccessDenied); None without
+    one."""
     bucket = os.environ.get("OPS_BUCKET", "")
-    store = StateStore(_s3_client, bucket, access_denied_is_missing=True) if bucket else None
-    records = {step: store.get(key) if store else None for step, key in PUBLISHED_KEYS.items()}
+    return StateStore(_s3_client, bucket, access_denied_is_missing=True) if bucket else None
+
+
+def _published_records():
+    """What the worker image and the bot last ran from (published/*.json in the ops bucket, written by image-publish
+    and telegram-setup): {step: record or None}."""
+    store = _ops_store()
+    return {step: store.get(key) if store else None for step, key in PUBLISHED_KEYS.items()}
+
+
+def _published_steps(template, tag_sha, token, records=None):
+    """Which steps outside terraform an update to the tag's commit `tag_sha` runs (template_pins.published_steps): the
+    template's compare from what the worker image and the bot last ran from (their records). template-apply and dev-ops
+    decide the same way."""
+    records = _published_records() if records is None else records
     return published_steps(lambda path: _template_get(path, token), template, records, tag_sha)
 
 
@@ -462,10 +483,15 @@ def _template_update_step():
     applied = os.environ.get("MODULE_VERSION", "").strip()
     if semver(applied) and semver(current) > semver(applied):
         return flow.merged(current, applied)
+    followups = Followups(template, token, flow)
     if semver(flow.version()) and semver(current) >= semver(flow.version()):
-        return flow.landed(current)
-    sync = _sync_pr(project, template, token, base_branch, contents, current, compare, flow.held_rc())
-    return flow.before_merge(sync, current)
+        result = flow.landed(current)
+    else:
+        sync = _sync_pr(project, template, token, base_branch, contents, current, compare, flow.held_rc())
+        # One request at a time: the update request waits while a follow-up request is open
+        result = flow.before_merge(sync, current, hold=followups.holding())
+    step = followups.run(current, applied)
+    return result if step is None else {**result, "followups": step}
 
 
 def _sync_pr(project, template, token, base_branch, contents, current, compare, held=None):
@@ -894,9 +920,16 @@ class UpdateFlow:
 
     # -------------------------------------------------------------- steps
 
-    def before_merge(self, result, current):
+    def request_open(self):
+        """The update request was sent (or is being sent) less than its lifetime ago: it may still wait for the
+        owner."""
+        sent = ((self.state or {}).get("requests") or {}).get("merge") or {}
+        return bool(sent.get("sent_at")) and self.now - int(sent["sent_at"]) < REQUEST_TTL_SECONDS
+
+    def before_merge(self, result, current, hold=None):
         """The update PR: its head's checks; once green, the one update request (dev-ops template_merge), once per head
-        and again at most daily while it is not acted upon."""
+        and again at most daily while it is not acted upon. `hold`: the follow-up step whose request is still open (one
+        request at a time): the update request waits for it."""
         status = result["status"]
         if status == "up-to-date":
             # A recorded update main never reached and no newer release (unpublished meanwhile): nothing to follow
@@ -928,6 +961,9 @@ class UpdateFlow:
         if verdict == "failed":
             self._say_once("red", head, red_text(self.state, head, failed))
             return {**result, "step": "ci-red"}
+        if hold:
+            _log_once(f"update request for {head[:7]} waits: the {hold} follow-up request is still open")
+            return {**result, "step": "merge-held"}
         # The pre-release's tag commit recorded at the offer: dev-ops refuses the request when the tag moved since
         event = {"action": "template_merge", "pr": number}
         if self.state.get("tag_sha"):
@@ -948,6 +984,247 @@ class UpdateFlow:
         version = self.version()
         self._drop(f"{version} is on main ({current})")
         return {"status": "done", "version": version}
+
+
+# ---- Follow-ups of an apply that did not publish (docs/TEMPLATE_UPDATES.md, "After a local apply") ----
+
+# What the follow-ups of the applied version planned and asked for, in the worker's state bucket (dedup only: at most
+# one request per step and version). The worker may write it too: at most a superfluous or a missed request, which the
+# owner's ✅ still gates
+FOLLOWUPS_KEY = "state/template-followups.json"
+# The steps in the order they are asked for, one request at a time, and the dev-ops event of each. The bot setup
+# first: image-publish asks for the plan that moves the fast lane to its new image itself once it published (a request
+# of its own), so the publish goes last and nothing of this flow follows that plan request. The order costs the chat
+# menu nothing: the new image sets it at its first start when it is not the current one (FastLaneChatMenu)
+FOLLOWUP_ORDER = ("telegram", "image")
+FOLLOWUP_EVENTS = {"telegram": {"action": "telegram"}, "image": {"action": "publish", "image": "dev-worker"}}
+# What a refused request is called in the chat (gate_messages.py)
+FOLLOWUP_LABELS = {"telegram": "update.label.telegram", "image": "update.label.image"}
+# A dev-ops request can be approved for this long (dev-bot's GATE_TTL_SECONDS); undecided by then, it is closed
+REQUEST_TTL_SECONDS = 3600
+# After a ✅ the step's build runs at most this long (dev_worker_ops.tf build_timeout); its record moving to the applied
+# version ends the wait sooner
+FOLLOWUP_BUILD_SECONDS = {"telegram": 10 * 60, "image": 60 * 60}
+# A follow-up request dev-ops refused (main's checks failed, …) is asked for again after this long
+FOLLOWUP_RETRY_SECONDS = 3600
+# dev-bot's decision under a request (gate/<id>.decision.json in the ops bucket); dev-ops' request ids are UUIDs
+REQUEST_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _template_apply_running():
+    """template-apply's newest build is still running; an unreadable answer counts as running (nothing is asked)."""
+    project = os.environ.get("TEMPLATE_APPLY_PROJECT", "")
+    try:
+        ids = _codebuild_client.list_builds_for_project(projectName=project, sortOrder="DESCENDING").get("ids") or []
+        if not ids:
+            return False
+        builds = _codebuild_client.batch_get_builds(ids=ids[:1]).get("builds") or []
+        return any(build.get("buildStatus") == "IN_PROGRESS" for build in builds)
+    except Exception as error:
+        print(f"template-apply builds unreadable, taken as running: {error!r}")
+        return True
+
+
+class Followups:
+    """The image publish and the bot setup after an apply that did not run them (the owner's local apply, a
+    template-apply that stopped before them): once main pins the applied version, dev-ops is asked for each step the
+    template changed since what it last ran from (template_pins.published_steps, as template-apply decides), at most
+    once per version, one request at a time (the next one only once the last was decided and its build done), never
+    while template-apply runs or the update request is open. dev-ops builds main's head, which pins the applied version:
+    the steps run from the template at the applied tag, as template-apply runs them."""
+
+    def __init__(self, template, token, flow):
+        self.template = template
+        self.token = token
+        self.flow = flow
+        self.now = flow.now
+        self.enabled = bool(os.environ.get("TEMPLATE_APPLY_PROJECT", "").strip())
+        self.store = flow.store
+        self.state, self.etag = None, None
+        if self.enabled:
+            stored = self.store.read(FOLLOWUPS_KEY)
+            self.state = stored.value if stored and isinstance(stored.value, dict) else None
+            self.etag = stored.etag if stored else None
+        self._published = None
+
+    # -------------------------------------------------------------- record
+
+    def _save(self):
+        if self.etag:
+            self.etag = self.store.put(FOLLOWUPS_KEY, self.state, if_match=self.etag, ensure_ascii=False)
+        else:
+            self.etag = self.store.put(FOLLOWUPS_KEY, self.state, if_none_match=True, ensure_ascii=False)
+
+    def _requests(self):
+        return self.state.setdefault("requests", {})
+
+    # -------------------------------------------------------------- what a step ran from, what the owner decided
+
+    def _records(self):
+        if self._published is None:
+            self._published = _published_records()
+        return self._published
+
+    def _ran(self, step):
+        """The step's record already shows the applied version's commit (its build succeeded, whoever started it)."""
+        found = published_from(self._records().get(step), self.template)
+        return bool(found) and found[0] == self.state.get("tag_sha")
+
+    def _decision(self, request_id):
+        """dev-bot's decision under the request ({"decision": "ok" | "no", "at"}), None while there is none. An
+        unreadable one raises (the caller takes the request as open)."""
+        if not REQUEST_ID.match(str(request_id or "")):
+            return None
+        store = _ops_store()
+        stored = store.read(f"gate/{request_id}.decision.json") if store else None
+        return stored.value if stored and isinstance(stored.value, dict) else None
+
+    def _open(self, step, request, plan_too=False):
+        """Whether the step's request may still wait for the owner or its build still run. `plan_too`: also while the
+        plan request image-publish sends after a publish may wait (the update request must not join it)."""
+        sent_at = int(request.get("sent_at") or 0)
+        if self.now - sent_at >= 2 * REQUEST_TTL_SECONDS + FOLLOWUP_BUILD_SECONDS[step]:
+            # Every window below has ended (a decision comes within the request's lifetime): nothing to read
+            return False
+        if request.get("claimed"):
+            return self.now - sent_at < CLAIM_SECONDS
+        if not request.get("id"):
+            return False
+        try:
+            decision = self._decision(request["id"])
+        except Exception as error:
+            print(f"follow-up {step}: the decision of {request['id']} is unreadable, taken as open: {error!r}")
+            return True
+        if decision is None:
+            return self.now - sent_at < REQUEST_TTL_SECONDS
+        if decision.get("decision") != "ok":
+            return False
+        decided_at = int(decision.get("at") or sent_at)
+        if plan_too and step == "image":
+            return self.now - decided_at < FOLLOWUP_BUILD_SECONDS[step] + REQUEST_TTL_SECONDS
+        return not self._ran(step) and self.now - decided_at < FOLLOWUP_BUILD_SECONDS[step]
+
+    def holding(self):
+        """The follow-up step whose request is still open (the update request waits for it), else None."""
+        if not self.enabled or not self.state:
+            return None
+        requests = self._requests()
+        for step in FOLLOWUP_ORDER:
+            request = requests.get(step)
+            if isinstance(request, dict) and self._open(step, request, plan_too=True):
+                return step
+        return None
+
+    # -------------------------------------------------------------- the run
+
+    def _plan(self, applied):
+        """The steps the applied version needs, recorded for it; False when GitHub could not tell (the next run asks
+        again). A step is needed when the template changed its inputs between what it last ran from and the applied
+        tag's commit (published_steps: no record or an unreadable compare too, as template-apply runs it then), unless
+        its record is already at the applied version or a newer one."""
+        tag_sha = _release_commit(self.template, applied, self.token)
+        if not tag_sha:
+            return False
+        records = self._records()
+        steps = _published_steps(self.template, tag_sha, self.token, records)
+        needed = []
+        for step in FOLLOWUP_ORDER:
+            found = published_from(records.get(step), self.template)
+            ran = semver(found[1]) if found and found[1] else None
+            if steps[step]["run"] and not (ran and ran >= semver(applied)):
+                needed.append(step)
+        print(f"follow-ups of {applied} ({tag_sha[:7]}): {needed or 'none'} ({json.dumps(steps)})")
+        self.state = {
+            "version": applied,
+            "tag_sha": tag_sha,
+            "steps": needed,
+            "why": {step: steps[step] for step in needed},
+            "requests": {},
+            "refused": {},
+            "notices": {},
+            "created_at": self.now,
+        }
+        self._save()
+        return True
+
+    def run(self, current, applied):
+        """One step of the follow-ups: None when they are off (no template-apply) or main does not pin the applied
+        version; else what happened ("done", "<step>-sent", "<step>-waiting", "<step>-held", …)."""
+        if not self.enabled or not semver(applied) or current != applied:
+            return None
+        if not self.state or self.state.get("version") != applied:
+            if not self._plan(applied):
+                return "unreadable"
+        requests = self._requests()
+        planned = self.state.get("steps") or []
+        for step in [step for step in FOLLOWUP_ORDER if step in planned]:
+            request = requests.get(step)
+            if isinstance(request, dict) and (request.get("id") or request.get("skipped")):
+                if request.get("id") and self._open(step, request):
+                    return f"{step}-waiting"
+                continue
+            if isinstance(request, dict) and request.get("claimed") and self._open(step, request):
+                return f"{step}-waiting"
+            refused = (self.state.get("refused") or {}).get(step) or {}
+            if self.now - int(refused.get("at") or 0) < FOLLOWUP_RETRY_SECONDS:
+                return f"{step}-refused"
+            if self._ran(step):
+                # Published or set up meanwhile (the owner's own request, a template-apply that finished it)
+                requests[step] = {"skipped": "ran", "at": self.now}
+                self._save()
+                continue
+            if self.flow.request_open():
+                _log_once(f"follow-up {step} of {applied} waits: the update request may still wait for the owner")
+                return f"{step}-held"
+            if _template_apply_running():
+                _log_once(f"follow-up {step} of {applied} waits: template-apply runs")
+                return f"{step}-held"
+            return f"{step}-{self._ask(step, applied)}"
+        return "done"
+
+    def _ask(self, step, applied):
+        """Ask dev-ops for the step's request, claimed in the record first (a run that loses the conditional write
+        raises StateConflict and sends nothing): sent | checks (dev-ops waits for main's checks; asked again by the next
+        run) | refused (asked again after FOLLOWUP_RETRY_SECONDS; the owner hears of it once per version and step)."""
+        requests = self._requests()
+        requests[step] = {"claimed": True, "sent_at": self.now}
+        self._save()
+        event = FOLLOWUP_EVENTS[step]
+        try:
+            answer = _invoke_dev_ops(event)
+            if answer.get("error") and answer.get("checks") in CHECKS_WAIT:
+                requests.pop(step, None)
+                self._save()
+                _log_once(f"dev-ops {event['action']} for {applied}: {answer['error']}; asked again on the next runs")
+                return "checks"
+            if answer.get("error") or not answer.get("request_id"):
+                raise DevOpsRefused(answer.get("error") or f"no request id in {answer!r}")
+        except StateConflict:
+            raise
+        except Exception as error:
+            requests.pop(step, None)
+            self.state.setdefault("refused", {})[step] = {"at": self.now, "error": str(error)[:300]}
+            self._save()
+            print(f"dev-ops {event['action']} for {applied}: {error!r}")
+            self._say_once(step, failed_text({"version": applied}, msg(FOLLOWUP_LABELS[step]), error))
+            return "refused"
+        requests[step] = {"id": str(answer["request_id"]), "sent_at": self.now}
+        self._save()
+        print(f"follow-up {step} of {applied}: dev-ops {event['action']} requested: {answer}")
+        return "sent"
+
+    def _say_once(self, step, text):
+        """A refused step told once per version (best effort: a message that did not arrive is only logged)."""
+        notices = self.state.setdefault("notices", {})
+        if notices.get(step):
+            return
+        notices[step] = True
+        self._save()
+        try:
+            api = _telegram_api()
+            api.call("sendMessage", TelegramApi.plain(api.chat_id, text))
+        except Exception as error:
+            print(f"follow-up {step}: the message did not arrive: {error!r}")
 
 
 # ---- The pinned status's platform version (docs/DEV_WORKER.md, "Pinned status") ----
