@@ -1,16 +1,28 @@
 name: Dev worker publish request
 
-# After a merge that changes the dev worker's Agent SDK (the weekly Claude Code update PR, claude-code-update.yml),
-# ask the owner to publish the worker image: the dev-ops Lambda sends the usual ✅ button to Telegram, so nobody has
-# to wake the dev worker for it. Only the owner's ✅ builds and publishes (docs/DEV_WORKER.md, "Infrastructure and
-# images"). dev-ops asks only once every check of main's head finished green, so this waits for them first; a failed
-# check ends it red with no request.
+# After a merge that changes the dev worker image's inputs (the worker and fast lane code, its packages, the Dockerfile,
+# the build script; e.g. the weekly Claude Code update PR, claude-code-update.yml), ask the owner to publish the worker
+# image: the dev-ops Lambda sends the usual ✅ button to Telegram, so nobody has to wake the dev worker for it. Only the
+# owner's ✅ builds and publishes (docs/DEV_WORKER.md, "Infrastructure and images"). dev-ops asks only once every check
+# of main's head finished green, so this waits for them first; a failed check ends it red with no request.
+#
+# The paths are the image's inputs exactly as the gate defines them (modules/stack/lambda/template_pins.py: IMAGE_PATHS,
+# then IMAGE_EXCLUDED_PATHS, IMAGE_EXCLUDED_PARTS and IMAGE_EXCLUDED_SUFFIXES as negations, after the includes: GitHub
+# applies the patterns in order); modules/stack/lambda/tests/test_publish_workflow_paths.py keeps them in sync.
 on:
   push:
     branches: [main]
     paths:
-      - 'scripts/dev-worker/package.json'
-      - 'scripts/dev-worker/package-lock.json'
+      - 'modules/stack/dev-worker/**'
+      - 'scripts/dev-worker/**'
+      - 'scripts/build-dev-worker-image.sh'
+      - '!scripts/dev-worker/tests/**'
+      - '!scripts/dev-worker/src/test-utils/**'
+      - '!scripts/dev-worker/vitest.config.ts'
+      - '!**/__tests__/**'
+      - '!**/*.test.ts'
+      - '!**/*.test.mjs'
+      - '!**/*.test.js'
 
 # id-token: GitHub OIDC for the stack's ci role (it may invoke the dev-ops Lambda; main only); checks, actions: the
 # commit's check runs and the workflow runs they belong to
