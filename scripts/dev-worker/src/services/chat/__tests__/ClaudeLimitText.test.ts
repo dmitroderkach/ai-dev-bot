@@ -68,11 +68,63 @@ describe('ClaudeLimitText', () => {
       );
     });
 
+    it('the task continues by itself: no "write after that" (its own line says when)', () => {
+      expect(
+        text.refusedLine({ type: 'five_hour', resetsAt: FIVE_HOUR_RESET }, { continuing: true })
+      ).toBe(
+        '⛔ Claude limit reached (5-hour), resets Mon 02:00 (in 49m). The bot commands (/context, /background, /mode …) work now too.'
+      );
+    });
+
     it('unknown window and reset: a neutral line without a window name', () => {
       expect(text.refusedLine({ type: null, resetsAt: null })).toBe(
         i18n.t('worker.limitReached', { limit: '', reset: i18n.t('worker.resetUnknown') })
       );
       expect(text.refusedLine(null)).toBe(text.refusedLine({ type: null, resetsAt: null }));
+    });
+  });
+
+  describe('the interrupted task that continues by itself', () => {
+    /** One minute after the 5-hour reset: Monday 02:01 in Kyiv (the owner's today). */
+    const CONTINUE_AT = FIVE_HOUR_RESET + 60;
+    /** The weekly one's: Thursday 09:01 in Kyiv. */
+    const WEEKLY_CONTINUE_AT = WEEKLY_RESET + 60;
+
+    it("atText: the time today in the owner's zone, the weekday on another day", () => {
+      expect(text.atText(CONTINUE_AT)).toBe('02:01');
+      expect(text.atText(WEEKLY_CONTINUE_AT)).toBe('Thu 09:01');
+    });
+
+    it('continueLine: the steps made (plural forms) or the request; the time', () => {
+      expect(text.continueLine(1, CONTINUE_AT)).toBe(
+        "\n⏯ The task stopped after 1 step; I'll continue it at 02:01. Your messages until then are queued and go to Claude with it."
+      );
+      expect(text.continueLine(0, WEEKLY_CONTINUE_AT)).toBe(
+        "\n⏯ I'll pass your request to Claude at Thu 09:01. Your messages until then are queued and go with it."
+      );
+      i18n.setLanguage('uk');
+      expect(text.continueLine(5, CONTINUE_AT)).toBe(
+        '\n⏯ Задача зупинилась після 5 кроків; продовжу її о 02:01. Твої повідомлення до того часу стануть у чергу й підуть до Claude разом із нею.'
+      );
+      i18n.setLanguage('pl');
+      expect(text.continueLine(2, CONTINUE_AT)).toBe(
+        '\n⏯ Zadanie zatrzymało się po 2 krokach; dokończę je o 02:01. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.'
+      );
+    });
+
+    it('queuedLine and cancelledLine', () => {
+      expect(text.queuedLine(CONTINUE_AT)).toBe('📥 Queued: it goes to Claude at 02:01.');
+      expect(text.cancelledLine(0)).toBe(
+        "✖️ The interrupted task won't continue by itself; write to Claude after the reset."
+      );
+      expect(text.cancelledLine(2)).toBe(
+        "✖️ The interrupted task won't continue by itself, and your queued messages (2) are dropped; write to Claude after the reset."
+      );
+      i18n.setLanguage('uk');
+      expect(text.queuedLine(CONTINUE_AT)).toBe('📥 У черзі: піде до Claude о 02:01.');
+      expect(text.cancelledLine(1)).toBe(
+        '✖️ Перервана задача сама не продовжиться, а твоє повідомлення з черги (1) скасовано; напиши Claude після скидання.'
+      );
     });
   });
 });

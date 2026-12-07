@@ -13,6 +13,33 @@ export const worker = {
     '⛔ Claude limit reached{limit}, {reset}. Write after that; the bot commands (/context, /background, /mode …) work now too.',
   'worker.limitSleep':
     '\n💤 The worker goes to sleep after {minutes} min without your messages, and its background tasks ({count}) stop with it; your next message after the reset starts it again.',
+  'worker.limitReachedContinuing':
+    '⛔ Claude limit reached{limit}, {reset}. The bot commands (/context, /background, /mode …) work now too.',
+  'worker.limitContinueSteps': {
+    one: "\n⏯ The task stopped after {count} step; I'll continue it at {at}. Your messages until then are queued and go to Claude with it.",
+    other:
+      "\n⏯ The task stopped after {count} steps; I'll continue it at {at}. Your messages until then are queued and go to Claude with it.",
+  },
+  'worker.limitContinueRequest':
+    "\n⏯ I'll pass your request to Claude at {at}. Your messages until then are queued and go with it.",
+  'worker.limitDontContinue': "✖️ Don't continue",
+  'worker.limitQueued': '📥 Queued: it goes to Claude at {at}.',
+  'worker.limitResumed': '▶️ Limit reset: continuing the interrupted task',
+  'worker.limitResumedQueued': {
+    one: '▶️ Limit reset: continuing the interrupted task, then your queued message ({count})',
+    other: '▶️ Limit reset: continuing the interrupted task, then your queued messages ({count})',
+  },
+  'worker.limitCancelled':
+    "✖️ The interrupted task won't continue by itself; write to Claude after the reset.",
+  'worker.limitCancelledQueued': {
+    one: "✖️ The interrupted task won't continue by itself, and your queued message ({count}) is dropped; write to Claude after the reset.",
+    other:
+      "✖️ The interrupted task won't continue by itself, and your queued messages ({count}) are dropped; write to Claude after the reset.",
+  },
+  'worker.limitCancelStale':
+    'ℹ️ Nothing to cancel: the task has already continued or was cancelled',
+  'worker.limitScheduledTask':
+    "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
   'worker.noDescription': '(no description)',
   'worker.mainAgentButton': '🧠 Main agent',
   'worker.agentsHeader': 'Agents: in the chat now <b>{shown}</b>',

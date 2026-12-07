@@ -15,6 +15,7 @@ import { GitHubBroker } from './isolation/GitHubBroker';
 import { IsolationRunner } from './isolation/IsolationRunner';
 import { MessageDelivery } from './session/MessageDelivery';
 import { OncallNotes } from './chat/OncallNotes';
+import { InterruptedTask } from './turns/InterruptedTask';
 import { RateLimits } from './turns/RateLimits';
 import { SavedPlans } from './chat/SavedPlans';
 import { SessionPersistence } from './session/SessionPersistence';
@@ -60,6 +61,7 @@ export function createWorkerContainer(env: Environment): Container {
     ClaudeInput,
     WorkerActivity,
     RateLimits,
+    InterruptedTask,
     WorkerSettings,
     SessionPersistence,
     AgentsView,

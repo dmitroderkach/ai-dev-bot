@@ -14,6 +14,7 @@ import { claudeEnv, claudeUser, spawnClaudeCode } from '../../../utils/Isolation
 import { packageFile } from '../../../utils/PackageFile';
 import { renderPrompt, withChatLanguage } from '../../../utils/Project';
 import { Translator } from '../../../i18n/Translator';
+import { syntheticLimitInfo } from '../../../utils/claude/ClaudeLimits';
 import { classifierDenial } from '../../../utils/claude/ClaudeMessages';
 import { autoCompactOptions } from '../../../utils/Settings';
 import { AgentsView } from '../background/AgentsView';
@@ -169,6 +170,14 @@ export class ClaudeSessionRunner {
       (message.agent_id || message.parent_tool_use_id)
     ) {
       if (message.type === 'assistant') this.agents.onSubagentMessage(message);
+      return;
+    }
+    // Claude Code's refusal of a request by the plan limit (a synthetic message with the exact reset): no step of a
+    // turn, and no "⏳ Working…" for a turn Claude Code starts by itself (a background task's notification) only to be
+    // refused; the turn's result says the rest
+    const refusal = syntheticLimitInfo(message);
+    if (refusal) {
+      this.limits.onRateLimit(refusal);
       return;
     }
     if (message.type === 'assistant') {

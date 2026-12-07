@@ -273,6 +273,37 @@ describe('RateLimits', () => {
       expect(limits.limitInForce()).toBe(false);
       expect(limits.limitedSince()).toBeNull();
     });
+
+    it("a reset known only from the text lasts a minute longer (the text's minute is cut down)", () => {
+      limits.onRefusedTurn(WEEKLY_TEXT);
+      vi.setSystemTime(WEEKLY_RESET * MS_PER_SECOND);
+      expect(limits.limitInForce()).toBe(true);
+      vi.setSystemTime((WEEKLY_RESET + 60) * MS_PER_SECOND);
+      expect(limits.limitInForce()).toBe(false);
+    });
+
+    it("the refused request's exact reset (its synthetic message) replaces the text's", () => {
+      limits.onRefusedTurn(WEEKLY_TEXT);
+      limits.onRateLimit({ status: 'rejected', rateLimitType: 'seven_day', resetsAt: RESET });
+      expect(limits.current()).toEqual({ type: 'seven_day', resetsAt: RESET });
+      vi.setSystemTime(RESET * MS_PER_SECOND);
+      expect(limits.current()).toBeNull();
+    });
+
+    it('restore: a limit an earlier run saw (the continuation record) is in force until its reset', () => {
+      limits.restore({ type: 'five_hour', resetsAt: RESET });
+      expect(limits.limitInForce()).toBe(true);
+      expect(limits.limitedSince()).toBeNull();
+      expect(limits.current()).toEqual({ type: 'five_hour', resetsAt: RESET });
+    });
+
+    it('sleepNotice: only with background tasks running', () => {
+      expect(limits.sleepNotice()).toBe('');
+      state.backgroundTasks.set('t1', BACKGROUND_TASK);
+      expect(limits.sleepNotice()).toBe(
+        i18n.t('worker.limitSleep', { minutes: IDLE_MINUTES, count: 1 })
+      );
+    });
   });
 
   describe('planWindows', () => {

@@ -34,7 +34,8 @@
     },
     {
       "method": "sendMessage",
-      "text": "⛔ Claude limit reached (weekly), resets <weekday> <hh:mm> (in <until>). Write after that; the bot commands (/context, /background, /mode …) work now too.\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (1) stop with it; your next message after the reset starts it again."
+      "text": "⛔ Claude limit reached (weekly), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\n⏯ I'll pass your request to Claude at <weekday> <hh:mm>. Your messages until then are queued and go with it.\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (1) stop with it; your next message after the reset starts it again.",
+      "buttons": [[["✖️ Don't continue", "f|lc:<task-id>"]]]
     },
     {
       "method": "sendMessage",
@@ -42,7 +43,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw · ⏰ 1\n\nupdated <hh:mm>"
     }
   ],
   "claude": [
@@ -92,6 +93,18 @@
     }
   ],
   "s3": {
+    "fast-lane/limit-continuation.json": {
+      "state": "active",
+      "mode": "scheduled",
+      "limitType": "seven_day",
+      "resetsAt": "<epoch>",
+      "approximate": true,
+      "continueAt": "<epoch>",
+      "taskId": "<task-id>",
+      "steps": 0,
+      "createdAt": "<time>",
+      "queue": []
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -109,7 +122,7 @@
       "startedAt": "<time>",
       "sessionId": "golden-session-1"
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"запусти збірку фоном\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Збірка йде у фоні.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (weekly), resets <weekday> <hh:mm> (in <until>). Write after that; the bot commands (/context, /background, /mode …) work now too.\\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (1) stop with it; your next message after the reset starts it again.\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"запусти збірку фоном\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Збірка йде у фоні.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"зроби звіт\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (weekly), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ I'll pass your request to Claude at <weekday> <hh:mm>. Your messages until then are queued and go with it.\\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (1) stop with it; your next message after the reset starts it again.\"}\n",
     "state/meta.json": {
       "sessionId": "golden-session-1",
       "model": "opus",
@@ -137,6 +150,13 @@
       "waitingOn": [],
       "agents": [],
       "lastAnswerAt": "<time>"
+    },
+    "state/scheduled/<task-id>.json": {
+      "id": "<task-id>",
+      "dueAt": "<time>",
+      "timeZone": "Europe/Warsaw",
+      "text": "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
+      "createdAt": "<time>"
     },
     "state/settings.json": {
       "worker": {
@@ -170,7 +190,7 @@
           "name": "Aoede"
         },
         "timeZone": "Europe/Warsaw",
-        "scheduled": 0,
+        "scheduled": 1,
         "series": 0
       },
       "statusMessageId": 1001
@@ -181,11 +201,13 @@
     "state/workspace.tar.gz": ""
   },
   "s3Written": [
+    "put fast-lane/limit-continuation.json",
     "put state/activity.json",
     "put state/background/bg-1.json",
     "put state/chat-log.jsonl",
     "put state/meta.json",
     "put state/progress.json",
+    "put state/scheduled/<task-id>.json",
     "put state/settings.json",
     "put state/status.json",
     "put state/voice-usage.json",

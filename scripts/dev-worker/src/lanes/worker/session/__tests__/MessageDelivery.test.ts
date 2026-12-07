@@ -107,6 +107,30 @@ describe('MessageDelivery', () => {
       expect(sent()).toHaveLength(0);
     });
 
+    it('the plan limit in force with the interrupted task waiting: queued, only the queue line (said by it)', async () => {
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.interrupted.queue.mockResolvedValue(true);
+      await delivery.deliver(message());
+      expect(mocks.interrupted.queue).toHaveBeenCalledWith(message());
+      expect(mocks.chat.say).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(0);
+    });
+
+    it('the scheduled task that continues the interrupted task: handled before anything else', async () => {
+      mocks.interrupted.beforeDelivery.mockResolvedValue(true);
+      await delivery.deliver(message());
+      expect(mocks.incoming.buildPrompt).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(0);
+    });
+
+    it('the first owner message of a turn makes it the owner’s; one that joins a turn too', async () => {
+      await delivery.deliver(message());
+      expect(mocks.state.turn?.owner).toBe(true);
+      mocks.state.turn = { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
+      await delivery.deliver(message());
+      expect(mocks.state.turn?.owner).toBe(true);
+    });
+
     it('an empty message: said, nothing delivered', async () => {
       mocks.incoming.buildPrompt.mockResolvedValue('');
       await delivery.deliver(message());
@@ -177,6 +201,47 @@ describe('MessageDelivery', () => {
       expect(lastSent()).toContain(voiceNote(i18n.profile.englishName));
       expect(mocks.state.voiceTrigger).toBe('voice');
       expect(mocks.chatLog.append).toHaveBeenCalledWith('owner', TEXT, { kind: 'voice' });
+    });
+  });
+
+  describe('continueAfterLimit', () => {
+    it('no queued message: one turn with the note to continue, as the owner’s task', async () => {
+      await delivery.continueAfterLimit([]);
+      expect(lastSent()).toBe(
+        `[The plan limit has reset; continue the owner's last task from where you stopped.]\n\n${chatLanguageNote(i18n.current)}`
+      );
+      expect(mocks.state.turn?.owner).toBe(true);
+      expect(mocks.state.lastPrompt).toBe(lastSent());
+      expect(mocks.chatLog.append).not.toHaveBeenCalled();
+    });
+
+    it('queued messages: the note first, then each in its order, in the same turn; logged as the owner’s', async () => {
+      mocks.incoming.buildPrompt
+        .mockResolvedValueOnce('first')
+        .mockResolvedValueOnce('')
+        .mockResolvedValueOnce('second');
+      mocks.activity.fastLaneNote.mockResolvedValue(LANE_NOTE);
+
+      await delivery.continueAfterLimit([
+        message({ message_id: 1 }),
+        message({ message_id: 2, text: '' }),
+        message({ message_id: 3, attachments: [VOICE_MESSAGE] }),
+      ]);
+
+      expect(sent()).toHaveLength(1);
+      expect(lastSent()).toBe(
+        `${LANE_NOTE}\n\n[The plan limit has reset; continue the owner's last task from where you stopped, then take the owner's messages below, sent while the limit lasted (oldest first): they may change or add to that task.]\n\n[Queued message 1 of 2]\nfirst\n\n[Queued message 2 of 2]\nsecond\n\n${chatLanguageNote(i18n.current)}`
+      );
+      expect(mocks.chatLog.append).toHaveBeenCalledWith('owner', 'first', { kind: 'text' });
+      expect(mocks.chatLog.append).toHaveBeenCalledWith('owner', 'second', { kind: 'voice' });
+      expect(mocks.state.voiceTrigger).toBe('voice');
+    });
+
+    it('a turn already running (Claude Code started one itself): read at its next step', async () => {
+      mocks.state.turn = { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
+      await delivery.continueAfterLimit([]);
+      expect(sent().at(-1)).toMatchObject({ priority: 'next' });
+      expect(mocks.state.turn?.owner).toBe(true);
     });
   });
 

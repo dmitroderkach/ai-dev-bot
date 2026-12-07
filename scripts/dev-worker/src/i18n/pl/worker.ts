@@ -16,6 +16,40 @@ export const worker: SectionOf<typeof en> = {
     '⛔ Limit Claude wyczerpany{limit}, {reset}. Napisz po tym czasie; komendy bota (/context, /background, /mode …) działają już teraz.',
   'worker.limitSleep':
     '\n💤 Worker zaśnie po {minutes} min bez twoich wiadomości, a jego zadania w tle ({count}) zatrzymają się razem z nim; twoja następna wiadomość po resecie uruchomi go ponownie.',
+  'worker.limitReachedContinuing':
+    '⛔ Limit Claude wyczerpany{limit}, {reset}. Komendy bota (/context, /background, /mode …) działają już teraz.',
+  'worker.limitContinueSteps': {
+    one: '\n⏯ Zadanie zatrzymało się po {count} kroku; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+    few: '\n⏯ Zadanie zatrzymało się po {count} krokach; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+    many: '\n⏯ Zadanie zatrzymało się po {count} krokach; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+    other:
+      '\n⏯ Zadanie zatrzymało się po {count} kroku; dokończę je o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.',
+  },
+  'worker.limitContinueRequest':
+    '\n⏯ Przekażę twoją prośbę Claude o {at}. Twoje wiadomości do tego czasu trafią do kolejki i pójdą razem z nią.',
+  'worker.limitDontContinue': '✖️ Nie kontynuuj',
+  'worker.limitQueued': '📥 W kolejce: trafi do Claude o {at}.',
+  'worker.limitResumed': '▶️ Limit się zresetował: kontynuuję przerwane zadanie',
+  'worker.limitResumedQueued': {
+    one: '▶️ Limit się zresetował: kontynuuję przerwane zadanie, potem twoja wiadomość z kolejki ({count})',
+    few: '▶️ Limit się zresetował: kontynuuję przerwane zadanie, potem twoje wiadomości z kolejki ({count})',
+    many: '▶️ Limit się zresetował: kontynuuję przerwane zadanie, potem twoje wiadomości z kolejki ({count})',
+    other:
+      '▶️ Limit się zresetował: kontynuuję przerwane zadanie, potem twoje wiadomości z kolejki ({count})',
+  },
+  'worker.limitCancelled':
+    '✖️ Przerwane zadanie nie będzie kontynuowane samo; napisz do Claude po resecie.',
+  'worker.limitCancelledQueued': {
+    one: '✖️ Przerwane zadanie nie będzie kontynuowane samo, a twoja wiadomość z kolejki ({count}) została odrzucona; napisz do Claude po resecie.',
+    few: '✖️ Przerwane zadanie nie będzie kontynuowane samo, a twoje wiadomości z kolejki ({count}) zostały odrzucone; napisz do Claude po resecie.',
+    many: '✖️ Przerwane zadanie nie będzie kontynuowane samo, a twoje wiadomości z kolejki ({count}) zostały odrzucone; napisz do Claude po resecie.',
+    other:
+      '✖️ Przerwane zadanie nie będzie kontynuowane samo, a twoje wiadomości z kolejki ({count}) zostały odrzucone; napisz do Claude po resecie.',
+  },
+  'worker.limitCancelStale':
+    'ℹ️ Nie ma czego anulować: zadanie już jest kontynuowane albo anulowane',
+  'worker.limitScheduledTask':
+    '↪️ Kontynuuj zadanie przerwane przez limit Claude (z wiadomościami z kolejki)',
   'worker.noDescription': '(bez opisu)',
   'worker.mainAgentButton': '🧠 Główny agent',
   'worker.agentsHeader': 'Agenci: teraz w czacie <b>{shown}</b>',

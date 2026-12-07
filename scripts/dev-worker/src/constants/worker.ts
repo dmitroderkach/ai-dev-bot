@@ -11,6 +11,13 @@ export const WORKER = {
   LIMITS_CHECK_MS: 10_000,
   /** The worker stops after this long without activity (IDLE_TIMEOUT_SECONDS overrides it). */
   IDLE_TIMEOUT_SECONDS: 600,
+  /**
+   * A plan limit that refused the owner's task is waited out in-process only when it resets at least this long before
+   * the idle stop (IDLE_TIMEOUT_SECONDS after the refused turn or the owner's last message: less than 8 min ahead with
+   * the defaults); a reset exactly this close or later gets the scheduled continuation (LIMIT_WAIT_BUFFER_SECONDS
+   * overrides it).
+   */
+  LIMIT_WAIT_BUFFER_SECONDS: 120,
   /** A Claude session that ends unexpectedly is restarted (resumed) at most this many times per run. */
   MAX_SESSION_RESTARTS: 3,
   /** The progress record is written this long after a change (debounced; PROGRESS_DEBOUNCE_MS overrides it in the integration tests). */

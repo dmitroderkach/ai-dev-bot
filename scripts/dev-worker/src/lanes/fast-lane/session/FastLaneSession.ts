@@ -28,6 +28,7 @@ import {
   LIMIT_TEXT_RE,
   mergeLimits,
   parseLimitText,
+  syntheticLimitInfo,
   type ClaudeLimit,
 } from '../../../utils/claude/ClaudeLimits';
 import { compactResultText, type CompactResult } from '../../../utils/claude/CompactText';
@@ -361,6 +362,13 @@ export class FastLaneSession {
           refused = { type: info.rateLimitType ?? null, resetsAt: info.resetsAt ?? null };
         else if (info.status) refused = null;
       }
+      // Claude Code's refusal of the request (a synthetic message): the exact reset of the limit
+      const synthetic = syntheticLimitInfo(message);
+      if (synthetic && !message.parent_tool_use_id)
+        refused = mergeLimits(
+          { type: synthetic.rateLimitType ?? null, resetsAt: synthetic.resetsAt ?? null },
+          refused
+        );
       if (message.type === 'assistant' && !message.parent_tool_use_id) {
         const parts = (message.message?.content ?? []).filter((item) => item.type === 'text');
         if (parts.length) answer = parts.map((item) => item.text).join('\n');
@@ -394,9 +402,15 @@ export class FastLaneSession {
    * ("You've hit your 5-hour limit · resets 1am (UTC)"). Any other answer stays as it is.
    */
   private limitLine(text: string, failed: boolean, refused: ClaudeLimit | null): string {
-    if (!failed || (!refused && !LIMIT_TEXT_RE.test(text))) return text;
+    if (!failed || (!refused && !LIMIT_TEXT_RE.test(text))) {
+      // A turn that passed: no limit any more
+      if (!failed) this.state.claudeLimit = null;
+      return text;
+    }
     this.logger.warn(`turn refused by the plan limit: ${text.slice(0, LOG_LINE_MAX)}`);
-    return this.limitText.refusedLine(mergeLimits(refused, parseLimitText(text)));
+    // Known until its reset: the owner's next messages get the line without a turn (LimitGate)
+    this.state.claudeLimit = mergeLimits(refused, parseLimitText(text));
+    return this.limitText.refusedLine(this.state.claudeLimit);
   }
 
   private async finishTurn(answerText: string, failed: boolean): Promise<void> {

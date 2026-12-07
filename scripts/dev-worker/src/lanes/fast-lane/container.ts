@@ -31,6 +31,7 @@ import { GitHubTools } from './tools/GitHubTools';
 import { ScheduleTools } from './tools/ScheduleTools';
 import { HandOverService } from './tools/HandOverService';
 import { IsolatedSessions } from './session/IsolatedSessions';
+import { LimitGate } from './session/LimitGate';
 
 /**
  * The fast lane's composition root: the core, the clients (GitHub with the read-only token), the chat services and the
@@ -68,6 +69,7 @@ export function createFastLaneContainer(env: Environment, secrets: FastLaneSecre
     ScheduleTools,
     HandOverService,
     IsolatedSessions,
+    LimitGate,
   ]) {
     container.bind(service).toSelf();
   }

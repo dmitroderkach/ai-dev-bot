@@ -27,4 +27,31 @@ export const CLAUDE_LIMITS = {
   TEXT_DEFAULT_ZONE: 'UTC',
   /** A reset with a date ("Dec 8, 1am") that reads as more than this far back is next year's. */
   PAST_TOLERANCE_MS: 24 * 60 * 60 * 1000,
+  /**
+   * Claude Code's text gives the reset to the minute, cut down ("resets 2:51am" for 02:51:35): a limit known only from
+   * it lasts up to this much longer than the text says.
+   */
+  TEXT_RESET_MARGIN_SECONDS: 60,
+} as const;
+
+/**
+ * The interrupted task continued after the limit (docs/DEV_WORKER.md, "Claude plan limits"): the record both lanes
+ * share, the owner's messages kept meanwhile, the margins after the reset and the button that cancels it.
+ */
+export const LIMIT_CONTINUATION = {
+  /**
+   * The record in the state bucket, under fast-lane/: besides its listed keys the one prefix the fast lane may write
+   * (modules/stack/fast_lane.tf); the worker may write anywhere.
+   */
+  KEY: 'fast-lane/limit-continuation.json',
+  /** The owner's messages kept while the limit lasts (later ones get the limit line). */
+  QUEUE_MAX: 20,
+  /** The worker that waits for the reset continues this long after it (LIMIT_RESUME_MARGIN_SECONDS overrides it). */
+  RESUME_MARGIN_SECONDS: 15,
+  /** The scheduled continuation of a longer limit runs this long after the reset. */
+  SCHEDULE_MARGIN_SECONDS: 60,
+  /** The callback kind of "✖️ Don't continue" (a fast lane button: `f|lc:<task id or wait>`). */
+  CALLBACK: 'lc',
+  /** The message id dev-bot gives a due scheduled task: this prefix and the task's id. */
+  SCHEDULED_MESSAGE_PREFIX: 'scheduled-',
 } as const;

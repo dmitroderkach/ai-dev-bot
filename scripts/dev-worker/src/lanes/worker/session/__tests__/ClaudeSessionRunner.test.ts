@@ -37,6 +37,9 @@ const TOKEN = 'oauth-token';
 const PROXY_URL = 'http://127.0.0.1:9999';
 const PLACEHOLDER = 'placeholder-token';
 const SUCCESS = { type: 'result', subtype: 'success', result: 'done' };
+/** A turn the plan limit refused, and the reset its synthetic message gives (2026-12-07 02:51:35 UTC). */
+const REFUSED = { type: 'result', subtype: 'success', is_error: true, result: 'limit' };
+const RESET_SECONDS = 1796611895;
 
 /** One stream message of the Agent SDK as the worker reads it. */
 type StreamMessage = Record<string, unknown>;
@@ -233,6 +236,26 @@ describe('ClaudeSessionRunner', () => {
       expect(state.toolCalls.get(TOOL_ID)?.name).toBe('Bash');
       expect(state.foregroundToolIds.has(TOOL_ID)).toBe(false);
       expect(agents.onAgentToolResult).toHaveBeenCalledWith(TOOL_ID);
+    });
+
+    it("Claude Code's refusal by the plan limit (synthetic): its exact reset kept, no turn step, no ⏳", async () => {
+      const info = { status: 'rejected', resetsAt: RESET_SECONDS, rateLimitType: 'five_hour' };
+      await play(
+        {
+          type: 'assistant',
+          message: {
+            model: '<synthetic>',
+            content: [{ type: 'text', text: "You've hit your 5-hour limit · resets 2:51am (UTC)" }],
+          } as never,
+          error: 'rate_limit',
+          api_error: 'usage_limit_reached',
+          api_error_params: { rate_limit_info: info },
+        },
+        REFUSED
+      );
+      expect(limits.onRateLimit).toHaveBeenCalledWith(info);
+      expect(turns.ensureTurn).not.toHaveBeenCalled();
+      expect(turns.finishTurn).toHaveBeenCalledWith(REFUSED);
     });
 
     it("a subagent's messages go to its view only", async () => {

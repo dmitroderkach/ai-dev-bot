@@ -1,0 +1,99 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "📥 Queued: it goes to Claude at <hh:mm>."
+    },
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw · ⏰ 1\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "fast-lane/limit-continuation.json": {
+      "state": "active",
+      "mode": "scheduled",
+      "limitType": "five_hour",
+      "resetsAt": "<epoch>",
+      "continueAt": "<epoch>",
+      "taskId": "<task-id>",
+      "steps": 2,
+      "createdAt": "<time>",
+      "queue": [
+        {
+          "text": "і додай графік",
+          "attachments": [],
+          "date": "<epoch>",
+          "message_id": 200
+        }
+      ]
+    },
+    "state/scheduled/<task-id>.json": {
+      "id": "<task-id>",
+      "dueAt": "<time>",
+      "timeZone": "Europe/Warsaw",
+      "text": "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)"
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 1,
+        "series": 0
+      },
+      "statusMessageId": 1002
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/limit-continuation.json",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 1,
+      "wake": true
+    }
+  ]
+}

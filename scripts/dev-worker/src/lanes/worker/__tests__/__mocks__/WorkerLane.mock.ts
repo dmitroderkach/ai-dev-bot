@@ -17,6 +17,7 @@ import { GitHubBroker } from '../../isolation/GitHubBroker';
 import { IsolationRunner } from '../../isolation/IsolationRunner';
 import { MessageDelivery } from '../../session/MessageDelivery';
 import { RateLimits } from '../../turns/RateLimits';
+import { InterruptedTask } from '../../turns/InterruptedTask';
 import { SessionPersistence } from '../../session/SessionPersistence';
 import { WorkerActivity } from '../../WorkerActivity';
 import { WorkerCommands } from '../../chat/WorkerCommands';
@@ -39,6 +40,8 @@ export interface WorkerLaneMocks {
   chat: MockProxy<Chat>;
   failures: MockProxy<FailureReporter>;
   bestEffort: MockProxy<BestEffort>;
+  /** The interrupted task's continuation: not waiting for a reset (unless a test says so). */
+  interrupted: MockProxy<InterruptedTask>;
 }
 
 /** Bind WorkerLane with every dependency mocked (no plan limit, no pending voice) and return the ones tests drive. */
@@ -52,11 +55,14 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
     chat: mock<Chat>(),
     failures: mock<FailureReporter>(),
     bestEffort: mock<BestEffort>(),
+    interrupted: mock<InterruptedTask>(),
   };
   mocks.limits.limitedSince.mockReturnValue(null);
   mocks.pendingVoices.busy.mockReturnValue(false);
+  mocks.interrupted.waiting.mockReturnValue(false);
   container.bind(WorkerState).toInstance(mocks.state);
   container.bind(RateLimits).toInstance(mocks.limits);
+  container.bind(InterruptedTask).toInstance(mocks.interrupted);
   container.bind(PendingWork).toInstance(mocks.pendingVoices);
   container
     .bind(Config)

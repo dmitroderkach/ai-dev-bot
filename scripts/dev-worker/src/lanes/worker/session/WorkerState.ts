@@ -28,6 +28,8 @@ export interface TurnState {
   lastEdit: number;
   /** Claude only takes note of a worker note (e.g. a new chat language): no progress line, its reply is not posted. */
   quiet?: boolean;
+  /** The owner's task: a message of the owner started it or joined it (a plan limit that refuses it continues it). */
+  owner?: boolean;
 }
 
 /** A live background task of the session as `/background` shows it. */

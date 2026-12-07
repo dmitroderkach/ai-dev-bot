@@ -11,6 +11,7 @@ export const failure: SectionOf<typeof en> = {
   'failure.fastLaneAnswer': 'odpowiedzieć w szybkiej ścieżce',
   'failure.saveFastLaneSession': 'zapisać sesji szybkiej ścieżki',
   'failure.handOver': 'przekazać zadania workerowi',
+  'failure.limitContinuation': 'kontynuować zadania przerwanego przez limit Claude',
   'failure.saveContext': 'zapisać kontekstu w S3',
   'failure.sessionMessage': 'obsłużyć wiadomości sesji Claude',
   'failure.handleMessage': 'obsłużyć wiadomości',

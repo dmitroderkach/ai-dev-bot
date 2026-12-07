@@ -21,6 +21,7 @@ import { LIMIT_TEXT_RE } from '../../../utils/claude/ClaudeLimits';
 import { voiceReplyWanted } from '../../../utils/voice/VoiceMode';
 import { callbackData } from '../../../utils/telegram/TelegramFormat';
 import { AgentsView } from '../background/AgentsView';
+import { InterruptedTask, type ContinuationLine } from './InterruptedTask';
 import { RateLimits } from './RateLimits';
 import { SessionPersistence } from '../session/SessionPersistence';
 import { WorkerActivity } from '../WorkerActivity';
@@ -55,6 +56,7 @@ export class TurnTracker {
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
     @inject(RateLimits) private readonly limits: RateLimits,
+    @inject(InterruptedTask) private readonly interrupted: InterruptedTask,
     @inject(AgentsView) private readonly agents: AgentsView,
     @inject(SessionPersistence) private readonly persistence: SessionPersistence,
     @inject(VoiceService) private readonly voice: VoiceService,
@@ -75,16 +77,24 @@ export class TurnTracker {
 
   /**
    * Start tracking a turn (a message from the owner, or a turn Claude starts for a finished background task). `quiet`:
-   * a turn that only gives Claude a worker note, with no "⏳ Working…" and no answer in the chat.
+   * a turn that only gives Claude a worker note, with no "⏳ Working…" and no answer in the chat; `owner`: the owner's
+   * task (a plan limit that refuses it continues it after the reset).
    */
-  public ensureTurn({ quiet = false }: { quiet?: boolean } = {}): TurnState {
-    if (this.state.turn) return this.state.turn;
+  public ensureTurn({
+    quiet = false,
+    owner = false,
+  }: { quiet?: boolean; owner?: boolean } = {}): TurnState {
+    if (this.state.turn) {
+      if (owner) this.state.turn.owner = true;
+      return this.state.turn;
+    }
     const current: TurnState = {
       progress: null,
       started: Date.now(),
       steps: 0,
       lastEdit: 0,
       quiet,
+      owner,
     };
     this.state.turn = current;
     this.state.currentStep = null;
@@ -99,6 +109,7 @@ export class TurnTracker {
     const current = this.state.turn;
     if (!current?.quiet) return;
     current.quiet = false;
+    current.owner = true;
     this.sendProgress(current);
   }
 
@@ -214,6 +225,9 @@ export class TurnTracker {
       (this.limits.limitInForce() || LIMIT_TEXT_RE.test(refusal));
     // The limit's line is the turn's only line (no "⛔ … in 0 s, steps: 0" above it), said once per limit
     const announceLimit = limited && this.limits.onRefusedTurn(refusal);
+    // The owner's task continues by itself after the reset: its line says when, with "✖️ Don't continue"
+    const continuation: ContinuationLine | null =
+      limited && current.owner ? await this.interrupted.onRefusedTurn(current.steps) : null;
     const background = state.backgroundTasks.size;
     if (current.progress && limited) {
       await this.dropProgress(current.progress.message_id);
@@ -290,9 +304,11 @@ export class TurnTracker {
     // itself (e.g. "[ede_diagnostic] …") stays in the log, never in the chat (the owner, 2026-12-05)
     const apiError = failed && !limited ? apiErrorKind(this.i18n, raw) : null;
     const message = limited
-      ? announceLimit
-        ? this.limits.limitMessage()
-        : ''
+      ? continuation
+        ? continuation.text
+        : announceLimit
+          ? this.limits.limitMessage()
+          : ''
       : apiError
         ? apiError.text
         : text ||
@@ -303,7 +319,7 @@ export class TurnTracker {
             : '');
     if (limited)
       this.logger.warn(
-        `turn refused by the plan limit${announceLimit ? '' : ' (again, not repeated in the chat)'}: ${answer.slice(0, WORKER.ERROR_SHORT)}`
+        `turn refused by the plan limit${announceLimit || continuation ? '' : ' (again, not repeated in the chat)'}: ${answer.slice(0, WORKER.ERROR_SHORT)}`
       );
     else if (failed)
       this.logger.warn(`turn failed: ${result.subtype}`, {
@@ -328,6 +344,13 @@ export class TurnTracker {
               ],
             ],
           },
+        })
+      );
+    } else if (continuation) {
+      await this.answers.deliver(`${label}${message}`, () =>
+        this.chat.call('sendMessage', {
+          text: `${label}${message}`,
+          reply_markup: continuation.keyboard,
         })
       );
     } else if (message) {

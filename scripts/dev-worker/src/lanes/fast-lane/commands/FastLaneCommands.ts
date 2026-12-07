@@ -2,6 +2,8 @@ import { inject, injectable } from '../../../di/decorators';
 import type { LaneCode } from '../../../constants/chat';
 import { STATE_KEYS } from '../../../constants/state';
 import { FastLaneSession } from '../session/FastLaneSession';
+import { LimitGate } from '../session/LimitGate';
+import { LIMIT_CONTINUATION } from '../../../constants/limits';
 import { FastLanePlans } from './FastLanePlans';
 import { FastLaneScheduledCommands } from './FastLaneScheduledCommands';
 import { FastLaneTimeZone } from './FastLaneTimeZone';
@@ -64,6 +66,7 @@ export class FastLaneCommands {
     @inject(CompactCommand) private readonly compact: CompactCommand,
     @inject(LanguageCommand) private readonly language: LanguageCommand,
     @inject(FastLaneSession) private readonly session: FastLaneSession,
+    @inject(LimitGate) private readonly limitGate: LimitGate,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(Translator) private readonly i18n: Translator
   ) {
@@ -157,6 +160,8 @@ export class FastLaneCommands {
       plans: () => this.plans.send(Number(id)),
       bgs: () => this.worker.stopBackgroundTask(messageId, id),
       compact: () => this.worker.compactButton(messageId, id, value),
+      // "✖️ Don't continue" under the worker's plan limit line
+      [LIMIT_CONTINUATION.CALLBACK]: () => this.limitGate.onCancelButton(messageId),
     };
     if (!Object.hasOwn(buttons, kind)) return false;
     await buttons[kind]();

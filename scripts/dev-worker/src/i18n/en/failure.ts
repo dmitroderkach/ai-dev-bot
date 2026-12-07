@@ -8,6 +8,7 @@ export const failure = {
   'failure.fastLaneAnswer': 'answer in the fast lane',
   'failure.saveFastLaneSession': 'save the fast lane session',
   'failure.handOver': 'hand the task over to the worker',
+  'failure.limitContinuation': "continue the task Claude's limit interrupted",
   'failure.saveContext': 'save the context to S3',
   'failure.sessionMessage': 'process a message of the Claude session',
   'failure.handleMessage': 'process a message',

@@ -9,22 +9,19 @@ import { Chat } from '../../../services/chat/Chat';
 import { ClaudeLimitText } from '../../../services/chat/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../services/chat/OwnerTimeZone';
 import { PinnedStatus } from '../../../services/chat/PinnedStatus';
-import { mergeLimits, parseLimitText, type ClaudeLimit } from '../../../utils/claude/ClaudeLimits';
+import {
+  effectiveReset,
+  mergeLimits,
+  parseLimitText,
+  type ClaudeLimit,
+  type RateLimitInfo,
+} from '../../../utils/claude/ClaudeLimits';
 import { WorkerState } from '../session/WorkerState';
 
 /** A plan window: utilization 0-1 and its reset (unix seconds). */
 export interface PlanWindowState {
   utilization: number;
   resetsAt: number | null;
-}
-
-/** The SDK's `rate_limit_info`, as much of it as the worker reads. */
-interface RateLimitInfo {
-  status?: string;
-  rateLimitType?: string;
-  resetsAt?: number;
-  utilization?: number;
-  unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number }>;
 }
 
 const MS_PER_SECOND = 1000;
@@ -111,7 +108,11 @@ export class RateLimits {
       }
     }
     if (info.status === 'rejected') {
-      this.block = { type: info.rateLimitType ?? null, resetsAt: info.resetsAt ?? null };
+      // The exact reset of the event (or of the refused request's synthetic message) replaces one read from the text
+      this.block = mergeLimits(
+        { type: info.rateLimitType ?? null, resetsAt: info.resetsAt ?? null },
+        this.block
+      );
     } else if (info.status) {
       this.clear();
     }
@@ -136,17 +137,33 @@ export class RateLimits {
    * tasks running, that the worker sleeps after the idle time and they stop with it.
    */
   public limitMessage(): string {
-    const line = this.text.refusedLine(this.block);
-    const count = this.state.backgroundTasks.size;
-    return count
-      ? `${line}${this.i18n.t('worker.limitSleep', { minutes: this.idleMinutes, count })}`
-      : line;
+    return `${this.text.refusedLine(this.block)}${this.sleepNotice()}`;
   }
 
-  /** The limit is still in force: true until its reset time has passed. */
+  /** With background tasks running: the worker sleeps after the idle time and they stop with it (else nothing). */
+  public sleepNotice(): string {
+    const count = this.state.backgroundTasks.size;
+    return count ? this.i18n.t('worker.limitSleep', { minutes: this.idleMinutes, count }) : '';
+  }
+
+  /** The limit that refused the last request while it is in force (its window and reset), else null. */
+  public current(): ClaudeLimit | null {
+    return this.limitInForce() ? this.block : null;
+  }
+
+  /**
+   * A limit this run did not see refuse anything (the continuation record of an earlier run says it lasts): in force
+   * until its reset, so the owner's messages are not sent to Claude only to be refused.
+   */
+  public restore(limit: ClaudeLimit): void {
+    this.block = mergeLimits(this.block, limit);
+  }
+
+  /** The limit is still in force: true until its reset (with the margin of a reset read from the text) has passed. */
   public limitInForce(): boolean {
     if (!this.block) return false;
-    if (this.block.resetsAt && this.block.resetsAt * MS_PER_SECOND <= Date.now()) {
+    const reset = effectiveReset(this.block);
+    if (reset && reset * MS_PER_SECOND <= Date.now()) {
       this.logger.info('the plan limit has reset');
       this.clear();
       return false;

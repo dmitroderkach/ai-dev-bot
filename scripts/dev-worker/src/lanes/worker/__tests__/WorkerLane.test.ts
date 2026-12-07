@@ -93,6 +93,17 @@ describe('WorkerLane idle stop', () => {
       checkAfter(IDLE_MS);
       expect(mocks.state.stopReason).toBeNull();
     });
+
+    it("waiting for the reset to continue the owner's task: up until it continues, then the idle rules again", () => {
+      mocks.interrupted.waiting.mockReturnValue(true);
+
+      checkAfter(IDLE_MS);
+      expect(mocks.state.stopReason).toBeNull();
+
+      mocks.interrupted.waiting.mockReturnValue(false);
+      checkAfter(IDLE_MS);
+      expect(mocks.state.stopReason).toBe('idle');
+    });
   });
 });
 

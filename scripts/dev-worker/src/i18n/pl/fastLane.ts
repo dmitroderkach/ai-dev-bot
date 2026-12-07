@@ -11,6 +11,7 @@ export const fastLane: SectionOf<typeof en> = {
   'fastLane.compactNoSession':
     '🗜 Lambda: nie ma teraz żywej sesji, nie ma czego kompresować; następna zacznie się od zapisanej',
   'fastLane.compactBusy': '⏳ Lambda właśnie odpowiada: /compact po odpowiedzi',
+  'fastLane.limitContinuationReason': 'kontynuować zadanie przerwane przez limit Claude',
   'fastLane.stopReason': 'zatrzymać bieżące zadanie',
   'fastLane.unavailable': '⚠️ Szybka ścieżka niedostępna: przekazuję wiadomość workerowi',
   'fastLane.attachmentMessage': 'wiadomość z załącznikiem',

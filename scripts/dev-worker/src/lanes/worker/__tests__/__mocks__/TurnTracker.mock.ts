@@ -13,6 +13,7 @@ import { VoiceReplies } from '../../../../services/voice/VoiceReplies';
 import { VoiceService } from '../../../../services/VoiceService';
 import { AgentsView } from '../../background/AgentsView';
 import { OncallNotes } from '../../chat/OncallNotes';
+import { InterruptedTask } from '../../turns/InterruptedTask';
 import { RateLimits } from '../../turns/RateLimits';
 import { WorkerActivity } from '../../WorkerActivity';
 import { bindWorkerTurnMocks, type WorkerTurnMocks } from './WorkerTurns.mock';
@@ -29,6 +30,8 @@ export interface TurnDeliveryMocks extends WorkerTurnMocks {
   env: Record<string, string>;
   bestEffort: MockProxy<BestEffort>;
   limits: MockProxy<RateLimits>;
+  /** The interrupted task's continuation: none planned, nothing queued, nothing due (unless a test says so). */
+  interrupted: MockProxy<InterruptedTask>;
   agents: MockProxy<AgentsView>;
   incoming: MockProxy<IncomingAssembler>;
   interactions: MockProxy<Interactions>;
@@ -55,6 +58,7 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
     env: {},
     bestEffort: mock<BestEffort>(),
     limits: mock<RateLimits>(),
+    interrupted: mock<InterruptedTask>(),
     agents: mock<AgentsView>(),
     incoming: mock<IncomingAssembler>(),
     interactions: mock<Interactions>(),
@@ -74,6 +78,9 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
   mocks.chat.call.mockResolvedValue(sent);
   mocks.chat.say.mockResolvedValue(sent);
   mocks.limits.limitInForce.mockReturnValue(false);
+  mocks.interrupted.onRefusedTurn.mockResolvedValue(null);
+  mocks.interrupted.queue.mockResolvedValue(false);
+  mocks.interrupted.beforeDelivery.mockResolvedValue(false);
   mocks.voice.splitVoiceBlock.mockImplementation((text) => ({ text, spoken: null }));
   mocks.voice.voiceMode.mockReturnValue('off');
   mocks.agents.notAgainAfterView.mockImplementation((text) => text);
@@ -81,6 +88,7 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
   container.bind(Config).toInstance(new Config(mocks.env));
   container.bind(BestEffort).toInstance(mocks.bestEffort);
   container.bind(RateLimits).toInstance(mocks.limits);
+  container.bind(InterruptedTask).toInstance(mocks.interrupted);
   container.bind(AgentsView).toInstance(mocks.agents);
   container.bind(IncomingAssembler).toInstance(mocks.incoming);
   container.bind(Interactions).toInstance(mocks.interactions);

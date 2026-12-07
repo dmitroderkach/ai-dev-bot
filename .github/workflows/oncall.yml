@@ -132,3 +132,17 @@ jobs:
         run: |
           node scripts/dev-worker/dist/cli/oncall-report.js message
           node scripts/dev-worker/dist/cli/oncall-telegram-send.js oncall/message.txt
+
+      - name: Keep the report (artifact oncall)
+        # What both lanes read (scripts/dev-worker/src/constants/oncall.ts ARTIFACT): the worker downloads it for "take
+        # the fix", the fast lane's oncall_reports reads its report.txt. The agent's transcript stays in the private state
+        # bucket (the step above), never in the artifact
+        if: always() && steps.decide.outputs.report == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: oncall
+          path: |
+            oncall/
+            !oncall/claude-transcript.jsonl
+          retention-days: 14
+          if-no-files-found: ignore

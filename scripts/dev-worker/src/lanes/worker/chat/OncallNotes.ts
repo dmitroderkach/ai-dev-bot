@@ -91,7 +91,7 @@ export class OncallNotes {
             '-R',
             repo,
             '-n',
-            'oncall',
+            ONCALL.ARTIFACT,
             '-D',
             dir,
           ])

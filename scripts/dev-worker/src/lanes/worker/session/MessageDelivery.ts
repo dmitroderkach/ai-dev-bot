@@ -15,6 +15,7 @@ import type { IncomingMessage } from '../../../types/chat';
 import { AgentsView } from '../background/AgentsView';
 import { ClaudeInput } from './ClaudeInput';
 import { OncallNotes } from '../chat/OncallNotes';
+import { InterruptedTask } from '../turns/InterruptedTask';
 import { RateLimits } from '../turns/RateLimits';
 import { TurnTracker } from '../turns/TurnTracker';
 import { WorkerActivity } from '../WorkerActivity';
@@ -27,6 +28,20 @@ const STOP_REASON_MAX = 200;
 const MS_PER_SECOND = 1000;
 /** Ends a note that starts a quiet turn: its reply never reaches the owner. */
 const QUIET_NOTE = '[Worker note: nothing to answer now; this reply is not shown to the owner.]';
+/** Starts the turn that continues the owner's task a plan limit interrupted (the session kept its context). */
+const CONTINUE_NOTE =
+  "[The plan limit has reset; continue the owner's last task from where you stopped.]";
+/** The same, with the owner's messages sent while the limit lasted after it. */
+const CONTINUE_WITH_MESSAGES_NOTE =
+  "[The plan limit has reset; continue the owner's last task from where you stopped, then take the owner's messages below, sent while the limit lasted (oldest first): they may change or add to that task.]";
+
+/** A voice message, or a hand-over of one (the fast lane transcribed it and marks it `spoken`). */
+function spokenMessage(message: IncomingMessage): boolean {
+  return (
+    (message.attachments ?? []).some((a) => a.kind === 'voice') ||
+    (message.handover === true && message.spoken === true)
+  );
+}
 
 /** A message of the worker's queue (dev-bot or the fast lane wrote it). */
 export interface QueuedMessage extends IncomingMessage {
@@ -54,6 +69,7 @@ export class MessageDelivery {
     @inject(TurnTracker) private readonly turns: TurnTracker,
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
     @inject(RateLimits) private readonly limits: RateLimits,
+    @inject(InterruptedTask) private readonly interrupted: InterruptedTask,
     @inject(AgentsView) private readonly agents: AgentsView,
     @inject(IncomingAssembler) private readonly incoming: IncomingAssembler,
     @inject(Interactions) private readonly interactions: Interactions,
@@ -87,19 +103,19 @@ export class MessageDelivery {
     const { state } = this;
     // The fast lane's /autocompact for the worker is read here (no control message carries it)
     await this.settings.syncBeforeTurn();
-    // The plan limit is still in force: Claude would refuse it, so say when it resets instead of running a turn
+    // The scheduled task that continues the task a plan limit interrupted (its text is not for Claude), or such a
+    // continuation whose limit is over: it goes first
+    if (await this.interrupted.beforeDelivery(message)) return;
+    // The plan limit is still in force: Claude would refuse it. The message waits for the interrupted task's
+    // continuation ("📥 Queued"), or the line says when the limit resets instead of running a turn
     if (this.limits.limitInForce()) {
+      if (await this.interrupted.queue(message)) return;
       await this.chat.say(
         this.i18n.t('worker.notDeliveredLimit', { limit: this.limits.limitMessage() })
       );
       return;
     }
-    let status: { message_id: number } | null = null;
-    const setStatus = async (text: string): Promise<void> => {
-      if (status) await this.chat.edit(status.message_id, text);
-      else status = await this.chat.call<{ message_id: number }>('sendMessage', { text });
-    };
-    let text = await this.incoming.buildPrompt(message, setStatus);
+    let text = await this.incoming.buildPrompt(message, this.statusLine());
     if (!text) {
       await this.chat.say(this.i18n.t('worker.emptyMessage'));
       return;
@@ -115,14 +131,56 @@ export class MessageDelivery {
       );
     }
     state.turnPurpose = text;
-    // A voice message, or a hand-over of one (the fast lane transcribed it and marks it `spoken`)
-    const spokenByOwner =
-      (message.attachments ?? []).some((a) => a.kind === 'voice') ||
-      (message.handover === true && message.spoken === true);
+    const spokenByOwner = spokenMessage(message);
     void this.chatLog.append('owner', text, { kind: spokenByOwner ? 'voice' : 'text' });
+    await this.send(await this.withNotes(text, spokenByOwner), message, receivedAt);
+  }
+
+  /**
+   * The task a plan limit interrupted continues (lanes/worker/turns/InterruptedTask): one turn, the note to continue
+   * first and the owner's messages sent while the limit lasted after it, in their order.
+   */
+  public async continueAfterLimit(queue: QueuedMessage[]): Promise<void> {
+    await this.settings.syncBeforeTurn();
+    const messages: string[] = [];
+    let spoken = false;
+    for (const message of queue) {
+      const text = await this.incoming.buildPrompt(message, this.statusLine());
+      if (!text) continue;
+      spoken ||= spokenMessage(message);
+      void this.chatLog.append('owner', text, {
+        kind: spokenMessage(message) ? 'voice' : 'text',
+      });
+      messages.push(text);
+    }
+    const text = messages.length
+      ? [
+          CONTINUE_WITH_MESSAGES_NOTE,
+          ...messages.map((item, i) => `[Queued message ${i + 1} of ${messages.length}]\n${item}`),
+        ].join('\n\n')
+      : CONTINUE_NOTE;
+    this.state.turnPurpose = text;
+    await this.send(await this.withNotes(text, spoken), {}, Date.now());
+  }
+
+  /** The status line of a message being prepared (a voice message's transcription): sent once, then edited. */
+  private statusLine(): (text: string) => Promise<void> {
+    let status: { message_id: number } | null = null;
+    return async (text: string): Promise<void> => {
+      if (status) await this.chat.edit(status.message_id, text);
+      else status = await this.chat.call<{ message_id: number }>('sendMessage', { text });
+    };
+  }
+
+  /**
+   * The owner's text with what Claude is told along: the chat language, the worker's notes, the fast lane's exchanges
+   * since the previous turn, unseen on-call reports, the voice reply note.
+   */
+  private async withNotes(owner: string, spokenByOwner: boolean): Promise<string> {
+    const { state } = this;
     // The chat language on every message (not in the chat log): Claude follows /language, not the language the owner
     // writes in or earlier turns of a resumed session used
-    text = `${text}\n\n${chatLanguageNote(this.i18n.current)}`;
+    let text = `${owner}\n\n${chatLanguageNote(this.i18n.current)}`;
     this.activity.scheduleProgress();
     const notes = [
       ...(state.languageNote ? [state.languageNote] : []),
@@ -146,6 +204,15 @@ export class MessageDelivery {
     if (this.voiceKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
       text = `${text}\n\n${voiceNote(this.i18n.profile.englishName)}`;
     }
+    return text;
+  }
+
+  /**
+   * The owner's prepared text into the session: a new turn of the owner's; while Claude only takes note of a worker
+   * note, that turn; while Claude works, read at its next step, with the running commands moved to the background.
+   */
+  private async send(text: string, message: QueuedMessage, receivedAt: number): Promise<void> {
+    const { state } = this;
     if (state.turn?.quiet && state.session) {
       // Claude is only taking note of a worker note: this message joins that turn, which from now on answers it
       state.lastPrompt = text;
@@ -169,6 +236,8 @@ export class MessageDelivery {
           )) ?? false;
       }
       state.deliveredMidTurn = true;
+      // The turn serves the owner's task from now on (a plan limit that refuses it continues it)
+      state.turn.owner = true;
       // 'next': read at the turn's next step without cutting off what the model is writing now
       this.logTiming(message, receivedAt, 'mid-turn');
       this.input.send(
@@ -186,7 +255,7 @@ export class MessageDelivery {
       state.lastPrompt = text;
       this.logTiming(message, receivedAt, 'turn');
       this.input.send(text);
-      this.turns.ensureTurn();
+      this.turns.ensureTurn({ owner: true });
     }
   }
 
@@ -237,7 +306,7 @@ export class MessageDelivery {
     } else {
       state.lastPrompt = prompt;
       this.input.send(prompt);
-      this.turns.ensureTurn();
+      this.turns.ensureTurn({ owner: true });
     }
   }
 

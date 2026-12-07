@@ -23,6 +23,11 @@ export class ScheduledTaskStore {
     this.logger = loggerFactory.create('ScheduledTaskStore');
   }
 
+  /** A new one-off task (utils/schedule/OneOffTasks.ts): dev-bot sends it as the owner's message at its time. */
+  public async add(task: ScheduledRecord): Promise<void> {
+    await this.store.put(scheduledKey(task.id), JSON.stringify(task), { ifNoneMatch: '*' });
+  }
+
   /** All records of state/scheduled/ (unreadable ones skipped and logged), one-off and series. */
   public async readAll(): Promise<ScheduledRecord[]> {
     const records: ScheduledRecord[] = [];

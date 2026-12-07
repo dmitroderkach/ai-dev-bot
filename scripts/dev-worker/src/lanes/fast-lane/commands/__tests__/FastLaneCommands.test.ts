@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HANDOVER_FAILED } from '../../tools/HandOverService';
 import { LANGUAGES } from '../../../../constants/i18n';
+import { LIMIT_CONTINUATION } from '../../../../constants/limits';
 import { STATE_KEYS } from '../../../../constants/state';
 import { Translator } from '../../../../i18n/Translator';
 import { Chat } from '../../../../services/chat/Chat';
@@ -291,6 +292,32 @@ describe('FastLaneCommands', () => {
     await press({ kind: 'sch', id: TASK_ID, value: '' }, 5);
     expect(fixture.bucket.objects.size).toBe(0);
     expect(last().html).toMatch(/No scheduled tasks/);
+  });
+
+  it('"✖️ Don\'t continue" under the worker\'s limit line (lc): the continuation and its scheduled task cancelled', async () => {
+    const continuation = {
+      state: 'active',
+      mode: 'scheduled',
+      limitType: 'five_hour',
+      resetsAt: Math.floor((Date.now() + HOUR_MS) / 1000),
+      continueAt: Math.floor((Date.now() + HOUR_MS) / 1000) + 60,
+      taskId: TASK_ID,
+      steps: 1,
+      createdAt: new Date().toISOString(),
+      queue: [],
+    };
+    build({
+      [LIMIT_CONTINUATION.KEY]: continuation,
+      [`state/scheduled/${TASK_ID}.json`]: { id: TASK_ID },
+    });
+
+    expect(await press({ kind: LIMIT_CONTINUATION.CALLBACK, id: TASK_ID, value: '' }, 5)).toBe(
+      true
+    );
+
+    expect(fixture.json(LIMIT_CONTINUATION.KEY)?.state).toBe('cancelled');
+    expect(fixture.json(`state/scheduled/${TASK_ID}.json`)).toBeUndefined();
+    expect(fixture.sent).toEqual([{ editButtons: 5 }, { text: i18n.t('worker.limitCancelled') }]);
   });
 
   it('/stop only to a busy worker; /compact asks before starting a sleeping one', async () => {

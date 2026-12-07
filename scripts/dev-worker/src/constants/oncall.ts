@@ -10,6 +10,12 @@ export const ONCALL = {
   RUNS_PER_PAGE: 10,
   /** Jobs read per run to tell whether its report reached the chat. */
   JOBS_PER_PAGE: 50,
-  /** The steps of the on-call job that post to the chat: the report, or the notice that the on-call itself failed. */
-  CHAT_STEPS: ['Send to Telegram', 'Report on-call failure'],
+  /**
+   * The steps of the on-call job that post to the chat: the template's `.github/workflows/oncall.yml` "Send the report"
+   * (a test reads the workflow), and the names an older or a project's own on-call workflow gives them (the report, the
+   * notice that the on-call itself failed).
+   */
+  CHAT_STEPS: ['Send the report', 'Send to Telegram', 'Report on-call failure'],
+  /** The run's artifact with the report (report.txt, message.txt, the checks' outputs; never the agent's transcript). */
+  ARTIFACT: 'oncall',
 } as const;

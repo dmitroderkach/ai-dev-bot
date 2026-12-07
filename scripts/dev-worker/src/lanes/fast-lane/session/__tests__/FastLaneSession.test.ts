@@ -171,6 +171,33 @@ describe('FastLaneSession', () => {
       ).toBe(WEEKLY_LINE_EN);
     });
 
+    it("the refusal's synthetic message gives the exact reset; the lane keeps the limit until a turn passes", async () => {
+      const exact = WEEKLY_RESET + 35;
+      await answerOf([
+        {
+          type: 'assistant',
+          message: { model: '<synthetic>', content: [{ type: 'text', text: WEEKLY_TEXT }] },
+          error: 'rate_limit',
+          api_error: 'usage_limit_reached',
+          api_error_params: {
+            rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day', resetsAt: exact },
+          },
+        },
+        { type: 'result', subtype: 'success', is_error: true, result: WEEKLY_TEXT },
+      ]);
+      expect(mocks.state.claudeLimit).toEqual({ type: 'seven_day', resetsAt: exact });
+
+      await answerOf([{ type: 'result', subtype: 'success', result: ANSWER }]);
+      expect(mocks.state.claudeLimit).toBeNull();
+    });
+
+    it('a limit known only from the text: kept as approximate (its margin applies)', async () => {
+      await answerOf([
+        { type: 'result', subtype: 'success', is_error: true, result: FIVE_HOUR_TEXT },
+      ]);
+      expect(mocks.state.claudeLimit).toMatchObject({ type: 'five_hour', approximate: true });
+    });
+
     it('an answer that only quotes the text is no refusal; the next turn starts with no limit', async () => {
       const quoted = `Claude Code says "${FIVE_HOUR_TEXT}" when the plan is used up.`;
       expect(await answerOf([{ type: 'result', subtype: 'success', result: quoted }])).toBe(quoted);

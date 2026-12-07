@@ -9,6 +9,10 @@ import { BestEffort } from '../../../../../core/BestEffort';
 import { Config } from '../../../../../core/Config';
 import type { Container } from '../../../../../di/container';
 import { FastLaneSession } from '../../../session/FastLaneSession';
+import { FastLaneState } from '../../../session/FastLaneState';
+import { LimitGate } from '../../../session/LimitGate';
+import { ClaudeLimitText } from '../../../../../services/chat/ClaudeLimitText';
+import { LimitContinuationStore } from '../../../../../services/limits/LimitContinuationStore';
 import { HANDED_OVER, HandOverService } from '../../../tools/HandOverService';
 import { Chat } from '../../../../../services/chat/Chat';
 import { ChatMenu } from '../../../../../services/chat/ChatMenu';
@@ -173,6 +177,11 @@ export function bindCommandsFixture(
   container.bind(PinnedStatus).toInstance(fixture.pinned);
   container.bind(OwnerTimeZone).toSelf();
   container.bind(ChatMenu).toInstance(fixture.menu);
+  // "✖️ Don't continue" under the worker's limit line: the real gate on the bucket
+  container.bind(FastLaneState).toSelf();
+  container.bind(ClaudeLimitText).toSelf();
+  container.bind(LimitContinuationStore).toSelf();
+  container.bind(LimitGate).toSelf();
   for (const service of [
     FastLaneWorkerLink,
     FastLaneScheduledCommands,

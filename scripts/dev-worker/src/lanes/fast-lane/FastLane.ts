@@ -45,6 +45,7 @@ import { FastLaneSession } from './session/FastLaneSession';
 import { FastLaneState } from './session/FastLaneState';
 import { FastLaneStatus } from './chat/FastLaneStatus';
 import { FastLaneWorkerLink } from './commands/FastLaneWorkerLink';
+import { LimitGate } from './session/LimitGate';
 import { HandOverService } from './tools/HandOverService';
 
 /** The event of one invocation (dev-bot's wake-up, a status refresh, a series to confirm). */
@@ -88,6 +89,7 @@ export class FastLane {
     @inject(FastLaneNotes) private readonly notes: FastLaneNotes,
     @inject(FastLaneStatus) private readonly status: FastLaneStatus,
     @inject(HandOverService) private readonly handOver: HandOverService,
+    @inject(LimitGate) private readonly limitGate: LimitGate,
     @inject(BusyMarker) private readonly busy: BusyMarker,
     @inject(ClaudeProcesses) private readonly processes: ClaudeProcesses,
     @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
@@ -242,6 +244,8 @@ export class FastLane {
       const receivedAt = Date.now();
       // Mark busy before handling (dev-bot then keeps the owner's next messages here, in order)
       if (messages.some((message) => !message.callback)) {
+        // Whether a plan limit holds the message back (LimitGate), read while the lane marks itself busy
+        this.limitGate.prefetch();
         // "typing…" from the receipt (also through transcription and the session start) until the answer is sent
         this.typing.start();
         await this.busy.sync(true);
@@ -368,6 +372,9 @@ export class FastLane {
       this.interactions.answerText(await this.incoming.spokenText(message));
       return;
     }
+    // While Claude's plan limit lasts no turn starts (it would only be refused): the message waits for the interrupted
+    // task's continuation, or gets the limit line; the continuation itself goes to the worker
+    if (await this.limitGate.handle(message)) return;
     let status: TelegramMessage | null = null;
     const setStatus = async (line: string) => {
       if (status) await this.chat.edit(status.message_id, line);

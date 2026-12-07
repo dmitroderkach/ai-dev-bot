@@ -16,6 +16,7 @@ import { AgentsView } from '../../background/AgentsView';
 import { ClaudeInput } from '../../session/ClaudeInput';
 import { MessageDelivery } from '../../session/MessageDelivery';
 import { OncallNotes } from '../../chat/OncallNotes';
+import { InterruptedTask } from '../../turns/InterruptedTask';
 import { RateLimits } from '../../turns/RateLimits';
 import { SessionPersistence } from '../../session/SessionPersistence';
 import { TurnTracker } from '../../turns/TurnTracker';
@@ -58,6 +59,7 @@ export function bindWorkerTurnMocks(container: Container): WorkerTurnMocks {
   container.bind(Config).toInstance(new Config({}));
   for (const token of [
     RateLimits,
+    InterruptedTask,
     AgentsView,
     IncomingAssembler,
     Interactions,

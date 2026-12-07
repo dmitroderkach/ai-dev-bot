@@ -1,6 +1,7 @@
 import { injectable } from '../../../di/decorators';
 import type { IncomingMessage } from '../../../types/chat';
 import type { ContextUsage } from '../../../types/settings';
+import type { ClaudeLimit } from '../../../utils/claude/ClaudeLimits';
 import type { TurnHandovers } from '../../../utils/fast-lane/HandOverMessages';
 import type { PlanWindow } from '../../../utils/state/StatusView';
 
@@ -51,6 +52,8 @@ export class FastLaneState {
   public statusMessageId: number | null = null;
   /** Claude's plan windows from this lane's last rate_limit_event. */
   public planWindows: Record<string, PlanWindow> = {};
+  /** The plan limit that refused this lane's last turn (until a turn passes again): no turn starts until its reset. */
+  public claudeLimit: ClaudeLimit | null = null;
   public lastAnswerAt: string | null = null;
   /** When this lane last handed a task over (a sleeping worker shows as being started). */
   public lastHandoverAt: string | null = null;

@@ -500,6 +500,82 @@ describe.concurrent('integration: fast lane', () => {
   );
 });
 
+/** The worker's continuation of a 5-hour limit (src/types/limits.ts), as it leaves it before it sleeps. */
+const LIMIT_KEY = 'fast-lane/limit-continuation.json';
+const CONTINUATION_TASK = '20261207T020000-4242';
+const continuation = (extra: Record<string, unknown> = {}) => ({
+  state: 'active',
+  mode: 'scheduled',
+  limitType: 'five_hour',
+  resetsAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600,
+  continueAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600 + 60,
+  taskId: CONTINUATION_TASK,
+  steps: 2,
+  createdAt: new Date().toISOString(),
+  queue: [],
+  ...extra,
+});
+const SCHEDULED_CONTINUATION = {
+  [`state/scheduled/${CONTINUATION_TASK}.json`]: {
+    id: CONTINUATION_TASK,
+    dueAt: new Date((nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600 + 60) * 1000).toISOString(),
+    timeZone: 'Europe/Warsaw',
+    text: "↪️ Continue the task Claude's limit interrupted (with the messages queued meanwhile)",
+  },
+};
+
+/** The worker's task a plan limit interrupted, as the fast lane sees it (docs/DEV_WORKER.md, "Claude plan limits"). */
+describe.concurrent('integration: fast lane under the plan limit', () => {
+  it(
+    'a message while the worker sleeps through a long limit: queued in the state bucket, only "📥 Queued", no worker start, no turn',
+    () =>
+      run('limit-queued', {
+        seed: { [LIMIT_KEY]: continuation(), ...SCHEDULED_CONTINUATION },
+        messages: [message('і додай графік')],
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the scheduled continuation after the reset: to the worker as it came (dev-bot starts it)',
+    () =>
+      run('limit-continuation', {
+        seed: {
+          [LIMIT_KEY]: continuation({
+            resetsAt: nowSeconds() - 120,
+            continueAt: nowSeconds() - 60,
+            queue: [message('і додай графік')],
+          }),
+        },
+        messages: [
+          message(
+            "[Scheduled task: the owner set it …; it is due now. Do it as if the owner had just written it.]\n\n↪️ Continue the task Claude's limit interrupted",
+            { message_id: `scheduled-${CONTINUATION_TASK}` }
+          ),
+        ],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" pressed: the scheduled task and the queue gone, said; a later message gets the limit line, no turn',
+    () =>
+      run('limit-cancel', {
+        seed: {
+          [LIMIT_KEY]: continuation({ queue: [message('і додай графік')] }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [
+          { callback: { data: `f|lc:${CONTINUATION_TASK}`, message_id: 42 }, date: nowSeconds() },
+          message('а тепер?'),
+        ],
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */
 describe.concurrent('integration: fast lane in Ukrainian', () => {
   for (const [name, title, scenario] of [

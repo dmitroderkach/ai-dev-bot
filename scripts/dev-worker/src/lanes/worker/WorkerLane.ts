@@ -22,6 +22,7 @@ import { ClaudeSessionRunner } from './session/ClaudeSessionRunner';
 import { GitHubBroker } from './isolation/GitHubBroker';
 import { IsolationRunner } from './isolation/IsolationRunner';
 import { MessageDelivery, type QueuedMessage } from './session/MessageDelivery';
+import { InterruptedTask } from './turns/InterruptedTask';
 import { RateLimits } from './turns/RateLimits';
 import { SessionPersistence } from './session/SessionPersistence';
 import { WorkerActivity } from './WorkerActivity';
@@ -73,6 +74,7 @@ export class WorkerLane {
     @inject(ClaudeSessionRunner) private readonly session: ClaudeSessionRunner,
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
     @inject(RateLimits) private readonly limits: RateLimits,
+    @inject(InterruptedTask) private readonly interrupted: InterruptedTask,
     @inject(GitHubBroker) private readonly broker: GitHubBroker,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -101,6 +103,8 @@ export class WorkerLane {
     this.pinned.configure(this.status);
     this.commands.configure();
     this.state.onStop(() => void this.stop());
+    // The task a plan limit interrupted continues as an owner's turn (with the messages queued meanwhile)
+    this.interrupted.onResume = (queue) => this.delivery.continueAfterLimit(queue);
     // A voice setting changed by the owner (/voice): meta.json, settings.json, the status and a save
     this.voiceSettings.persist = (patch) => {
       this.state.patchMeta({ ...patch });
@@ -164,6 +168,11 @@ export class WorkerLane {
     await this.settings.loadSettingsFile();
     state.workerState = 'running';
     await this.sayReady(restored.workspace);
+    // A task a plan limit interrupted in an earlier run: its limit, its in-process wait
+    await this.bestEffort.run(
+      { reason: 'limit continuation', service: 'S3', operation: 'getObject' },
+      () => this.interrupted.load()
+    );
     // The pinned status at the top of the chat (sent and pinned on the first run)
     this.pinned.scheduleUpdate();
     // Background tasks the previous run left unfinished (read before this run records its own)
@@ -304,13 +313,16 @@ export class WorkerLane {
   /**
    * The idle limit: no turn, no background task and no activity for IDLE_TIMEOUT_SECONDS. While Claude's plan limit
    * that refused a turn lasts, only the owner counts: IDLE_TIMEOUT_SECONDS after that turn and the owner's last message
-   * the worker stops, its background tasks with it (their notifications would only wake Claude to be refused again).
+   * the worker stops, its background tasks with it (their notifications would only wake Claude to be refused again),
+   * unless it waits for a reset that comes before that to continue the owner's task (InterruptedTask).
    */
   private checkLimits(): void {
     const { state } = this;
     if (state.stopReason) return;
     // A voice reply still being made or sent is work too (it would be cut by the stop)
     if (this.pendingVoices.busy()) state.lastActivity = Date.now();
+    // Waiting for a plan limit's reset to continue the owner's task: up until then
+    if (this.interrupted.waiting()) return;
     const limitedSince = this.limits.limitedSince();
     if (limitedSince !== null && !this.pendingVoices.busy()) {
       const since = Math.max(limitedSince, state.lastOwnerActivity);

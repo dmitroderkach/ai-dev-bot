@@ -7,6 +7,7 @@ import { GitHubClient } from '../../../clients/github/GitHubClient';
 import { GitHubTokenSource } from '../../../clients/github/GitHubTokenSource';
 import { StateStore } from '../../../clients/aws/StateStore';
 import { FAST_LANE } from '../../../constants/fastLane';
+import { ONCALL } from '../../../constants/oncall';
 import { BestEffort } from '../../../core/BestEffort';
 import { Config } from '../../../core/Config';
 import type { Logger } from '../../../core/Logger';
@@ -83,7 +84,7 @@ export class FastLaneGitHub {
     const { artifacts = [] } = await this.getJson<{
       artifacts?: { name: string; expired?: boolean; archive_download_url: string }[];
     }>(`repos/${repo}/actions/runs/${runId}/artifacts`);
-    const artifact = artifacts.find((item) => item.name === 'oncall' && !item.expired);
+    const artifact = artifacts.find((item) => item.name === ONCALL.ARTIFACT && !item.expired);
     if (!artifact) return null;
     const bytes = await this.github.getBytes(artifact.archive_download_url);
     const zip = join(this.inboxDir, `oncall-${Number(runId)}.zip`);

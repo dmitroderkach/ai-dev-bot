@@ -9,8 +9,10 @@
  * Steps (in order): { "text" } an assistant text; { "tool", "input", "result", "isError" } a tool call that runs
  * without asking; { "ask", "input", "result" } a tool call through options.canUseTool (questions, permission prompts,
  * ExitPlanMode); { "mcp", "input" } a call of one of the process's own in-process MCP tools; { "system": {…} } and
- * { "message": {…} } raw stream messages (task events, rate limits); { "waitFor": "interrupt" } wait for
- * query.interrupt(); { "result", "isError" } the turn's result (default: the last text). A message without a matching
+ * { "message": {…} } raw stream messages (task events, rate limits); { "planLimit": { "resetsIn", "type", "endTurn" } }
+ * a request the plan refused (Claude Code's synthetic message with the reset `resetsIn` seconds from now, then the
+ * refused result: the turn's own, or at once with `endTurn`); { "waitFor": "interrupt" } wait for query.interrupt();
+ * { "result", "isError" } the turn's result (default: the last text). A message without a matching
  * turn gets the reply "golden ok". Every prompt, option set, permission decision and control call is recorded.
  *
  * interrupt() acts as Claude Code's does on an open-input session: it ends the turn, and unless the session declared
@@ -67,6 +69,47 @@ function optionSummary(options = {}) {
 }
 
 let toolUseCounter = 0;
+
+/** The `result` message of a turn (an interrupted one carries what Claude Code's does). */
+function resultMessage({ result, isError = false, interrupted = false }) {
+  return {
+    type: 'result',
+    subtype: interrupted || isError ? 'error_during_execution' : 'success',
+    is_error: interrupted || isError,
+    result: interrupted ? '' : result,
+    // What Claude Code's result of an interrupted turn carries (seen live after /stop, 2026-12-05)
+    ...(interrupted
+      ? { errors: ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'] }
+      : {}),
+    duration_ms: 1000,
+    duration_api_ms: 900,
+    num_turns: 1,
+    total_cost_usd: 0.01,
+    usage: {
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+    },
+    modelUsage: {},
+    permission_denials: [],
+  };
+}
+
+/** Claude Code's text of a plan limit (window by its rateLimitType), its reset cut down to the minute, in UTC. */
+function limitText(type, resetsAt) {
+  const window = { five_hour: '5-hour ', seven_day: 'weekly ' }[type] ?? '';
+  const when = new Date(resetsAt * 1000)
+    .toLocaleString('en-US', {
+      timeZone: 'UTC',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+      ...(resetsAt - Date.now() / 1000 > 86400 ? { month: 'short', day: 'numeric' } : {}),
+    })
+    .replace(/[ \u202f]([AP]M)/i, (_all, half) => half.toLowerCase());
+  return `You've hit your ${window}limit · resets ${when} (UTC)`;
+}
 
 export function query({ prompt, options = {} }) {
   const plan = script();
@@ -149,6 +192,8 @@ export function query({ prompt, options = {} }) {
 
   async function runTurn(text) {
     const turn = nextTurn(text);
+    // The resets of this turn's plan limits count from its start (one limit, one reset, as Claude Code reports it)
+    const startedAt = Math.floor(Date.now() / 1000);
     let last = '';
     let result;
     let isError = false;
@@ -190,6 +235,29 @@ export function query({ prompt, options = {} }) {
         push({ type: 'system', ...step.system });
       } else if (step.message) {
         push(step.message);
+      } else if (step.planLimit) {
+        // A request the plan refused, as Claude Code reports it (SDK 0.3.332): its synthetic message with the exact
+        // reset, then the turn's result with the same text; `endTurn` pushes that result at once (more steps may follow,
+        // e.g. a turn Claude Code starts by itself for a background task's notification), else it is the turn's own
+        const { resetsIn = 3600, type = 'five_hour', endTurn = false } = step.planLimit;
+        const resetsAt = startedAt + resetsIn;
+        const text = limitText(type, resetsAt);
+        push({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text }] },
+          error: 'rate_limit',
+          is_api_error_message: true,
+          api_error: 'usage_limit_reached',
+          api_error_params: {
+            rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: type },
+          },
+        });
+        if (endTurn) push(resultMessage({ result: text, isError: true }));
+        else {
+          result = text;
+          isError = true;
+        }
       } else if (step.throw) {
         // The Claude Code process failed: the stream ends with this error
         throw new Error(step.throw);
@@ -200,32 +268,7 @@ export function query({ prompt, options = {} }) {
         isError = Boolean(step.isError);
       }
     }
-    push({
-      type: 'result',
-      subtype: interrupted
-        ? 'error_during_execution'
-        : isError
-          ? 'error_during_execution'
-          : 'success',
-      is_error: interrupted || isError,
-      result: interrupted ? '' : (result ?? last),
-      // What Claude Code's result of an interrupted turn carries (seen live after /stop, 2026-12-05)
-      ...(interrupted
-        ? { errors: ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'] }
-        : {}),
-      duration_ms: 1000,
-      duration_api_ms: 900,
-      num_turns: 1,
-      total_cost_usd: 0.01,
-      usage: {
-        input_tokens: 10,
-        output_tokens: 5,
-        cache_read_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-      },
-      modelUsage: {},
-      permission_denials: [],
-    });
+    push(resultMessage({ result: result ?? last, isError, interrupted }));
   }
 
   // Read the prompt stream in the background: each user message runs one turn, in order

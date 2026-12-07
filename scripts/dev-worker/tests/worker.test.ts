@@ -232,6 +232,112 @@ const SPRINGFIELDS = [
     population: 155929,
   },
 ];
+/** The plan limit scenarios: the continuation right at the reset (production waits 15 s more). */
+const LIMIT_KNOBS = { LIMIT_RESUME_MARGIN_SECONDS: '0' };
+/** Near the boundary of the in-process wait: the idle stop 8 s after the refused turn, the buffer 4 s before it. */
+const BOUNDARY_KNOBS = {
+  IDLE_TIMEOUT_SECONDS: '8',
+  LIMIT_WAIT_BUFFER_SECONDS: '4',
+  LIMIT_RESUME_MARGIN_SECONDS: '0',
+};
+/** A short limit: it resets 2 s after the refusal (well before the worker's idle stop). */
+const SHORT_LIMIT = { resetsIn: 2 };
+const FIVE_HOUR_RESET_HOURS = 2;
+/** The weekly limit, three days ahead. */
+const WEEKLY_LIMIT = { resetsIn: WEEKLY_RESET_HOURS * HOUR_SECONDS, type: 'seven_day' };
+const MINUTE_SECONDS = 60;
+/** The continuation record both lanes share (src/constants/limits.ts LIMIT_CONTINUATION.KEY). */
+const LIMIT_KEY = 'fast-lane/limit-continuation.json';
+/** The id of the scheduled task of a seeded continuation. */
+const CONTINUATION_TASK = '20261207T020000-4242';
+/** The note that starts the continuation (src/lanes/worker/session/MessageDelivery.ts), as a pattern of the fake. */
+const CONTINUE_NOTE = 'The plan limit has reset';
+/** Two tool steps of the owner's task before the limit refuses its next request. */
+const REPORT_STEPS = [
+  { tool: 'Bash', input: { command: 'npm run report', description: 'Report' }, result: 'ok' },
+  { tool: 'Read', input: { file_path: 'report.md' }, result: '# Report' },
+];
+/** A long build and the tests started in the background. */
+const TWO_BACKGROUND_TASKS = [
+  {
+    tool: 'Bash',
+    input: { command: 'npm run build', run_in_background: true, description: 'Long build' },
+    result: 'Command running in background with ID: bg-1',
+  },
+  {
+    tool: 'Bash',
+    input: { command: 'npm test', run_in_background: true, description: 'Tests' },
+    result: 'Command running in background with ID: bg-2',
+  },
+  {
+    system: {
+      subtype: 'background_tasks_changed',
+      tasks: [
+        { task_id: 'bg-1', task_type: 'local_bash', description: 'Long build' },
+        { task_id: 'bg-2', task_type: 'local_bash', description: 'Tests' },
+      ],
+    },
+  },
+];
+/** The tests finish while the limit lasts (Claude Code then starts a turn of its own for the notification). */
+const TESTS_FINISHED = [
+  {
+    system: {
+      subtype: 'task_notification',
+      task_id: 'bg-2',
+      status: 'completed',
+      summary: 'Background command "Tests" completed (exit code 0)',
+    },
+  },
+  {
+    system: {
+      subtype: 'background_tasks_changed',
+      tasks: [{ task_id: 'bg-1', task_type: 'local_bash', description: 'Long build' }],
+    },
+  },
+];
+
+/** The scheduled tasks in the state bucket now. */
+function scheduledTasks(world: IntegrationWorld): Record<string, unknown>[] {
+  return Object.entries(world.s3Snapshot())
+    .filter(([key]) => key.startsWith('state/scheduled/'))
+    .map(([, value]) => value as Record<string, unknown>);
+}
+
+/** The prompts that continued an interrupted task. */
+function continuationPrompts(world: IntegrationWorld): IntegrationEvent[] {
+  return world
+    .events()
+    .filter((e) => e.kind === 'claude-prompt' && String(e.text).includes(CONTINUE_NOTE));
+}
+
+/** How many "⏳ Working…" lines the worker sent. */
+function workingLines(world: IntegrationWorld): number {
+  return world
+    .events()
+    .filter(
+      (e) =>
+        e.kind === 'telegram' &&
+        e.method === 'sendMessage' &&
+        /^⏳ (Working|Працюю)…$/.test(String((e.body as Record<string, unknown>)?.text))
+    ).length;
+}
+
+/**
+ * The scheduled continuation of a limit that resets `hours` from now: one task, due a minute after the reset the
+ * refusal gave, the same time as the continuation record's.
+ */
+function expectScheduledAfterReset(world: IntegrationWorld, hours: number): void {
+  const record = world.s3Snapshot()[LIMIT_KEY] as Record<string, number | string>;
+  const [task] = scheduledTasks(world);
+  expect(record).toMatchObject({ state: 'active', mode: 'scheduled', taskId: task.id });
+  expect(Number(record.continueAt)).toBe(Number(record.resetsAt) + MINUTE_SECONDS);
+  expect(Date.parse(String(task.dueAt)) / 1000).toBe(Number(record.continueAt));
+  expect(Math.abs(Number(record.resetsAt) - nowSeconds() - hours * HOUR_SECONDS)).toBeLessThan(
+    MINUTE_SECONDS
+  );
+}
+
 /** The periodic save's interval in the scenario: a save, then quiet time to settle before the next one. */
 const PERIODIC_SAVE_MS = '2500';
 /** A background subagent the session runs (task events as Claude Code streams them). */
@@ -948,7 +1054,7 @@ describe.concurrent('integration: worker', () => {
   );
 
   it(
-    'the plan limit: the turn refused, the limit message and the status; the next message is not delivered',
+    "the plan limit: the owner's turn refused, its continuation scheduled; the next message is queued for it",
     () =>
       run('plan-limit', {
         claude: {
@@ -977,14 +1083,14 @@ describe.concurrent('integration: worker', () => {
           world.enqueueWorker(message('зроби звіт'));
           await world.waitForTelegram('sendMessage', /Claude limit reached/, { process: worker });
           world.enqueueWorker(message('а тепер?'));
-          await world.settle();
+          await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
         },
       }),
     SCENARIO_TIMEOUT_MS
   );
 
   it(
-    "the weekly limit with a background task running, known only from Claude Code's text: one limit line, then the idle stop",
+    "the weekly limit with a background task running, known only from Claude Code's text: one limit line (the continuation scheduled), then the idle stop",
     () =>
       run('plan-limit-background', {
         env: { IDLE_TIMEOUT_SECONDS: IDLE_SECONDS },
@@ -1156,6 +1262,299 @@ describe.concurrent('integration: worker', () => {
           await world.settle();
           world.enqueueWorker(message('/background'));
           await world.settle();
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+/** The task a plan limit interrupted, continued after the reset (docs/DEV_WORKER.md, "Claude plan limits"). */
+describe.concurrent('integration: worker under the plan limit', () => {
+  it(
+    'a short limit: the owner’s task refused after its steps, the worker waits, continues it at the reset ("▶️")',
+    () =>
+      run('limit-short', {
+        env: LIMIT_KNOBS,
+        claude: {
+          turns: [
+            { match: 'зроби звіт', steps: [...REPORT_STEPS, { planLimit: SHORT_LIMIT }] },
+            { match: CONTINUE_NOTE, steps: [{ text: 'Звіт готовий.' }] },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /stopped after 2 steps/, { process: worker });
+          await world.waitForTelegram('sendMessage', /▶️ Limit reset/, { process: worker });
+          await world.waitForTelegram('sendMessage', /Звіт готовий/, { process: worker });
+          // No scheduled task: the worker waited itself
+          expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a short limit, a message meanwhile: only "📥 Queued"; at the reset the note first, then the message, in one turn',
+    () =>
+      run('limit-short-queued', {
+        env: LIMIT_KNOBS,
+        claude: {
+          turns: [
+            { match: 'зроби звіт', steps: [...REPORT_STEPS, { planLimit: SHORT_LIMIT }] },
+            {
+              match: `${CONTINUE_NOTE}.*Queued message 1 of 1.*додай графік`,
+              steps: [{ text: 'Звіт готовий, графік додав.' }],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /stopped after 2 steps/, { process: worker });
+          world.enqueueWorker(message('і додай графік', { message_id: 101 }));
+          await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
+          await world.waitForTelegram('sendMessage', /графік додав/, { process: worker });
+          // One turn for both: the continuation note and the queued message in a single prompt
+          expect(continuationPrompts(world)).toHaveLength(1);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the 5-hour limit: a scheduled task at the reset + 1 min, the line with "✖️ Don\'t continue", then the idle stop',
+    () =>
+      run('limit-five-hour', {
+        env: { IDLE_TIMEOUT_SECONDS: IDLE_SECONDS },
+        claude: {
+          turns: [
+            {
+              match: 'зроби звіт',
+              steps: [
+                ...REPORT_STEPS,
+                { planLimit: { resetsIn: FIVE_HOUR_RESET_HOURS * HOUR_SECONDS } },
+              ],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /Claude limit reached \(5-hour\)/, {
+            process: worker,
+          });
+          expectScheduledAfterReset(world, FIVE_HOUR_RESET_HOURS);
+          await world.exited(worker, IDLE_STOP_WAIT_MS);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the weekly limit: the same, the scheduled task on the reset’s day',
+    () =>
+      run('limit-weekly', {
+        env: { IDLE_TIMEOUT_SECONDS: IDLE_SECONDS },
+        claude: {
+          turns: [
+            {
+              match: 'зроби звіт',
+              steps: [...REPORT_STEPS, { planLimit: WEEKLY_LIMIT }],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /Claude limit reached \(weekly\)/, {
+            process: worker,
+          });
+          expectScheduledAfterReset(world, WEEKLY_RESET_HOURS);
+          await world.exited(worker, IDLE_STOP_WAIT_MS);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '"✖️ Don\'t continue" (the fast lane takes the press): the scheduled task and the queue gone; then both lanes give the limit line',
+    () =>
+      run('limit-cancel', {
+        claude: {
+          turns: [
+            {
+              match: 'зроби звіт',
+              steps: [
+                ...REPORT_STEPS,
+                { planLimit: { resetsIn: FIVE_HOUR_RESET_HOURS * HOUR_SECONDS } },
+              ],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /stopped after 2 steps/, { process: worker });
+          world.enqueueWorker(message('і додай графік', { message_id: 101 }));
+          await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
+          world.pressButton(/Don't continue/, 'fast-lane');
+          world.enqueueFastLane(message('а тепер?', { message_id: 102 }));
+          await world.invokeFastLane().result;
+          expect(scheduledTasks(world)).toEqual([]);
+          world.enqueueWorker(message('а зараз?', { message_id: 103 }));
+          await world.waitForTelegram('sendMessage', /did not pass this message on/, {
+            process: worker,
+          });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the scheduled continuation after the reset: the session restored, the note and the queued message, answered',
+    () =>
+      run('limit-continuation', {
+        seed: {
+          'state/meta.json': { sessionId: 'golden-old-session', model: 'opus' },
+          [`${TRANSCRIPTS_DIR}/golden-old-session.jsonl`]: '{"type":"user"}\n',
+          [LIMIT_KEY]: {
+            state: 'active',
+            mode: 'scheduled',
+            limitType: 'five_hour',
+            resetsAt: nowSeconds() - 2 * MINUTE_SECONDS,
+            continueAt: nowSeconds() - MINUTE_SECONDS,
+            taskId: CONTINUATION_TASK,
+            steps: 2,
+            createdAt: new Date().toISOString(),
+            queue: [message('і додай графік', { message_id: 101 })],
+          },
+        },
+        claude: {
+          turns: [
+            {
+              match: `${CONTINUE_NOTE}.*Queued message 1 of 1.*додай графік`,
+              steps: [{ text: 'Звіт готовий, графік додав.' }],
+            },
+          ],
+        },
+        drive: async (world, worker) => {
+          // dev-bot's scheduled task, handed over by the fast lane (its id names the task)
+          world.enqueueWorker(
+            message(
+              `[Scheduled task: the owner set it …; it is due now. Do it as if the owner had just written it.]\n\n↪️ Continue the task Claude's limit interrupted`,
+              { message_id: `scheduled-${CONTINUATION_TASK}`, handover: true }
+            )
+          );
+          await world.waitForTelegram('sendMessage', /графік додав/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'background tasks under a long limit: no "⏳" for the turns their notifications start, the worker sleeps',
+    () =>
+      run('limit-background', {
+        env: { IDLE_TIMEOUT_SECONDS: IDLE_SECONDS },
+        claude: {
+          turns: [
+            { match: 'фоном', steps: [...TWO_BACKGROUND_TASKS, { text: 'Збірка йде у фоні.' }] },
+            {
+              match: 'зроби звіт',
+              steps: [
+                ...REPORT_STEPS,
+                { planLimit: { ...WEEKLY_LIMIT, endTurn: true } },
+                // Claude Code itself starts a turn for a finished background task: refused too
+                ...TESTS_FINISHED,
+                { planLimit: WEEKLY_LIMIT },
+              ],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('запусти збірку фоном'));
+          await world.waitForTelegram('sendMessage', /Збірка йде у фоні/, { process: worker });
+          world.enqueueWorker(message('зроби звіт'));
+          // The build still runs in the background: the worker sleeps anyway (the scheduled task continues)
+          await world.exited(worker, IDLE_STOP_WAIT_MS);
+          expect(workingLines(world)).toBe(2);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'background tasks under a short limit: no "⏳" for a refused notification turn, the worker waits for the reset',
+    () =>
+      run('limit-short-background', {
+        env: LIMIT_KNOBS,
+        claude: {
+          turns: [
+            { match: 'фоном', steps: [...TWO_BACKGROUND_TASKS, { text: 'Збірка йде у фоні.' }] },
+            {
+              match: 'зроби звіт',
+              steps: [
+                ...REPORT_STEPS,
+                { planLimit: { ...SHORT_LIMIT, endTurn: true } },
+                ...TESTS_FINISHED,
+                { planLimit: SHORT_LIMIT },
+              ],
+            },
+            { match: CONTINUE_NOTE, steps: [{ text: 'Звіт готовий.' }] },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('запусти збірку фоном'));
+          await world.waitForTelegram('sendMessage', /Збірка йде у фоні/, { process: worker });
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /Звіт готовий/, { process: worker });
+          // "⏳ Working…" of the two owner turns and of the continuation, none for the refused notification turn
+          expect(workingLines(world)).toBe(3);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'near the boundary (idle stop 8 s, buffer 4 s): a reset in 2 s is waited for in-process',
+    () =>
+      run('limit-boundary-wait', {
+        env: BOUNDARY_KNOBS,
+        claude: {
+          turns: [
+            { match: 'зроби звіт', steps: [...REPORT_STEPS, { planLimit: { resetsIn: 2 } }] },
+            { match: CONTINUE_NOTE, steps: [{ text: 'Звіт готовий.' }] },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /Звіт готовий/, { process: worker });
+          expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'near the boundary (idle stop 8 s, buffer 4 s): a reset in 6 s is scheduled, and the worker sleeps',
+    () =>
+      run('limit-boundary-scheduled', {
+        env: BOUNDARY_KNOBS,
+        claude: {
+          turns: [
+            { match: 'зроби звіт', steps: [...REPORT_STEPS, { planLimit: { resetsIn: 6 } }] },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /stopped after 2 steps/, { process: worker });
+          expect(scheduledTasks(world)).toHaveLength(1);
+          await world.exited(worker, IDLE_STOP_WAIT_MS);
         },
       }),
     SCENARIO_TIMEOUT_MS

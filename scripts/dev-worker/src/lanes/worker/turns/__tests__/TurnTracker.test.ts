@@ -24,6 +24,11 @@ const PROMPT = 'fix the build';
 const RETRY_ID = 'r1';
 const LIMIT_TEXT = '⛔ plan limit until 15:00';
 const SDK_LIMIT_TEXT = "You've hit your 5-hour limit · resets 1am (UTC)";
+/** The line of an owner's task the limit interrupted, which continues by itself. */
+const CONTINUATION = {
+  text: '⛔ plan limit until 15:00\n⏯ continues at 15:01',
+  keyboard: { inline_keyboard: [[{ text: "✖️ Don't continue", callback_data: 'f|lc:wait' }]] },
+};
 const TOOL = 'Bash: npm test';
 const BACKGROUND_TASK = { type: 'bash', description: 'watch', since: 0 };
 const BAD_GATEWAY = 502;
@@ -228,6 +233,61 @@ describe('TurnTracker', () => {
 
       expect(mocks.workerChat.say).toHaveBeenCalledWith(LIMIT_TEXT);
       expect(mocks.workerChat.say).not.toHaveBeenCalledWith(SDK_LIMIT_TEXT);
+    });
+
+    it("the owner's task refused after its steps: it continues by itself, the line says when, with ✖️", async () => {
+      const turn = turns.ensureTurn({ owner: true });
+      await turn.progressSent;
+      turns.onToolUse(TOOL);
+      turns.onToolUse(TOOL);
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.onRefusedTurn.mockReturnValue(true);
+      mocks.interrupted.onRefusedTurn.mockResolvedValue(CONTINUATION);
+
+      await turns.finishTurn({ subtype: 'success', is_error: true, result: SDK_LIMIT_TEXT });
+
+      expect(mocks.interrupted.onRefusedTurn).toHaveBeenCalledWith(2);
+      expect(mocks.workerChat.call).toHaveBeenLastCalledWith('sendMessage', {
+        text: CONTINUATION.text,
+        reply_markup: CONTINUATION.keyboard,
+      });
+      expect(mocks.workerChat.say).not.toHaveBeenCalled();
+      expect(mocks.chatLog.append).toHaveBeenCalledWith('worker', CONTINUATION.text);
+    });
+
+    it('a turn the owner did not start (a background notification) is not continued', async () => {
+      await started();
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.onRefusedTurn.mockReturnValue(true);
+      mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
+
+      await turns.finishTurn({ subtype: 'success', is_error: true, result: SDK_LIMIT_TEXT });
+
+      expect(mocks.interrupted.onRefusedTurn).not.toHaveBeenCalled();
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(LIMIT_TEXT);
+    });
+
+    it("refused with no turn tracked (Claude Code's own turn, its synthetic refusal skipped): no ⏳, the limit line", async () => {
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.onRefusedTurn.mockReturnValue(true);
+      mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
+
+      await turns.finishTurn({ subtype: 'success', is_error: true, result: SDK_LIMIT_TEXT });
+
+      expect(mocks.workerChat.call).not.toHaveBeenCalled();
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(LIMIT_TEXT);
+      expect(mocks.interrupted.onRefusedTurn).not.toHaveBeenCalled();
+    });
+
+    it('an owner message that joins a turn makes it the owner’s; so does one that claims a quiet turn', async () => {
+      const turn = turns.ensureTurn({ quiet: true });
+      expect(turn.owner).toBe(false);
+      turns.claimQuietTurn();
+      expect(turn.owner).toBe(true);
+      mocks.state.turn = null;
+      const other = turns.ensureTurn();
+      turns.ensureTurn({ owner: true });
+      expect(other.owner).toBe(true);
     });
 
     it('refused again by the same limit (a turn a background notification started): nothing in the chat', async () => {
