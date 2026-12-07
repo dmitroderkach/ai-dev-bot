@@ -14,6 +14,7 @@ import { ScheduledTaskStore } from '../../schedule/ScheduledTaskStore';
 import { ClaudeTokenIdentity } from '../ClaudeTokenIdentity';
 import {
   continuationDue,
+  continuationLane,
   isContinuationMessage,
   LimitContinuationStore,
   queueing,
@@ -122,6 +123,20 @@ describe('LimitContinuationStore', () => {
       expect(result.outcome).toBe('joined');
       expect(stored()).toMatchObject({ steps: 3, queue: [MESSAGE] });
       expect(stored().queueOnly).toBeUndefined();
+    });
+
+    it("whose it is: the fast lane's queue becomes the worker's when the worker's work joins; a message keeps the owner lane", async () => {
+      await save({ ...refusedMessages([MESSAGE]), lane: 'fast-lane' });
+
+      await store.begin({ ...refusedMessages([PRESS_FREE_EARLIER]), lane: 'worker' });
+      expect(stored()).toMatchObject({ lane: 'fast-lane', queue: [MESSAGE, PRESS_FREE_EARLIER] });
+
+      expect(
+        (await store.begin({ ...RECORD, taskId: null, steps: 2, lane: 'worker' })).outcome
+      ).toBe('joined');
+      expect(stored()).toMatchObject({ lane: 'worker', steps: 2 });
+      expect(continuationLane(stored())).toBe('worker');
+      expect(continuationLane({ ...RECORD })).toBe('worker');
     });
 
     it("Claude's own turns refused one after another (background notifications): each one's notifications kept", async () => {

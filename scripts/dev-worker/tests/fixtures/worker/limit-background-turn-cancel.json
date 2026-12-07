@@ -117,6 +117,7 @@
       "continueAt": "<epoch>",
       "taskId": null,
       "steps": 0,
+      "lane": "worker",
       "prompt": "[Background task bg-2 completed: Background command \"Tests\" completed (exit code 0)]",
       "createdAt": "<time>",
       "queue": [],

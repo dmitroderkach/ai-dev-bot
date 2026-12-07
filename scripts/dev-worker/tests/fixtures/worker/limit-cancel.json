@@ -120,6 +120,7 @@
       "continueAt": "<epoch>",
       "taskId": null,
       "steps": 2,
+      "lane": "worker",
       "createdAt": "<time>",
       "queue": [],
       "tokenHash": "606213556a949d2b"

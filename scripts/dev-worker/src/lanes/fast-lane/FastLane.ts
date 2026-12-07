@@ -377,8 +377,14 @@ export class FastLane {
       return;
     }
     // While Claude's plan limit lasts no turn starts (it would only be refused): the message waits for the interrupted
-    // task's continuation, or gets the limit line; the continuation itself goes to the worker
-    if (await this.limitGate.handle(message)) return;
+    // task's continuation, or gets the limit line; the worker's continuation goes to the worker, this lane's (the owner's
+    // messages its Claude refused) is answered here after the reset, its messages as if they had just come
+    const gate = await this.limitGate.handle(message);
+    if (Array.isArray(gate)) {
+      for (const queued of gate) await this.deliver(queued, receivedAt);
+      return;
+    }
+    if (gate) return;
     let status: TelegramMessage | null = null;
     const setStatus = async (line: string) => {
       if (status) await this.chat.edit(status.message_id, line);

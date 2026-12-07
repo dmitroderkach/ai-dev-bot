@@ -10,6 +10,7 @@ import { OwnerTimeZone } from '../../../services/chat/OwnerTimeZone';
 import { LimitCancelButton } from '../../../services/limits/LimitCancelButton';
 import {
   continuationDue,
+  continuationLane,
   isContinuationMessage,
   LimitContinuationStore,
   newContinuation,
@@ -34,15 +35,23 @@ export interface RefusalAnswer {
 }
 
 /**
+ * What LimitGate.handle made of a message: handled here (true), for this lane's Claude (false), or the owner's messages
+ * of this lane's continuation, its limit over, to answer now as if they had just come (the message last, if it is one).
+ */
+export type GateResult = boolean | IncomingMessage[];
+
+/**
  * The owner's messages while Claude's plan limit lasts (docs/DEV_WORKER.md, "Claude plan limits"), before they could
  * start a turn of this lane's own Claude (the same subscription: it would only be refused):
  *
- * - the scheduled task that continues what the limit refused (dev-bot sends it as the owner's message after the reset)
- *   goes to the worker as it came, which starts it;
+ * - the scheduled task that continues what the limit refused (dev-bot sends it as the owner's message after the reset):
+ *   the worker's continuation goes to the worker as it came, which starts it; this lane's (the owner's messages its own
+ *   Claude refused) is claimed here and its messages answered by this lane as if they had just come (a hand-over only
+ *   for what needs the worker);
  * - while that continuation waits, the message joins its queue in the state bucket (LimitContinuationStore) and the
  *   owner gets only "📥 Queued: it goes to Claude at hh:mm"; a sleeping worker is not started (the continuation does);
  *   once its limit is over (the reset passed, or the limit was another Claude token's) the message joins it and the
- *   continuation goes to the worker at once;
+ *   continuation goes at once (to the worker, or answered here);
  * - with no continuation and the limit known (a refusal this lane saw), the message begins one (the first of its queue):
  *   the limit line with "✖️ Don't continue", and a one-off scheduled task after the reset that sends it (a running
  *   worker that takes the task in continues at the reset itself);
@@ -91,15 +100,21 @@ export class LimitGate {
     );
   }
 
-  /** The owner's message, handled here while the plan limit lasts (true); false: it goes to this lane's Claude. */
-  public async handle(message: IncomingMessage): Promise<boolean> {
+  /**
+   * The owner's message, handled here while the plan limit lasts (true); false: it goes to this lane's Claude; messages:
+   * this lane's continuation, to answer now in their order.
+   */
+  public async handle(message: IncomingMessage): Promise<GateResult> {
     const record = await (this.prefetched ?? this.read());
     this.prefetched = null;
     if (isContinuationMessage(record, message)) {
-      if (record?.state === 'active') {
-        this.logger.info('the scheduled continuation: to the worker');
-        await this.handOver.handOverRaw(message, this.i18n.t('fastLane.limitContinuationReason'));
-      } else this.logger.info(`the scheduled continuation came when it was ${record?.state}`);
+      if (record?.state !== 'active') {
+        this.logger.info(`the scheduled continuation came when it was ${record?.state}`);
+        return true;
+      }
+      if (continuationLane(record) === 'fast-lane') return (await this.claimOwn()) ?? true;
+      this.logger.info('the scheduled continuation: to the worker');
+      await this.handOver.handOverRaw(message, this.i18n.t('fastLane.limitContinuationReason'));
       return true;
     }
     if (record && queueing(record)) {
@@ -117,7 +132,10 @@ export class LimitGate {
       }
       return true;
     }
-    if (continuationDue(record) && (await this.joinDue(message))) return true;
+    if (record && continuationDue(record) && continuationLane(record) === 'fast-lane') {
+      const queued = await this.claimOwn();
+      if (queued) return [...queued, message];
+    } else if (continuationDue(record) && (await this.joinDue(message))) return true;
     const limit = this.limitInForce(record);
     if (!limit) return false;
     const answer =
@@ -155,7 +173,8 @@ export class LimitGate {
             reset,
             reset + LIMIT_CONTINUATION.SCHEDULE_MARGIN_SECONDS,
             0,
-            messages
+            messages,
+            { lane: 'fast-lane' }
           )
         )
     );
@@ -177,6 +196,23 @@ export class LimitGate {
         })
     );
     return this.text.continuationLine(limit, record.steps, record.resetsAt);
+  }
+
+  /**
+   * This lane's continuation, its limit over: claimed (done, its scheduled task removed; race-safe as the worker's
+   * claim), "▶️ Limit reset: your queued messages (n) go to Claude", and its messages to answer here. Null when none
+   * was active any more (cancelled, or claimed meanwhile).
+   */
+  private async claimOwn(): Promise<IncomingMessage[] | null> {
+    const claimed = await this.store.claim();
+    if (!claimed) {
+      this.logger.info('nothing to continue: cancelled, or it already ran');
+      return null;
+    }
+    this.logger.info(`the continuation's ${claimed.queue.length} message(s) answered here`);
+    if (claimed.queue.length)
+      await this.chat.say(this.i18n.plural('worker.limitResumedMessages', claimed.queue.length));
+    return claimed.queue;
   }
 
   /**

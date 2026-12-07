@@ -4,7 +4,12 @@ import { LIMIT_CONTINUATION } from '../../constants/limits';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import type { IncomingMessage } from '../../types/chat';
-import type { BeginOutcome, CancelOutcome, LimitContinuation } from '../../types/limits';
+import type {
+  BeginOutcome,
+  CancelOutcome,
+  ContinuationLane,
+  LimitContinuation,
+} from '../../types/limits';
 import { effectiveReset, type ClaudeLimit } from '../../utils/claude/ClaudeLimits';
 import { newTaskId } from '../../utils/schedule/ScheduledRecords';
 import { ScheduledTaskStore } from '../schedule/ScheduledTaskStore';
@@ -28,8 +33,9 @@ export interface ContinuationTask {
 /**
  * A new active continuation of `limit` (`reset`: its effective reset, unix seconds) for LimitContinuationStore.begin,
  * going on at `continueAt`: the worker's task the limit refused after `steps` steps, or the owner's refused messages
- * `queue` (then no task was interrupted). `prompt`: what started a refused turn that was not the owner's (Claude's own
- * turn for a background task's result), sent again with the continuation.
+ * `queue` (then no task was interrupted). `lane`: the lane the limit refused (whose continuation it is); `prompt`: what
+ * started a refused turn that was not the owner's (Claude's own turn for a background task's result), sent again with
+ * the continuation.
  */
 export function newContinuation(
   limit: ClaudeLimit,
@@ -37,7 +43,7 @@ export function newContinuation(
   continueAt: number,
   steps: number,
   queue: IncomingMessage[],
-  prompt?: string
+  { lane, prompt }: { lane: ContinuationLane; prompt?: string }
 ): LimitContinuation {
   return {
     state: 'active',
@@ -48,6 +54,7 @@ export function newContinuation(
     taskId: null,
     steps,
     ...(queue.length ? { queueOnly: true } : {}),
+    lane,
     ...(prompt ? { prompt } : {}),
     createdAt: new Date().toISOString(),
     queue,
@@ -72,6 +79,11 @@ export function recordLimitLasts(record: LimitContinuation | null, now = Date.no
 /** The record is active and the limit still lasts at `now` (ms): the owner's messages are queued, not sent to Claude. */
 export function queueing(record: LimitContinuation | null, now = Date.now()): boolean {
   return record?.state === 'active' && recordLimitLasts(record, now);
+}
+
+/** Whose continuation `record` is (a record of an older version: the worker's). */
+export function continuationLane(record: LimitContinuation): ContinuationLane {
+  return record.lane ?? 'worker';
 }
 
 /** The record is active and its limit is over at `now` (ms): the interrupted task may continue. */
@@ -343,6 +355,8 @@ function beginOutcome(
     };
     const prompt = [record.prompt, candidate.prompt].filter(Boolean).join('\n');
     if (prompt) both.prompt = prompt;
+    // The worker's (its work, or messages it refused) stays the worker's
+    if (continuationLane(record) === 'worker') both.lane = 'worker';
     if (!(record.queueOnly && candidate.queueOnly)) delete both.queueOnly;
     return { outcome: 'started', record: both };
   }
@@ -350,6 +364,8 @@ function beginOutcome(
     // The worker's refused task: the active continuation continues it (its queue and task kept)
     const joined: LimitContinuation = {
       ...record,
+      // Its work continues only in the worker: the queue (of either lane) goes with it
+      lane: 'worker',
       // The task's steps stay when Claude's own turn (none) joins it
       steps: Math.max(record.steps, candidate.steps),
       // Claude's own turns refused one after another: each one's notifications go again

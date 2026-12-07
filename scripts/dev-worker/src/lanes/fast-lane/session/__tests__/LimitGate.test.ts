@@ -316,6 +316,50 @@ describe('LimitGate', () => {
     });
   });
 
+  describe("this lane's continuation (the owner's messages its own Claude refused)", () => {
+    const OWN = { ...RECORD, steps: 0, queueOnly: true, lane: 'fast-lane', queue: [MESSAGE] };
+
+    it('its scheduled task after the reset: claimed here, its messages to answer as if they had just come; no hand-over', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: OWN, [scheduledKey(TASK_ID)]: { id: TASK_ID } });
+      vi.setSystemTime(RECORD.continueAt * MS_PER_SECOND);
+
+      expect(await gate.handle(CONTINUATION_MESSAGE)).toEqual([MESSAGE]);
+
+      expect(record()).toMatchObject({ state: 'done', queue: [] });
+      expect(bucket.read(scheduledKey(TASK_ID))).toBeNull();
+      expect(handOver.handOverRaw).not.toHaveBeenCalled();
+      expect(chat.say).toHaveBeenCalledWith(i18n.plural('worker.limitResumedMessages', 1));
+    });
+
+    it('a message after the reset before the task: the queue first, then the message, answered here', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: OWN, [scheduledKey(TASK_ID)]: { id: TASK_ID } });
+      vi.setSystemTime((RECORD.resetsAt + 1) * MS_PER_SECOND);
+
+      expect(await gate.handle(SECOND)).toEqual([MESSAGE, SECOND]);
+
+      expect(record().state).toBe('done');
+      expect(handOver.handOverRaw).not.toHaveBeenCalled();
+    });
+
+    it('while the limit lasts a message joins its queue ("📥"); a refusal begins it as this lane\'s', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: OWN });
+      expect(await gate.handle(SECOND)).toBe(true);
+      expect(record()).toMatchObject({ lane: 'fast-lane', queue: [MESSAGE, SECOND] });
+
+      build();
+      await gate.onRefusedTurn(RECORD_LIMIT, [MESSAGE]);
+      expect(record()).toMatchObject({ lane: 'fast-lane', queueOnly: true, queue: [MESSAGE] });
+    });
+
+    it('cancelled meanwhile: the scheduled task is dropped, nothing answered', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: { ...OWN, state: 'cancelled', queue: [] } });
+      vi.setSystemTime(RECORD.continueAt * MS_PER_SECOND);
+
+      expect(await gate.handle(CONTINUATION_MESSAGE)).toBe(true);
+      expect(chat.say).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a continuation whose limit is over before its task came', () => {
     it('the reset passed: the message joins, the continuation goes to the worker now (as its task would)', async () => {
       vi.setSystemTime((RECORD.resetsAt + 1) * MS_PER_SECOND);

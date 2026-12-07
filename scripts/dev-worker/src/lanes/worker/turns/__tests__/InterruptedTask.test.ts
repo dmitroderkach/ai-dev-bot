@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMIT_CONTINUATION } from '../../../../constants/limits';
 import { Translator } from '../../../../i18n/Translator';
 import { ClaudeTokenIdentity } from '../../../../services/limits/ClaudeTokenIdentity';
-import { LimitContinuationStore } from '../../../../services/limits/LimitContinuationStore';
+import {
+  LimitContinuationStore,
+  newContinuation,
+} from '../../../../services/limits/LimitContinuationStore';
 import { createTestContainer, useRealTimers } from '../../../../test-utils';
 import type { IncomingMessage } from '../../../../types/chat';
 import type { LimitContinuation } from '../../../../types/limits';
@@ -137,6 +140,7 @@ describe('InterruptedTask', () => {
         continueAt: SHORT_RESET + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS,
         taskId: null,
         steps: STEPS,
+        lane: 'worker',
         createdAt: '2026-12-07T10:00:00.000Z',
         queue: [],
         tokenHash: token.current,
@@ -704,6 +708,50 @@ describe('InterruptedTask', () => {
 
       expect(await task.queue(SECOND)).toBe(false);
       expect(record()).toMatchObject({ state: 'cancelled', queue: [] });
+    });
+  });
+
+  describe("the fast lane's continuation (the owner's messages its own Claude refused)", () => {
+    /** The fast lane began it: its refused message first in the queue, its limit resetting at `resetsAt`. */
+    async function fastLaneBegan(resetsAt: number): Promise<void> {
+      await store.begin(
+        newContinuation(
+          { type: 'five_hour', resetsAt },
+          resetsAt,
+          resetsAt + SECONDS_PER_MINUTE,
+          0,
+          [QUEUED],
+          { lane: 'fast-lane' }
+        )
+      );
+    }
+
+    it('a running worker knows the limit but never takes it: not at the reset, nor before a message after it', async () => {
+      await fastLaneBegan(SHORT_RESET);
+      build({}, true);
+      await task.load();
+      expect(mocks.limits.restore).toHaveBeenCalled();
+
+      await advanceTo(SHORT_RESET + SECONDS_PER_MINUTE);
+      expect(await task.beforeDelivery({ text: 'and now?', message_id: 8 })).toBe(false);
+
+      expect(resumed).toEqual([]);
+      expect(record()).toMatchObject({ state: 'active', lane: 'fast-lane', queue: [QUEUED] });
+    });
+
+    it('the worker\'s own refused turn joins it: the record becomes the worker\'s, one ✖️ (only "📥" here), continued here with the queue', async () => {
+      await fastLaneBegan(SHORT_RESET);
+      refusedBy(SHORT_RESET);
+
+      expect(await task.onRefusedTurn(STEPS)).toEqual({
+        text: '📥 Queued: it goes to Claude at 11:03.',
+      });
+      expect(record()).toMatchObject({ lane: 'worker', steps: STEPS, queue: [QUEUED] });
+      expect(record().queueOnly).toBeUndefined();
+
+      await advanceTo(SHORT_RESET + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS);
+      expect(resumed).toEqual([[QUEUED]]);
+      expect(interruptedFlags).toEqual([true]);
     });
   });
 

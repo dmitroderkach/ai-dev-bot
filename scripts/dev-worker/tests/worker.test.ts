@@ -2095,6 +2095,232 @@ describe.concurrent('integration: worker under the plan limit', () => {
   );
 });
 
+/** dev-bot's due scheduled task of the continuation, as it sends it to the fast lane after the reset. */
+function dueContinuation(world: IntegrationWorld): Record<string, unknown> {
+  return message(
+    "[Scheduled task: the owner set it …; it is due now. Do it as if the owner had just written it.]\n\n↪️ Send Claude the messages queued during Claude's limit",
+    { message_id: `scheduled-${String(continuationRecord(world).taskId)}` }
+  );
+}
+
+/** The hand-overs the fast lane asked dev-bot for. */
+function handOvers(world: IntegrationWorld): IntegrationEvent[] {
+  return world
+    .events()
+    .filter(
+      (e) =>
+        e.kind === 'lambda' &&
+        (e.payload as Record<string, unknown> | undefined)?.action === 'hand_over'
+    );
+}
+
+/** The texts of the continuation's queue now. */
+function queuedTexts(world: IntegrationWorld): string[] {
+  const queue = (continuationRecord(world).queue ?? []) as unknown as { text?: string }[];
+  return queue.map((item) => String(item.text));
+}
+
+/** One message on the fast lane's queue, handled by one invocation (as dev-bot's forward wakes it). */
+async function toFastLane(world: IntegrationWorld, ...messages: Record<string, unknown>[]) {
+  for (const queued of messages) world.enqueueFastLane(queued);
+  await world.invokeFastLane().result;
+}
+
+/**
+ * The whole limit flow through the code of both lanes (docs/DEV_WORKER.md, "Claude plan limits"), checked against the
+ * owner's rules: the continuation belongs to the lane the limit refused first; "✖️ Don't continue" comes once per
+ * episode (later refusals only "📥 Queued"); /scheduled and /agents meanwhile change nothing; after the reset the
+ * fast lane's continuation is answered by the fast lane itself (a hand-over only for what needs the worker), the
+ * worker's goes to the worker; a new limit after the reset is a new episode, with the button again.
+ */
+describe.concurrent('integration: the plan limit end to end (both lanes)', () => {
+  /** A limit that lasts through a scenario's messages and commands (each fast lane invocation takes a second or two). */
+  const EPISODE_SECONDS = 20;
+  /** The fast lane's hand-over records in the state bucket. */
+  const HAND_OVER_RECORDS = /^fast-lane\/handover\//;
+  /** The fast lane's own Claude refused (5 s), then two more owner messages and the commands, while `worker` runs or not. */
+  async function fastLaneEpisode(world: IntegrationWorld): Promise<void> {
+    await toFastLane(world, message('перше питання', { message_id: 101 }));
+    expect(limitButtons(world)).toBe(1);
+    expect(continuationRecord(world)).toMatchObject({
+      state: 'active',
+      lane: 'fast-lane',
+      queueOnly: true,
+    });
+    await toFastLane(world, message('друге питання', { message_id: 102 }));
+    const before = JSON.stringify(continuationRecord(world));
+    await toFastLane(world, message('/scheduled', { message_id: 103 }));
+    await toFastLane(world, message('/agents', { message_id: 104 }));
+    expect(JSON.stringify(continuationRecord(world))).toBe(before);
+    await toFastLane(world, message('третє питання', { message_id: 105 }));
+    expect(sentCount(world, /📥 Queued/)).toBe(2);
+    expect(limitButtons(world)).toBe(1);
+    expect(queuedTexts(world)).toEqual(['перше питання', 'друге питання', 'третє питання']);
+    expect(scheduledTasks(world)).toHaveLength(1);
+  }
+
+  /** The fast lane's refusal: its reset long enough for the episode's five invocations to come before it. */
+  const FAST_LANE_REFUSAL = {
+    turns: [{ match: 'перше питання', steps: [{ planLimit: { resetsIn: EPISODE_SECONDS } }] }],
+  };
+  /** The fast lane's answers after the reset (a new process: the refusal's turn is not there any more). */
+  const AFTER_RESET = (handOverSecond: boolean) => ({
+    turns: [
+      { match: 'перше питання', steps: [{ text: 'Відповідь на перше.' }] },
+      {
+        match: 'друге питання',
+        steps: handOverSecond
+          ? [
+              { mcp: 'hand_over', input: { task: 'Do the second request in the repository.' } },
+              { text: 'Друге передав воркеру.' },
+            ]
+          : [{ text: 'Відповідь на друге.' }],
+      },
+      { match: 'третє питання', steps: [{ text: 'Відповідь на третє.' }] },
+      { match: 'четверте', steps: [{ planLimit: { resetsIn: 3600 } }] },
+    ],
+  });
+
+  /** After the reset: the due task to the fast lane, which answers the queue itself; then a new episode. */
+  async function fastLaneAfterReset(
+    world: IntegrationWorld,
+    worker: ChildProcess | null,
+    handOverSecond: boolean
+  ): Promise<void> {
+    // /agents while the worker runs goes to it: only the hand-overs from now on count
+    const handedBefore = handOvers(world).length;
+    await resetPassed(world);
+    // A running worker never takes the fast lane's continuation by itself
+    await world.settle();
+    expect(continuationPrompts(world)).toEqual([]);
+    expect(continuationRecord(world).state).toBe('active');
+    world.writeJson('claude.json', AFTER_RESET(handOverSecond));
+    await toFastLane(world, dueContinuation(world));
+    await world.waitForTelegram('sendMessage', /Відповідь на третє/);
+    expect(sentCount(world, /your queued messages \(3\) go to Claude/)).toBe(1);
+    expect(continuationRecord(world)).toMatchObject({ state: 'done', queue: [] });
+    expect(scheduledTasks(world)).toEqual([]);
+    expect(handOvers(world).length - handedBefore).toBe(handOverSecond ? 1 : 0);
+    if (worker) expect(worker.exitCode).toBeNull();
+    // A new limit after the reset: a new episode, the button again
+    await toFastLane(world, message('четверте', { message_id: 106 }));
+    expect(limitButtons(world)).toBe(2);
+  }
+
+  it(
+    "(b) the fast lane's refusal, the worker asleep: the queue is the fast lane's; after the reset the fast lane answers it itself, no hand-over, no worker start; a new limit shows ✖️ again",
+    () =>
+      run('limit-e2e-fast-lane-asleep', {
+        claude: FAST_LANE_REFUSAL,
+        // The hand-overs' records share one placeholder key (<uuid>): their invokes are recorded in order instead
+        record: { replace: [...RESET_TEXT, DAY_MONTH], dropS3: [HAND_OVER_RECORDS] },
+        drive: async (world, worker) => {
+          await world.stop(worker);
+          await fastLaneEpisode(world);
+          await fastLaneAfterReset(world, null, false);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "(b) the fast lane's refusal, the worker running: the worker does not take it at the reset; the fast lane answers it, one normal hand-over for the message that needs the worker",
+    () =>
+      run('limit-e2e-fast-lane-running', {
+        claude: FAST_LANE_REFUSAL,
+        // The hand-overs' records share one placeholder key (<uuid>): their invokes are recorded in order instead
+        record: { replace: [...RESET_TEXT, DAY_MONTH], dropS3: [HAND_OVER_RECORDS] },
+        drive: async (world, worker) => {
+          await world.waitForTelegram('sendMessage', READY, { process: worker });
+          await fastLaneEpisode(world);
+          await fastLaneAfterReset(world, worker, true);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '(a)/(c) the worker\'s refusal of the owner\'s turn, the worker running: messages to either lane only "📥", the commands change nothing; at the reset the worker continues with the queue',
+    () =>
+      run('limit-e2e-worker-running', {
+        env: LIMIT_KNOBS,
+        claude: {
+          turns: [
+            {
+              match: 'зроби звіт',
+              steps: [...REPORT_STEPS, { planLimit: { resetsIn: EPISODE_SECONDS } }],
+            },
+            {
+              match: `${CONTINUE_NOTE}.*Queued message 1 of 2.*друге.*Queued message 2 of 2.*третє`,
+              steps: [{ text: 'Звіт готовий, друге й третє теж.' }],
+            },
+          ],
+        },
+        record: { replace: [...RESET_TEXT, DAY_MONTH] },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /stopped after 2 steps/, { process: worker });
+          expect(continuationRecord(world)).toMatchObject({ lane: 'worker', state: 'active' });
+          await toFastLane(world, message('друге', { message_id: 102 }));
+          const before = JSON.stringify(continuationRecord(world));
+          await toFastLane(world, message('/scheduled', { message_id: 103 }));
+          await toFastLane(world, message('/agents', { message_id: 104 }));
+          expect(JSON.stringify(continuationRecord(world))).toBe(before);
+          world.enqueueWorker(message('третє', { message_id: 105 }));
+          await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
+          await world.waitFor('two queued', () => queuedTexts(world).length === 2);
+          expect(queuedTexts(world)).toEqual(['друге', 'третє']);
+          expect(limitButtons(world)).toBe(1);
+          await world.waitForTelegram('sendMessage', /друге й третє теж/, { process: worker });
+          expect(continuationPrompts(world)).toHaveLength(1);
+          expect(continuationRecord(world)).toMatchObject({ state: 'done' });
+          expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "the edge: the fast lane's queue, then the worker's own turn refused in the same episode: the record becomes the worker's (one ✖️, the worker's line only \"📥\"), the worker continues with the queue",
+    () =>
+      run('limit-e2e-edge', {
+        env: LIMIT_KNOBS,
+        claude: {
+          turns: [
+            // The continuation first and the worker's turn before the fast lane's: the worker's prompts carry the fast
+            // lane's exchanges (its note), the first unused matching turn answers
+            {
+              match: `${CONTINUE_NOTE}.*Queued message 1 of 1.*перше питання`,
+              steps: [{ text: 'Звіт готовий, на перше питання теж відповів.' }],
+            },
+            {
+              match: 'зроби звіт',
+              steps: [...REPORT_STEPS, { planLimit: { resetsIn: EPISODE_SECONDS - 2 } }],
+            },
+            { match: 'перше питання', steps: [{ planLimit: { resetsIn: EPISODE_SECONDS } }] },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          await world.waitForTelegram('sendMessage', READY, { process: worker });
+          await toFastLane(world, message('перше питання', { message_id: 101 }));
+          expect(continuationRecord(world)).toMatchObject({ lane: 'fast-lane' });
+          world.enqueueWorker(message('зроби звіт', { message_id: 102 }));
+          await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
+          expect(continuationRecord(world)).toMatchObject({ lane: 'worker', steps: 2 });
+          expect(limitButtons(world)).toBe(1);
+          await world.waitForTelegram('sendMessage', /на перше питання теж відповів/, {
+            process: worker,
+          });
+          expect(continuationPrompts(world)).toHaveLength(1);
+          expect(continuationRecord(world)).toMatchObject({ state: 'done' });
+          expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */
 describe.concurrent('integration: worker in Ukrainian', () => {
   for (const [name, title, scenario] of [

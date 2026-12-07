@@ -11,6 +11,7 @@ import { ClaudeLimitText } from '../../../services/chat/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../services/chat/OwnerTimeZone';
 import {
   continuationDue,
+  continuationLane,
   isContinuationMessage,
   isoSeconds,
   LimitContinuationStore,
@@ -35,7 +36,9 @@ export type { ContinuationLine } from '../../../types/limits';
  * RESUME_MARGIN after the reset; a worker that stops before that (the idle stop, /down, any orderly stop) leaves a
  * one-off scheduled task for SCHEDULE_MARGIN after the reset (visible in /scheduled; it starts the sleeping worker). The
  * record both lanes share (services/limits/LimitContinuationStore) keeps the owner's messages sent meanwhile; they go to
- * Claude with the continuation, after its note, in one turn. "✖️ Don't continue" (a fast lane button) cancels it.
+ * Claude with the continuation, after its note, in one turn. "✖️ Don't continue" (a fast lane button) cancels it. A
+ * continuation the fast lane began (the owner's messages its own Claude refused) is the fast lane's: this run only knows
+ * its limit and queues into it, unless its own work joins it (the record then the worker's).
  *
  * Env: LIMIT_RESUME_MARGIN_SECONDS (the integration tests set it).
  */
@@ -91,6 +94,9 @@ export class InterruptedTask {
     if (!this.known) return;
     const lasts = queueing(this.known);
     if (lasts) this.limits.restore(recordLimit(this.known));
+    // The fast lane's (the owner's messages its Claude refused): it answers them itself after the reset; this run only
+    // knows the limit (the owner's messages here join that queue)
+    if (continuationLane(this.known) === 'fast-lane') return;
     if (this.store.otherToken(this.known)) {
       this.logger.info("the continuation's limit was another Claude token's: it continues now");
       this.arm(0);
@@ -173,12 +179,16 @@ export class InterruptedTask {
       { reason: 'limit continuation', service: 'S3', operation: 'putObject' },
       () =>
         this.store.begin(
-          newContinuation(limit, reset, reset + this.resumeMarginSeconds, steps, messages, prompt)
+          newContinuation(limit, reset, reset + this.resumeMarginSeconds, steps, messages, {
+            lane: 'worker',
+            prompt,
+          })
         )
     );
     if (!result || !('record' in result)) return null;
     this.known = result.record;
-    // Begun or the worker's task joined: this run continues it at the reset (its claim removes any scheduled task)
+    // Begun or the worker's task joined (the record the worker's then): this run continues it at the reset (its claim
+    // removes any scheduled task); a message queued in the fast lane's continuation is the fast lane's to answer
     if (result.outcome !== 'queued') {
       this.logger.info(
         `the ${messages.length ? 'refused message goes' : 'interrupted task continues'} at ${isoSeconds(this.resumeAt(result.record))}`
@@ -234,7 +244,9 @@ export class InterruptedTask {
       else this.logger.info(`the scheduled continuation came when it was ${record?.state}`);
       return true;
     }
-    if (continuationDue(record)) await this.resume();
+    // The fast lane's continuation is not this run's to take (the fast lane answers it after the reset)
+    if (record && continuationDue(record) && continuationLane(record) === 'worker')
+      await this.resume();
     return false;
   }
 

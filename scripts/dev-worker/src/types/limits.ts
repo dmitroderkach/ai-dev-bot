@@ -5,6 +5,13 @@ import type { InlineKeyboard } from './telegram';
 export type ContinuationState = 'active' | 'cancelled' | 'done';
 
 /**
+ * The lane a continuation goes to after the reset: the fast lane (the owner's messages its own Claude refused: it
+ * answers them itself, as if they had just come) or the worker (its interrupted work, or messages the worker's Claude
+ * refused).
+ */
+export type ContinuationLane = 'fast-lane' | 'worker';
+
+/**
  * The owner's task the plan limit interrupted (constants/limits.ts LIMIT_CONTINUATION.KEY), shared by both lanes: when
  * it continues, and the owner's messages kept meanwhile (delivered with it, oldest first). A running worker continues
  * it itself at the reset; a worker that stops before that leaves a one-off scheduled task (`taskId`) to do it.
@@ -35,6 +42,11 @@ export interface LimitContinuation {
    * only the queued messages, the refused one first. Absent: the worker's owner turn was refused.
    */
   queueOnly?: boolean;
+  /**
+   * Whose continuation it is, set by the lane the limit refused first (absent, a record of an older version: the
+   * worker's). The worker's interrupted work makes it the worker's, whoever began it.
+   */
+  lane?: ContinuationLane;
   /**
    * The refused turn was not started by the owner's message (Claude's own turn for a background task's result): what
    * started it (the task notifications), sent to Claude again with the continuation. Never the owner's words.

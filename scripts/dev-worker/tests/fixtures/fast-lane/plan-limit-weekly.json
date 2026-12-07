@@ -96,6 +96,7 @@
       "taskId": "<task-id>",
       "steps": 0,
       "queueOnly": true,
+      "lane": "fast-lane",
       "createdAt": "<time>",
       "queue": [
         {
