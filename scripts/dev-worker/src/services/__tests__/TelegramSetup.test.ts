@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { TelegramSetup } from '../TelegramSetup';
-import { SecretsProvider } from '../../clients/SecretsProvider';
-import { TelegramClient } from '../../clients/TelegramClient';
+import { SecretsProvider } from '../../clients/aws/SecretsProvider';
+import { TelegramClient } from '../../clients/telegram/TelegramClient';
 import { BOT_COMMANDS } from '../../constants/botCommands';
 import { createTestContainer, registerTestLanguage } from '../../test-utils';
 

@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { VOICE_MODELS } from '../../constants/chat';
 import { Translator } from '../../i18n/Translator';
-import { Chat } from '../../services/Chat';
-import { GeminiSpeechBudget } from '../../services/GeminiSpeechBudget';
+import { Chat } from '../../services/chat/Chat';
+import { GeminiSpeechBudget } from '../../services/voice/GeminiSpeechBudget';
 import { TTS_SAMPLE_VOICES, VoiceService } from '../../services/VoiceService';
-import { VoiceSettings, type VoicePreferences } from '../../services/VoiceSettings';
+import { VoiceSettings, type VoicePreferences } from '../../services/voice/VoiceSettings';
 import { createTestContainer } from '../../test-utils';
-import { voiceKeyboard, voiceText } from '../../utils/VoiceKeyboards';
+import { voiceKeyboard, voiceText } from '../../utils/voice/VoiceKeyboards';
 import { VoiceCommand } from '../VoiceCommand';
 
 const MESSAGE_ID = 42;

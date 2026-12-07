@@ -9,8 +9,9 @@ import boundaries from 'eslint-plugin-boundaries';
  * Each layer may import any layer left of it. utils/, constants/, types/, errors/ and i18n/ are shared: every layer
  * may import them, and they import only each other. The two lanes never import each other. The DI decorators
  * (di/decorators, di/metadata, di/types) are usable from all; the container and its bindings only from a composition
- * root (lanes/<lane>/{container,handler,main}.ts, cli/*) and test-utils (the test container). test-utils only from
- * tests. Tests (__tests__/) follow the layer of the folder they test.
+ * root (lanes/<lane>/{container,handler,main}.ts, cli/ and its groups) and test-utils (the test container). test-utils
+ * only from tests. Tests (__tests__/) follow the layer of the folder they test. A folder's subfolders (its domains:
+ * clients/aws/, services/chat/, lanes/worker/session/, utils/telegram/, …) belong to its layer.
  *
  * Enforced by eslint-plugin-boundaries (rule boundaries/dependencies); eslint/dev-worker-layers.test.js proves that an
  * upward import, a lane importing the other lane and the container outside a root fail.
@@ -36,7 +37,7 @@ const LAYERS = {
  */
 const DESIGNED_EXCEPTIONS = [
   {
-    from: [`${SRC}/cli/fast-lane-smoke.ts`],
+    from: [`${SRC}/cli/claude-update/fast-lane-smoke.ts`],
     to: [`${SRC}/lanes/fast-lane/**`, `${SRC}/test-utils/MemoryS3.ts`],
   },
 ];
@@ -97,7 +98,7 @@ export default [
         { category: 'di-api', pattern: `${SRC}/di/{decorators,metadata,types}.ts` },
         {
           category: 'composition-root',
-          pattern: [`${SRC}/lanes/*/{container,handler,main}.ts`, `${SRC}/cli/*.ts`],
+          pattern: [`${SRC}/lanes/*/{container,handler,main}.ts`, `${SRC}/cli/**/*.ts`],
         },
       ],
       // Imports without a suffix (moduleResolution: bundler) resolve to the .ts files

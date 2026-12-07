@@ -1,4 +1,4 @@
-/** English: the daily on-call report (utils/OncallReport, cli/oncall-report). Keys `oncall.<name>`. */
+/** English: the daily on-call report (utils/workflows/OncallReport, cli/oncall/oncall-report). Keys `oncall.<name>`. */
 export const oncall = {
   'oncall.header': 'On-call: {reasons}',
   'oncall.checksFailed': 'the project checks failed',

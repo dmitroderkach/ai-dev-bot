@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { GetObjectCommand } from '@aws-sdk/client-s3';
-import { AwsClients } from '../../clients/AwsClients';
-import { StateStore } from '../../clients/StateStore';
+import { AwsClients } from '../../clients/aws/AwsClients';
+import { StateStore } from '../../clients/aws/StateStore';
 import { DEFAULT_LANGUAGE } from '../../constants/i18n';
 import { Config } from '../../core/Config';
 import { AppRuntimeError } from '../../errors/AppRuntimeError';
@@ -13,7 +13,7 @@ import {
   awsError,
   createAwsClientsMock,
   type AwsSends,
-} from '../../clients/__tests__/__mocks__/AwsClients.mock';
+} from '../../clients/aws/__tests__/__mocks__/AwsClients.mock';
 
 const BUCKET = 'example-project-prod-dev-worker-state-000000000000';
 const UKRAINIAN = 'uk';

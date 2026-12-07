@@ -1,7 +1,7 @@
 import type { status as en } from '../en/status';
 import type { SectionOf } from '../types';
 
-/** Ukrainian: the pinned status (utils/StatusView, services/PinnedStatus). */
+/** Ukrainian: the pinned status (utils/state/StatusView, services/chat/PinnedStatus). */
 export const status: SectionOf<typeof en> = {
   'status.summaryLimits': '5г {five} · тж {week}',
   'status.busyTask': '🔵 працює над «{task}»',

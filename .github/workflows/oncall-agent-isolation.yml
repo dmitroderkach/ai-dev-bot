@@ -8,12 +8,12 @@ on:
   pull_request:
     paths:
       - 'scripts/oncall/run-agent.sh'
-      - 'scripts/dev-worker/src/cli/anthropic-proxy.ts'
+      - 'scripts/dev-worker/src/cli/oncall/anthropic-proxy.ts'
       - 'scripts/dev-worker/src/services/AnthropicTokenProxy.ts'
       - 'scripts/oncall/agent-settings.json'
-      - 'scripts/dev-worker/src/cli/oncall-scrub-secrets.ts'
-      - 'scripts/dev-worker/src/utils/ScrubSecrets.ts'
-      - 'scripts/dev-worker/src/utils/__tests__/ScrubSecrets.test.ts'
+      - 'scripts/dev-worker/src/cli/oncall/oncall-scrub-secrets.ts'
+      - 'scripts/dev-worker/src/utils/workflows/ScrubSecrets.ts'
+      - 'scripts/dev-worker/src/utils/workflows/__tests__/ScrubSecrets.test.ts'
       - '.github/workflows/oncall-agent-isolation.yml'
       - '.github/workflows/oncall.yml'
 
@@ -43,7 +43,7 @@ jobs:
       - name: Scrub and token proxy unit tests
         run: |
           cd scripts/dev-worker
-          npx vitest run src/utils/__tests__/ScrubSecrets.test.ts src/services/__tests__/AnthropicTokenProxyCases.test.ts
+          npx vitest run src/utils/workflows/__tests__/ScrubSecrets.test.ts src/services/__tests__/AnthropicTokenProxyCases.test.ts
 
       - name: Run the agent with a fake token
         env:

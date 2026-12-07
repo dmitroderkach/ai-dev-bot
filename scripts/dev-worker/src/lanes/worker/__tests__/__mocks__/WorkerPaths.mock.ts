@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import { Config } from '../../../../core/Config';
 import type { Container } from '../../../../di/container';
 import { stubProjectEnv } from '../../../../test-utils';
-import { WorkerPaths } from '../../WorkerPaths';
+import { WorkerPaths } from '../../session/WorkerPaths';
 
 /** Claude's Linux user in the tests (nothing runs as it: the commands are mocked). */
 export const TEST_CLAUDE_USER = 'claude-test';

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { Chat } from '../../services/Chat';
+import { Chat } from '../../services/chat/Chat';
 import { createTestContainer, createTranslator } from '../../test-utils';
-import { compactResultText } from '../../utils/CompactText';
-import { compactKeyboard } from '../../utils/SettingsKeyboards';
-import { parseCallback } from '../../utils/TelegramFormat';
+import { compactResultText } from '../../utils/claude/CompactText';
+import { compactKeyboard } from '../../utils/settings/SettingsKeyboards';
+import { parseCallback } from '../../utils/telegram/TelegramFormat';
 import { CompactCommand } from '../CompactCommand';
 
 const en = createTranslator();

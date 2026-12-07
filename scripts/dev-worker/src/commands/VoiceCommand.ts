@@ -1,11 +1,11 @@
 import { inject, injectable } from '../di/decorators';
 import { VOICE_MODELS } from '../constants/chat';
 import { Translator } from '../i18n/Translator';
-import { Chat } from '../services/Chat';
-import { GeminiSpeechBudget } from '../services/GeminiSpeechBudget';
+import { Chat } from '../services/chat/Chat';
+import { GeminiSpeechBudget } from '../services/voice/GeminiSpeechBudget';
 import { TTS_SAMPLE_VOICES, VOICE_MODES, VoiceService } from '../services/VoiceService';
-import { VoiceSettings } from '../services/VoiceSettings';
-import { voiceKeyboard, voiceText } from '../utils/VoiceKeyboards';
+import { VoiceSettings } from '../services/voice/VoiceSettings';
+import { voiceKeyboard, voiceText } from '../utils/voice/VoiceKeyboards';
 
 const ERROR_SHOWN_MAX = 300;
 

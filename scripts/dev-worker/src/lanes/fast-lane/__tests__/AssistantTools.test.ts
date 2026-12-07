@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestContainer, EXAMPLE_REPO, stubProjectEnv } from '../../../test-utils';
 import type { LogEvent, LogFilter } from '../../../types/state';
-import { LIMITS, OUTSIDE_TITLES_NOTE } from '../../../utils/ToolGuards';
+import { LIMITS, OUTSIDE_TITLES_NOTE } from '../../../utils/fast-lane/ToolGuards';
 import { AssistantTools } from '../AssistantTools';
-import { GitHubTools } from '../GitHubTools';
-import { ScheduleTools } from '../ScheduleTools';
+import { GitHubTools } from '../tools/GitHubTools';
+import { ScheduleTools } from '../tools/ScheduleTools';
 import {
   bindToolsFixture,
   type GitHubAnswer,

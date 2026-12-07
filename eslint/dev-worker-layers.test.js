@@ -46,15 +46,18 @@ async function assertAllowed(file, code) {
 
 describe('dev worker layers: violations are caught', () => {
   it('an upward import (core imports a client)', () =>
-    assertCaught('core/Clock.ts', "import { TelegramClient } from '../clients/TelegramClient';\n"));
+    assertCaught(
+      'core/Clock.ts',
+      "import { TelegramClient } from '../clients/telegram/TelegramClient';\n"
+    ));
 
   it('an upward import (clients import a service)', () =>
-    assertCaught('clients/GhCli.ts', "import { Chat } from '../services/Chat';\n"));
+    assertCaught('clients/github/GhCli.ts', "import { Chat } from '../../services/chat/Chat';\n"));
 
   it('an upward import (services import a command)', () =>
     assertCaught(
-      'services/Chat.ts',
-      "import { CompactCommand } from '../commands/CompactCommand';\n"
+      'services/chat/Chat.ts',
+      "import { CompactCommand } from '../../commands/CompactCommand';\n"
     ));
 
   it('an upward import (commands import a lane)', () =>
@@ -65,56 +68,98 @@ describe('dev worker layers: violations are caught', () => {
 
   it('a lane imports the other lane', () =>
     assertCaught(
-      'lanes/worker/WorkerChat.ts',
-      "import { FastLane } from '../fast-lane/FastLane';\n"
+      'lanes/worker/chat/WorkerChat.ts',
+      "import { FastLane } from '../../fast-lane/FastLane';\n"
     ));
 
   it('a shared folder imports a layer (utils imports core)', () =>
-    assertCaught('utils/TextClip.ts', "import { Clock } from '../core/Clock';\n"));
+    assertCaught('utils/telegram/TextClip.ts', "import { Clock } from '../../core/Clock';\n"));
 
   it('the container outside a composition root', () =>
     assertCaught(
-      'lanes/worker/WorkerChat.ts',
-      "import { createCoreContainer } from '../../di/container-config';\n"
+      'lanes/worker/chat/WorkerChat.ts',
+      "import { createCoreContainer } from '../../../di/container-config';\n"
     ));
 
   it('a test builds the real container', () =>
     assertCaught(
-      'services/__tests__/Chat.test.ts',
-      "import { Container } from '../../di/container';\nnew Container();\n"
+      'services/chat/__tests__/Chat.test.ts',
+      "import { Container } from '../../../di/container';\nnew Container();\n"
     ));
 
   it('production code uses test-utils', () =>
-    assertCaught('services/Chat.ts', "import { MemoryS3 } from '../test-utils/MemoryS3';\n"));
+    assertCaught(
+      'services/chat/Chat.ts',
+      "import { MemoryS3 } from '../../test-utils/MemoryS3';\n"
+    ));
 
   it('src imports the integration tests', () =>
-    assertCaught('services/Chat.ts', "import { harness } from '../../tests/harness';\n"));
+    assertCaught('services/chat/Chat.ts', "import { harness } from '../../../tests/harness';\n"));
 
   it('a file outside every known folder', async () => {
     const errors = await layerErrors('newfolder/Thing.ts', 'export const THING = 1;\n');
     assert.equal(errors.length, 1, JSON.stringify(errors));
   });
 
+  it('a lane domain imports the other lane (lanes/<lane>/<domain>/)', () =>
+    assertCaught(
+      'lanes/fast-lane/session/FastLaneSession.ts',
+      "import { TurnTracker } from '../../worker/turns/TurnTracker';\n"
+    ));
+
+  it('a client domain imports a service domain', () =>
+    assertCaught(
+      'clients/aws/StateStore.ts',
+      "import { PinnedStatus } from '../../services/chat/PinnedStatus';\n"
+    ));
+
+  it('the container in a lane domain (not a composition root)', () =>
+    assertCaught(
+      'lanes/fast-lane/tools/FastLaneTools.ts',
+      "import { createCoreContainer } from '../../../di/container-config';\n"
+    ));
+
   it('the designed exception covers only its own file (another CLI imports a lane)', () =>
-    assertCaught('cli/schedule.ts', "import { FastLane } from '../lanes/fast-lane/FastLane';\n"));
+    assertCaught(
+      'cli/worker/schedule.ts',
+      "import { FastLane } from '../../lanes/fast-lane/FastLane';\n"
+    ));
 });
 
 describe('dev worker layers: the allowed directions pass', () => {
   it('a lane imports every layer below, the shared folders and the decorators', () =>
     assertAllowed(
-      'lanes/worker/WorkerChat.ts',
+      'lanes/worker/chat/WorkerChat.ts',
       [
-        "import { Clock } from '../../core/Clock';",
-        "import { GhCli } from '../../clients/GhCli';",
-        "import { Chat } from '../../services/Chat';",
-        "import { CompactCommand } from '../../commands/CompactCommand';",
-        "import { clipText } from '../../utils/TextClip';",
-        "import { TELEGRAM } from '../../constants/telegram';",
-        "import { AppError } from '../../errors/AppError';",
-        "import { injectable } from '../../di/decorators';",
+        "import { Clock } from '../../../core/Clock';",
+        "import { GhCli } from '../../../clients/github/GhCli';",
+        "import { Chat } from '../../../services/chat/Chat';",
+        "import { CompactCommand } from '../../../commands/CompactCommand';",
+        "import { clipText } from '../../../utils/telegram/TextClip';",
+        "import { TELEGRAM } from '../../../constants/telegram';",
+        "import { AppError } from '../../../errors/AppError';",
+        "import { injectable } from '../../../di/decorators';",
+        "import { WorkerPaths } from '../session/WorkerPaths';",
         "import { z } from 'zod';",
         '',
       ].join('\n')
+    ));
+
+  it('a CLI in a group is a composition root, and the designed exception holds', () =>
+    assertAllowed(
+      'cli/claude-update/fast-lane-smoke.ts',
+      [
+        "import { createCoreContainer } from '../../di/container-config';",
+        "import { FastLane } from '../../lanes/fast-lane/FastLane';",
+        "import { MemoryS3 } from '../../test-utils/MemoryS3';",
+        '',
+      ].join('\n')
+    ));
+
+  it('a shared domain imports another shared domain', () =>
+    assertAllowed(
+      'utils/schedule/ScheduledText.ts',
+      "import { clipText } from '../telegram/TextClip';\nimport { AppError } from '../../errors/AppError';\n"
     ));
 
   it('a composition root uses the container', () =>
@@ -125,10 +170,10 @@ describe('dev worker layers: the allowed directions pass', () => {
 
   it('a test names the container type and uses test-utils', () =>
     assertAllowed(
-      'services/__tests__/Chat.test.ts',
+      'services/chat/__tests__/Chat.test.ts',
       [
-        "import type { Container } from '../../di/container';",
-        "import { createTestContainer } from '../../test-utils';",
+        "import type { Container } from '../../../di/container';",
+        "import { createTestContainer } from '../../../test-utils';",
         '',
       ].join('\n')
     ));

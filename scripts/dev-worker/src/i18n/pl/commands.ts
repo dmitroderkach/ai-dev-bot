@@ -1,7 +1,7 @@
 import type { commands as en } from '../en/commands';
 import type { SectionOf } from '../types';
 
-/** Polish: the fast lane's commands (lanes/fast-lane/FastLaneCommands). */
+/** Polish: the fast lane's commands (lanes/fast-lane/commands/FastLaneCommands). */
 export const commands: SectionOf<typeof en> = {
   'commands.workerFromNextStart': 'worker zastosuje od następnego startu',
   'commands.passedToWorker': 'przekazano workerowi: zastosuje od razu',

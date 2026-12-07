@@ -1,7 +1,7 @@
 import { inject, injectable } from '../di/decorators';
 import { HttpClient } from '../core/HttpClient';
 import { HttpError } from '../errors/HttpError';
-import type { GeocodedPlace } from '../utils/TimeZones';
+import type { GeocodedPlace } from '../utils/settings/TimeZones';
 
 /** Open-Meteo geocoding: free, no key, names in any language, the place's IANA time zone in the answer. */
 export const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';

@@ -1,12 +1,12 @@
 import { inject, injectable } from '../di/decorators';
-import { StateStore } from '../clients/StateStore';
+import { StateStore } from '../clients/aws/StateStore';
 import { EFFORT_LEVELS, LANES, MODES, type LaneCode } from '../constants/chat';
 import { BestEffort } from '../core/BestEffort';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';
 import type { PlainTextKey } from '../i18n/catalogues';
 import { Translator } from '../i18n/Translator';
-import { Chat } from '../services/Chat';
+import { Chat } from '../services/chat/Chat';
 import type { InlineKeyboard } from '../types/telegram';
 import type { ContextWindow, MetaFile, ResolvedSettings, SettingsFile } from '../types/settings';
 import {
@@ -16,7 +16,7 @@ import {
   modeText,
   modelKeyboard,
   modelText,
-} from '../utils/SettingsKeyboards';
+} from '../utils/settings/SettingsKeyboards';
 import {
   AUTO_COMPACT_CHOICES,
   LANE_SECTIONS,
@@ -31,7 +31,7 @@ import {
   settingsUpdate,
   validModel,
 } from '../utils/Settings';
-import { callbackData, escapeHtml, type ParsedCallback } from '../utils/TelegramFormat';
+import { callbackData, escapeHtml, type ParsedCallback } from '../utils/telegram/TelegramFormat';
 
 /** When a lane's new auto-compact window takes effect (Claude Code reads it at session start). */
 export const NEXT_SESSION: Record<LaneCode, PlainTextKey> = {

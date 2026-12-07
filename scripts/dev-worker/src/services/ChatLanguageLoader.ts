@@ -1,4 +1,4 @@
-import { StateStore } from '../clients/StateStore';
+import { StateStore } from '../clients/aws/StateStore';
 import type { Language } from '../constants/i18n';
 import type { Logger } from '../core/Logger';
 import { LoggerFactory } from '../core/LoggerFactory';

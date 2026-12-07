@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { WORKER, WORKER_KEYS } from '../../../constants/worker';
 import { Translator } from '../../../i18n/Translator';
-import { CHAT_LOG_KEY } from '../../../services/ChatLog';
-import { Interactions, type PendingEntry } from '../../../services/Interactions';
-import { OwnerTimeZone } from '../../../services/OwnerTimeZone';
+import { CHAT_LOG_KEY } from '../../../services/chat/ChatLog';
+import { Interactions, type PendingEntry } from '../../../services/chat/Interactions';
+import { OwnerTimeZone } from '../../../services/chat/OwnerTimeZone';
 import { createTestContainer, EXAMPLE_REPO, must, useRealTimers } from '../../../test-utils';
-import { appendChatLog, chatLogEntry } from '../../../utils/ChatLogEntries';
+import { appendChatLog, chatLogEntry } from '../../../utils/state/ChatLogEntries';
 import { WorkerActivity } from '../WorkerActivity';
-import { WorkerState } from '../WorkerState';
+import { WorkerState } from '../session/WorkerState';
 import { bindMemoryStateStore, type MemoryStateBucket } from './__mocks__/WorkerSettings.mock';
 
 /** Wednesday 2026-12-02, 16:00 UTC (17:00 in Warsaw, the default zone). */

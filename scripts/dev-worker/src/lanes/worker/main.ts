@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { WORKER } from '../../constants/worker';
-import { Chat } from '../../services/Chat';
+import { Chat } from '../../services/chat/Chat';
 import { Translator } from '../../i18n/Translator';
 import { claudeHome, claudeUser } from '../../utils/Isolation';
 import { createWorkerContainer, workerEnvironment } from './container';

@@ -2,7 +2,7 @@ import { inject, injectable } from '../di/decorators';
 import { FAILURES } from '../constants/failures';
 import { TELEGRAM } from '../constants/telegram';
 import { Translator } from '../i18n/Translator';
-import { telegramUnavailable } from '../utils/TelegramErrors';
+import { telegramUnavailable } from '../utils/telegram/TelegramErrors';
 import { ChatNotifier } from './ChatNotifier';
 import { Clock } from './Clock';
 import type { Logger } from './Logger';

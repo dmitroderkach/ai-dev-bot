@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { inject, injectable } from '../di/decorators';
-import { GeminiSpeechClient } from '../clients/GeminiSpeechClient';
-import { GoogleAuth } from '../clients/GoogleAuth';
-import { StateStore } from '../clients/StateStore';
-import { TranscribeClient } from '../clients/TranscribeClient';
-import { TtsClient } from '../clients/TtsClient';
+import { GeminiSpeechClient } from '../clients/google/GeminiSpeechClient';
+import { GoogleAuth } from '../clients/google/GoogleAuth';
+import { StateStore } from '../clients/aws/StateStore';
+import { TranscribeClient } from '../clients/aws/TranscribeClient';
+import { TtsClient } from '../clients/google/TtsClient';
 import { VOICE_MODELS } from '../constants/chat';
 import { GOOGLE } from '../constants/google';
 import { LANGUAGE_PROFILES, LANGUAGES, languagesFrom } from '../constants/i18n';
@@ -15,16 +15,16 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import { AppRuntimeError } from '../errors/AppRuntimeError';
 import { Translator } from '../i18n/Translator';
 import { projectConfig } from '../utils/Project';
-import { cleanTranscript } from '../utils/TranscriptCleanup';
+import { cleanTranscript } from '../utils/voice/TranscriptCleanup';
 import {
   audioSeconds,
   degenerateTranscript,
   transcriptTimeoutMs,
   transcriptTokenBudget,
 } from '../utils/TranscriptGuard';
-import { Chat } from './Chat';
-import { GeminiSpeechBudget, SpeechBudgetError } from './GeminiSpeechBudget';
-import { VoiceSettings } from './VoiceSettings';
+import { Chat } from './chat/Chat';
+import { GeminiSpeechBudget, SpeechBudgetError } from './voice/GeminiSpeechBudget';
+import { VoiceSettings } from './voice/VoiceSettings';
 
 /** Voice / audio uploaded for AWS Transcribe (deleted after; the bucket lifecycle covers leftovers). */
 const INBOX_PREFIX = 'inbox/';

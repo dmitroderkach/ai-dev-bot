@@ -1,15 +1,15 @@
 import { inject, injectable } from '../../di/decorators';
-import { CloudWatchLogsClient } from '../../clients/CloudWatchLogsClient';
-import { StateStore } from '../../clients/StateStore';
+import { CloudWatchLogsClient } from '../../clients/aws/CloudWatchLogsClient';
+import { StateStore } from '../../clients/aws/StateStore';
 import { STATE_KEYS } from '../../constants/state';
 import { Clock } from '../../core/Clock';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
-import { OwnerTimeZone } from '../../services/OwnerTimeZone';
+import { OwnerTimeZone } from '../../services/chat/OwnerTimeZone';
 import type { ProgressRecord } from '../../types/progress';
-import { workerAsleepFromRead } from '../../utils/ProgressRecord';
+import { workerAsleepFromRead } from '../../utils/state/ProgressRecord';
 import { projectConfig } from '../../utils/Project';
-import { clipCounted } from '../../utils/TextClip';
+import { clipCounted } from '../../utils/telegram/TextClip';
 import {
   dataNote,
   LIMITS,
@@ -21,8 +21,8 @@ import {
   safeName,
   withIndexLine,
   WRITE_MAX_CHARS,
-} from '../../utils/ToolGuards';
-import { HandOverService } from './HandOverService';
+} from '../../utils/fast-lane/ToolGuards';
+import { HandOverService } from './tools/HandOverService';
 
 const PATTERN_MAX = 200;
 

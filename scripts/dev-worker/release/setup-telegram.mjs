@@ -43774,7 +43774,7 @@ var Config = class {
   }
 };
 
-// src/clients/AwsClients.ts
+// src/clients/aws/AwsClients.ts
 var AwsClients = class {
   region;
   s3Client;
@@ -43858,7 +43858,7 @@ function awsMessage(error) {
   return named?.name ? `${named.name}: ${named.message ?? ""}`.trim() : String(error);
 }
 
-// src/clients/SecretsProvider.ts
+// src/clients/aws/SecretsProvider.ts
 var SecretsProvider = class {
   constructor(aws, clock) {
     this.aws = aws;
@@ -46155,7 +46155,7 @@ var FAILURES = {
   METRIC_NAMESPACE: "DevWorker"
 };
 
-// src/utils/TelegramErrors.ts
+// src/utils/telegram/TelegramErrors.ts
 var CAUSE_DEPTH = 5;
 function telegramFailure(error) {
   let current = error;
@@ -46175,7 +46175,7 @@ function telegramUnavailable(error) {
   return cause instanceof HttpError && (cause.status >= 500 || cause.status === TELEGRAM.TOO_MANY_REQUESTS);
 }
 
-// src/utils/TelegramText.ts
+// src/utils/telegram/TelegramText.ts
 function splitMessage2(text, limit = TELEGRAM.MAX_LENGTH) {
   const chunks = [];
   for (let rest = text.trim(); rest.length > 0; ) {
@@ -46190,13 +46190,13 @@ function htmlToText(html) {
   return html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
-// src/utils/TextClip.ts
+// src/utils/telegram/TextClip.ts
 var LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 function wellFormed(text) {
   return text.replace(LONE_SURROGATE, "");
 }
 
-// src/clients/TelegramClient.ts
+// src/clients/telegram/TelegramClient.ts
 var MS_PER_SECOND = 1e3;
 var TelegramClient = class {
   constructor(http, gate, config, i18n, loggerFactory) {

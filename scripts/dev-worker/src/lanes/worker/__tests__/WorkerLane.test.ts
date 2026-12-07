@@ -3,7 +3,7 @@ import { HttpError } from '../../../errors/HttpError';
 import { TelegramApiError } from '../../../errors/TelegramApiError';
 import { createTestContainer, useRealTimers } from '../../../test-utils';
 import { WorkerLane } from '../WorkerLane';
-import type { TurnState } from '../WorkerState';
+import type { TurnState } from '../session/WorkerState';
 import {
   bindWorkerLaneMocks,
   TEST_IDLE_SECONDS,

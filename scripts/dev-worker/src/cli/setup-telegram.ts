@@ -12,9 +12,9 @@
  * PROJECT_NAME, else the name prefix without its environment suffix, else `project` outside a stack: utils/Project;
  * set PROJECT_NAME or the two secret names when running it by hand), AWS_REGION (default AWS.DEFAULT_REGION).
  */
-import { AwsClients } from '../clients/AwsClients';
-import { SecretsProvider } from '../clients/SecretsProvider';
-import { TelegramClient } from '../clients/TelegramClient';
+import { AwsClients } from '../clients/aws/AwsClients';
+import { SecretsProvider } from '../clients/aws/SecretsProvider';
+import { TelegramClient } from '../clients/telegram/TelegramClient';
 import { AWS } from '../constants/aws';
 import type { Environment } from '../types/environment';
 import { createCoreContainer } from '../di/container-config';

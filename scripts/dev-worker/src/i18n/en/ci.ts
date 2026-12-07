@@ -1,4 +1,4 @@
-/** English: the Claude Code update reports (utils/ClaudeUpdateReport, services/ClaudeUpdateMergeRequest). Keys `ci.<name>`. */
+/** English: the Claude Code update reports (utils/workflows/ClaudeUpdateReport, services/ClaudeUpdateMergeRequest). Keys `ci.<name>`. */
 export const ci = {
   'ci.unitTests': 'worker unit tests',
   'ci.sdkContract': 'SDK contract (live Claude)',

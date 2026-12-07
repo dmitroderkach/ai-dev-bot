@@ -1,7 +1,7 @@
 import type { menu as en } from '../en/menu';
 import type { SectionOf } from '../types';
 
-/** Ukrainian: the bot's command menu (the chat-scoped menu after `/language uk`: services/ChatMenu). */
+/** Ukrainian: the bot's command menu (the chat-scoped menu after `/language uk`: services/chat/ChatMenu). */
 export const menu: SectionOf<typeof en> = {
   'menu.up': 'Підняти воркера (Claude Code)',
   'menu.down': 'Зупинити воркера, зберегти контекст',

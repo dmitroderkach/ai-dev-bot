@@ -2,19 +2,19 @@ import { createHash } from 'node:crypto';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { AwsClients } from '../../../../clients/AwsClients';
-import { StateStore } from '../../../../clients/StateStore';
+import { AwsClients } from '../../../../clients/aws/AwsClients';
+import { StateStore } from '../../../../clients/aws/StateStore';
 import { BestEffort } from '../../../../core/BestEffort';
 import { Config } from '../../../../core/Config';
 import type { Container } from '../../../../di/container';
 import { Translator } from '../../../../i18n/Translator';
-import { Chat } from '../../../../services/Chat';
-import { OwnerTimeZone } from '../../../../services/OwnerTimeZone';
-import { PinnedStatus } from '../../../../services/PinnedStatus';
-import { VoiceSettings } from '../../../../services/VoiceSettings';
+import { Chat } from '../../../../services/chat/Chat';
+import { OwnerTimeZone } from '../../../../services/chat/OwnerTimeZone';
+import { PinnedStatus } from '../../../../services/chat/PinnedStatus';
+import { VoiceSettings } from '../../../../services/voice/VoiceSettings';
 import { MemoryS3 } from '../../../../test-utils/MemoryS3';
-import { WorkerSettings } from '../../WorkerSettings';
-import { WorkerState } from '../../WorkerState';
+import { WorkerSettings } from '../../settings/WorkerSettings';
+import { WorkerState } from '../../session/WorkerState';
 
 /** The state bucket's name in the tests. */
 export const TEST_BUCKET = 'bucket';
