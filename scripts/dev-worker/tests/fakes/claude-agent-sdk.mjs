@@ -11,7 +11,8 @@
  * ExitPlanMode); { "mcp", "input" } a call of one of the process's own in-process MCP tools; { "system": {…} } and
  * { "message": {…} } raw stream messages (task events, rate limits); { "planLimit": { "resetsIn", "type", "endTurn" } }
  * a request the plan refused (Claude Code's synthetic message with the reset `resetsIn` seconds from now, then the
- * refused result: the turn's own, or at once with `endTurn`); { "waitFor": "interrupt" } wait for query.interrupt();
+ * refused result: the turn's own, or at once with `endTurn`); { "endTurn": true } the turn's result (its last text) at
+ * once, the later steps a turn Claude Code starts by itself; { "waitFor": "interrupt" } wait for query.interrupt();
  * { "result", "isError" } the turn's result (default: the last text). A message without a matching
  * turn gets the reply "golden ok". Every prompt, option set, permission decision and control call is recorded.
  *
@@ -258,6 +259,11 @@ export function query({ prompt, options = {} }) {
           result = text;
           isError = true;
         }
+      } else if (step.endTurn) {
+        // The turn ends here with its answer so far; the steps after it are a turn Claude Code starts by itself (e.g. for
+        // a background task's notification while the worker is idle)
+        push(resultMessage({ result: last }));
+        last = '';
       } else if (step.throw) {
         // The Claude Code process failed: the stream ends with this error
         throw new Error(step.throw);

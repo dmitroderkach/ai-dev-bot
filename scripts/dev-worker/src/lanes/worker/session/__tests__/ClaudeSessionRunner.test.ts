@@ -340,6 +340,8 @@ describe('ClaudeSessionRunner', () => {
       expect(settings.syncSdkMode).toHaveBeenCalledWith('plan');
       expect(limits.onRateLimit).toHaveBeenCalledWith({ status: 'allowed' });
       expect(state.taskStarts.has(TASK_ID)).toBe(true);
+      // What a turn Claude starts by itself is for (a plan limit that refuses it sends it again)
+      expect(state.turnNotifications).toEqual([`[Background task ${TASK_ID} finished]`]);
       expect(agents.onTaskEvent).toHaveBeenCalledTimes(2);
       expect(state.sessionModel).toBe(MODEL);
       expect(background.onTasksChanged).toHaveBeenCalledWith(tasks);

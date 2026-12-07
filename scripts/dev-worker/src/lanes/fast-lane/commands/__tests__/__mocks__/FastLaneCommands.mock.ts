@@ -13,6 +13,7 @@ import { FastLaneState } from '../../../session/FastLaneState';
 import { LimitGate } from '../../../session/LimitGate';
 import { ClaudeLimitText } from '../../../../../services/chat/ClaudeLimitText';
 import { ClaudeTokenIdentity } from '../../../../../services/limits/ClaudeTokenIdentity';
+import { LimitCancelButton } from '../../../../../services/limits/LimitCancelButton';
 import { LimitContinuationStore } from '../../../../../services/limits/LimitContinuationStore';
 import { HANDED_OVER, HandOverService } from '../../../tools/HandOverService';
 import { Chat } from '../../../../../services/chat/Chat';
@@ -183,6 +184,7 @@ export function bindCommandsFixture(
   container.bind(ClaudeLimitText).toSelf();
   container.bind(ClaudeTokenIdentity).toSelf();
   container.bind(LimitContinuationStore).toSelf();
+  container.bind(LimitCancelButton).toSelf();
   container.bind(LimitGate).toSelf();
   for (const service of [
     FastLaneWorkerLink,

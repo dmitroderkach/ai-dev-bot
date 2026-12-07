@@ -34,6 +34,12 @@ const CONTINUE_NOTE =
 /** The same, with the owner's messages sent while the limit lasted after it. */
 const CONTINUE_WITH_MESSAGES_NOTE =
   "[The plan limit has reset; continue the owner's last task from where you stopped, then take the owner's messages below, sent while the limit lasted (oldest first): they may change or add to that task.]";
+/**
+ * Starts the continuation of a turn Claude started itself (for a background task's result) that a plan limit refused:
+ * the notifications it was for follow, then the owner's queued messages, if any.
+ */
+const CONTINUE_BACKGROUND_NOTE =
+  "[The plan limit has reset. Your last turn, started by the background task notifications below (not by the owner), was refused by the limit before you could act on them: take them now and continue the owner's task from there. Any owner's messages sent while the limit lasted follow them (oldest first).]";
 /** Starts the turn of the owner's messages a plan limit refused (no task was interrupted). */
 const REFUSED_MESSAGES_NOTE =
   "[The plan limit has reset. The owner's messages below were sent while it lasted (oldest first) and none has been answered yet: answer them now.]";
@@ -144,7 +150,11 @@ export class MessageDelivery {
    * first and the owner's messages sent while the limit lasted after it, in their order. `interrupted` false: no task
    * was interrupted, the turn is only the messages the limit refused (the first of them never reached Claude here).
    */
-  public async continueAfterLimit(queue: QueuedMessage[], interrupted = true): Promise<void> {
+  public async continueAfterLimit(
+    queue: QueuedMessage[],
+    interrupted = true,
+    prompt?: string
+  ): Promise<void> {
     await this.settings.syncBeforeTurn();
     const messages: string[] = [];
     let spoken = false;
@@ -161,12 +171,17 @@ export class MessageDelivery {
       this.logger.info('nothing of the refused messages to send');
       return;
     }
-    const text = messages.length
-      ? [
-          interrupted ? CONTINUE_WITH_MESSAGES_NOTE : REFUSED_MESSAGES_NOTE,
-          ...messages.map((item, i) => `[Queued message ${i + 1} of ${messages.length}]\n${item}`),
-        ].join('\n\n')
-      : CONTINUE_NOTE;
+    const queued = messages.map(
+      (item, i) => `[Queued message ${i + 1} of ${messages.length}]\n${item}`
+    );
+    // The notifications are Claude Code's, not the owner's: never in the chat log as the owner's message
+    const text = prompt
+      ? [CONTINUE_BACKGROUND_NOTE, prompt, ...queued].join('\n\n')
+      : messages.length
+        ? [interrupted ? CONTINUE_WITH_MESSAGES_NOTE : REFUSED_MESSAGES_NOTE, ...queued].join(
+            '\n\n'
+          )
+        : CONTINUE_NOTE;
     this.state.turnPurpose = text;
     await this.send(await this.withNotes(text, spoken), {}, Date.now());
   }

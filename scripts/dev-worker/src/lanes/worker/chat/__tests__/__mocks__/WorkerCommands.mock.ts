@@ -11,6 +11,7 @@ import { Chat } from '../../../../../services/chat/Chat';
 import { Interactions } from '../../../../../services/chat/Interactions';
 import { OwnerTimeZone } from '../../../../../services/chat/OwnerTimeZone';
 import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
+import { LimitCancelButton } from '../../../../../services/limits/LimitCancelButton';
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
 import { AgentsView } from '../../../background/AgentsView';
 import { BackgroundTasks } from '../../../background/BackgroundTasks';
@@ -45,6 +46,7 @@ export interface WorkerCommandsMocks {
   pinned: MockProxy<PinnedStatus>;
   activity: MockProxy<WorkerActivity>;
   scheduled: MockProxy<ScheduledTaskStore>;
+  limitCancel: MockProxy<LimitCancelButton>;
   store: MockProxy<StateStore>;
   bestEffort: MockProxy<BestEffort>;
 }
@@ -71,6 +73,7 @@ export function bindWorkerCommandsMocks(container: Container): WorkerCommandsMoc
     pinned: mock<PinnedStatus>(),
     activity: mock<WorkerActivity>(),
     scheduled: mock<ScheduledTaskStore>(),
+    limitCancel: mock<LimitCancelButton>(),
     store: mock<StateStore>(),
     bestEffort: mock<BestEffort>(),
   };
@@ -94,6 +97,7 @@ export function bindWorkerCommandsMocks(container: Container): WorkerCommandsMoc
   container.bind(PinnedStatus).toInstance(mocks.pinned);
   container.bind(WorkerActivity).toInstance(mocks.activity);
   container.bind(ScheduledTaskStore).toInstance(mocks.scheduled);
+  container.bind(LimitCancelButton).toInstance(mocks.limitCancel);
   container.bind(StateStore).toInstance(mocks.store);
   container.bind(BestEffort).toInstance(mocks.bestEffort);
   container.bind(WorkerCommands).toSelf();

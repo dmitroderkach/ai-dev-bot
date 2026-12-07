@@ -48,9 +48,14 @@ export class InterruptedTask {
   private timer: NodeJS.Timeout | null = null;
   /**
    * Sends the continuation to Claude (MessageDelivery.continueAfterLimit), set once by the lane: the queued messages,
-   * and whether a task was interrupted (false: only the messages go).
+   * whether a task was interrupted (false: only the messages go), and what started a refused turn that was not the
+   * owner's (`prompt`: the background task notifications).
    */
-  public onResume: (queue: IncomingMessage[], interrupted: boolean) => Promise<void> = async () => {
+  public onResume: (
+    queue: IncomingMessage[],
+    interrupted: boolean,
+    prompt?: string
+  ) => Promise<void> = async () => {
     this.logger.warn('no continuation delivery set');
   };
 
@@ -93,19 +98,26 @@ export class InterruptedTask {
   }
 
   /**
-   * A shown owner turn the plan limit refused after `steps` tool steps: its continuation is active (this run continues
-   * it after the reset; one the owner's refused messages began takes the task in) and the chat line says so, with "✖️
-   * Don't continue". Null when it cannot continue by itself (the reset is unknown, "✖️ Don't continue" was pressed for
-   * this limit, or the record could not be written): the turn gets the plain limit line.
+   * A shown turn the plan limit refused after `steps` tool steps, the owner's or Claude's own for a background task's
+   * result (`prompt`: its task notifications, sent again with the continuation): its continuation is active (this run
+   * continues it after the reset) and the chat line says so, with "✖️ Don't continue" when it begins the limit episode;
+   * one already active (begun by either lane) takes the task in and the line is only "📥 Queued": one button per
+   * episode. Null when it cannot continue by itself (the reset is unknown, "✖️ Don't continue" was pressed for this
+   * limit, or the record could not be written): the turn gets the plain limit line.
    */
-  public async onRefusedTurn(steps: number): Promise<ContinuationLine | null> {
-    const begun = await this.begin(steps, []);
+  public async onRefusedTurn(
+    steps: number,
+    { background = false, prompt }: { background?: boolean; prompt?: string } = {}
+  ): Promise<ContinuationLine | null> {
+    const begun = await this.begin(steps, [], prompt);
     if (!begun) return null;
+    if (begun.outcome !== 'started') return { text: this.text.queuedLine(begun.record.continueAt) };
     return this.text.continuationLine(
       begun.limit,
       steps,
       begun.record.resetsAt,
-      this.limits.sleepNotice()
+      this.limits.sleepNotice(),
+      background
     );
   }
 
@@ -147,9 +159,10 @@ export class InterruptedTask {
    */
   private async begin(
     steps: number,
-    messages: IncomingMessage[]
+    messages: IncomingMessage[],
+    prompt?: string
   ): Promise<{
-    outcome: 'started' | 'queued';
+    outcome: 'started' | 'joined' | 'queued';
     record: LimitContinuation;
     limit: ClaudeLimit;
   } | null> {
@@ -160,12 +173,13 @@ export class InterruptedTask {
       { reason: 'limit continuation', service: 'S3', operation: 'putObject' },
       () =>
         this.store.begin(
-          newContinuation(limit, reset, reset + this.resumeMarginSeconds, steps, messages)
+          newContinuation(limit, reset, reset + this.resumeMarginSeconds, steps, messages, prompt)
         )
     );
     if (!result || !('record' in result)) return null;
     this.known = result.record;
-    if (result.outcome === 'started') {
+    // Begun or the worker's task joined: this run continues it at the reset (its claim removes any scheduled task)
+    if (result.outcome !== 'queued') {
       this.logger.info(
         `the ${messages.length ? 'refused message goes' : 'interrupted task continues'} at ${isoSeconds(this.resumeAt(result.record))}`
       );
@@ -279,6 +293,6 @@ export class InterruptedTask {
           ? this.i18n.plural('worker.limitResumedQueued', count)
           : this.i18n.t('worker.limitResumed')
     );
-    await this.onResume(record.queue, interrupted);
+    await this.onResume(record.queue, interrupted, record.prompt);
   }
 }

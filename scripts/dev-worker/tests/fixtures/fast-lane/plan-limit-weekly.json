@@ -12,7 +12,7 @@
     {
       "method": "sendMessage",
       "text": "⛔ Claude limit reached (weekly), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\n⏯ Your request goes to Claude by itself after the reset (at <weekday> <hh:mm>). Your messages until then are queued and go with it.",
-      "buttons": [[["✖️ Don't continue", "f|f|lc:<epoch>"]]]
+      "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
     },
     {
       "method": "editMessageText",

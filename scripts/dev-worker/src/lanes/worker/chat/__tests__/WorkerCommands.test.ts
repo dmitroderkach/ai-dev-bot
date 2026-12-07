@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LANGUAGE_CALLBACK } from '../../../../commands/LanguageCommand';
+import { CALLBACK_PREFIX } from '../../../../constants/chat';
 import type { Language } from '../../../../constants/i18n';
 import { languageName } from '../../../../i18n/languages';
 import { Translator } from '../../../../i18n/Translator';
@@ -16,6 +17,7 @@ import { scheduledHtml, scheduledKeyboard } from '../../../../utils/schedule/Sch
 import { SCHEDULED_PREFIX } from '../../../../utils/schedule/ScheduledRecords';
 import { formatWindow } from '../../../../utils/Settings';
 import { callbackData } from '../../../../utils/telegram/TelegramFormat';
+import type { TurnState } from '../../session/WorkerState';
 import type { QueuedMessage } from '../../session/MessageDelivery';
 import type { PlanWindowState } from '../../turns/RateLimits';
 import { WorkerCommands } from '../WorkerCommands';
@@ -404,6 +406,40 @@ describe('WorkerCommands', () => {
       expect(resolve).toHaveBeenCalledWith({ decision: 'allow' });
     });
 
+    describe('"✖️ Don\'t continue" (the fast lane\'s data: here only in a stack without the fast lane)', () => {
+      it.each([
+        ['as either lane sends it', `${CALLBACK_PREFIX}lc:${FIVE_HOUR_RESET_S}`],
+        [
+          'a line sent with the prefix twice',
+          `${CALLBACK_PREFIX}${CALLBACK_PREFIX}lc:${FIVE_HOUR_RESET_S}`,
+        ],
+        ['without the prefix', `lc:${FIVE_HOUR_RESET_S}`],
+      ])(
+        '%s: cancelled through the shared record, never the stale-question answer',
+        async (_case, data) => {
+          await commands.handle(press(data), RECEIVED_AT);
+
+          expect(mocks.limitCancel.press).toHaveBeenCalledWith(
+            MESSAGE_ID,
+            String(FIVE_HOUR_RESET_S),
+            expect.any(Function)
+          );
+          expect(mocks.interactions.pendingForButton).not.toHaveBeenCalled();
+          expect(mocks.settingsCommands.handleCallback).not.toHaveBeenCalled();
+          expect(mocks.chat.say).not.toHaveBeenCalled();
+        }
+      );
+
+      it('the worker busy is this worker\'s turn now ("too late" when one runs)', async () => {
+        await commands.handle(press(`${CALLBACK_PREFIX}lc:${FIVE_HOUR_RESET_S}`), RECEIVED_AT);
+        const [, , workerBusy] = mocks.limitCancel.press.mock.calls[0];
+
+        expect(await workerBusy()).toBe(false);
+        mocks.state.turn = {} as TurnState;
+        expect(await workerBusy()).toBe(true);
+      });
+    });
+
     it('a button of nothing waiting (stale) or of an unknown kind does nothing', async () => {
       mocks.interactions.pendingForButton.mockResolvedValueOnce(null);
       await commands.handle(press(callbackData('q', PENDING_ID, '0')), RECEIVED_AT);
@@ -593,6 +629,11 @@ describe('WorkerCommands', () => {
 
       await commands.handle(press(callbackData('sch', EARLY.id)), RECEIVED_AT);
 
+      // The task of a plan limit's continuation: the continuation cancelled too (the shared record), before the task goes
+      expect(mocks.limitCancel.cancelFromScheduled).toHaveBeenCalledWith(EARLY.id);
+      expect(mocks.limitCancel.cancelFromScheduled.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.store.delete.mock.invocationCallOrder[0]
+      );
       expect(mocks.store.delete).toHaveBeenCalledWith(`${SCHEDULED_PREFIX}${EARLY.id}.json`);
       expect(mocks.pinned.scheduleUpdate).toHaveBeenCalled();
       expect(mocks.chat.editHtml).toHaveBeenCalledWith(
@@ -609,6 +650,7 @@ describe('WorkerCommands', () => {
       await commands.handle(press(callbackData('sch', '../meta')), RECEIVED_AT);
 
       expect(mocks.store.delete).not.toHaveBeenCalled();
+      expect(mocks.limitCancel.cancelFromScheduled).not.toHaveBeenCalled();
       expect(mocks.chat.editHtml).toHaveBeenCalledWith(
         MESSAGE_ID,
         i18n.t('keyboards.scheduledNone'),

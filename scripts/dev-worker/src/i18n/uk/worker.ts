@@ -27,6 +27,8 @@ export const worker: SectionOf<typeof en> = {
   },
   'worker.limitContinueRequest':
     '\n⏯ Твій запит сам піде до Claude після скидання (о {at}). Твої повідомлення до того часу стануть у чергу й підуть разом із ним.',
+  'worker.limitContinueBackground':
+    '\n⏯ Хід Claude над результатом фонової задачі продовжиться сам після скидання (о {at}). Твої повідомлення до того часу стануть у чергу й підуть до Claude разом із ним.',
   'worker.limitDontContinue': '✖️ Не продовжувати',
   'worker.limitQueued': '📥 У черзі: піде до Claude о {at}.',
   'worker.limitResumed': '▶️ Ліміт скинувся: продовжую перервану задачу',

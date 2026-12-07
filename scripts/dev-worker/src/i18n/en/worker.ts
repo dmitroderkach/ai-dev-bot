@@ -22,6 +22,8 @@ export const worker = {
   },
   'worker.limitContinueRequest':
     '\n⏯ Your request goes to Claude by itself after the reset (at {at}). Your messages until then are queued and go with it.',
+  'worker.limitContinueBackground':
+    "\n⏯ Claude's turn for a background task's result continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it.",
   'worker.limitDontContinue': "✖️ Don't continue",
   'worker.limitQueued': '📥 Queued: it goes to Claude at {at}.',
   'worker.limitResumed': '▶️ Limit reset: continuing the interrupted task',

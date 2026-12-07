@@ -14,6 +14,8 @@ import {
   type TurnDeliveryMocks,
 } from '../../__tests__/__mocks__/TurnTracker.mock';
 
+/** A background task's notification a refused turn of Claude's own was for. */
+const NOTIFICATION = '[Background task "Tests" (bg-2) completed: exit code 0]';
 const NOW = new Date('2026-12-06T12:00:00Z');
 const MESSAGE_ID = 9;
 const TEXT = 'deploy it';
@@ -248,6 +250,18 @@ describe('MessageDelivery', () => {
       mocks.incoming.buildPrompt.mockResolvedValueOnce('');
       await delivery.continueAfterLimit([message({ message_id: 2, text: '' })], false);
       expect(sent()).toHaveLength(1);
+    });
+
+    it("Claude's own turn for background results refused: its notifications again, then the queue; never the owner's in the log", async () => {
+      mocks.incoming.buildPrompt.mockResolvedValueOnce('first');
+
+      await delivery.continueAfterLimit([message({ message_id: 1 })], true, NOTIFICATION);
+
+      expect(lastSent()).toBe(
+        `[The plan limit has reset. Your last turn, started by the background task notifications below (not by the owner), was refused by the limit before you could act on them: take them now and continue the owner's task from there. Any owner's messages sent while the limit lasted follow them (oldest first).]\n\n${NOTIFICATION}\n\n[Queued message 1 of 1]\nfirst\n\n${chatLanguageNote(i18n.current)}`
+      );
+      expect(mocks.chatLog.append).toHaveBeenCalledTimes(1);
+      expect(mocks.chatLog.append).toHaveBeenCalledWith('owner', 'first', { kind: 'text' });
     });
 
     it('a turn already running (Claude Code started one itself): read at its next step', async () => {

@@ -16,7 +16,7 @@ import { packageFile } from '../../../utils/PackageFile';
 import { renderPrompt, withChatLanguage } from '../../../utils/Project';
 import { Translator } from '../../../i18n/Translator';
 import { syntheticLimitInfo } from '../../../utils/claude/ClaudeLimits';
-import { classifierDenial } from '../../../utils/claude/ClaudeMessages';
+import { classifierDenial, notificationText } from '../../../utils/claude/ClaudeMessages';
 import { autoCompactOptions } from '../../../utils/Settings';
 import { AgentsView } from '../background/AgentsView';
 import { BackgroundTasks, type SdkTask } from '../background/BackgroundTasks';
@@ -219,6 +219,7 @@ export class ClaudeSessionRunner {
     ) {
       if (message.subtype === 'task_started')
         state.taskStarts.set(String(message.task_id), message);
+      else state.turnNotifications.push(notificationText(message, state.taskStarts));
       this.agents.onTaskEvent(message);
     } else if (message.type === 'system' && message.subtype === 'init') {
       state.sessionModel = message.model ?? state.sessionModel;

@@ -28,14 +28,16 @@ export interface ContinuationTask {
 /**
  * A new active continuation of `limit` (`reset`: its effective reset, unix seconds) for LimitContinuationStore.begin,
  * going on at `continueAt`: the worker's task the limit refused after `steps` steps, or the owner's refused messages
- * `queue` (then no task was interrupted).
+ * `queue` (then no task was interrupted). `prompt`: what started a refused turn that was not the owner's (Claude's own
+ * turn for a background task's result), sent again with the continuation.
  */
 export function newContinuation(
   limit: ClaudeLimit,
   reset: number,
   continueAt: number,
   steps: number,
-  queue: IncomingMessage[]
+  queue: IncomingMessage[],
+  prompt?: string
 ): LimitContinuation {
   return {
     state: 'active',
@@ -46,6 +48,7 @@ export function newContinuation(
     taskId: null,
     steps,
     ...(queue.length ? { queueOnly: true } : {}),
+    ...(prompt ? { prompt } : {}),
     createdAt: new Date().toISOString(),
     queue,
   };
@@ -338,14 +341,24 @@ function beginOutcome(
       steps: Math.max(record.steps, candidate.steps),
       queue: [...record.queue, ...candidate.queue].slice(0, LIMIT_CONTINUATION.QUEUE_MAX),
     };
+    const prompt = [record.prompt, candidate.prompt].filter(Boolean).join('\n');
+    if (prompt) both.prompt = prompt;
     if (!(record.queueOnly && candidate.queueOnly)) delete both.queueOnly;
     return { outcome: 'started', record: both };
   }
   if (!candidate.queueOnly) {
     // The worker's refused task: the active continuation continues it (its queue and task kept)
-    const joined: LimitContinuation = { ...record, steps: candidate.steps };
+    const joined: LimitContinuation = {
+      ...record,
+      // The task's steps stay when Claude's own turn (none) joins it
+      steps: Math.max(record.steps, candidate.steps),
+      // Claude's own turns refused one after another: each one's notifications go again
+      ...(candidate.prompt
+        ? { prompt: [record.prompt, candidate.prompt].filter(Boolean).join('\n') }
+        : {}),
+    };
     delete joined.queueOnly;
-    return { outcome: 'started', record: joined };
+    return { outcome: 'joined', record: joined };
   }
   const room = LIMIT_CONTINUATION.QUEUE_MAX - record.queue.length;
   if (room <= 0) return { outcome: 'full' };

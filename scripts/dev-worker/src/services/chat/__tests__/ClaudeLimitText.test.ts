@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CALLBACK_PREFIX } from '../../../constants/chat';
+import { LIMIT_CONTINUATION } from '../../../constants/limits';
 import { Translator } from '../../../i18n/Translator';
 import { createTestContainer, useRealTimers } from '../../../test-utils';
+import { prefixCallbacks, stripCallbackPrefix } from '../../../utils/fast-lane/FastLaneCallbacks';
+import { parseCallback } from '../../../utils/telegram/TelegramFormat';
 import { ClaudeLimitText } from '../ClaudeLimitText';
 import { OwnerTimeZone } from '../OwnerTimeZone';
 
@@ -113,6 +117,26 @@ describe('ClaudeLimitText', () => {
       expect(text.continueLine(2, FIVE_HOUR_RESET)).toBe(
         '\n⏯ Zadanie zatrzymało się po 2 krokach; będzie kontynuowane samo po resecie (o 02:00). Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nim.'
       );
+    });
+
+    it("continuationLine: \"✖️ Don't continue\" with the fast lane's data, the same whichever lane's chat sends it", () => {
+      const line = text.continuationLine(
+        { type: 'five_hour', resetsAt: FIVE_HOUR_RESET },
+        2,
+        FIVE_HOUR_RESET
+      );
+      const data = `${CALLBACK_PREFIX}${LIMIT_CONTINUATION.CALLBACK}:${FIVE_HOUR_RESET}`;
+
+      expect(line.keyboard.inline_keyboard).toEqual([
+        [{ text: "✖️ Don't continue", callback_data: data }],
+      ]);
+      // The fast lane's chat prefixes what it sends: the line keeps its one prefix (dev-bot routes it to the fast lane)
+      expect(prefixCallbacks(line.keyboard)).toEqual(line.keyboard);
+      expect(parseCallback(stripCallbackPrefix(data))).toEqual({
+        kind: LIMIT_CONTINUATION.CALLBACK,
+        id: String(FIVE_HOUR_RESET),
+        value: '',
+      });
     });
 
     it('queuedLine and cancelledLine', () => {

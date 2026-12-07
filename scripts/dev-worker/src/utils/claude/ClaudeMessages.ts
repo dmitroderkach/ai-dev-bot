@@ -60,3 +60,19 @@ export function classifierDenial(content: unknown): { reason: string | null } | 
   const reason = text.match(/Reason:\s*\[?([^\]\n.]+)\]?/i)?.[1]?.trim();
   return { reason: reason || null };
 }
+
+/**
+ * A background task's notification (Claude Code's `task_notification`) as Claude got it, in one line: the task (its
+ * description from its `task_started`, in `starts`), how it ended and its summary.
+ */
+export function notificationText(
+  message: Record<string, unknown>,
+  starts: ReadonlyMap<string, Record<string, unknown>>
+): string {
+  const id = String(message.task_id ?? '');
+  const description = starts.get(id)?.description;
+  const name = typeof description === 'string' && description ? `"${description}" (${id})` : id;
+  const summary =
+    typeof message.summary === 'string' && message.summary ? `: ${message.summary}` : '';
+  return `[Background task ${name} ${String(message.status ?? 'finished')}${summary}]`;
+}

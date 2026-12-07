@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'vitest';
 import { createTranslator, must } from '../../../test-utils';
 import { stubProjectEnv } from '../../../test-utils/project-env';
-import { apiErrorKind, classifierDenial } from '../ClaudeMessages';
+import { apiErrorKind, classifierDenial, notificationText } from '../ClaudeMessages';
 
 beforeEach(() => stubProjectEnv());
 
@@ -43,4 +43,13 @@ test('classifierDenial: the auto mode classifier refusal and its reason, nothing
   assert.equal(classifierDenial('Exit code 1\nPermission denied'), undefined);
   assert.equal(classifierDenial('The owner declined this action.'), undefined);
   assert.equal(classifierDenial(undefined), undefined);
+});
+
+test("notificationText: a background task's notification in one line, its description from its start", () => {
+  const starts = new Map([['bg-2', { task_id: 'bg-2', description: 'Tests' }]]);
+  assert.equal(
+    notificationText({ task_id: 'bg-2', status: 'completed', summary: 'exit code 0' }, starts),
+    '[Background task "Tests" (bg-2) completed: exit code 0]'
+  );
+  assert.equal(notificationText({ task_id: 'a-1' }, starts), '[Background task a-1 finished]');
 });

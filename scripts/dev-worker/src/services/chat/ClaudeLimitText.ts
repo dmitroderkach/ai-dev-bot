@@ -70,28 +70,32 @@ export class ClaudeLimitText {
 
   /**
    * "⏯ The task stopped after 3 steps; it continues by itself after the reset (at 02:00). …" (no steps: the request goes
-   * to Claude then). `resetsAt`: the limit's reset (unix seconds).
+   * to Claude then; `background`: the refused turn was Claude's own, for a background task's result). `resetsAt`: the
+   * limit's reset (unix seconds).
    */
-  public continueLine(steps: number, resetsAt: number): string {
+  public continueLine(steps: number, resetsAt: number, background = false): string {
     const at = this.atText(resetsAt);
-    return steps > 0
-      ? this.i18n.plural('worker.limitContinueSteps', steps, { at })
-      : this.i18n.t('worker.limitContinueRequest', { at });
+    if (steps > 0) return this.i18n.plural('worker.limitContinueSteps', steps, { at });
+    return this.i18n.t(
+      background ? 'worker.limitContinueBackground' : 'worker.limitContinueRequest',
+      { at }
+    );
   }
 
   /**
    * The line of a refusal whose request continues by itself (the worker's task after `steps` steps; none: the owner's
-   * refused message, the first of the queue), `extra` after it, with "✖️ Don't continue" for the limit resetting at
-   * `resetsAt` (the continuation record's).
+   * refused message, the first of the queue; `background`: a turn Claude started for a background task's result),
+   * `extra` after it, with "✖️ Don't continue" for the limit resetting at `resetsAt` (the continuation record's).
    */
   public continuationLine(
     limit: ClaudeLimit,
     steps: number,
     resetsAt: number,
-    extra = ''
-  ): ContinuationLine {
+    extra = '',
+    background = false
+  ): Required<ContinuationLine> {
     return {
-      text: `${this.refusedLine(limit, { continuing: true })}${this.continueLine(steps, resetsAt)}${extra}`,
+      text: `${this.refusedLine(limit, { continuing: true })}${this.continueLine(steps, resetsAt, background)}${extra}`,
       keyboard: prefixCallbacks({
         inline_keyboard: [
           [

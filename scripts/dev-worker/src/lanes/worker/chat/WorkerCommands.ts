@@ -1,5 +1,6 @@
 import { inject, injectable } from '../../../di/decorators';
 import { StateStore } from '../../../clients/aws/StateStore';
+import { LIMIT_CONTINUATION } from '../../../constants/limits';
 import { BestEffort } from '../../../core/BestEffort';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import type { Logger } from '../../../core/Logger';
@@ -12,6 +13,7 @@ import { Chat } from '../../../services/chat/Chat';
 import { Interactions } from '../../../services/chat/Interactions';
 import { OwnerTimeZone } from '../../../services/chat/OwnerTimeZone';
 import { PinnedStatus } from '../../../services/chat/PinnedStatus';
+import { LimitCancelButton } from '../../../services/limits/LimitCancelButton';
 import { ScheduledTaskStore } from '../../../services/schedule/ScheduledTaskStore';
 import {
   scheduledHtml,
@@ -27,6 +29,7 @@ import {
   splitControl,
   contextWindow,
 } from '../../../utils/Settings';
+import { stripCallbackPrefix } from '../../../utils/fast-lane/FastLaneCallbacks';
 import { parseCallback } from '../../../utils/telegram/TelegramFormat';
 import type { CallbackPress } from '../../../types/chat';
 import { AgentsView } from '../background/AgentsView';
@@ -87,6 +90,7 @@ export class WorkerCommands {
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
+    @inject(LimitCancelButton) private readonly limitCancel: LimitCancelButton,
     @inject(StateStore) private readonly store: StateStore,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
@@ -178,13 +182,19 @@ export class WorkerCommands {
     await this.delivery.deliver(message, receivedAt);
   }
 
-  /** A button pressed in the chat (forwarded by dev-bot). */
+  /**
+   * A button pressed in the chat (forwarded by dev-bot). One with the fast lane's prefix comes here only in a stack
+   * without the fast lane (dev-bot gives every press to the worker then): handled as the worker's own.
+   */
   private async onCallback(callback: CallbackPress): Promise<void> {
     // A button may answer what waits for the owner: the progress record follows (debounced)
     this.activity.scheduleProgress();
     const messageId = Number(callback.message_id);
-    const parsed = parseCallback(callback.data);
+    const parsed = parseCallback(stripCallbackPrefix(callback.data) ?? callback.data);
     const { kind, id, value } = parsed;
+    // "✖️ Don't continue" under a limit line (either lane's): the shared record, whatever this worker remembers
+    if (kind === LIMIT_CONTINUATION.CALLBACK)
+      return this.limitCancel.press(messageId, id, async () => Boolean(this.state.turn));
     // /model, /effort, /mode buttons of both lanes
     if (await this.settingsCommands.handleCallback(messageId, parsed)) return;
     // The lane switch of /compact
@@ -258,9 +268,11 @@ export class WorkerCommands {
     else await this.chat.sayHtml(html, keyboard);
   }
 
+  /** A cancel button of `/scheduled`: the task deleted (a plan limit continuation's: the continuation cancelled too). */
   private async onScheduledButton(messageId: number, id: string): Promise<void> {
     if (/^[\w-]+$/.test(id)) {
       this.logger.info(`scheduled task ${id} cancelled by the owner's button`);
+      await this.limitCancel.cancelFromScheduled(id);
       await this.bestEffort.run(
         { reason: 'cancel a scheduled task', service: 'S3', operation: 'deleteObject' },
         () => this.store.delete(`${SCHEDULED_PREFIX}${id}.json`)

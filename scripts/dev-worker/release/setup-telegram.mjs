@@ -45544,6 +45544,7 @@ var worker = {
     other: "\n\u23EF The task stopped after {count} steps; it continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it."
   },
   "worker.limitContinueRequest": "\n\u23EF Your request goes to Claude by itself after the reset (at {at}). Your messages until then are queued and go with it.",
+  "worker.limitContinueBackground": "\n\u23EF Claude's turn for a background task's result continues by itself after the reset (at {at}). Your messages until then are queued and go to Claude with it.",
   "worker.limitDontContinue": "\u2716\uFE0F Don't continue",
   "worker.limitQueued": "\u{1F4E5} Queued: it goes to Claude at {at}.",
   "worker.limitResumed": "\u25B6\uFE0F Limit reset: continuing the interrupted task",
@@ -46287,6 +46288,7 @@ var worker2 = {
     other: "\n\u23EF Zadanie zatrzyma\u0142o si\u0119 po {count} kroku; b\u0119dzie kontynuowane samo po resecie (o {at}). Twoje wiadomo\u015Bci do tego czasu trafi\u0105 do kolejki i p\xF3jd\u0105 do Claude razem z nim."
   },
   "worker.limitContinueRequest": "\n\u23EF Twoja pro\u015Bba sama trafi do Claude po resecie (o {at}). Twoje wiadomo\u015Bci do tego czasu trafi\u0105 do kolejki i p\xF3jd\u0105 razem z ni\u0105.",
+  "worker.limitContinueBackground": "\n\u23EF Tura Claude nad wynikiem zadania w tle b\u0119dzie kontynuowana sama po resecie (o {at}). Twoje wiadomo\u015Bci do tego czasu trafi\u0105 do kolejki i p\xF3jd\u0105 do Claude razem z ni\u0105.",
   "worker.limitDontContinue": "\u2716\uFE0F Nie kontynuuj",
   "worker.limitQueued": "\u{1F4E5} W kolejce: trafi do Claude o {at}.",
   "worker.limitResumed": "\u25B6\uFE0F Limit si\u0119 zresetowa\u0142: kontynuuj\u0119 przerwane zadanie",
@@ -46913,6 +46915,7 @@ var worker3 = {
     other: "\n\u23EF \u0417\u0430\u0434\u0430\u0447\u0430 \u0437\u0443\u043F\u0438\u043D\u0438\u043B\u0430\u0441\u044C \u043F\u0456\u0441\u043B\u044F {count} \u043A\u0440\u043E\u043A\u0443; \u0432\u043E\u043D\u0430 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u044C\u0441\u044F \u0441\u0430\u043C\u0430 \u043F\u0456\u0441\u043B\u044F \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F (\u043E {at}). \u0422\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u043E \u0442\u043E\u0433\u043E \u0447\u0430\u0441\u0443 \u0441\u0442\u0430\u043D\u0443\u0442\u044C \u0443 \u0447\u0435\u0440\u0433\u0443 \u0439 \u043F\u0456\u0434\u0443\u0442\u044C \u0434\u043E Claude \u0440\u0430\u0437\u043E\u043C \u0456\u0437 \u043D\u0435\u044E."
   },
   "worker.limitContinueRequest": "\n\u23EF \u0422\u0432\u0456\u0439 \u0437\u0430\u043F\u0438\u0442 \u0441\u0430\u043C \u043F\u0456\u0434\u0435 \u0434\u043E Claude \u043F\u0456\u0441\u043B\u044F \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F (\u043E {at}). \u0422\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u043E \u0442\u043E\u0433\u043E \u0447\u0430\u0441\u0443 \u0441\u0442\u0430\u043D\u0443\u0442\u044C \u0443 \u0447\u0435\u0440\u0433\u0443 \u0439 \u043F\u0456\u0434\u0443\u0442\u044C \u0440\u0430\u0437\u043E\u043C \u0456\u0437 \u043D\u0438\u043C.",
+  "worker.limitContinueBackground": "\n\u23EF \u0425\u0456\u0434 Claude \u043D\u0430\u0434 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u043E\u043C \u0444\u043E\u043D\u043E\u0432\u043E\u0457 \u0437\u0430\u0434\u0430\u0447\u0456 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u044C\u0441\u044F \u0441\u0430\u043C \u043F\u0456\u0441\u043B\u044F \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F (\u043E {at}). \u0422\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u043E \u0442\u043E\u0433\u043E \u0447\u0430\u0441\u0443 \u0441\u0442\u0430\u043D\u0443\u0442\u044C \u0443 \u0447\u0435\u0440\u0433\u0443 \u0439 \u043F\u0456\u0434\u0443\u0442\u044C \u0434\u043E Claude \u0440\u0430\u0437\u043E\u043C \u0456\u0437 \u043D\u0438\u043C.",
   "worker.limitDontContinue": "\u2716\uFE0F \u041D\u0435 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0443\u0432\u0430\u0442\u0438",
   "worker.limitQueued": "\u{1F4E5} \u0423 \u0447\u0435\u0440\u0437\u0456: \u043F\u0456\u0434\u0435 \u0434\u043E Claude \u043E {at}.",
   "worker.limitResumed": "\u25B6\uFE0F \u041B\u0456\u043C\u0456\u0442 \u0441\u043A\u0438\u043D\u0443\u0432\u0441\u044F: \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0443\u044E \u043F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443",

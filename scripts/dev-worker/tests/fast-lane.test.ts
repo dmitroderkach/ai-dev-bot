@@ -182,7 +182,8 @@ async function runIn(
   ];
   if (scenario.then) {
     for (const queued of scenario.then.messages ?? []) world.enqueueFastLane(queued);
-    if (scenario.then.press) world.pressButton(scenario.then.press, 'fast-lane');
+    // Where dev-bot gives the press (the data the lane sent decides it)
+    if (scenario.then.press) world.pressButton(scenario.then.press, 'dev-bot');
     results.push(await invoke(world, { wake: true }, scenario.then.during, scenario.env));
   }
   const record = { ...world.record(scenario.record), results };
@@ -568,26 +569,41 @@ describe.concurrent('integration: fast lane under the plan limit', () => {
     SCENARIO_TIMEOUT_MS
   );
 
-  it(
-    'the scheduled continuation after the reset: to the worker as it came (dev-bot starts it)',
-    () =>
-      run('limit-continuation', {
-        seed: {
-          [LIMIT_KEY]: continuation({
-            resetsAt: nowSeconds() - 120,
-            continueAt: nowSeconds() - 60,
-            queue: [message('і додай графік')],
-          }),
+  for (const [name, title, progress] of [
+    ['limit-continuation', 'dev-bot starts a sleeping worker', {}],
+    [
+      'limit-continuation-worker-running',
+      'a running worker takes it',
+      {
+        'state/progress.json': {
+          worker: 'running',
+          turnActive: false,
+          updatedAt: new Date().toISOString(),
         },
-        messages: [
-          message(
-            "[Scheduled task: the owner set it …; it is due now. Do it as if the owner had just written it.]\n\n↪️ Continue the task Claude's limit interrupted",
-            { message_id: `scheduled-${CONTINUATION_TASK}` }
-          ),
-        ],
-      }),
-    SCENARIO_TIMEOUT_MS
-  );
+      },
+    ],
+  ] as const)
+    it(
+      `the scheduled continuation after the reset: to the worker as it came (${title})`,
+      () =>
+        run(name, {
+          seed: {
+            ...progress,
+            [LIMIT_KEY]: continuation({
+              resetsAt: nowSeconds() - 120,
+              continueAt: nowSeconds() - 60,
+              queue: [message('і додай графік')],
+            }),
+          },
+          messages: [
+            message(
+              "[Scheduled task: the owner set it …; it is due now. Do it as if the owner had just written it.]\n\n↪️ Continue the task Claude's limit interrupted",
+              { message_id: `scheduled-${CONTINUATION_TASK}` }
+            ),
+          ],
+        }),
+      SCENARIO_TIMEOUT_MS
+    );
 
   it(
     'the reset passed before the scheduled task came: the message joins the queue and the continuation goes to the worker at once',
@@ -680,6 +696,77 @@ describe.concurrent('integration: fast lane under the plan limit', () => {
       }),
     SCENARIO_TIMEOUT_MS
   );
+});
+
+/** The worker while the fast lane's own Claude is refused: asleep, or running and idle between turns (live 2026-12-07). */
+const WORKER_STATES = {
+  asleep: { worker: 'stopped' },
+  running: { worker: 'running', turnActive: false },
+} as const;
+
+/**
+ * The fast lane's own turn refused by the 5-hour limit: its line with "✖️ Don't continue", the next message only
+ * "📥 Queued", then the owner cancels with `cancel` (as dev-bot routes the press of the button the lane actually sent),
+ * and a later message gets the limit line, no turn.
+ */
+function ownLimitCancel(
+  worker: keyof typeof WORKER_STATES,
+  cancel: (world: IntegrationWorld) => Promise<unknown>,
+  messages: Record<string, unknown>[] = []
+): FastLaneScenario {
+  return {
+    seed: {
+      'state/progress.json': { ...WORKER_STATES[worker], updatedAt: new Date().toISOString() },
+    },
+    claude: {
+      turns: [
+        {
+          match: 'як справи',
+          steps: [{ result: claudeLimitText('5-hour', FIVE_HOUR_RESET_HOURS), isError: true }],
+        },
+      ],
+    },
+    messages: [message('як справи?')],
+    then: {
+      messages: [message('а CI?', { message_id: 201 }), ...messages],
+      during: async (world) => {
+        await world.waitForTelegram('sendMessage', /📥 Queued/);
+        await cancel(world);
+        await world.waitForTelegram('sendMessage', /queued messages \(2\) won't go to Claude/);
+        world.enqueueFastLane(message('а тепер?', { message_id: 203 }));
+        await world.waitForTelegram('sendMessage', /Write after that/);
+      },
+    },
+    // The /scheduled list names the task's day (dd/mm)
+    record: { replace: [...RESET_TEXT, DAY_MONTH] },
+  };
+}
+
+/** The limit the fast lane's own Claude hit: the line's button and /scheduled's cancel, whatever the worker does. */
+describe.concurrent("integration: the fast lane's own limit line", () => {
+  for (const worker of Object.keys(WORKER_STATES) as (keyof typeof WORKER_STATES)[]) {
+    it(
+      `"✖️ Don't continue" under the fast lane's own line (the worker ${worker}): the press reaches the fast lane, the continuation, its task and queue gone, never the stale-question line`,
+      () =>
+        run(
+          `limit-own-cancel-worker-${worker}`,
+          ownLimitCancel(worker, async (world) => world.pressButton(/Don't continue/, 'dev-bot'))
+        ),
+      SCENARIO_TIMEOUT_MS
+    );
+
+    it(
+      `/scheduled's cancel of the continuation's task (the worker ${worker}): the continuation cancelled too, not only its task`,
+      () =>
+        run(
+          `limit-own-scheduled-cancel-worker-${worker}`,
+          ownLimitCancel(worker, async (world) => world.waitAndPress(/🗑 Cancel 1/, 'dev-bot'), [
+            message('/scheduled', { message_id: 202 }),
+          ])
+        ),
+      SCENARIO_TIMEOUT_MS
+    );
+  }
 });
 
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */

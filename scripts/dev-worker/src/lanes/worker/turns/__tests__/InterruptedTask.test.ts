@@ -41,6 +41,8 @@ const NEW_TOKEN = 'sk-ant-oat01-replacement';
 const SECOND: IncomingMessage = { text: 'and the docs', date: NOW_SECONDS, message_id: 8 };
 const REFUSED_LINE =
   '⛔ Claude limit reached (5-hour), resets Mon 11:02 (in 2m). The bot commands (/context, /background, /mode …) work now too.\n⏯ Your request goes to Claude by itself after the reset (at 11:02). Your messages until then are queued and go with it.';
+/** A background task's notification a refused turn of Claude's own was for. */
+const NOTIFICATION = '[Background task "Tests" (bg-2) completed: exit code 0]';
 const SHORT_LINE =
   '⛔ Claude limit reached (5-hour), resets Mon 11:02 (in 2m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 3 steps; it continues by itself after the reset (at 11:02). Your messages until then are queued and go to Claude with it.';
 
@@ -53,6 +55,7 @@ describe('InterruptedTask', () => {
   let resumed: IncomingMessage[][];
   /** Per continuation sent: whether a task was interrupted (false: only the refused messages went). */
   let interruptedFlags: boolean[];
+  let prompts: (string | undefined)[];
   let token: ClaudeTokenIdentity;
 
   /** A new run (`nextRun`: on the same bucket) with the Claude token `claudeToken`. */
@@ -66,9 +69,11 @@ describe('InterruptedTask', () => {
     token.set(claudeToken);
     resumed = [];
     interruptedFlags = [];
-    task.onResume = async (queue, interrupted) => {
+    prompts = [];
+    task.onResume = async (queue, interrupted, prompt) => {
       resumed.push(queue);
       interruptedFlags.push(interrupted);
+      prompts.push(prompt);
     };
   }
 
@@ -166,7 +171,7 @@ describe('InterruptedTask', () => {
       expect(line?.text).toBe(
         '⛔ Ліміт Claude вичерпано (5-годинний), скинеться пн 11:02 (через 2m). Команди бота (/context, /background, /mode …) працюють і зараз.\n⏯ Задача зупинилась після 3 кроків; вона продовжиться сама після скидання (о 11:02). Твої повідомлення до того часу стануть у чергу й підуть до Claude разом із нею.'
       );
-      expect(line?.keyboard.inline_keyboard[0][0].text).toBe('✖️ Не продовжувати');
+      expect(line?.keyboard?.inline_keyboard[0][0].text).toBe('✖️ Не продовжувати');
       await task.queue(QUEUED);
       expect(mocks.chat.say).toHaveBeenCalledWith('📥 У черзі: піде до Claude о 11:02.');
     });
@@ -184,6 +189,23 @@ describe('InterruptedTask', () => {
       expect(mocks.chat.say).toHaveBeenCalledWith(RESUMED);
       expect(resumed).toEqual([[]]);
       expect(record().state).toBe('done');
+    });
+
+    it("Claude's own turn for a background result: its line says so, its notifications go again at the reset", async () => {
+      refusedBy(SHORT_RESET);
+      const line = await task.onRefusedTurn(0, { background: true, prompt: NOTIFICATION });
+
+      expect(line?.text).toContain(
+        "⏯ Claude's turn for a background task's result continues by itself after the reset (at 11:02)."
+      );
+      expect(line?.keyboard).toBeDefined();
+      expect(record()).toMatchObject({ prompt: NOTIFICATION, steps: 0 });
+      expect(record().queueOnly).toBeUndefined();
+
+      await advanceTo(SHORT_RESET + LIMIT_CONTINUATION.RESUME_MARGIN_SECONDS);
+
+      expect(prompts).toEqual([NOTIFICATION]);
+      expect(interruptedFlags).toEqual([true]);
     });
 
     it('the same for a long limit the worker is still up for (no decision by the reset time)', async () => {
@@ -665,7 +687,8 @@ describe('InterruptedTask', () => {
 
       const line = await task.onRefusedTurn(STEPS);
 
-      expect(line?.text).toBe(SHORT_LINE);
+      // The same limit episode: only "📥 Queued", never a second "✖️ Don't continue"
+      expect(line).toEqual({ text: '📥 Queued: it goes to Claude at 11:02.' });
       expect(record()).toMatchObject({ steps: STEPS, queue: [QUEUED] });
       expect(record().queueOnly).toBeUndefined();
       await vi.runOnlyPendingTimersAsync();

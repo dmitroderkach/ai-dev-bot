@@ -36,6 +36,11 @@ export interface LimitContinuation {
    */
   queueOnly?: boolean;
   /**
+   * The refused turn was not started by the owner's message (Claude's own turn for a background task's result): what
+   * started it (the task notifications), sent to Claude again with the continuation. Never the owner's words.
+   */
+  prompt?: string;
+  /**
    * The Claude token the limit belongs to (ClaudeTokenIdentity: the start of its SHA-256, never the token): a lane with
    * another token takes the limit as over. Absent (a record of an older version): the current token's.
    */
@@ -55,15 +60,20 @@ export type CancelOutcome =
   | { outcome: 'already-cancelled' | 'continued' | 'none' };
 
 /**
- * What starting a continuation found (LimitContinuationStore.begin): `started` (written: a new one, or the worker's
- * refused task joined the active one), `queued` (one was active: the messages joined its queue), `cancelled` ("✖️ Don't
- * continue" was pressed for this limit: nothing continues), `full` (its queue is full).
+ * What starting a continuation found (LimitContinuationStore.begin): `started` (written: a new one), `joined` (one was
+ * active: the worker's refused task joined it, written), `queued` (one was active: the messages joined its queue),
+ * `cancelled` ("✖️ Don't continue" was pressed for this limit: nothing continues), `full` (its queue is full). Only
+ * `started` begins a limit episode: its line alone has "✖️ Don't continue".
  */
 export type BeginOutcome =
-  { outcome: 'started' | 'queued'; record: LimitContinuation } | { outcome: 'cancelled' | 'full' };
+  | { outcome: 'started' | 'joined' | 'queued'; record: LimitContinuation }
+  | { outcome: 'cancelled' | 'full' };
 
-/** The line of a refusal whose request continues by itself after the reset, with "✖️ Don't continue". */
+/**
+ * The line of a refusal whose request continues by itself after the reset, with "✖️ Don't continue" (`keyboard`) when it
+ * begins the limit episode; a later refusal in the same episode only "📥 Queued" (no keyboard).
+ */
 export interface ContinuationLine {
   text: string;
-  keyboard: InlineKeyboard;
+  keyboard?: InlineKeyboard;
 }

@@ -1,0 +1,189 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.",
+      "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet ctx 13% · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low · ctx 13% · answer <hh:mm>\n🗜 Auto-compact: worker 1M · fast lane auto (1M)\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw · ⏰ 1\n\nupdated <hh:mm>"
+    },
+    {
+      "method": "sendMessage",
+      "text": "📥 Queued: it goes to Claude at <hh:mm>."
+    },
+    {
+      "method": "editMessageReplyMarkup",
+      "buttons": []
+    },
+    {
+      "method": "sendMessage",
+      "text": "✖️ Your queued messages (2) won't go to Claude by themselves; write after the reset."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). Write after that; the bot commands (/context, /background, /mode …) work now too."
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "sonnet",
+        "effort": "low",
+        "permissionMode": "default",
+        "tools": ["AskUserQuestion"],
+        "allowedTools": [
+          "mcp__fast_lane__chat_log",
+          "mcp__fast_lane__progress",
+          "mcp__fast_lane__memory_index",
+          "mcp__fast_lane__memory_read",
+          "mcp__fast_lane__memory_write",
+          "mcp__fast_lane__plan_write",
+          "mcp__fast_lane__plans_list",
+          "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__pull_requests",
+          "mcp__fast_lane__pull_request",
+          "mcp__fast_lane__workflow_runs",
+          "mcp__fast_lane__read_file",
+          "mcp__fast_lane__search_code",
+          "mcp__fast_lane__schedule_add",
+          "mcp__fast_lane__schedule_list",
+          "mcp__fast_lane__schedule_cancel",
+          "mcp__fast_lane__schedule_update",
+          "mcp__fast_lane__schedule_skip",
+          "mcp__fast_lane__schedule_unskip",
+          "mcp__fast_lane__schedule_pause",
+          "mcp__fast_lane__schedule_resume",
+          "mcp__fast_lane__view_attachment",
+          "mcp__fast_lane__stop_worker",
+          "mcp__fast_lane__hand_over",
+          "mcp__fast_lane__log_groups",
+          "mcp__fast_lane__logs",
+          "mcp__fast_lane__run_logs",
+          "mcp__fast_lane__oncall_reports",
+          "mcp__fast_lane__web"
+        ],
+        "mcpServers": ["fast_lane"],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: stopped (record updated <dur> ago).]\n\nяк справи?\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in; the task, context and reason you give hand_over or stop_worker are shown in the chat, so write them in English too (the owner's own words only inside quotes).]"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "github",
+      "method": "GET",
+      "path": "/repos/example-owner/example-project/actions/workflows/oncall.yml/runs?status=completed&per_page=10&created=%3E%3D<time>"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "fast-lane/limit-continuation.json": {
+      "state": "cancelled",
+      "limitType": "five_hour",
+      "resetsAt": "<epoch>",
+      "approximate": true,
+      "continueAt": "<epoch>",
+      "taskId": "<task-id>",
+      "steps": 0,
+      "queueOnly": true,
+      "createdAt": "<time>",
+      "queue": [],
+      "tokenHash": "606213556a949d2b"
+    },
+    "fast-lane/oncall-handled.json": {
+      "handled": []
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"як справи?\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.\"}\n",
+    "state/progress.json": {
+      "worker": "stopped",
+      "updatedAt": "<time>"
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": 12.5,
+        "autoCompactWindow": null,
+        "ctxWindow": 1000000,
+        "ctxWindowSource": "flag",
+        "ctxThreshold": 900000,
+        "lastAnswerAt": "<time>",
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 1,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "delete state/scheduled/<task-id>.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/limit-continuation.json",
+    "put fast-lane/oncall-handled.json",
+    "put state/chat-log.jsonl",
+    "put state/scheduled/<task-id>.json",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 1,
+      "wake": true
+    },
+    {
+      "handled": 3,
+      "wake": true
+    }
+  ]
+}

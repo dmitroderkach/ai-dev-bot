@@ -199,6 +199,8 @@ const ONCALL_GH = {
 };
 /** The date of a time in the owner's locale (en-GB: 06/12/2026), not one of normalize()'s placeholders. */
 const LOCALE_DATE: [RegExp, string] = [/\d{2}\/\d{2}\/\d{4}/g, '<date>'];
+/** A day and month as /scheduled lists a task (07/12): it follows the day the scenario runs. */
+const DAY_MONTH: [RegExp, string] = [/\d{2}\/\d{2}(?!\d)/g, '<dd/mm>'];
 /** A plan limit's reset: the weekday and the time left ("Sun 19:44 (in 2h00m)"). */
 const RESET_TEXT: [RegExp, string][] = [
   [/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g, '<weekday>'],
@@ -274,6 +276,8 @@ const S3_PAUSES = 's3-pauses.json';
 const STOP_TASK_RELEASE = 'release-stop-task';
 /** The note that starts the continuation (src/lanes/worker/session/MessageDelivery.ts), as a pattern of the fake. */
 const CONTINUE_NOTE = 'The plan limit has reset';
+/** The note that continues a refused turn Claude started itself for background results (MessageDelivery.ts). */
+const BACKGROUND_CONTINUE_NOTE = 'started by the background task notifications below';
 /** Two tool steps of the owner's task before the limit refuses its next request. */
 const REPORT_STEPS = [
   { tool: 'Bash', input: { command: 'npm run report', description: 'Report' }, result: 'ok' },
@@ -351,6 +355,17 @@ function sentCount(world: IntegrationWorld, pattern: RegExp): number {
     .telegram()
     .filter((call) => call.method === 'sendMessage' && pattern.test(String(call.body.text ?? '')))
     .length;
+}
+
+/** How many messages either lane sent with "✖️ Don't continue" (one per limit episode). */
+function limitButtons(world: IntegrationWorld): number {
+  return world
+    .telegram()
+    .filter(
+      (call) =>
+        call.method === 'sendMessage' &&
+        /"f\|+lc:/.test(JSON.stringify(call.body.reply_markup ?? ''))
+    ).length;
 }
 
 /** The continuation record both lanes share, now. */
@@ -1780,6 +1795,85 @@ describe.concurrent('integration: worker under the plan limit', () => {
   );
 
   it(
+    '"✖️ Don\'t continue" of the worker\'s line received by the worker (a stack without the fast lane: dev-bot gives it every press): cancelled through the shared record, never the stale-question line; the stop leaves no task',
+    () =>
+      run('limit-cancel-in-worker', {
+        claude: {
+          turns: [
+            {
+              match: 'зроби звіт',
+              steps: [
+                ...REPORT_STEPS,
+                { planLimit: { resetsIn: FIVE_HOUR_RESET_HOURS * HOUR_SECONDS } },
+              ],
+            },
+          ],
+        },
+        record: { replace: RESET_TEXT },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('зроби звіт'));
+          await world.waitForTelegram('sendMessage', /stopped after 2 steps/, { process: worker });
+          world.enqueueWorker(message('і додай графік', { message_id: 101 }));
+          await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
+          world.pressButton(/Don't continue/, 'worker');
+          await world.waitForTelegram('sendMessage', /queued message \(1\) is dropped/, {
+            process: worker,
+          });
+          world.enqueueWorker(message('а зараз?', { message_id: 103 }));
+          await world.waitForTelegram('sendMessage', /did not pass this message on/, {
+            process: worker,
+          });
+          await world.settle();
+          await world.stop(worker);
+          expect(sentCount(world, /no longer relevant/)).toBe(0);
+          expect(continuationRecord(world)).toMatchObject({ state: 'cancelled', queue: [] });
+          expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "/scheduled's cancel in the worker of a continuation's task (the fast lane's refusal left it): the continuation cancelled too, its queue dropped",
+    () =>
+      run('limit-scheduled-cancel', {
+        seed: {
+          [LIMIT_KEY]: {
+            state: 'active',
+            limitType: 'five_hour',
+            resetsAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * HOUR_SECONDS,
+            continueAt: nowSeconds() + FIVE_HOUR_RESET_HOURS * HOUR_SECONDS + MINUTE_SECONDS,
+            taskId: CONTINUATION_TASK,
+            steps: 0,
+            queueOnly: true,
+            createdAt: new Date().toISOString(),
+            queue: [message('тест', { message_id: 101 })],
+          },
+          [`state/scheduled/${CONTINUATION_TASK}.json`]: {
+            id: CONTINUATION_TASK,
+            dueAt: new Date(
+              (nowSeconds() + FIVE_HOUR_RESET_HOURS * HOUR_SECONDS + MINUTE_SECONDS) * 1000
+            ).toISOString(),
+            timeZone: 'Europe/Warsaw',
+            text: "↪️ Send Claude the messages queued during Claude's limit",
+          },
+        },
+        record: { replace: [...RESET_TEXT, DAY_MONTH] },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('/scheduled', { message_id: 102 }));
+          await world.waitAndPress(/🗑 Cancel 1/, 'worker', { process: worker });
+          await world.waitForTelegram('sendMessage', /queued message \(1\) won't go to Claude/, {
+            process: worker,
+          });
+          await world.settle();
+          expect(continuationRecord(world)).toMatchObject({ state: 'cancelled', queue: [] });
+          expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
     'the scheduled continuation after the reset: the session restored, the note and the queued message, answered',
     () =>
       run('limit-continuation', {
@@ -1922,6 +2016,81 @@ describe.concurrent('integration: worker under the plan limit', () => {
           expect(workingLines(world)).toBe(3);
         },
       }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  /**
+   * The worker idle, a background task of its own finishing while the limit lasts (live 2026-12-07 11:48): Claude
+   * Code's own turn for the notification is the limit's first refusal.
+   */
+  const backgroundRefused = (cancel: boolean) => ({
+    env: LIMIT_KNOBS,
+    claude: {
+      turns: [
+        {
+          match: 'фоном',
+          steps: [
+            ...TWO_BACKGROUND_TASKS,
+            { text: 'Збірка йде у фоні.' },
+            { endTurn: true },
+            ...TESTS_FINISHED,
+            { planLimit: { resetsIn: cancel ? 4 : 2 } },
+          ],
+        },
+        {
+          match: `${BACKGROUND_CONTINUE_NOTE}.*Background task bg-2 completed.*Queued message 1 of 1.*а тести`,
+          steps: [{ text: 'Тести пройшли, збірка ще йде.' }],
+        },
+      ],
+    },
+    record: { replace: RESET_TEXT },
+    drive: async (world: IntegrationWorld, worker: ChildProcess) => {
+      world.enqueueWorker(message('запусти збірку фоном'));
+      await world.waitForTelegram(
+        'sendMessage',
+        /Claude's turn for a background task's result continues by itself/,
+        { process: worker }
+      );
+      expect(continuationRecord(world)).toMatchObject({
+        state: 'active',
+        steps: 0,
+        prompt:
+          '[Background task bg-2 completed: Background command "Tests" completed (exit code 0)]',
+      });
+      expect(continuationRecord(world).queueOnly).toBeUndefined();
+      world.enqueueWorker(message('а тести?', { message_id: 101 }));
+      await world.waitForTelegram('sendMessage', /📥 Queued/, { process: worker });
+      if (cancel) {
+        // dev-bot gives the press to the fast lane (the button's data says so)
+        world.pressButton(/Don't continue/, 'dev-bot');
+        await world.invokeFastLane().result;
+        await resetPassed(world);
+        await world.settle();
+        expect(continuationPrompts(world)).toEqual([]);
+        expect(continuationRecord(world)).toMatchObject({ state: 'cancelled', queue: [] });
+        expect(scheduledTasks(world)).toEqual([]);
+      } else {
+        await world.waitForTelegram('sendMessage', /Тести пройшли/, { process: worker });
+        expect(continuationPrompts(world)).toHaveLength(1);
+        expect(continuationRecord(world)).toMatchObject({ state: 'done' });
+      }
+      // One "✖️ Don't continue" for the episode; the notification is never the owner's message in the chat log
+      expect(limitButtons(world)).toBe(1);
+      expect(String(world.s3Snapshot()['state/chat-log.jsonl'])).not.toMatch(
+        /"role":"owner"[^\n]*Background task/
+      );
+    },
+  });
+
+  it(
+    "Claude's own turn for a background task's result is the limit's first refusal (the worker idle): the line with ✖️, the owner's message queued; at the reset the notification goes to Claude again, with the queue",
+    () => run('limit-background-turn', backgroundRefused(false)),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the same, "✖️ Don\'t continue" pressed: nothing reaches Claude after the reset, the queue dropped',
+    () => run('limit-background-turn-cancel', backgroundRefused(true)),
     SCENARIO_TIMEOUT_MS
   );
 });

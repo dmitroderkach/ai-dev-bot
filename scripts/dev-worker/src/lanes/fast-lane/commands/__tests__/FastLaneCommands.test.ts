@@ -294,6 +294,38 @@ describe('FastLaneCommands', () => {
     expect(last().html).toMatch(/No scheduled tasks/);
   });
 
+  it("/scheduled's cancel of a limit continuation's task: the continuation cancelled too, its queue dropped", async () => {
+    const resetsAt = Math.floor((Date.now() + HOUR_MS) / 1000);
+    build({
+      [LIMIT_CONTINUATION.KEY]: {
+        state: 'active',
+        limitType: 'five_hour',
+        resetsAt,
+        continueAt: resetsAt + 60,
+        taskId: TASK_ID,
+        steps: 0,
+        queueOnly: true,
+        createdAt: new Date().toISOString(),
+        queue: [{ text: 'test', date: Math.floor(Date.now() / 1000) }],
+      },
+      [`state/scheduled/${TASK_ID}.json`]: {
+        id: TASK_ID,
+        dueAt: new Date((resetsAt + 60) * 1000).toISOString(),
+        timeZone: 'Europe/Warsaw',
+        text: i18n.t('worker.limitScheduledMessages'),
+      },
+    });
+    await commands.handleCommand('/scheduled');
+    expect(callbackOf(last().markup, 'Cancel 1')).toBe(`sch:${TASK_ID}`);
+
+    await press({ kind: 'sch', id: TASK_ID, value: '' }, 5);
+
+    expect(fixture.json(LIMIT_CONTINUATION.KEY)).toMatchObject({ state: 'cancelled', queue: [] });
+    expect(fixture.json(`state/scheduled/${TASK_ID}.json`)).toBeUndefined();
+    expect(fixture.sent).toContainEqual({ text: i18n.plural('worker.limitCancelledMessages', 1) });
+    expect(last().html).toMatch(/No scheduled tasks/);
+  });
+
   it('"✖️ Don\'t continue" under the worker\'s limit line (lc): the continuation and its scheduled task cancelled', async () => {
     const continuation = {
       state: 'active',

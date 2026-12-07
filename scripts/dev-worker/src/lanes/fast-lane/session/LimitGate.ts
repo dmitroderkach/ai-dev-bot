@@ -7,6 +7,7 @@ import { Translator } from '../../../i18n/Translator';
 import { Chat } from '../../../services/chat/Chat';
 import { ClaudeLimitText } from '../../../services/chat/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../services/chat/OwnerTimeZone';
+import { LimitCancelButton } from '../../../services/limits/LimitCancelButton';
 import {
   continuationDue,
   isContinuationMessage,
@@ -59,6 +60,7 @@ export class LimitGate {
   constructor(
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(LimitContinuationStore) private readonly store: LimitContinuationStore,
+    @inject(LimitCancelButton) private readonly cancelButton: LimitCancelButton,
     @inject(HandOverService) private readonly handOver: HandOverService,
     @inject(FastLaneWorkerLink) private readonly link: FastLaneWorkerLink,
     @inject(ClaudeLimitText) private readonly text: ClaudeLimitText,
@@ -159,7 +161,8 @@ export class LimitGate {
     );
     if (!result || !('record' in result)) return null;
     const { record } = result;
-    if (result.outcome === 'queued') return { text: this.text.queuedLine(record.continueAt) };
+    // One "✖️ Don't continue" per limit episode: a refusal in an episode either lane began is only queued
+    if (result.outcome !== 'started') return { text: this.text.queuedLine(record.continueAt) };
     // Whatever the worker does now: the scheduled task sends the queue after the reset (a worker that continues it
     // earlier removes it); written before the line, so the line's button always finds it
     await this.bestEffort.run(
@@ -204,35 +207,14 @@ export class LimitGate {
   }
 
   /**
-   * "✖️ Don't continue" (`resetsAt`: the button's limit), in any state of the worker (running, stopping, asleep): the
-   * continuation cancelled and its queued messages dropped, its scheduled task removed (a lane that writes it meanwhile
-   * removes it itself once it sees the cancel), the button removed. A continuation that has started is not stopped (the
-   * line says so); a second press (or Telegram's retry of this one) only removes the button: one answer.
+   * "✖️ Don't continue" (`resetsAt`: the button's limit), in any state of the worker (running, stopping, asleep):
+   * LimitCancelButton, "too late" when the worker's progress record says it is in a turn.
    */
   public async onCancelButton(messageId: number, resetsAt?: string): Promise<void> {
-    const reset = Number(resetsAt);
-    const result = await this.store.cancel(resetsAt && Number.isFinite(reset) ? reset : undefined);
-    if (result.outcome === 'cancelled' && result.record.taskId) {
-      const { taskId } = result.record;
-      // Best effort: the record says cancelled, so the task, should it still come, is dropped by both lanes
-      await this.bestEffort.run(
-        { reason: 'limit continuation task removed', service: 'S3', operation: 'deleteObject' },
-        () => this.store.removeTask(taskId)
-      );
-    }
-    await this.chat.editButtons(messageId);
-    if (result.outcome === 'already-cancelled') return;
-    if (result.outcome === 'cancelled') {
-      await this.chat.say(
-        this.text.cancelledLine(result.record.queue.length, result.record.queueOnly)
-      );
-      return;
-    }
-    // Continued: the worker in a turn now is in the continuation's (or one after it); it is not stopped from here
-    const running =
-      result.outcome === 'continued' && workerLiveness(await this.link.progress()) === 'busy';
-    await this.chat.say(
-      this.i18n.t(running ? 'worker.limitCancelStarted' : 'worker.limitCancelStale')
+    await this.cancelButton.press(
+      messageId,
+      resetsAt,
+      async () => workerLiveness(await this.link.progress()) === 'busy'
     );
   }
 

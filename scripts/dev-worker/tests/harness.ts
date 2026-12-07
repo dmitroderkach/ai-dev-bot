@@ -74,6 +74,10 @@ const LANE_TIMINGS = {
  * to reach its queue (the harness polls every POLL_MS, the queue fake answers an empty receive within 50 ms).
  */
 const FAST_LANE_IDLE_SECONDS = '1';
+/** The prefix of the fast lane's buttons, by which dev-bot routes a press to it (dev_bot.py FAST_LANE_CALLBACK_PREFIX). */
+const FAST_LANE_CALLBACK_PREFIX = 'f|';
+/** Where a press goes: a lane's queue, or the one dev-bot's routing picks. */
+export type PressRoute = 'worker' | 'fast-lane' | 'dev-bot';
 
 /** A throwaway service account (the fast lane and voice sign Google JWTs with it; the fake accepts any). */
 function fakeServiceAccount(): string {
@@ -153,9 +157,11 @@ export class IntegrationWorld {
 
   /**
    * The owner presses a button: the newest Bot API message (sent or edited) with a button whose text matches; the
-   * press goes to the lane's queue as dev-bot puts it there ({ callback: { data, message_id }, date }).
+   * press goes to the lane's queue as dev-bot puts it there ({ callback: { data, message_id }, date }). `dev-bot`: the
+   * queue dev-bot's routing picks in a stack with the fast lane (modules/stack/lambda/dev_bot.py, callback: data with
+   * the fast lane's prefix to the fast lane, any other to the worker).
    */
-  public pressButton(pattern: RegExp, lane: 'worker' | 'fast-lane' = 'worker'): string {
+  public pressButton(pattern: RegExp, lane: PressRoute = 'worker'): string {
     const events = this.events()
       .filter((e) => e.kind === 'telegram')
       .reverse();
@@ -172,7 +178,13 @@ export class IntegrationWorld {
         callback: { data: button.callback_data, message_id: messageId },
         date: nowSeconds(),
       };
-      if (lane === 'worker') this.enqueueWorker(press);
+      const to =
+        lane === 'dev-bot'
+          ? button.callback_data.startsWith(FAST_LANE_CALLBACK_PREFIX)
+            ? 'fast-lane'
+            : 'worker'
+          : lane;
+      if (to === 'worker') this.enqueueWorker(press);
       else this.enqueueFastLane(press);
       return button.callback_data;
     }
@@ -182,7 +194,7 @@ export class IntegrationWorld {
   /** Wait for a message with a button matching `pattern`, then press it. */
   public async waitAndPress(
     pattern: RegExp,
-    lane: 'worker' | 'fast-lane' = 'worker',
+    lane: PressRoute = 'worker',
     options: WaitOptions = {}
   ): Promise<string> {
     await this.waitFor(

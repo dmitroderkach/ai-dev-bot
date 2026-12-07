@@ -118,9 +118,18 @@ describe('LimitContinuationStore', () => {
 
       const result = await store.begin({ ...RECORD, taskId: null, steps: 3 });
 
-      expect(result.outcome).toBe('started');
+      // Not a new episode: no second "✖️ Don't continue"
+      expect(result.outcome).toBe('joined');
       expect(stored()).toMatchObject({ steps: 3, queue: [MESSAGE] });
       expect(stored().queueOnly).toBeUndefined();
+    });
+
+    it("Claude's own turns refused one after another (background notifications): each one's notifications kept", async () => {
+      await save({ ...RECORD, prompt: '[Background task a completed]' });
+
+      await store.begin({ ...RECORD, taskId: null, prompt: '[Background task b failed]' });
+
+      expect(stored().prompt).toBe('[Background task a completed]\n[Background task b failed]');
     });
 
     it('"✖️ Don\'t continue" pressed for the limit: nothing begins; once that limit is over a new one does', async () => {

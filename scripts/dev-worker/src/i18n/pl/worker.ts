@@ -27,6 +27,8 @@ export const worker: SectionOf<typeof en> = {
   },
   'worker.limitContinueRequest':
     '\n⏯ Twoja prośba sama trafi do Claude po resecie (o {at}). Twoje wiadomości do tego czasu trafią do kolejki i pójdą razem z nią.',
+  'worker.limitContinueBackground':
+    '\n⏯ Tura Claude nad wynikiem zadania w tle będzie kontynuowana sama po resecie (o {at}). Twoje wiadomości do tego czasu trafią do kolejki i pójdą do Claude razem z nią.',
   'worker.limitDontContinue': '✖️ Nie kontynuuj',
   'worker.limitQueued': '📥 W kolejce: trafi do Claude o {at}.',
   'worker.limitResumed': '▶️ Limit się zresetował: kontynuuję przerwane zadanie',

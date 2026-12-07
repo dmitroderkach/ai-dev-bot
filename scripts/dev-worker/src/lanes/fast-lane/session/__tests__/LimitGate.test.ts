@@ -7,6 +7,7 @@ import { Chat } from '../../../../services/chat/Chat';
 import { ClaudeLimitText } from '../../../../services/chat/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../../services/chat/OwnerTimeZone';
 import { ClaudeTokenIdentity } from '../../../../services/limits/ClaudeTokenIdentity';
+import { LimitCancelButton } from '../../../../services/limits/LimitCancelButton';
 import { LimitContinuationStore } from '../../../../services/limits/LimitContinuationStore';
 import { ScheduledTaskStore } from '../../../../services/schedule/ScheduledTaskStore';
 import { createTestContainer, useRealTimers } from '../../../../test-utils';
@@ -93,6 +94,7 @@ describe('LimitGate', () => {
     container.bind(ClaudeLimitText).toSelf();
     container.bind(ClaudeTokenIdentity).toSelf();
     container.bind(LimitContinuationStore).toSelf();
+    container.bind(LimitCancelButton).toSelf();
     container.bind(LimitGate).toSelf();
     gate = container.get(LimitGate);
     i18n = container.get(Translator);

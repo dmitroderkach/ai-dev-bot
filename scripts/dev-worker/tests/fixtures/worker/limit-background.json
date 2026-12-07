@@ -110,7 +110,8 @@
       "steps": 2,
       "createdAt": "<time>",
       "queue": [],
-      "tokenHash": "606213556a949d2b"
+      "tokenHash": "606213556a949d2b",
+      "prompt": "[Background task bg-2 completed: Background command \"Tests\" completed (exit code 0)]"
     },
     "state/activity.json": {
       "lastAnswerAt": "<time>",

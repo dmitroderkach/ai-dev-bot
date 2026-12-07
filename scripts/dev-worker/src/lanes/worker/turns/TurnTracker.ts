@@ -225,9 +225,19 @@ export class TurnTracker {
       (this.limits.limitInForce() || LIMIT_TEXT_RE.test(refusal));
     // The limit's line is the turn's only line (no "⛔ … in 0 s, steps: 0" above it), said once per limit
     const announceLimit = limited && this.limits.onRefusedTurn(refusal);
-    // The owner's task continues by itself after the reset: its line says when, with "✖️ Don't continue"
-    const continuation: ContinuationLine | null =
-      limited && current.owner ? await this.interrupted.onRefusedTurn(current.steps) : null;
+    // The background task notifications this turn was for (Claude's own turn); the next turn's start afresh
+    const notifications = state.turnNotifications.splice(0);
+    // The task continues by itself after the reset: its line says when, with "✖️ Don't continue". The owner's turn, or
+    // one Claude started itself (a background task's result: its notifications go to Claude again then); never a
+    // compaction. Claude's own turn refused again by the same limit joins the continuation without a line
+    const begun: ContinuationLine | null =
+      limited && !state.compacting
+        ? await this.interrupted.onRefusedTurn(
+            current.steps,
+            current.owner ? {} : { background: true, prompt: notifications.join('\n') || undefined }
+          )
+        : null;
+    const continuation = current.owner || announceLimit ? begun : null;
     const background = state.backgroundTasks.size;
     if (current.progress && limited) {
       await this.dropProgress(current.progress.message_id);
@@ -350,7 +360,7 @@ export class TurnTracker {
       await this.answers.deliver(`${label}${message}`, () =>
         this.chat.call('sendMessage', {
           text: `${label}${message}`,
-          reply_markup: continuation.keyboard,
+          ...(continuation.keyboard ? { reply_markup: continuation.keyboard } : {}),
         })
       );
     } else if (message) {

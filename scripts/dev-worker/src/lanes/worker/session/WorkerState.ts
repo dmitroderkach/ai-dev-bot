@@ -107,6 +107,11 @@ export class WorkerState {
   public readonly foregroundToolIds = new Set<string>();
   /** Recent tool calls: tool_use id → call. */
   public readonly toolCalls = new Map<string, ToolCall>();
+  /**
+   * The background task notifications since the last turn ended, as Claude got them: what a turn Claude starts by itself
+   * is for (a plan limit that refuses it sends them again with the continuation).
+   */
+  public turnNotifications: string[] = [];
   /** `task_started` messages: task_id → message. */
   public readonly taskStarts = new Map<string, Record<string, unknown>>();
   /** Background tasks recorded in S3: task_id → record. */

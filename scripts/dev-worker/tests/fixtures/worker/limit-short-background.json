@@ -94,7 +94,7 @@
     },
     {
       "kind": "claude-prompt",
-      "text": "[The plan limit has reset; continue the owner's last task from where you stopped.]\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+      "text": "[The plan limit has reset. Your last turn, started by the background task notifications below (not by the owner), was refused by the limit before you could act on them: take them now and continue the owner's task from there. Any owner's messages sent while the limit lasted follow them (oldest first).]\n\n[Background task bg-2 completed: Background command \"Tests\" completed (exit code 0)]\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
     },
     {
       "kind": "claude-control",
@@ -130,7 +130,8 @@
       "steps": 2,
       "createdAt": "<time>",
       "queue": [],
-      "tokenHash": "606213556a949d2b"
+      "tokenHash": "606213556a949d2b",
+      "prompt": "[Background task bg-2 completed: Background command \"Tests\" completed (exit code 0)]"
     },
     "state/activity.json": {
       "lastAnswerAt": "<time>",

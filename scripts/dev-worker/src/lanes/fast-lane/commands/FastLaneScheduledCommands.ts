@@ -3,6 +3,7 @@ import type { Logger } from '../../../core/Logger';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import { Translator } from '../../../i18n/Translator';
 import { Chat } from '../../../services/chat/Chat';
+import { LimitCancelButton } from '../../../services/limits/LimitCancelButton';
 import { ScheduledTaskStore } from '../../../services/schedule/ScheduledTaskStore';
 import { SeriesConfirmations } from '../../../services/schedule/SeriesConfirmations';
 import type {
@@ -51,6 +52,7 @@ export class FastLaneScheduledCommands {
   constructor(
     @inject(Chat) private readonly chat: Chat,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
+    @inject(LimitCancelButton) private readonly limitCancel: LimitCancelButton,
     @inject(SeriesConfirmations) private readonly confirmations: SeriesConfirmations,
     @inject(FastLaneWorkerLink) private readonly link: FastLaneWorkerLink,
     @inject(Translator) private readonly i18n: Translator,
@@ -78,11 +80,15 @@ export class FastLaneScheduledCommands {
     else await this.chat.sayHtml(html, keyboard);
   }
 
-  /** A cancel button of the list (`sch:<id>`): the task deleted, the list updated. */
+  /**
+   * A cancel button of the list (`sch:<id>`): the task deleted, the list updated; the task of a plan limit's
+   * continuation cancels the continuation too (LimitCancelButton).
+   */
   public async cancelButton(messageId: number, id: string): Promise<void> {
     const task = validTaskId(id);
     if (task) {
       this.logger.info(`scheduled task ${task} cancelled by the owner's button`);
+      await this.limitCancel.cancelFromScheduled(task);
       await this.scheduled.remove(task);
     }
     await this.reportScheduled(messageId);
