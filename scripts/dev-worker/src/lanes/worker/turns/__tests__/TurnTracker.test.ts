@@ -108,8 +108,24 @@ describe('TurnTracker', () => {
       );
       expect(mocks.state.currentStep).toBe(TOOL);
       expect(mocks.state.turn?.steps).toBe(2);
-      // A redraw: skipped while Telegram asks to wait
-      expect(mocks.workerChat.edit.mock.calls[0][2]).toEqual({ redraw: true });
+      // A redraw: skipped while Telegram asks to wait, its retries given up once the turn ended
+      expect(mocks.workerChat.edit.mock.calls[0][2]).toEqual({
+        redraw: true,
+        stillWanted: expect.any(Function),
+      });
+    });
+
+    it('something waits for the owner: the running turn\'s "⏳ Working…" points at the question', async () => {
+      turns.showWaiting();
+      expect(mocks.workerChat.edit).not.toHaveBeenCalled();
+
+      await started();
+      turns.showWaiting();
+      expect(mocks.workerChat.edit).toHaveBeenCalledWith(
+        SENT_MESSAGE_ID,
+        i18n.t('worker.waitingForAnswer'),
+        expect.objectContaining({ redraw: true })
+      );
     });
 
     it('a quiet turn shows nothing until an owner message claims it', () => {
@@ -118,6 +134,124 @@ describe('TurnTracker', () => {
       turns.claimQuietTurn();
       turns.claimQuietTurn();
       expect(mocks.workerChat.call).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /** The final status always wins over a step edit Telegram answers late (seen live, 2026-12-07). */
+  describe('a slow Telegram', () => {
+    /** The texts "⏳ Working…" was edited to, in order. */
+    const edits = (): string[] => mocks.workerChat.edit.mock.calls.map(([, text]) => text);
+
+    /** The final status of a successful turn of `steps` steps that took no time. */
+    const done = (steps: number): string =>
+      i18n.t('worker.turnSummary', {
+        status: i18n.t('worker.turnDone'),
+        seconds: 0,
+        steps,
+        background: '',
+      });
+
+    const step = (index: number, what: string): string =>
+      i18n.t('worker.workingStep', { step: index, what, background: '' });
+
+    /** The next edit is answered only when the returned function is called. */
+    function answeredLate(): () => void {
+      let answer: (taken: boolean) => void = () => undefined;
+      mocks.workerChat.edit.mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            answer = resolve;
+          })
+      );
+      return () => answer(true);
+    }
+
+    beforeEach(() => {
+      mocks.workerChat.edit.mockResolvedValue(true);
+    });
+
+    it('a step edit answered after the turn ended: the final status goes after it, as the last edit', async () => {
+      await started();
+      const answerStep = answeredLate();
+      turns.onToolUse(TOOL);
+
+      const finished = turns.finishTurn({ subtype: 'success', result: ANSWER });
+      await vi.runAllTimersAsync();
+      expect(edits()).toEqual([step(1, TOOL)]);
+      expect(mocks.workerChat.say).not.toHaveBeenCalled();
+
+      answerStep();
+      await finished;
+      expect(edits()).toEqual([step(1, TOOL), done(1)]);
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(ANSWER);
+    });
+
+    it('a redraw not yet sent when the turn ends is dropped; a retry of the one on its way is given up', async () => {
+      await started();
+      const answerStep = answeredLate();
+      turns.onToolUse(TOOL);
+      const { stillWanted } = mocks.workerChat.edit.mock.calls[0][2] ?? {};
+      turns.showWaiting();
+      expect(stillWanted?.()).toBe(false);
+
+      const finished = turns.finishTurn({ subtype: 'success', result: ANSWER });
+      answerStep();
+      await finished;
+      expect(edits()).toEqual([step(1, TOOL), done(1)]);
+    });
+
+    it('the step on its way stays wanted until the turn ends', async () => {
+      await started();
+      const answerStep = answeredLate();
+      turns.onToolUse(TOOL);
+      const { stillWanted } = mocks.workerChat.edit.mock.calls[0][2] ?? {};
+      expect(stillWanted?.()).toBe(true);
+
+      const finished = turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(stillWanted?.()).toBe(false);
+      answerStep();
+      await finished;
+    });
+
+    it('steps while one is on its way: only the newest goes after it', async () => {
+      const NEXT_TOOL = 'Read: package.json';
+      const LAST_TOOL = 'Edit: package.json';
+      await started();
+      const answerStep = answeredLate();
+      turns.onToolUse(TOOL);
+      vi.advanceTimersByTime(WORKER.PROGRESS_EDIT_INTERVAL_MS);
+      turns.onToolUse(NEXT_TOOL);
+      vi.advanceTimersByTime(WORKER.PROGRESS_EDIT_INTERVAL_MS);
+      turns.onToolUse(LAST_TOOL);
+      expect(edits()).toEqual([step(1, TOOL)]);
+
+      answerStep();
+      await vi.runAllTimersAsync();
+      expect(edits()).toEqual([step(1, TOOL), step(3, LAST_TOOL)]);
+      expect(mocks.state.turn?.redraws).toBeUndefined();
+    });
+
+    it('a refused turn: "⏳ Working…" is deleted only after the step edit on its way', async () => {
+      await started();
+      mocks.limits.limitInForce.mockReturnValue(true);
+      mocks.limits.onRefusedTurn.mockReturnValue(true);
+      mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
+      const answerStep = answeredLate();
+      turns.onToolUse(TOOL);
+
+      const finished = turns.finishTurn({
+        subtype: 'success',
+        is_error: true,
+        result: SDK_LIMIT_TEXT,
+      });
+      await vi.runAllTimersAsync();
+      expect(mocks.workerChat.call).not.toHaveBeenCalledWith('deleteMessage', expect.anything());
+
+      answerStep();
+      await finished;
+      expect(mocks.workerChat.call).toHaveBeenCalledWith('deleteMessage', {
+        message_id: SENT_MESSAGE_ID,
+      });
     });
   });
 

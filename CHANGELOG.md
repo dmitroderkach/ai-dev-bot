@@ -4,6 +4,10 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The worker's turn status**: with Telegram slow or failing, a step edit of `⏳ Working…` (or its retry) could land after the turn's final `✅ Done in N s, steps: N`, leaving the finished turn at `⏳ Working… step 1`. The redraws of `⏳ Working…` now go one after another, the turn's end waits for the one Telegram has not answered yet and drops the rest (a retry of one included), so the final status is always the last edit.
+
 ## [1.0.0] - 2026-12-05
 
 The first major version: the dev worker and the fast lane rewritten in TypeScript (dependency injection, one client per external service, the behaviour kept and proved by integration tests), the chat in English, Ukrainian or Polish, template updates in one ✅ with the gate under its own permissions boundary, alarms in the chat, and gate requests only after green checks. **Gate change: the owner applies it locally, once** (below).

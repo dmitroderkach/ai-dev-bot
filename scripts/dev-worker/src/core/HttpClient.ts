@@ -17,7 +17,8 @@ type Attempt =
 /**
  * fetch with the retry rules of every external call (plan: "Error policy"): a per-attempt timeout, retries with
  * exponential backoff on network errors, timeouts (unless `retryOnTimeout: false`), 5xx and 429 (honouring
- * Retry-After or Telegram's `parameters.retry_after`), no retry of other 4xx. After the last attempt it throws a typed
+ * Retry-After or Telegram's `parameters.retry_after`), no retry of other 4xx, no retry once the caller no longer wants
+ * the answer (`stillWanted`). After the last attempt it throws a typed
  * error (HttpError, TimeoutError, NetworkError); it never returns a failure silently. Clients wrap it (one per
  * service).
  */
@@ -52,6 +53,8 @@ export class HttpClient {
         error: outcome.error,
       });
       await this.clock.sleep(waitMs);
+      // Nobody waits for the answer any more (e.g. a redraw whose turn ended): the last failure ends the call
+      if (request.stillWanted?.() === false) break;
     }
     throw last;
   }

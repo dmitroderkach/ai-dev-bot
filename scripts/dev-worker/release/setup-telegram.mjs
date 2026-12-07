@@ -45107,6 +45107,7 @@ var HttpClient = class {
         error: outcome.error
       });
       await this.clock.sleep(waitMs);
+      if (request.stillWanted?.() === false) break;
     }
     throw last;
   }
@@ -47383,19 +47384,21 @@ var TelegramClient = class {
         "Content-Type": "application/json"
       },
       options.timeoutMs ?? TELEGRAM.CALL_TIMEOUT_MS,
-      options.redraw ?? false
+      options
     );
   }
   /**
-   * Run `action` (its calls with `{ redraw }`): true when Telegram took it; a redraw is false when it was skipped
-   * because Telegram asks to wait (flood control). Any other failure throws.
+   * Run `action` (its calls with `{ redraw, stillWanted }`): true when Telegram took it; a redraw is false when it was
+   * skipped because Telegram asks to wait (flood control) or given up because it is no longer wanted. Any other
+   * failure throws.
    */
-  async drawn(redraw, action) {
+  async drawn({ redraw = false, stillWanted }, action) {
     try {
       await action();
       return true;
     } catch (error) {
-      if (redraw && error instanceof TelegramRateLimitError) return false;
+      if (redraw && (error instanceof TelegramRateLimitError || stillWanted?.() === false))
+        return false;
       throw error;
     }
   }
@@ -47436,42 +47439,38 @@ var TelegramClient = class {
   }
   /**
    * Replace a message's text. `redraw`: it only shows the newest state, so it is skipped (false) while Telegram asks to
-   * wait; true once the message shows the text.
+   * wait, and its retries stop (false) once `stillWanted` says no; true once the message shows the text.
    */
-  async edit(messageId, text, { redraw = false } = {}) {
+  async edit(messageId, text, options = {}) {
     return this.drawn(
-      redraw,
+      options,
       () => this.ignoringNotModified(
         () => this.call(
           "editMessageText",
           { message_id: messageId, text: text.slice(0, TELEGRAM.MAX_LENGTH) },
-          { redraw }
+          options
         )
       )
     );
   }
   /**
    * Replace an HTML message's text and its buttons (none unless given); plain text when the markup is refused.
-   * `redraw` as in `edit`.
+   * `redraw` and `stillWanted` as in `edit`.
    */
-  async editHtml(messageId, html, replyMarkup, { redraw = false } = {}) {
+  async editHtml(messageId, html, replyMarkup, options = {}) {
     const body = { message_id: messageId, reply_markup: replyMarkup ?? { inline_keyboard: [] } };
     return this.drawn(
-      redraw,
+      options,
       () => this.ignoringNotModified(async () => {
         try {
-          await this.call(
-            "editMessageText",
-            { ...body, text: html, parse_mode: "HTML" },
-            { redraw }
-          );
+          await this.call("editMessageText", { ...body, text: html, parse_mode: "HTML" }, options);
         } catch (error) {
           if (!isRefusal(error) || isNotModified(error)) throw error;
           this.logger.warn("HTML refused, editing to plain text", { error });
           await this.call(
             "editMessageText",
             { ...body, text: htmlToText(html).slice(0, TELEGRAM.MAX_LENGTH) },
-            { redraw }
+            options
           );
         }
       })
@@ -47506,7 +47505,10 @@ var TelegramClient = class {
   }
   /** The "typing…" indicator (or another chat action): a redraw, skipped (false) while Telegram asks to wait. */
   async chatAction(action = "typing") {
-    return this.drawn(true, () => this.call("sendChatAction", { action }, { redraw: true }));
+    return this.drawn(
+      { redraw: true },
+      () => this.call("sendChatAction", { action }, { redraw: true })
+    );
   }
   /** A voice message (OGG/Opus); `replyTo`: the message it belongs to. Returns its message id. */
   async sendVoice(audio, caption, replyTo) {
@@ -47565,9 +47567,9 @@ var TelegramClient = class {
   /**
    * One Bot API call through the flood-control gate: Telegram's pause is waited out first (a redraw is skipped
    * instead); a 429 pauses every call of the process for its retry_after and the call goes again (at most
-   * RATE_LIMIT_RETRIES answers 429 in all).
+   * RATE_LIMIT_RETRIES answers 429 in all). A redraw's `stillWanted` stops its retries (HttpRequest.stillWanted).
    */
-  async request(method, body, headers, timeoutMs, redraw = false) {
+  async request(method, body, headers, timeoutMs, { redraw = false, stillWanted } = {}) {
     for (let limited = 0; ; limited++) {
       await this.awaitGate(method, redraw, limited);
       let response;
@@ -47581,10 +47583,12 @@ var TelegramClient = class {
           service: "Telegram",
           operation: method,
           // Flood control is this client's: its wait holds every call of the process (TelegramGate)
-          acceptStatuses: [TELEGRAM.TOO_MANY_REQUESTS]
+          acceptStatuses: [TELEGRAM.TOO_MANY_REQUESTS],
+          ...redraw && stillWanted ? { stillWanted } : {}
         });
       } catch (error) {
-        throw this.failed(this.wrap(method, error));
+        const failure4 = this.wrap(method, error);
+        throw redraw && stillWanted?.() === false ? failure4 : this.failed(failure4);
       }
       if (response.status === TELEGRAM.TOO_MANY_REQUESTS) {
         const waitMs = retryAfterMs(response) ?? TELEGRAM.RATE_LIMIT_DEFAULT_WAIT_MS;

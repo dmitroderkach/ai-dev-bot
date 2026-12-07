@@ -62,9 +62,15 @@ export interface CallOptions {
    * Telegram's flood control, it is skipped instead (TelegramRateLimitError; the client's edit methods return false).
    */
   redraw?: boolean;
+  /**
+   * A redraw only: asked before each retry (HttpRequest.stillWanted); false skips the rest of it (the edit methods
+   * return false), e.g. a turn's step once the turn ended (its final status must stay the last edit).
+   */
+  stillWanted?: () => boolean;
 }
 
-/** Options of an edit: `redraw` as in CallOptions. */
+/** Options of an edit: `redraw` and `stillWanted` as in CallOptions. */
 export interface EditOptions {
   redraw?: boolean;
+  stillWanted?: () => boolean;
 }
