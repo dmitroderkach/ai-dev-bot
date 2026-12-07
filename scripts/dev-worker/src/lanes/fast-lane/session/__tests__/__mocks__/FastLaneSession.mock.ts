@@ -25,6 +25,7 @@ import { FastLaneSession } from '../../FastLaneSession';
 import { FastLaneState } from '../../FastLaneState';
 import { FastLaneTools } from '../../../tools/FastLaneTools';
 import { HandOverService } from '../../../tools/HandOverService';
+import { LimitGate } from '../../LimitGate';
 
 /** The mocks of FastLaneSession's dependencies (the lane's state is a real one). */
 export interface SessionMocks {
@@ -37,6 +38,8 @@ export interface SessionMocks {
   outage: MockProxy<TelegramOutage>;
   failures: MockProxy<FailureReporter>;
   state: FastLaneState;
+  /** The continuation a refused turn begins (none by default: the plain limit line). */
+  limitGate: MockProxy<LimitGate>;
 }
 
 /** Bind FastLaneSession with mocks (best effort runs its action) and return them. */
@@ -52,6 +55,7 @@ export function bindSessionMocks(container: Container): SessionMocks {
     outage: mock<TelegramOutage>(),
     failures: mock<FailureReporter>(),
     state: new FastLaneState(),
+    limitGate: mock<LimitGate>(),
   };
   container.bind(ClaudeSdk).toInstance(mock<ClaudeSdk>());
   container.bind(FastLaneTools).toInstance(mock<FastLaneTools>());
@@ -73,11 +77,13 @@ export function bindSessionMocks(container: Container): SessionMocks {
   container.bind(TypingKeeper).toInstance(mocks.typing);
   container.bind(TaintGate).toInstance(mocks.taint);
   container.bind(HandOverService).toInstance(mock<HandOverService>());
+  container.bind(LimitGate).toInstance(mocks.limitGate);
   container.bind(BusyMarker).toInstance(mock<BusyMarker>());
   container.bind(ClaudeProcesses).toInstance(mock<ClaudeProcesses>());
   container.bind(StateStore).toInstance(mock<StateStore>());
   container.bind(BestEffort).toInstance(bestEffort);
   container.bind(Config).toInstance(new Config({}));
+  mocks.limitGate.onRefusedTurn.mockResolvedValue(null);
   container.bind(FastLaneSession).toSelf();
   return mocks;
 }

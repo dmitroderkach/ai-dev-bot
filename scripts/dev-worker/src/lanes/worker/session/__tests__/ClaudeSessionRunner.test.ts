@@ -7,6 +7,7 @@ import { Config } from '../../../../core/Config';
 import { FailureReporter } from '../../../../core/FailureReporter';
 import { Translator } from '../../../../i18n/Translator';
 import { AnthropicTokenProxy } from '../../../../services/AnthropicTokenProxy';
+import { ClaudeTokenIdentity } from '../../../../services/limits/ClaudeTokenIdentity';
 import { Chat } from '../../../../services/chat/Chat';
 import { Interactions } from '../../../../services/chat/Interactions';
 import type { Container } from '../../../../di/container';
@@ -108,6 +109,7 @@ describe('ClaudeSessionRunner', () => {
     container.bind(ClaudeSdk).toInstance(sdk);
     container.bind(ClaudeInput).toSelf();
     container.bind(AnthropicTokenProxy).toInstance(proxy);
+    container.bind(ClaudeTokenIdentity).toSelf();
     container.bind(WorkerSettings).toInstance(settings);
     container.bind(ToolPermissions).toInstance(mock<ToolPermissions>());
     container.bind(TurnTracker).toInstance(turns);
@@ -352,12 +354,15 @@ describe('ClaudeSessionRunner', () => {
       expect(proxy.start).not.toHaveBeenCalled();
     });
 
-    it('with the subscription token: started with it', async () => {
+    it('with the subscription token: started with it; the plan limits are known as that token’s', async () => {
       container.bind(Config).toInstance(new Config({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN }));
       container.bind(ClaudeSessionRunner).toSelf();
       runner = container.get(ClaudeSessionRunner);
       await runner.startProxy();
       expect(proxy.start).toHaveBeenCalledWith(TOKEN);
+      const identity = container.get<ClaudeTokenIdentity>(ClaudeTokenIdentity);
+      expect(identity.current).toMatch(/^[0-9a-f]+$/);
+      expect(TOKEN).not.toContain(String(identity.current));
     });
   });
 });

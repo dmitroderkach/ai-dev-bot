@@ -22,7 +22,8 @@ import { TypingKeeper } from '../../../services/chat/TypingKeeper';
 import { VoiceReplies } from '../../../services/voice/VoiceReplies';
 import { TTS_MAX_CHARS, VoiceService } from '../../../services/VoiceService';
 import { packageFile } from '../../../utils/PackageFile';
-import type { AskQuestion, PermissionAnswer } from '../../../types/chat';
+import type { AskQuestion, IncomingMessage, PermissionAnswer } from '../../../types/chat';
+import type { TelegramMessage } from '../../../types/telegram';
 import type { ContextUsage } from '../../../types/settings';
 import {
   LIMIT_TEXT_RE,
@@ -47,6 +48,7 @@ import { FastLaneSecrets } from './FastLaneSecrets';
 import { FastLaneState, NO_HANDOVERS } from './FastLaneState';
 import { EXPECTED_TOOLS, FastLaneTools } from '../tools/FastLaneTools';
 import { HandOverService } from '../tools/HandOverService';
+import { LimitGate } from './LimitGate';
 import type { StreamMessage } from './StreamMessage';
 
 const LOG_LINE_MAX = 1000;
@@ -117,6 +119,7 @@ export class FastLaneSession {
     @inject(TypingKeeper) private readonly typing: TypingKeeper,
     @inject(TaintGate) private readonly taint: TaintGate,
     @inject(HandOverService) private readonly handOver: HandOverService,
+    @inject(LimitGate) private readonly limitGate: LimitGate,
     @inject(BusyMarker) private readonly busy: BusyMarker,
     @inject(ClaudeProcesses) private readonly processes: ClaudeProcesses,
     @inject(StateStore) private readonly store: StateStore,
@@ -377,9 +380,9 @@ export class FastLaneSession {
       }
       if (message.type === 'result') {
         this.state.turnActive = false;
-        this.state.turnMessages.length = 0;
+        const owners = this.state.turnMessages.splice(0);
         const failed = Boolean(message.is_error) || message.subtype !== 'success';
-        const final = this.limitLine(
+        const limited = this.limitLine(
           (typeof message.result === 'string' && message.result) || answer,
           failed,
           refused
@@ -387,7 +390,8 @@ export class FastLaneSession {
         answer = '';
         refused = null;
         if (this.state.compacting) await this.finishCompact(message as CompactResult);
-        else await this.finishTurn(final, Boolean(message.is_error));
+        else if (limited.refused) await this.finishRefusedTurn(limited.text, owners);
+        else await this.finishTurn(limited.text, Boolean(message.is_error));
         // The answer (and any hand-over of this turn) is out: the owner's next message may go straight to the worker
         if (!this.state.turnActive) await this.busy.sync(false);
       }
@@ -401,19 +405,44 @@ export class FastLaneSession {
    * owner's zone, the bot's commands still work), the same line as the worker's, never Claude Code's English text
    * ("You've hit your 5-hour limit · resets 1am (UTC)"). Any other answer stays as it is.
    */
-  private limitLine(text: string, failed: boolean, refused: ClaudeLimit | null): string {
+  private limitLine(
+    text: string,
+    failed: boolean,
+    refused: ClaudeLimit | null
+  ): { text: string; refused: boolean } {
     if (!failed || (!refused && !LIMIT_TEXT_RE.test(text))) {
       // A turn that passed: no limit any more
       if (!failed) this.state.claudeLimit = null;
-      return text;
+      return { text, refused: false };
     }
     this.logger.warn(`turn refused by the plan limit: ${text.slice(0, LOG_LINE_MAX)}`);
-    // Known until its reset: the owner's next messages get the line without a turn (LimitGate)
+    // Known until its reset: the owner's next messages do not start a turn (LimitGate)
     this.state.claudeLimit = mergeLimits(refused, parseLimitText(text));
-    return this.limitText.refusedLine(this.state.claudeLimit);
+    return { text: this.limitText.refusedLine(this.state.claudeLimit), refused: true };
   }
 
-  private async finishTurn(answerText: string, failed: boolean): Promise<void> {
+  /**
+   * A turn the plan limit refused: its owner messages begin the continuation (LimitGate.onRefusedTurn: queued, sent to
+   * Claude after the reset) and the answer is the limit line with "✖️ Don't continue" (or "📥 Queued" when one was
+   * already waiting); with nothing to continue, the plain limit line `line`. One line per refused turn.
+   */
+  private async finishRefusedTurn(line: string, owners: IncomingMessage[]): Promise<void> {
+    const answer = await this.limitGate.onRefusedTurn(this.state.claudeLimit, owners);
+    if (!answer?.keyboard) {
+      await this.finishTurn(answer?.text ?? line, true);
+      return;
+    }
+    const { keyboard } = answer;
+    await this.finishTurn(answer.text, true, (shown) =>
+      this.chat.call<TelegramMessage>('sendMessage', { text: shown, reply_markup: keyboard })
+    );
+  }
+
+  private async finishTurn(
+    answerText: string,
+    failed: boolean,
+    send: (shown: string) => Promise<TelegramMessage | null> = (shown) => this.chat.say(shown)
+  ): Promise<void> {
     const state = this.state;
     // The answer (or nothing, when every message was handed over) goes out now: no more "typing…"
     this.typing.stop();
@@ -429,8 +458,7 @@ export class FastLaneSession {
     let answerMessageId: number | null = null;
     // Telegram unavailable through the retries: the answer is kept and sent once it answers again (the session goes on)
     if (shown) {
-      answerMessageId =
-        (await this.answers.deliver(shown, () => this.chat.say(shown)))?.message_id ?? null;
+      answerMessageId = (await this.answers.deliver(shown, () => send(shown)))?.message_id ?? null;
       if (state.turnTiming) state.turnTiming.answerSentMs = Date.now() - state.turnTiming.start;
       state.lastAnswerAt = new Date().toISOString();
       await this.chatLog.append('fast-lane', shown);

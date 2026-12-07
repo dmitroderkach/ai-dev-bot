@@ -104,7 +104,8 @@ export class WorkerLane {
     this.commands.configure();
     this.state.onStop(() => void this.stop());
     // The task a plan limit interrupted continues as an owner's turn (with the messages queued meanwhile)
-    this.interrupted.onResume = (queue) => this.delivery.continueAfterLimit(queue);
+    this.interrupted.onResume = (queue, interrupted) =>
+      this.delivery.continueAfterLimit(queue, interrupted);
     // A voice setting changed by the owner (/voice): meta.json, settings.json, the status and a save
     this.voiceSettings.persist = (patch) => {
       this.state.patchMeta({ ...patch });

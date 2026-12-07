@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMIT_CONTINUATION } from '../../../../constants/limits';
 import { Translator } from '../../../../i18n/Translator';
+import { ClaudeTokenIdentity } from '../../../../services/limits/ClaudeTokenIdentity';
 import { LimitContinuationStore } from '../../../../services/limits/LimitContinuationStore';
 import { createTestContainer, useRealTimers } from '../../../../test-utils';
 import type { IncomingMessage } from '../../../../types/chat';
@@ -34,6 +35,12 @@ const KEY = LIMIT_CONTINUATION.KEY;
 const PUT = 'PutObjectCommand';
 const GET = 'GetObjectCommand';
 const RESUMED = '▶️ Limit reset: continuing the interrupted task';
+/** This run's Claude token, and the one the owner replaced it with. */
+const TOKEN = 'sk-ant-oat01-first-token';
+const NEW_TOKEN = 'sk-ant-oat01-replacement';
+const SECOND: IncomingMessage = { text: 'and the docs', date: NOW_SECONDS, message_id: 8 };
+const REFUSED_LINE =
+  '⛔ Claude limit reached (5-hour), resets Mon 11:02 (in 2m). The bot commands (/context, /background, /mode …) work now too.\n⏯ Your request goes to Claude by itself after the reset (at 11:02). Your messages until then are queued and go with it.';
 const SHORT_LINE =
   '⛔ Claude limit reached (5-hour), resets Mon 11:02 (in 2m). The bot commands (/context, /background, /mode …) work now too.\n⏯ The task stopped after 3 steps; it continues by itself after the reset (at 11:02). Your messages until then are queued and go to Claude with it.';
 
@@ -44,17 +51,24 @@ describe('InterruptedTask', () => {
   let store: LimitContinuationStore;
   let i18n: Translator;
   let resumed: IncomingMessage[][];
+  /** Per continuation sent: whether a task was interrupted (false: only the refused messages went). */
+  let interruptedFlags: boolean[];
+  let token: ClaudeTokenIdentity;
 
-  /** A new run (`nextRun`: on the same bucket). */
-  function build(env: Record<string, string> = {}, nextRun = false): void {
+  /** A new run (`nextRun`: on the same bucket) with the Claude token `claudeToken`. */
+  function build(env: Record<string, string> = {}, nextRun = false, claudeToken = TOKEN): void {
     const container = createTestContainer();
     mocks = bindInterruptedTaskMocks(container, env, nextRun ? mocks.bucket : undefined);
     task = container.get(InterruptedTask);
     store = container.get(LimitContinuationStore);
     i18n = container.get(Translator);
+    token = container.get(ClaudeTokenIdentity);
+    token.set(claudeToken);
     resumed = [];
-    task.onResume = async (queue) => {
+    interruptedFlags = [];
+    task.onResume = async (queue, interrupted) => {
       resumed.push(queue);
+      interruptedFlags.push(interrupted);
     };
   }
 
@@ -120,6 +134,7 @@ describe('InterruptedTask', () => {
         steps: STEPS,
         createdAt: '2026-12-07T10:00:00.000Z',
         queue: [],
+        tokenHash: token.current,
       });
     });
 
@@ -203,11 +218,13 @@ describe('InterruptedTask', () => {
       await task.onRefusedTurn(STEPS);
       await task.queue(QUEUED);
       await store.cancel();
+      // While the limit lasts a message neither joins nor begins one (the limit line then)
+      expect(await task.queue(QUEUED)).toBe(false);
 
       await vi.runOnlyPendingTimersAsync();
 
       expect(resumed).toEqual([]);
-      expect(await task.queue(QUEUED)).toBe(false);
+      expect(record().state).toBe('cancelled');
     });
 
     it('the reset while the worker stops: nothing continues in-process', async () => {
@@ -591,6 +608,124 @@ describe('InterruptedTask', () => {
       expect(mocks.limits.restore).not.toHaveBeenCalled();
       expect(resumed).toEqual([]);
       expect(await task.queue(QUEUED)).toBe(false);
+    });
+  });
+
+  describe("the owner's message refused while the limit lasts (no task interrupted)", () => {
+    it('it begins the continuation, first in its queue: the limit line with ✖️ once, then only "📥 Queued"', async () => {
+      refusedBy(SHORT_RESET);
+
+      expect(await task.queue(QUEUED)).toBe(true);
+      expect(await task.queue(SECOND)).toBe(true);
+
+      expect(mocks.chat.call).toHaveBeenCalledExactlyOnceWith('sendMessage', {
+        text: REFUSED_LINE,
+        reply_markup: {
+          inline_keyboard: [[{ text: "✖️ Don't continue", callback_data: `f|lc:${SHORT_RESET}` }]],
+        },
+      });
+      expect(mocks.chat.say).toHaveBeenCalledExactlyOnceWith(
+        '📥 Queued: it goes to Claude at 11:02.'
+      );
+      expect(record()).toMatchObject({
+        state: 'active',
+        queueOnly: true,
+        steps: 0,
+        queue: [QUEUED, SECOND],
+      });
+    });
+
+    it('at the reset the messages go by themselves (no task to continue): "▶️", the queue, nothing else', async () => {
+      refusedBy(SHORT_RESET);
+      await task.queue(QUEUED);
+
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(mocks.chat.say).toHaveBeenLastCalledWith(
+        '▶️ Limit reset: your queued message (1) goes to Claude'
+      );
+      expect(resumed).toEqual([[QUEUED]]);
+      expect(interruptedFlags).toEqual([false]);
+    });
+
+    it('the worker stops before the reset: the scheduled task sends the messages', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.queue(QUEUED);
+
+      await task.scheduleAtStop();
+
+      expect(scheduledTask()).toMatchObject({
+        text: "↪️ Send Claude the messages queued during Claude's limit",
+      });
+    });
+
+    it("then the worker's own turn refused: the task joins the continuation (the queue kept), continued first", async () => {
+      refusedBy(SHORT_RESET);
+      await task.queue(QUEUED);
+
+      const line = await task.onRefusedTurn(STEPS);
+
+      expect(line?.text).toBe(SHORT_LINE);
+      expect(record()).toMatchObject({ steps: STEPS, queue: [QUEUED] });
+      expect(record().queueOnly).toBeUndefined();
+      await vi.runOnlyPendingTimersAsync();
+      expect(interruptedFlags).toEqual([true]);
+    });
+
+    it('"✖️ Don\'t continue" pressed for this limit: a message begins nothing (the limit line then)', async () => {
+      refusedBy(SHORT_RESET);
+      await task.queue(QUEUED);
+      await store.cancel(SHORT_RESET);
+      build({}, true);
+      refusedBy(SHORT_RESET);
+
+      expect(await task.queue(SECOND)).toBe(false);
+      expect(record()).toMatchObject({ state: 'cancelled', queue: [] });
+    });
+  });
+
+  describe("the Claude token (the limit is the token's)", () => {
+    it('a run with the same token: the limit lasts, the messages wait for the reset', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.queue(QUEUED);
+      await task.scheduleAtStop();
+      build({}, true);
+
+      await task.load();
+      await vi.advanceTimersByTimeAsync(MS_PER_SECOND);
+
+      expect(mocks.limits.restore).toHaveBeenCalled();
+      expect(resumed).toEqual([]);
+    });
+
+    it('a run with another token (the owner replaced it): no limit, the queue goes at once, its task removed', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.queue(QUEUED);
+      await task.scheduleAtStop();
+      const taskId = String(record().taskId);
+      build({}, true, NEW_TOKEN);
+
+      await task.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mocks.limits.restore).not.toHaveBeenCalled();
+      expect(resumed).toEqual([[QUEUED]]);
+      expect(record().state).toBe('done');
+      expect(mocks.bucket.read(scheduledKey(taskId))).toBeNull();
+    });
+
+    it('a record without a token hash (an older version wrote it): the current token’s', async () => {
+      refusedBy(FIVE_HOUR_RESET);
+      await task.onRefusedTurn(STEPS);
+      const { tokenHash: _hash, ...older } = record();
+      mocks.bucket.objects.set(KEY, { text: JSON.stringify(older), etag: 'older' });
+      build({}, true, NEW_TOKEN);
+
+      await task.load();
+      await vi.advanceTimersByTimeAsync(MS_PER_SECOND);
+
+      expect(mocks.limits.restore).toHaveBeenCalled();
+      expect(resumed).toEqual([]);
     });
   });
 

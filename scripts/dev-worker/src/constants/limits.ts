@@ -57,4 +57,6 @@ export const LIMIT_CONTINUATION = {
   CALLBACK: 'lc',
   /** The message id dev-bot gives a due scheduled task: this prefix and the task's id. */
   SCHEDULED_MESSAGE_PREFIX: 'scheduled-',
+  /** Hex characters of the token's SHA-256 a record keeps (ClaudeTokenIdentity). */
+  TOKEN_HASH_CHARS: 16,
 } as const;

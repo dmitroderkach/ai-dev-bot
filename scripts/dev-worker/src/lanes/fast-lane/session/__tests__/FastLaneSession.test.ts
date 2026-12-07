@@ -4,8 +4,10 @@ import { HttpError } from '../../../../errors/HttpError';
 import { TelegramApiError } from '../../../../errors/TelegramApiError';
 import { Translator } from '../../../../i18n/Translator';
 import { createTestContainer, useRealTimers } from '../../../../test-utils';
+import type { IncomingMessage } from '../../../../types/chat';
 import type { ContextUsage } from '../../../../types/settings';
 import { FastLaneSession } from '../FastLaneSession';
+import type { RefusalAnswer } from '../LimitGate';
 import { bindSessionMocks, type SessionMocks } from './__mocks__/FastLaneSession.mock';
 
 const BEFORE: ContextUsage = { percentage: 40, totalTokens: 80_000 };
@@ -25,6 +27,13 @@ const FIVE_HOUR_LINE_UK =
 const WEEKLY_LINE_EN =
   '⛔ Claude limit reached (weekly), resets Thu 08:00 (in 78h49m). Write after that; the bot commands (/context, /background, /mode …) work now too.';
 const ANSWER = 'The build is green.';
+/** The owner's message of a refused turn, and the answers LimitGate gives for it. */
+const OWNER_MESSAGE: IncomingMessage = { text: 'test', date: 1, message_id: 7 };
+const CONTINUATION: RefusalAnswer = {
+  text: '⛔ Claude limit reached … ⏯ Your request goes to Claude by itself after the reset',
+  keyboard: { inline_keyboard: [[{ text: "✖️ Don't continue", callback_data: 'f|lc:1' }]] },
+};
+const QUEUED_LINE = '📥 Queued: it goes to Claude at 01:01.';
 const BAD_GATEWAY = 502;
 const BAD_REQUEST = 400;
 const ATTEMPTS = 3;
@@ -208,6 +217,44 @@ describe('FastLaneSession', () => {
           { type: 'result', subtype: 'error_during_execution', is_error: true, result: ANSWER },
         ])
       ).toBe(ANSWER);
+    });
+
+    it("the turn's owner messages begin the continuation: the limit line with ✖️ is the one answer", async () => {
+      mocks.state.turnMessages.push(OWNER_MESSAGE);
+      mocks.limitGate.onRefusedTurn.mockResolvedValue(CONTINUATION);
+      mocks.chat.call.mockResolvedValue({ message_id: 1 });
+
+      await answerOf([
+        { type: 'result', subtype: 'success', is_error: true, result: FIVE_HOUR_TEXT },
+      ]);
+
+      expect(mocks.limitGate.onRefusedTurn).toHaveBeenCalledWith(mocks.state.claudeLimit, [
+        OWNER_MESSAGE,
+      ]);
+      expect(mocks.chat.call).toHaveBeenCalledExactlyOnceWith('sendMessage', {
+        text: CONTINUATION.text,
+        reply_markup: CONTINUATION.keyboard,
+      });
+      expect(mocks.chat.say).not.toHaveBeenCalled();
+      expect(mocks.state.turnMessages).toEqual([]);
+    });
+
+    it('one already waits: only "📥 Queued"; nothing to continue: the plain limit line', async () => {
+      mocks.state.turnMessages.push(OWNER_MESSAGE);
+      mocks.limitGate.onRefusedTurn.mockResolvedValue({ text: QUEUED_LINE });
+      expect(
+        await answerOf([
+          { type: 'result', subtype: 'success', is_error: true, result: FIVE_HOUR_TEXT },
+        ])
+      ).toBe(QUEUED_LINE);
+
+      mocks.limitGate.onRefusedTurn.mockResolvedValue(null);
+      expect(
+        await answerOf([
+          { type: 'result', subtype: 'success', is_error: true, result: FIVE_HOUR_TEXT },
+        ])
+      ).toBe(FIVE_HOUR_LINE_EN);
+      expect(mocks.chat.say).toHaveBeenCalledTimes(2);
     });
   });
 

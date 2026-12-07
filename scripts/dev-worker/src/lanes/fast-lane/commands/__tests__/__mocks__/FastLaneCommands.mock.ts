@@ -12,6 +12,7 @@ import { FastLaneSession } from '../../../session/FastLaneSession';
 import { FastLaneState } from '../../../session/FastLaneState';
 import { LimitGate } from '../../../session/LimitGate';
 import { ClaudeLimitText } from '../../../../../services/chat/ClaudeLimitText';
+import { ClaudeTokenIdentity } from '../../../../../services/limits/ClaudeTokenIdentity';
 import { LimitContinuationStore } from '../../../../../services/limits/LimitContinuationStore';
 import { HANDED_OVER, HandOverService } from '../../../tools/HandOverService';
 import { Chat } from '../../../../../services/chat/Chat';
@@ -180,6 +181,7 @@ export function bindCommandsFixture(
   // "✖️ Don't continue" under the worker's limit line: the real gate on the bucket
   container.bind(FastLaneState).toSelf();
   container.bind(ClaudeLimitText).toSelf();
+  container.bind(ClaudeTokenIdentity).toSelf();
   container.bind(LimitContinuationStore).toSelf();
   container.bind(LimitGate).toSelf();
   for (const service of [

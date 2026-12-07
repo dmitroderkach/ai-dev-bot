@@ -113,7 +113,8 @@
       "taskId": "<task-id>",
       "steps": 2,
       "createdAt": "<time>",
-      "queue": []
+      "queue": [],
+      "tokenHash": "606213556a949d2b"
     },
     "state/activity.json": {
       "lastAnswerAt": "<time>",

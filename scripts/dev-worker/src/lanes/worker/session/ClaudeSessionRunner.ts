@@ -10,6 +10,7 @@ import { SDK_MODES, WORKER } from '../../../constants/worker';
 import { AnthropicTokenProxy } from '../../../services/AnthropicTokenProxy';
 import { Chat } from '../../../services/chat/Chat';
 import { Interactions } from '../../../services/chat/Interactions';
+import { ClaudeTokenIdentity } from '../../../services/limits/ClaudeTokenIdentity';
 import { claudeEnv, claudeUser, spawnClaudeCode } from '../../../utils/Isolation';
 import { packageFile } from '../../../utils/PackageFile';
 import { renderPrompt, withChatLanguage } from '../../../utils/Project';
@@ -68,6 +69,7 @@ export class ClaudeSessionRunner {
     @inject(ClaudeSdk) private readonly sdk: ClaudeSdk,
     @inject(ClaudeInput) private readonly input: ClaudeInput,
     @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
+    @inject(ClaudeTokenIdentity) private readonly tokenIdentity: ClaudeTokenIdentity,
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
     @inject(ToolPermissions) private readonly permissions: ToolPermissions,
     @inject(TurnTracker) private readonly turns: TurnTracker,
@@ -91,6 +93,8 @@ export class ClaudeSessionRunner {
   /** Start the token proxy: the subscription token stays in the worker (ANTHROPIC_PROXY=off passes it as before). */
   public async startProxy(): Promise<void> {
     const token = this.config.string('CLAUDE_CODE_OAUTH_TOKEN');
+    // The plan limits this run sees and the continuation record it writes belong to this token
+    this.tokenIdentity.set(token);
     if (!token || this.config.string('ANTHROPIC_PROXY') === 'off') return;
     this.proxy.onError = (line) => this.logger.warn(line);
     await this.proxy.start(token);

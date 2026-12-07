@@ -34,6 +34,9 @@ const CONTINUE_NOTE =
 /** The same, with the owner's messages sent while the limit lasted after it. */
 const CONTINUE_WITH_MESSAGES_NOTE =
   "[The plan limit has reset; continue the owner's last task from where you stopped, then take the owner's messages below, sent while the limit lasted (oldest first): they may change or add to that task.]";
+/** Starts the turn of the owner's messages a plan limit refused (no task was interrupted). */
+const REFUSED_MESSAGES_NOTE =
+  "[The plan limit has reset. The owner's messages below were sent while it lasted (oldest first) and none has been answered yet: answer them now.]";
 
 /** A voice message, or a hand-over of one (the fast lane transcribed it and marks it `spoken`). */
 function spokenMessage(message: IncomingMessage): boolean {
@@ -138,9 +141,10 @@ export class MessageDelivery {
 
   /**
    * The task a plan limit interrupted continues (lanes/worker/turns/InterruptedTask): one turn, the note to continue
-   * first and the owner's messages sent while the limit lasted after it, in their order.
+   * first and the owner's messages sent while the limit lasted after it, in their order. `interrupted` false: no task
+   * was interrupted, the turn is only the messages the limit refused (the first of them never reached Claude here).
    */
-  public async continueAfterLimit(queue: QueuedMessage[]): Promise<void> {
+  public async continueAfterLimit(queue: QueuedMessage[], interrupted = true): Promise<void> {
     await this.settings.syncBeforeTurn();
     const messages: string[] = [];
     let spoken = false;
@@ -153,9 +157,13 @@ export class MessageDelivery {
       });
       messages.push(text);
     }
+    if (!interrupted && !messages.length) {
+      this.logger.info('nothing of the refused messages to send');
+      return;
+    }
     const text = messages.length
       ? [
-          CONTINUE_WITH_MESSAGES_NOTE,
+          interrupted ? CONTINUE_WITH_MESSAGES_NOTE : REFUSED_MESSAGES_NOTE,
           ...messages.map((item, i) => `[Queued message ${i + 1} of ${messages.length}]\n${item}`),
         ].join('\n\n')
       : CONTINUE_NOTE;

@@ -25,6 +25,7 @@ import { OwnerTimeZone } from '../../services/chat/OwnerTimeZone';
 import { PendingWork } from '../../services/chat/PendingWork';
 import { PinnedStatus } from '../../services/chat/PinnedStatus';
 import { SeriesConfirmations } from '../../services/schedule/SeriesConfirmations';
+import { ClaudeTokenIdentity } from '../../services/limits/ClaudeTokenIdentity';
 import { TaintGate } from '../../services/TaintGate';
 import { TypingKeeper } from '../../services/chat/TypingKeeper';
 import { VoiceSettings } from '../../services/voice/VoiceSettings';
@@ -93,6 +94,7 @@ export class FastLane {
     @inject(BusyMarker) private readonly busy: BusyMarker,
     @inject(ClaudeProcesses) private readonly processes: ClaudeProcesses,
     @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
+    @inject(ClaudeTokenIdentity) private readonly tokenIdentity: ClaudeTokenIdentity,
     @inject(Chat) private readonly chat: Chat,
     @inject(ChatLog) private readonly chatLog: ChatLog,
     @inject(Interactions) private readonly interactions: Interactions,
@@ -148,6 +150,8 @@ export class FastLane {
       this.speechBudget.onUsageChanged = () => void this.pinned.update();
       this.pinned.configure(this.status);
       this.proxy.onError = (line) => this.logger.warn(line);
+      // The plan limits this lane sees and the continuation record it writes belong to its token
+      this.tokenIdentity.set(this.secrets.claudeToken);
     }
     if (!this.proxy.started) await this.proxy.start(this.secrets.claudeToken);
   }

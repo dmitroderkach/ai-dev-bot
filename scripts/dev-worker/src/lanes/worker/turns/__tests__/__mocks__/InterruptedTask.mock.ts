@@ -8,6 +8,7 @@ import type { Container } from '../../../../../di/container';
 import { Chat } from '../../../../../services/chat/Chat';
 import { ClaudeLimitText } from '../../../../../services/chat/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../../../services/chat/OwnerTimeZone';
+import { ClaudeTokenIdentity } from '../../../../../services/limits/ClaudeTokenIdentity';
 import { LimitContinuationStore } from '../../../../../services/limits/LimitContinuationStore';
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
 import { MemoryS3 } from '../../../../../test-utils/MemoryS3';
@@ -71,6 +72,7 @@ export function bindInterruptedTaskMocks(
   container.bind(AwsClients).toInstance(aws);
   container.bind(BestEffort).toInstance(bestEffort);
   container.bind(StateStore).toSelf();
+  container.bind(ClaudeTokenIdentity).toSelf();
   container.bind(LimitContinuationStore).toSelf();
   container.bind(ScheduledTaskStore).toSelf();
   container.bind(OwnerTimeZone).toSelf();

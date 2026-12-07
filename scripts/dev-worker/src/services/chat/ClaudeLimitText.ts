@@ -1,7 +1,10 @@
 import { inject, injectable } from '../../di/decorators';
-import { CLAUDE_LIMITS } from '../../constants/limits';
+import { CLAUDE_LIMITS, LIMIT_CONTINUATION } from '../../constants/limits';
 import { Translator } from '../../i18n/Translator';
+import type { ContinuationLine } from '../../types/limits';
 import { untilText, type ClaudeLimit } from '../../utils/claude/ClaudeLimits';
+import { prefixCallbacks } from '../../utils/fast-lane/FastLaneCallbacks';
+import { callbackData } from '../../utils/telegram/TelegramFormat';
 import { OwnerTimeZone } from './OwnerTimeZone';
 
 const MS_PER_SECOND = 1000;
@@ -76,13 +79,43 @@ export class ClaudeLimitText {
       : this.i18n.t('worker.limitContinueRequest', { at });
   }
 
+  /**
+   * The line of a refusal whose request continues by itself (the worker's task after `steps` steps; none: the owner's
+   * refused message, the first of the queue), `extra` after it, with "✖️ Don't continue" for the limit resetting at
+   * `resetsAt` (the continuation record's).
+   */
+  public continuationLine(
+    limit: ClaudeLimit,
+    steps: number,
+    resetsAt: number,
+    extra = ''
+  ): ContinuationLine {
+    return {
+      text: `${this.refusedLine(limit, { continuing: true })}${this.continueLine(steps, resetsAt)}${extra}`,
+      keyboard: prefixCallbacks({
+        inline_keyboard: [
+          [
+            {
+              text: this.i18n.t('worker.limitDontContinue'),
+              callback_data: callbackData(LIMIT_CONTINUATION.CALLBACK, String(resetsAt)),
+            },
+          ],
+        ],
+      }),
+    };
+  }
+
   /** "📥 Queued: it goes to Claude at 02:01." */
   public queuedLine(continueAt: number): string {
     return this.i18n.t('worker.limitQueued', { at: this.atText(continueAt) });
   }
 
-  /** The answer to "✖️ Don't continue": the task will not continue, the queued messages are dropped. */
-  public cancelledLine(dropped: number): string {
+  /**
+   * The answer to "✖️ Don't continue": the task will not continue, the queued messages are dropped (`queueOnly`: no task
+   * was interrupted, only the messages waited).
+   */
+  public cancelledLine(dropped: number, queueOnly = false): string {
+    if (queueOnly) return this.i18n.plural('worker.limitCancelledMessages', dropped);
     return dropped
       ? this.i18n.plural('worker.limitCancelledQueued', dropped)
       : this.i18n.t('worker.limitCancelled');

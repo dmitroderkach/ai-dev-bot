@@ -6,6 +6,7 @@ import { Translator } from '../../../../i18n/Translator';
 import { Chat } from '../../../../services/chat/Chat';
 import { ClaudeLimitText } from '../../../../services/chat/ClaudeLimitText';
 import { OwnerTimeZone } from '../../../../services/chat/OwnerTimeZone';
+import { ClaudeTokenIdentity } from '../../../../services/limits/ClaudeTokenIdentity';
 import { LimitContinuationStore } from '../../../../services/limits/LimitContinuationStore';
 import { ScheduledTaskStore } from '../../../../services/schedule/ScheduledTaskStore';
 import { createTestContainer, useRealTimers } from '../../../../test-utils';
@@ -53,6 +54,13 @@ const progress = (busy: boolean): ProgressRecord => ({
 });
 const LIMIT_LINE =
   '⛔ Claude limit reached (5-hour), resets Mon 13:00 (in 2h00m). Write after that; the bot commands (/context, /background, /mode …) work now too.';
+/** The line of a message that begins the continuation (its request goes to Claude after the reset). */
+const REFUSED_LINE =
+  '⛔ Claude limit reached (5-hour), resets Mon 13:00 (in 2h00m). The bot commands (/context, /background, /mode …) work now too.\n⏯ Your request goes to Claude by itself after the reset (at 13:00). Your messages until then are queued and go with it.';
+const RECORD_LIMIT = { type: 'five_hour', resetsAt: RECORD.resetsAt };
+const SECOND: IncomingMessage = { text: 'and the tests', date: NOW_SECONDS, message_id: 6 };
+const TOKEN = 'sk-ant-oat01-the-lane-token';
+const OTHER_TOKEN_HASH = 'fedcba9876543210';
 
 /** The fast lane's own Claude under the plan limit: messages queued for the worker's continuation, or the limit line. */
 describe('LimitGate', () => {
@@ -64,6 +72,7 @@ describe('LimitGate', () => {
   let state: FastLaneState;
   let gate: LimitGate;
   let i18n: Translator;
+  let token: ClaudeTokenIdentity;
 
   function build(objects: Record<string, unknown> = {}): void {
     const container = createTestContainer();
@@ -82,10 +91,13 @@ describe('LimitGate', () => {
     container.bind(FastLaneState).toInstance(state);
     container.bind(OwnerTimeZone).toSelf();
     container.bind(ClaudeLimitText).toSelf();
+    container.bind(ClaudeTokenIdentity).toSelf();
     container.bind(LimitContinuationStore).toSelf();
     container.bind(LimitGate).toSelf();
     gate = container.get(LimitGate);
     i18n = container.get(Translator);
+    token = container.get(ClaudeTokenIdentity);
+    token.set(TOKEN);
   }
 
   beforeEach(() => {
@@ -237,11 +249,122 @@ describe('LimitGate', () => {
     );
   });
 
-  it("no continuation, but this lane's own Claude was refused: the limit line, no turn", async () => {
-    build();
-    state.claudeLimit = { type: 'five_hour', resetsAt: RECORD.resetsAt };
-    expect(await gate.handle(MESSAGE)).toBe(true);
-    expect(chat.say).toHaveBeenCalledWith(LIMIT_LINE);
+  describe("the owner's messages the limit refuses (no worker task interrupted)", () => {
+    beforeEach(() => {
+      build();
+      state.claudeLimit = { type: 'five_hour', resetsAt: RECORD.resetsAt };
+    });
+
+    it("no continuation, this lane's own Claude refused: the message begins one, the limit line with ✖️ once, then only the queue line", async () => {
+      expect(await gate.handle(MESSAGE)).toBe(true);
+      expect(await gate.handle(SECOND)).toBe(true);
+
+      expect(chat.call).toHaveBeenCalledExactlyOnceWith('sendMessage', {
+        text: REFUSED_LINE,
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "✖️ Don't continue", callback_data: `f|lc:${RECORD.resetsAt}` }],
+          ],
+        },
+      });
+      expect(chat.say).toHaveBeenCalledExactlyOnceWith('📥 Queued: it goes to Claude at 13:01.');
+      expect(record()).toMatchObject({
+        state: 'active',
+        queueOnly: true,
+        continueAt: RECORD.resetsAt + LIMIT_CONTINUATION.SCHEDULE_MARGIN_SECONDS,
+        queue: [MESSAGE, SECOND],
+        tokenHash: token.current,
+      });
+      // Its scheduled task sends the queue after the reset, whatever the worker does meanwhile
+      const task = JSON.parse(String(bucket.read(scheduledKey(String(record().taskId)))));
+      expect(task).toMatchObject({
+        dueAt: '2026-12-07T12:01:00Z',
+        text: "↪️ Send Claude the messages queued during Claude's limit",
+      });
+      expect(handOver.handOverRaw).not.toHaveBeenCalled();
+    });
+
+    it('a refused turn of its own: its messages begin the continuation; one already waiting: "📥 Queued"', async () => {
+      const begun = await gate.onRefusedTurn(state.claudeLimit, [MESSAGE]);
+      expect(begun).toEqual({ text: REFUSED_LINE, keyboard: expect.anything() });
+
+      const joined = await gate.onRefusedTurn(state.claudeLimit, [SECOND]);
+      expect(joined).toEqual({ text: '📥 Queued: it goes to Claude at 13:01.' });
+      expect(record().queue).toEqual([MESSAGE, SECOND]);
+    });
+
+    it('nothing to continue: no messages, an unknown reset, or "✖️ Don\'t continue" pressed for this limit', async () => {
+      expect(await gate.onRefusedTurn(state.claudeLimit, [])).toBeNull();
+      expect(await gate.onRefusedTurn({ type: 'five_hour', resetsAt: null }, [MESSAGE])).toBeNull();
+      build({ [LIMIT_CONTINUATION.KEY]: { ...RECORD, state: 'cancelled' } });
+      expect(await gate.onRefusedTurn(RECORD_LIMIT, [MESSAGE])).toBeNull();
+      expect(await gate.handle(MESSAGE)).toBe(true);
+      expect(chat.say).toHaveBeenCalledWith(LIMIT_LINE);
+    });
+
+    it('in Ukrainian', async () => {
+      i18n.setLanguage('uk');
+      await gate.handle(MESSAGE);
+      expect(chat.call).toHaveBeenCalledWith(
+        'sendMessage',
+        expect.objectContaining({
+          text: '⛔ Ліміт Claude вичерпано (5-годинний), скинеться пн 13:00 (через 2h00m). Команди бота (/context, /background, /mode …) працюють і зараз.\n⏯ Твій запит сам піде до Claude після скидання (о 13:00). Твої повідомлення до того часу стануть у чергу й підуть разом із ним.',
+        })
+      );
+    });
+  });
+
+  describe('a continuation whose limit is over before its task came', () => {
+    it('the reset passed: the message joins, the continuation goes to the worker now (as its task would)', async () => {
+      vi.setSystemTime((RECORD.resetsAt + 1) * MS_PER_SECOND);
+
+      expect(await gate.handle(MESSAGE)).toBe(true);
+
+      expect(record().queue).toEqual([MESSAGE]);
+      expect(handOver.handOverRaw).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ message_id: CONTINUATION_MESSAGE.message_id }),
+        i18n.t('fastLane.limitContinuationReason')
+      );
+      expect(chat.say).toHaveBeenCalledWith('📥 Queued: it goes to Claude at 13:00.');
+    });
+
+    it("another Claude token's limit (the owner replaced the token): the same, at once", async () => {
+      build({
+        [LIMIT_CONTINUATION.KEY]: { ...RECORD, tokenHash: OTHER_TOKEN_HASH },
+        [scheduledKey(TASK_ID)]: { id: TASK_ID },
+      });
+
+      expect(await gate.handle(MESSAGE)).toBe(true);
+
+      expect(handOver.handOverRaw).toHaveBeenCalledTimes(1);
+      expect(record()).toMatchObject({ state: 'active', queue: [MESSAGE] });
+    });
+
+    it('the same token, or a record without a hash: the limit lasts, the message only queued', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: { ...RECORD, tokenHash: token.current } });
+      expect(await gate.handle(MESSAGE)).toBe(true);
+      // The beforeEach record has no hash
+      build({ [LIMIT_CONTINUATION.KEY]: RECORD });
+      expect(await gate.handle(MESSAGE)).toBe(true);
+      expect(handOver.handOverRaw).not.toHaveBeenCalled();
+      expect(chat.say).toHaveBeenCalledWith('📥 Queued: it goes to Claude at 13:01.');
+    });
+
+    it('a continuation with no task yet (the worker runs it in-process): an id recorded for the hand-over', async () => {
+      build({ [LIMIT_CONTINUATION.KEY]: { ...RECORD, taskId: null } });
+      vi.setSystemTime((RECORD.resetsAt + 1) * MS_PER_SECOND);
+
+      await gate.handle(MESSAGE);
+
+      const taskId = record().taskId;
+      expect(taskId).toBeTruthy();
+      expect(handOver.handOverRaw).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message_id: `${LIMIT_CONTINUATION.SCHEDULED_MESSAGE_PREFIX}${taskId}`,
+        }),
+        expect.any(String)
+      );
+    });
   });
 
   it('no limit known, or it is over: the message goes to the lane’s Claude', async () => {

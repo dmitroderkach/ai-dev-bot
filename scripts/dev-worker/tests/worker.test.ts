@@ -1756,6 +1756,50 @@ describe.concurrent('integration: worker under the plan limit', () => {
   );
 
   it(
+    'the scheduled continuation of messages the limit refused (the fast lane began it, no task interrupted): "▶️", the messages to answer, no note to continue a task',
+    () =>
+      run('limit-refused-messages', {
+        seed: {
+          [LIMIT_KEY]: {
+            state: 'active',
+            limitType: 'five_hour',
+            resetsAt: PAST_RESET,
+            continueAt: PAST_RESET + MINUTE_SECONDS,
+            taskId: CONTINUATION_TASK,
+            steps: 0,
+            queueOnly: true,
+            createdAt: new Date().toISOString(),
+            queue: [
+              message('тест', { message_id: 101 }),
+              message('і ще одне', { message_id: 102 }),
+            ],
+          },
+        },
+        claude: {
+          turns: [
+            {
+              match: `${CONTINUE_NOTE}.*none has been answered.*Queued message 1 of 2.*тест.*Queued message 2 of 2.*і ще одне`,
+              steps: [{ text: 'Відповідаю на обидва.' }],
+            },
+          ],
+        },
+        drive: async (world, worker) => {
+          // dev-bot's scheduled task, handed over by the fast lane (its id names the task)
+          world.enqueueWorker(
+            message("↪️ Send Claude the messages queued during Claude's limit", {
+              message_id: `scheduled-${CONTINUATION_TASK}`,
+              handover: true,
+            })
+          );
+          await world.waitForTelegram('sendMessage', /Відповідаю на обидва/, { process: worker });
+          expect(sentCount(world, /your queued messages \(2\) go to Claude/)).toBe(1);
+          expect(sentCount(world, /continuing the interrupted task/)).toBe(0);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
     'background tasks under a long limit: no "⏳" for the turns their notifications start; the worker still sleeps and leaves the scheduled task',
     () =>
       run('limit-background', {

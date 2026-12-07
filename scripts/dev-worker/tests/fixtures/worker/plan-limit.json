@@ -96,7 +96,8 @@
           "date": "<epoch>",
           "message_id": 100
         }
-      ]
+      ],
+      "tokenHash": "606213556a949d2b"
     },
     "state/activity.json": {
       "lastAnswerAt": "<time>",

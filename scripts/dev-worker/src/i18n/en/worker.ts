@@ -36,6 +36,16 @@ export const worker = {
     other:
       "✖️ The interrupted task won't continue by itself, and your queued messages ({count}) are dropped; write to Claude after the reset.",
   },
+  'worker.limitCancelledMessages': {
+    one: "✖️ Your queued message ({count}) won't go to Claude by itself; write after the reset.",
+    other:
+      "✖️ Your queued messages ({count}) won't go to Claude by themselves; write after the reset.",
+  },
+  'worker.limitResumedMessages': {
+    one: '▶️ Limit reset: your queued message ({count}) goes to Claude',
+    other: '▶️ Limit reset: your queued messages ({count}) go to Claude',
+  },
+  'worker.limitScheduledMessages': "↪️ Send Claude the messages queued during Claude's limit",
   'worker.limitCancelStale': 'ℹ️ Nothing to cancel: the interrupted task has already continued.',
   'worker.limitCancelStarted':
     'ℹ️ Too late to cancel: the interrupted task has already continued and Claude is working on it now (/stop stops it).',

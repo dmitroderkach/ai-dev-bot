@@ -4,6 +4,7 @@
  * Claude calls, dev-bot invokes, the state bucket afterwards) with its fixture. INTEGRATION_UPDATE=1 records the fixtures
  * from the code under test (tests/README.md).
  */
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
@@ -235,7 +236,7 @@ describe.concurrent('integration: fast lane', () => {
   );
 
   it(
-    "a message while Claude's plan limit lasts: the limit line in the chat language, not the SDK's text (5-hour, weekly)",
+    'a message the 5-hour limit refuses: the limit line in the chat language (not the SDK\'s text) with ✖️, once; it is queued with the next one, which gets only "📥 Queued" (no turn); a scheduled task sends them after the reset',
     () =>
       run('plan-limit', {
         claude: {
@@ -244,6 +245,21 @@ describe.concurrent('integration: fast lane', () => {
               match: 'як справи',
               steps: [{ result: claudeLimitText('5-hour', FIVE_HOUR_RESET_HOURS), isError: true }],
             },
+          ],
+        },
+        messages: [message('як справи?')],
+        then: { messages: [message('а CI?', { message_id: 201 })] },
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a message the weekly limit refuses: the line names the weekly window and its reset (the rate-limit event)',
+    () =>
+      run('plan-limit-weekly', {
+        claude: {
+          turns: [
             {
               match: 'а CI',
               steps: [
@@ -263,8 +279,7 @@ describe.concurrent('integration: fast lane', () => {
             },
           ],
         },
-        messages: [message('як справи?')],
-        then: { messages: [message('а CI?')] },
+        messages: [message('а CI?')],
         record: { replace: RESET_TEXT },
       }),
     SCENARIO_TIMEOUT_MS
@@ -507,6 +522,11 @@ const CONTINUATION_TASK = '20261207T020000-4242';
 const LIMIT_RESET = nowSeconds() + FIVE_HOUR_RESET_HOURS * 3600;
 /** The reset of a limit that is over (two minutes ago): its continuation has run. */
 const PAST_RESET = nowSeconds() - 120;
+/** The Claude token of the harness's secret (tests/harness.ts), and the start of a token's SHA-256 a record keeps. */
+const GOLDEN_TOKEN = 'sk-ant-oat01-golden-real-token';
+const TOKEN_HASH_CHARS = 16;
+const tokenHash = (token: string) =>
+  createHash('sha256').update(token).digest('hex').slice(0, TOKEN_HASH_CHARS);
 /** The chat message of the worker's limit line the presses come from. */
 const LIMIT_LINE_MESSAGE_ID = 42;
 /** "✖️ Don't continue" under the line of the limit resetting at `resetsAt`, as dev-bot puts the press on the queue. */
@@ -565,6 +585,53 @@ describe.concurrent('integration: fast lane under the plan limit', () => {
             { message_id: `scheduled-${CONTINUATION_TASK}` }
           ),
         ],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the reset passed before the scheduled task came: the message joins the queue and the continuation goes to the worker at once',
+    () =>
+      run('limit-due', {
+        seed: {
+          [LIMIT_KEY]: continuation({
+            resetsAt: PAST_RESET,
+            continueAt: nowSeconds() + 30,
+            queue: [message('і додай графік')],
+          }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [message('а тепер?', { message_id: 201 })],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "the limit of this lane's own Claude token (its hash in the record): it lasts, the message only queued",
+    () =>
+      run('limit-token-same', {
+        seed: {
+          [LIMIT_KEY]: continuation({ tokenHash: tokenHash(GOLDEN_TOKEN) }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [message('і додай графік')],
+        record: { replace: RESET_TEXT },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the owner replaced the Claude token during the limit (another hash in the record): no limit here, the queue and the message go to the worker at once',
+    () =>
+      run('limit-token-changed', {
+        seed: {
+          [LIMIT_KEY]: continuation({
+            tokenHash: tokenHash('sk-ant-oat01-the-replaced-token'),
+            queue: [message('і додай графік')],
+          }),
+          ...SCHEDULED_CONTINUATION,
+        },
+        messages: [message('а тепер?', { message_id: 201 })],
       }),
     SCENARIO_TIMEOUT_MS
   );

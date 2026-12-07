@@ -237,6 +237,19 @@ describe('MessageDelivery', () => {
       expect(mocks.state.voiceTrigger).toBe('voice');
     });
 
+    it('no task interrupted (only refused messages): the messages to answer, no note to continue; none: no turn', async () => {
+      mocks.incoming.buildPrompt.mockResolvedValueOnce('first');
+
+      await delivery.continueAfterLimit([message({ message_id: 1 })], false);
+
+      expect(lastSent()).toBe(
+        `[The plan limit has reset. The owner's messages below were sent while it lasted (oldest first) and none has been answered yet: answer them now.]\n\n[Queued message 1 of 1]\nfirst\n\n${chatLanguageNote(i18n.current)}`
+      );
+      mocks.incoming.buildPrompt.mockResolvedValueOnce('');
+      await delivery.continueAfterLimit([message({ message_id: 2, text: '' })], false);
+      expect(sent()).toHaveLength(1);
+    });
+
     it('a turn already running (Claude Code started one itself): read at its next step', async () => {
       mocks.state.turn = { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
       await delivery.continueAfterLimit([]);

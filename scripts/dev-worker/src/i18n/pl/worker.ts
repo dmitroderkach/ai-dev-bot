@@ -46,6 +46,19 @@ export const worker: SectionOf<typeof en> = {
     other:
       '✖️ Przerwane zadanie nie będzie kontynuowane samo, a twoje wiadomości z kolejki ({count}) zostały odrzucone; napisz do Claude po resecie.',
   },
+  'worker.limitCancelledMessages': {
+    one: '✖️ Twoja wiadomość z kolejki ({count}) nie trafi sama do Claude; napisz po resecie.',
+    few: '✖️ Twoje wiadomości z kolejki ({count}) nie trafią same do Claude; napisz po resecie.',
+    many: '✖️ Twoje wiadomości z kolejki ({count}) nie trafią same do Claude; napisz po resecie.',
+    other: '✖️ Twoje wiadomości z kolejki ({count}) nie trafią same do Claude; napisz po resecie.',
+  },
+  'worker.limitResumedMessages': {
+    one: '▶️ Limit się zresetował: twoja wiadomość z kolejki ({count}) idzie do Claude',
+    few: '▶️ Limit się zresetował: twoje wiadomości z kolejki ({count}) idą do Claude',
+    many: '▶️ Limit się zresetował: twoje wiadomości z kolejki ({count}) idą do Claude',
+    other: '▶️ Limit się zresetował: twoje wiadomości z kolejki ({count}) idą do Claude',
+  },
+  'worker.limitScheduledMessages': '↪️ Wyślij do Claude wiadomości z kolejki z czasu jego limitu',
   'worker.limitCancelStale': 'ℹ️ Nie ma czego anulować: przerwane zadanie już było kontynuowane.',
   'worker.limitCancelStarted':
     'ℹ️ Za późno na anulowanie: przerwane zadanie jest już kontynuowane i Claude teraz nad nim pracuje (/stop je zatrzyma).',
