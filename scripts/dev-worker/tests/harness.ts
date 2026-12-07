@@ -21,6 +21,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLOCK_ENV } from './clock';
+import { installClock } from './fakes/clock.mjs';
 import { FAST_LANE } from '../src/constants/fastLane';
 import { LIMIT_SIMULATION } from '../src/constants/limits';
 import { STATE_KEYS } from '../src/constants/state';
@@ -34,6 +36,9 @@ import type {
   TelegramCall,
   WaitOptions,
 } from './types';
+
+// The test's own times (a message's date, a seeded reset, Claude Code's limit text) on the lanes' pinned timeline
+installClock(CLOCK_ENV);
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FAKES = join(HERE, 'fakes');
@@ -333,6 +338,7 @@ export class IntegrationWorld {
       DEV_OPS_FUNCTION: 'example-project-prod-dev-ops',
       TZ: 'UTC',
       LANG: 'C.UTF-8',
+      ...CLOCK_ENV,
       ...LANE_TIMINGS,
       ...extra,
     };

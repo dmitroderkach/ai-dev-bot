@@ -28,6 +28,14 @@ export default defineConfig({
     // Integration tests start real processes: generous timeouts
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    tags: [
+      {
+        // tests/clock.ts TIME_OF_DAY_TAG (an unknown tag fails the run: strictTags)
+        name: 'time-of-day',
+        description:
+          'An integration scenario whose record depends on the time of day: `npm run test:time-of-day` replays it at the late-evening clock (tests/README.md, "The clock")',
+      },
+    ],
     // `npm test` (CI) runs with --coverage: the thresholds below fail it when coverage drops
     coverage: {
       provider: 'v8',
