@@ -86,7 +86,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # The oldest Python build_layer.py supports (macOS's own python3); setup-python has none for Ubuntu 26.04
+          - os: ubuntu-24.04
             python: '3.9'
           - os: ubuntu-latest
             python: '3.12'
