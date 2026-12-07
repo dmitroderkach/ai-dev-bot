@@ -13,8 +13,6 @@ PR_DESCRIPTION.md
 modules/stack/lambda/*.zip
 modules/stack/lambda/layer/python/*
 !modules/stack/lambda/layer/python/.gitkeep
-# build_layer.py's staging directory (left only by an interrupted build)
-modules/stack/lambda/.layer-*/
 
 # Cursor: only the rules and commands are tracked
 .cursor/*

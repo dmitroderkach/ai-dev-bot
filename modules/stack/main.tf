@@ -124,8 +124,8 @@ resource "aws_security_group" "worker" {
 # ------------------------------------------------------------------------------------------------ Lambda dependencies
 
 # Layer zip with `python/` at the archive root (AWS Lambda Python layer layout); lambda/build-layer.sh fills it first,
-# from the hash-pinned wheels of lambda/requirements.lock, extracted as stored (no pip, no installer files): the same
-# tree on every host, its digest the committed lambda/layer.sha256 (build-layer.sh and CI's lambda-layer job check it).
+# from the wheel files lambda/requirements.txt pins by sha256, extracted as stored (nothing installed): the same tree on
+# every host.
 data "archive_file" "lambda_deps_layer" {
   type        = "zip"
   source_dir  = "${path.module}/lambda/layer"
