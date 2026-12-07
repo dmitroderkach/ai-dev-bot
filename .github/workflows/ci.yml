@@ -75,6 +75,24 @@ jobs:
       - name: Unit tests (AWS clients stubbed)
         working-directory: modules/stack/lambda
         run: python3 -m unittest discover -s tests -v
+      # A gate plan replaces the Lambdas' layer whenever its tree differs between hosts (dev-bot then changes and the
+      # plan needs a local apply): build-layer.sh must write nothing that depends on the host's Python or pip
+      - name: The Lambda layer does not depend on the host (no shebangs, no installer files, the same tree with another pip)
+        run: |
+          set -euo pipefail
+          layer=modules/stack/lambda/layer/python
+          digest() { (cd "$layer/.." && find python -type f | LC_ALL=C sort | xargs sha256sum | sha256sum); }
+          bash modules/stack/lambda/build-layer.sh
+          first=$(digest)
+          if grep -rlI '^#!' "$layer" | grep .; then echo "::error::the layer has files with a shebang (an install step)"; exit 1; fi
+          if find "$layer" \( -path '*/bin/*' -o -name INSTALLER -o -name REQUESTED -o -name direct_url.json \) | grep .; then
+            echo "::error::the layer has installer files"; exit 1
+          fi
+          python3 -m venv /tmp/other-pip
+          /tmp/other-pip/bin/python -m pip install --quiet --disable-pip-version-check 'pip==23.3.2'
+          PATH=/tmp/other-pip/bin:$PATH bash modules/stack/lambda/build-layer.sh
+          [ "$(digest)" = "$first" ] || { echo "::error::the layer differs when another pip builds it"; exit 1; }
+          echo "layer tree digest: $first"
 
   terraform:
     runs-on: ubuntu-latest
