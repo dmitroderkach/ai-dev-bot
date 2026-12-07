@@ -1,5 +1,6 @@
 import { inject, injectable } from '../../../di/decorators';
 import { BestEffort } from '../../../core/BestEffort';
+import { Clock } from '../../../core/Clock';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import type { Logger } from '../../../core/Logger';
 import { BUTTON_TEXT_MAX } from '../../../constants/chat';
@@ -51,6 +52,7 @@ export class AgentsView {
     @inject(WorkerPaths) private readonly paths: WorkerPaths,
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(Clock) private readonly clock: Clock,
     @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
@@ -387,7 +389,9 @@ export class AgentsView {
 
   /**
    * A subagent in the chat from its history: the brief Claude gave it in full, then at most its last
-   * AGENT_REPLAY_ENTRIES messages ("… K earlier messages" before them), packed into as few chat messages as fit.
+   * AGENT_REPLAY_ENTRIES messages ("… K earlier messages" before them), packed into as few chat messages as fit; at most
+   * AGENT_REPLAY_MESSAGES_MAX messages in all (a brief needing more goes as a file, fewer of its messages when they
+   * still do not fit), AGENT_REPLAY_SPACING_MS apart.
    */
   private async replay(view: AgentView, history: HistoryMessage[]): Promise<void> {
     const brief = briefOf(history.find((m) => m.type === 'user')?.content);
@@ -395,25 +399,49 @@ export class AgentsView {
       .filter((message) => message.type === 'assistant')
       .map((message) => contentParts(message.content))
       .filter((parts) => parts.texts.length || parts.steps.length);
-    const shown = entries.slice(-WORKER.AGENT_REPLAY_ENTRIES);
-    const earlier = entries.length - shown.length;
     const name = this.nameOf(view);
-    const messages = [
-      ...(brief
-        ? packBlocks([`${this.i18n.t('worker.agentBrief')}${brief}`], WORKER.AGENT_TEXT_MAX)
-        : []),
-      ...packBlocks(
+    const max = WORKER.AGENT_REPLAY_MESSAGES_MAX;
+    const briefText = brief ? `${this.i18n.t('worker.agentBrief')}${brief}` : '';
+    let briefMessages = briefText ? packBlocks([briefText], WORKER.AGENT_TEXT_MAX) : [];
+    let shown = entries.slice(-WORKER.AGENT_REPLAY_ENTRIES);
+    const pack = (): string[] =>
+      packBlocks(
         [
-          ...(earlier ? [this.i18n.plural('worker.agentEarlier', earlier)] : []),
+          ...(entries.length > shown.length
+            ? [this.i18n.plural('worker.agentEarlier', entries.length - shown.length)]
+            : []),
           ...shown.map((parts) => this.entryBlock(name, parts)),
         ],
         WORKER.AGENT_TEXT_MAX
-      ),
-    ];
+      );
+    let entryMessages = pack();
+    // Too many: the brief as a file (one send), then fewer of its messages (the oldest first)
+    const asFile = briefMessages.length > 1 && briefMessages.length + entryMessages.length > max;
+    if (asFile) briefMessages = [];
+    const room = max - (briefText ? 1 : 0) - (briefMessages.length ? briefMessages.length - 1 : 0);
+    while (entryMessages.length > room && shown.length > 1) {
+      shown = shown.slice(1);
+      entryMessages = pack();
+    }
+    entryMessages = entryMessages.slice(0, Math.max(0, room));
     view.texts.push(...shown.flatMap((parts) => parts.texts));
-    for (const text of messages) {
+    const sends: (() => Promise<unknown>)[] = [
+      ...(asFile
+        ? [
+            () =>
+              this.chat.sendTextDocument(
+                WORKER.AGENT_BRIEF_FILE,
+                brief,
+                this.i18n.t('worker.agentBrief').trim()
+              ),
+          ]
+        : briefMessages.map((text) => () => this.chat.say(text))),
+      ...entryMessages.map((text) => () => this.chat.say(text)),
+    ];
+    for (const [i, send] of sends.entries()) {
+      if (i) await this.clock.sleep(WORKER.AGENT_REPLAY_SPACING_MS);
       if (this.state.viewing !== view) return;
-      await this.chat.say(text);
+      await send();
     }
   }
 

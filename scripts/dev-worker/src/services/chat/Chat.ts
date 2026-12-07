@@ -89,6 +89,15 @@ export class Chat {
     );
   }
 
+  /** A text too long for a few messages, as a document `name` with `caption`. */
+  public async sendTextDocument(
+    name: string,
+    text: string,
+    caption?: string
+  ): Promise<TelegramMessage> {
+    return this.telegram.sendDocument({ name, content: Buffer.from(text), caption });
+  }
+
   /** A voice message; `replyTo`: the message it belongs to (e.g. its text answer). Returns its message id. */
   public async sendVoice(
     audio: Uint8Array,

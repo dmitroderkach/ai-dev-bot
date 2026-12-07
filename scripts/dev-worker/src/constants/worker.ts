@@ -44,6 +44,14 @@ export const WORKER = {
    * into as few chat messages as fit (one Telegram message per history entry hit its flood control, 2026-12-07).
    */
   AGENT_REPLAY_ENTRIES: 10,
+  /**
+   * The replay's messages at most (a brief needing more goes as a file), sent this far apart: Telegram's flood control
+   * answered after about 18 s of messages in a row (2026-12-07).
+   */
+  AGENT_REPLAY_MESSAGES_MAX: 8,
+  AGENT_REPLAY_SPACING_MS: 1000,
+  /** The file name of a brief too long for the replay's messages. */
+  AGENT_BRIEF_FILE: 'brief.txt',
   /** A shown subagent's new messages go to the chat at most once per this interval (coalesced, the newest). */
   AGENT_MIRROR_INTERVAL_MS: 3000,
   /** A finished subagent's view ends this long after its notification (its last streamed lines are sent first). */

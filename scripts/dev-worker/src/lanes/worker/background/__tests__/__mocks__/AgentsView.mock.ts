@@ -1,5 +1,6 @@
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { BestEffort } from '../../../../../core/BestEffort';
+import { Clock } from '../../../../../core/Clock';
 import type { Logger } from '../../../../../core/Logger';
 import { LoggerFactory } from '../../../../../core/LoggerFactory';
 import type { Container } from '../../../../../di/container';
@@ -63,6 +64,7 @@ export function bindAgentsView(container: Container): AgentsViewMocks {
     .toInstance(mock<WorkerPaths>({ home: AGENTS_HOME, repoDir: AGENTS_REPO_DIR }));
   container.bind(WorkerActivity).toInstance(mocks.activity);
   container.bind(BestEffort).toInstance(mocks.bestEffort);
+  container.bind(Clock).toSelf();
   container.bind(FinalAnswers).toInstance(mocks.answers);
   container.bind(AgentsView).toSelf();
   return mocks;

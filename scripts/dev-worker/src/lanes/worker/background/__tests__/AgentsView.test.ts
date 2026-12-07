@@ -113,6 +113,11 @@ describe('AgentsView', () => {
     await vi.runAllTimersAsync();
     await Promise.allSettled(mocks.runs);
   };
+  /** Everything the view queued went (the replay's spacing run on the fake clock). */
+  const allSent = async (): Promise<void> => {
+    await vi.runAllTimersAsync();
+    await agents.settled();
+  };
   const said = (): unknown[] => mocks.chat.say.mock.calls.map(([line]) => line);
   const history = (...messages: unknown[]): void => {
     mocks.isolation.claudeSh.mockResolvedValue(JSON.stringify(messages));
@@ -474,7 +479,7 @@ describe('AgentsView', () => {
       );
 
       await agents.switchView(TASK);
-      await agents.settled();
+      await allSent();
 
       const bash = describeTool(BASH_STEP.name, BASH_STEP.input);
       const read = describeTool(READ_STEP.name, READ_STEP.input);
@@ -495,7 +500,7 @@ describe('AgentsView', () => {
       );
 
       await agents.switchView(TASK);
-      await agents.settled();
+      await allSent();
 
       const earlier = HISTORY_ENTRIES - WORKER.AGENT_REPLAY_ENTRIES;
       expect(said()).toHaveLength(3);
@@ -513,12 +518,55 @@ describe('AgentsView', () => {
       history({ type: 'user', content: [text(brief)] }, assistant(text(long)));
 
       await agents.switchView(TASK);
-      await agents.settled();
+      await allSent();
 
       const parts = said().slice(1).map(String);
       expect(parts.every((part) => part.length <= WORKER.AGENT_TEXT_MAX)).toBe(true);
       expect(parts.slice(0, 2).join('')).toBe(`${i18n.t('worker.agentBrief')}${brief}`);
       expect(parts.slice(2).join('')).toBe(`🤖 ${DESCRIPTION}:\n${long}`);
+    });
+
+    it(`the replay's messages ${WORKER.AGENT_REPLAY_SPACING_MS} ms apart`, async () => {
+      start();
+      const long = 'l'.repeat(WORKER.AGENT_TEXT_MAX);
+      history({ type: 'user', content: BRIEF }, assistant(text(long)));
+
+      await agents.switchView(TASK);
+      await vi.advanceTimersByTimeAsync(0);
+      // The switch line and the brief at once, the next one only after the spacing
+      expect(mocks.chat.say).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(WORKER.AGENT_REPLAY_SPACING_MS - 1);
+      expect(mocks.chat.say).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.chat.say).toHaveBeenCalledTimes(3);
+      await allSent();
+      expect(mocks.chat.say).toHaveBeenCalledTimes(4);
+    });
+
+    it(`at most ${WORKER.AGENT_REPLAY_MESSAGES_MAX} replay messages: a brief needing more goes as a file, fewer of the messages when they do not fit`, async () => {
+      start();
+      const brief = 'b'.repeat(WORKER.AGENT_TEXT_MAX * WORKER.AGENT_REPLAY_MESSAGES_MAX);
+      const entry = (i: number) => assistant(text(`${i}`.padEnd(WORKER.AGENT_TEXT_MAX, '.')));
+      history(
+        { type: 'user', content: brief },
+        ...Array.from({ length: WORKER.AGENT_REPLAY_ENTRIES }, (_, i) => entry(i))
+      );
+
+      await agents.switchView(TASK);
+      await allSent();
+
+      expect(mocks.chat.sendTextDocument).toHaveBeenCalledExactlyOnceWith(
+        WORKER.AGENT_BRIEF_FILE,
+        brief,
+        i18n.t('worker.agentBrief').trim()
+      );
+      // The switch line, then the replay's messages after the file: within the cap with it
+      const replayed = said().slice(1).map(String);
+      expect(replayed.length).toBeLessThanOrEqual(WORKER.AGENT_REPLAY_MESSAGES_MAX - 1);
+      expect(replayed[0].startsWith('…')).toBe(true);
+      // The newest message is in, the oldest dropped
+      expect(replayed.join('')).toContain(`:\n${WORKER.AGENT_REPLAY_ENTRIES - 1}.`);
+      expect(replayed.join('')).not.toContain(':\n0.');
     });
 
     it("the message loop never waits for the view's output (Telegram holding every send)", async () => {
@@ -545,7 +593,7 @@ describe('AgentsView', () => {
       );
 
       await agents.switchView(TASK);
-      await agents.settled();
+      await allSent();
 
       expect(said()).toEqual([i18n.t('worker.viewingAgent', { name: TASK, type: 'agent' })]);
     });
@@ -554,7 +602,7 @@ describe('AgentsView', () => {
       mocks.isolation.claudeSh.mockResolvedValue('');
 
       await agents.switchView(TASK);
-      await agents.settled();
+      await allSent();
 
       expect(mocks.chat.say).toHaveBeenCalledTimes(1);
     });
@@ -564,7 +612,7 @@ describe('AgentsView', () => {
       mocks.state.heldAnswers.push(HELD_ANSWER, SECOND_TEXT);
 
       await agents.switchView(null);
-      await agents.settled();
+      await allSent();
 
       expect(said()).toEqual([
         i18n.t('worker.mainAgentHeld', { count: 2 }),
@@ -614,7 +662,7 @@ describe('AgentsView', () => {
       await vi.advanceTimersByTimeAsync(WORKER.AGENT_MIRROR_INTERVAL_MS - 1);
       expect(mocks.chat.say).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
-      await agents.settled();
+      await allSent();
 
       expect(said()[1]).toBe(`🤖 ${DESCRIPTION}:\n${SECOND_TEXT}\n\n${HELD_ANSWER}`);
     });
