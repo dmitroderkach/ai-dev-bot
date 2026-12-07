@@ -6,11 +6,17 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { TIME_OF_DAY_TAG } from './clock';
 import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
+/**
+ * A scenario whose record depends on the time of day (a plan limit's reset later today or on another day there): the
+ * time-of-day guard replays it at the late-evening clock (tests/clock.ts).
+ */
+const TIME_OF_DAY_SCENARIO = { tags: [TIME_OF_DAY_TAG], timeout: SCENARIO_TIMEOUT_MS };
 const SERIES_ID = '20261205T100000-1234';
 /** The versions of the status's bottom line: the applied stack, the image published last, an older running worker. */
 const APPLIED_PLATFORM = 'v1.0.0-rc.11';
@@ -247,6 +253,7 @@ describe.concurrent('integration: fast lane', () => {
 
   it(
     'a message the 5-hour limit refuses: the limit line in the chat language (not the SDK\'s text) with ✖️, once; it is queued with the next one, which gets only "📥 Queued" (no turn); a scheduled task sends them after the reset',
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('plan-limit', {
         claude: {
@@ -260,8 +267,7 @@ describe.concurrent('integration: fast lane', () => {
         messages: [message('як справи?')],
         then: { messages: [message('а CI?', { message_id: 201 })] },
         record: { replace: RESET_TEXT },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   it(
@@ -569,13 +575,13 @@ const SCHEDULED_CONTINUATION = {
 describe.concurrent('integration: fast lane under the plan limit', () => {
   it(
     'a message while the worker sleeps through a long limit: queued in the state bucket, only "📥 Queued", no worker start, no turn',
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('limit-queued', {
         seed: { [LIMIT_KEY]: continuation(), ...SCHEDULED_CONTINUATION },
         messages: [message('і додай графік')],
         record: { replace: RESET_TEXT },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   for (const [name, title, progress] of [
@@ -633,6 +639,7 @@ describe.concurrent('integration: fast lane under the plan limit', () => {
 
   it(
     "the limit of this lane's own Claude token (its hash in the record): it lasts, the message only queued",
+    TIME_OF_DAY_SCENARIO,
     () =>
       run('limit-token-same', {
         seed: {
@@ -641,8 +648,7 @@ describe.concurrent('integration: fast lane under the plan limit', () => {
         },
         messages: [message('і додай графік')],
         record: { replace: RESET_TEXT },
-      }),
-    SCENARIO_TIMEOUT_MS
+      })
   );
 
   it(
@@ -756,24 +762,24 @@ describe.concurrent("integration: the fast lane's own limit line", () => {
   for (const worker of Object.keys(WORKER_STATES) as (keyof typeof WORKER_STATES)[]) {
     it(
       `"✖️ Don't continue" under the fast lane's own line (the worker ${worker}): the press reaches the fast lane, the continuation, its task and queue gone, never the stale-question line`,
+      TIME_OF_DAY_SCENARIO,
       () =>
         run(
           `limit-own-cancel-worker-${worker}`,
           ownLimitCancel(worker, async (world) => world.pressButton(/Don't continue/, 'dev-bot'))
-        ),
-      SCENARIO_TIMEOUT_MS
+        )
     );
 
     it(
       `/scheduled's cancel of the continuation's task (the worker ${worker}): the continuation cancelled too, not only its task`,
+      TIME_OF_DAY_SCENARIO,
       () =>
         run(
           `limit-own-scheduled-cancel-worker-${worker}`,
           ownLimitCancel(worker, async (world) => world.waitAndPress(/🗑 Cancel 1/, 'dev-bot'), [
             message('/scheduled', { message_id: 202 }),
           ])
-        ),
-      SCENARIO_TIMEOUT_MS
+        )
     );
   }
 });

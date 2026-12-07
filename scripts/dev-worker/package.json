@@ -26,9 +26,10 @@
     "build": "node build.mjs",
     "build:setup": "node build.mjs --setup",
     "type-check": "tsc --noEmit",
-    "test": "vitest run --coverage",
+    "test": "vitest run --coverage && npm run test:time-of-day",
     "test:unit": "vitest run src/",
     "test:integration": "vitest run tests/worker.test.ts tests/fast-lane.test.ts tests/workflow-language.test.ts",
+    "test:time-of-day": "INTEGRATION_CLOCK=late-evening vitest run tests/worker.test.ts tests/fast-lane.test.ts --tags-filter=time-of-day",
     "duplicates": "jscpd --config .jscpd.json"
   },
   "version": "1.0.0"
