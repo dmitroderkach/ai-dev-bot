@@ -60,3 +60,31 @@ export const LIMIT_CONTINUATION = {
   /** Hex characters of the token's SHA-256 a record keeps (ClaudeTokenIdentity). */
   TOKEN_HASH_CHARS: 16,
 } as const;
+
+/**
+ * The plan-limit simulation (`/simlimit`, docs/DEV_WORKER.md "Testing the limit handling"): the token proxy of both
+ * lanes refuses Claude Code's model requests as the real plan limit does, so the limit handling runs live without
+ * spending the plan. It exists only in the template's own stack, a test tool of the platform's developers: projects on
+ * the template never get it (no command, no menu entry, no state read).
+ */
+export const LIMIT_SIMULATION = {
+  /** The template's own repository: the stack whose GITHUB_REPO is this one (any case) has the simulation. */
+  TEMPLATE_REPOSITORY: 'dmitroderkach/ai-dev-bot',
+  /** The chat command (`/simlimit 5h|week [minutes]`, `/simlimit off`). */
+  COMMAND: 'simlimit',
+  /** The worker's copy of the simulated window (read at its start). */
+  WORKER_KEY: 'state/simlimit.json',
+  /**
+   * The fast lane's copy: its role reads only listed `state/` keys but all of `fast-lane/`, and deletes nothing there
+   * (modules/stack/fast_lane.tf): `/simlimit off` writes the off state, it never deletes a copy.
+   */
+  FAST_LANE_KEY: 'fast-lane/simlimit.json',
+  /** The fast lane's copy, once read in an invocation, is taken as current this long (a message reads it again after). */
+  CACHE_MS: 10_000,
+  /** The simulated window's length without a number of minutes. */
+  DEFAULT_MINUTES: 3,
+  /** The command's windows → the plan window (the SDK's `rateLimitType`, the API's claim). */
+  WINDOWS: { '5h': 'five_hour', week: 'seven_day' },
+  /** A plan window → its name in the API's `anthropic-ratelimit-unified-<name>-*` headers. */
+  HEADER_WINDOWS: { five_hour: '5h', seven_day: '7d' },
+} as const;

@@ -11,6 +11,13 @@ export const commands: SectionOf<typeof en> = {
   'commands.reasonStopBackground': 'зупинити фонову задачу',
   'commands.reasonStop': 'зупинити поточну задачу',
   'commands.reasonCompact': 'стиснути контекст',
+  'commands.reasonSimlimit': 'імітувати ліміт Claude (/simlimit)',
+  'commands.simlimitOn':
+    '🧪 Імітований {window} ліміт до {until} ({minutes} хв) в обох частинах{note}. /simlimit off вимикає його.',
+  'commands.simlimitProxyOff': ' (проксі токена воркера вимкнене: відмовляє лише fast lane)',
+  'commands.simlimitOff':
+    '🧪 Імітований ліміт вимкнено: наступне повідомлення одразу піде до Claude в обох частинах; те, що в черзі, йде зараз.',
+  'commands.simlimitUsage': '🧪 /simlimit 5h|week [хвилини] (типово {minutes}) або /simlimit off',
   'commands.timeZoneSet': '🕐 Таймзона: {zone}, зараз {time}.',
   'commands.timeZoneSetPlace': '🕐 Таймзона: {zone} ({place}), зараз {time}.',
   'commands.seriesMoved': '🔁 Регулярні задачі ({count}) тепер за цим часом.',

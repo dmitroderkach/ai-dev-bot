@@ -26,6 +26,9 @@ import { PendingWork } from '../../services/chat/PendingWork';
 import { PinnedStatus } from '../../services/chat/PinnedStatus';
 import { SeriesConfirmations } from '../../services/schedule/SeriesConfirmations';
 import { ClaudeTokenIdentity } from '../../services/limits/ClaudeTokenIdentity';
+import { SimulatedLimitState } from '../../services/limits/SimulatedLimitState';
+import { LIMIT_SIMULATION } from '../../constants/limits';
+import { FAILURES } from '../../constants/failures';
 import { TaintGate } from '../../services/TaintGate';
 import { TypingKeeper } from '../../services/chat/TypingKeeper';
 import { VoiceSettings } from '../../services/voice/VoiceSettings';
@@ -44,6 +47,7 @@ import { FastLaneNotes } from './session/FastLaneNotes';
 import { FastLaneSecrets } from './session/FastLaneSecrets';
 import { FastLaneSession } from './session/FastLaneSession';
 import { FastLaneState } from './session/FastLaneState';
+import { FastLaneChatMenu } from './chat/FastLaneChatMenu';
 import { FastLaneStatus } from './chat/FastLaneStatus';
 import { FastLaneWorkerLink } from './commands/FastLaneWorkerLink';
 import { LimitGate } from './session/LimitGate';
@@ -115,6 +119,8 @@ export class FastLane {
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
+    @inject(SimulatedLimitState) private readonly simulatedLimit: SimulatedLimitState,
+    @inject(FastLaneChatMenu) private readonly chatMenu: FastLaneChatMenu,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('FastLane');
@@ -152,6 +158,10 @@ export class FastLane {
       this.proxy.onError = (line) => this.logger.warn(line);
       // The plan limits this lane sees and the continuation record it writes belong to its token
       this.tokenIdentity.set(this.secrets.claudeToken);
+      // The simulated limit ended (/simlimit off): the limit this lane remembered from its refusals is gone too
+      this.simulatedLimit.onEnded = () => {
+        this.state.claudeLimit = null;
+      };
     }
     if (!this.proxy.started) await this.proxy.start(this.secrets.claudeToken);
   }
@@ -167,6 +177,7 @@ export class FastLane {
     const [own, meta] = await Promise.all([
       read<SettingsFile>(SETTINGS_KEY),
       read<MetaFile>(STATE_KEYS.META),
+      this.loadSimulatedLimit(),
     ]);
     const resolved = resolveSettings(own, meta);
     this.state.settings = { ...resolved.fastLane, timeZone: resolved.shared.timeZone };
@@ -179,6 +190,22 @@ export class FastLane {
     });
     // A window the worker's /autocompact set for this lane meanwhile: sent to the live session (next session otherwise)
     await this.session.applyAutoCompact(this.state.settings.autoCompactWindow ?? null);
+  }
+
+  /**
+   * The template's own stack: the simulated limit (/simlimit, its fast lane copy) read at each invocation and again as
+   * messages arrive (`cached`: a read of the last CACHE_MS is taken as current); while it lasts this lane's token proxy
+   * refuses its Claude like the plan limit, so the lane's own limit path runs. Any other stack reads nothing.
+   */
+  private async loadSimulatedLimit(cached = false): Promise<void> {
+    if (!this.simulatedLimit.enabled) return;
+    await this.bestEffort.run(
+      { reason: 'simulated limit', service: 'S3', operation: 'getObject' },
+      () =>
+        cached
+          ? this.simulatedLimit.refresh(LIMIT_SIMULATION.FAST_LANE_KEY)
+          : this.simulatedLimit.load(LIMIT_SIMULATION.FAST_LANE_KEY)
+    );
   }
 
   /** One invocation: receive and answer until idle (or close to the deadline), then save the session. */
@@ -250,6 +277,8 @@ export class FastLane {
       if (messages.some((message) => !message.callback)) {
         // Whether a plan limit holds the message back (LimitGate), read while the lane marks itself busy
         this.limitGate.prefetch();
+        // A /simlimit of this invocation's: the simulated window read again (cached), usually before Claude's request
+        void this.loadSimulatedLimit(true);
         // "typing…" from the receipt (also through transcription and the session start) until the answer is sent
         this.typing.start();
         await this.busy.sync(true);
@@ -283,6 +312,15 @@ export class FastLane {
     if (!(await this.replies.settle(deadline - Date.now() - FAST_LANE.VOICE_SETTLE_MARGIN_MS)))
       this.logger.warn('a voice reply was still pending when the invocation ended');
     await this.busy.sync(false);
+    // The owner chat's command menu kept current, once per sandbox (after the answers: it never delays one)
+    await this.bestEffort.run(
+      {
+        reason: 'command menu kept current',
+        service: FAILURES.TELEGRAM_SERVICE,
+        operation: 'setMyCommands',
+      },
+      () => this.chatMenu.ensureCurrent()
+    );
     let budgetTimer: NodeJS.Timeout | undefined;
     await Promise.race([
       budgetPull,

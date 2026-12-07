@@ -7,6 +7,8 @@ export const FAST_LANE = {
   TRANSCRIPT_KEY: 'fast-lane/transcript.jsonl',
   /** The on-call runs the fast lane has looked at (its own list: the worker keeps one in its meta). */
   ONCALL_HANDLED_KEY: 'fast-lane/oncall-handled.json',
+  /** The owner chat's command menu the fast lane set last (a hash of it): set again only when it differs. */
+  CHAT_MENU_KEY: 'fast-lane/chat-menu.json',
   MCP_NAME: 'fast_lane',
   /** Built-in tools Claude Code may use: none but asking the owner. */
   BUILTIN_TOOLS: ['AskUserQuestion'],

@@ -93,6 +93,50 @@ describe('LimitContinuationStore', () => {
     queue,
   });
 
+  describe('endLimit (the simulated limit turned off)', () => {
+    it("the worker's continuation: the limit over now, its scheduled task removed (the running worker continues it)", async () => {
+      await save({ ...RECORD, approximate: true });
+
+      await store.endLimit(NOW);
+
+      const ended = stored();
+      expect(ended).toMatchObject({
+        state: 'active',
+        resetsAt: NOW_SECONDS - 1,
+        continueAt: NOW_SECONDS,
+        taskId: null,
+      });
+      expect(ended.approximate).toBeUndefined();
+      expect(bucket.read(scheduledKey(TASK_ID))).toBeNull();
+      expect(continuationDue(ended, NOW)).toBe(true);
+    });
+
+    it("the fast lane's continuation: its task kept and made due now (dev-bot sends it to the fast lane)", async () => {
+      await save({ ...RECORD, lane: 'fast-lane', queueOnly: true });
+
+      await store.endLimit(NOW);
+
+      expect(stored()).toMatchObject({ resetsAt: NOW_SECONDS - 1, taskId: TASK_ID });
+      expect(JSON.parse(String(bucket.read(scheduledKey(TASK_ID))))).toEqual({
+        id: TASK_ID,
+        dueAt: '2026-12-07T10:00:00Z',
+      });
+    });
+
+    it('a record already done, or with its limit over: left as it is', async () => {
+      for (const record of [
+        { ...RECORD, state: 'done' as const },
+        { ...RECORD, resetsAt: NOW_SECONDS - TEXT_MARGIN_SECONDS },
+      ]) {
+        await save(record);
+        const before = bucket.read(LIMIT_CONTINUATION.KEY);
+        await store.endLimit(NOW);
+        expect(bucket.read(LIMIT_CONTINUATION.KEY)).toBe(before);
+      }
+      expect(bucket.read(scheduledKey(TASK_ID))).not.toBeNull();
+    });
+  });
+
   describe('begin', () => {
     it("no record: the candidate written with this lane's token hash, never the token", async () => {
       bucket.objects.delete(LIMIT_CONTINUATION.KEY);

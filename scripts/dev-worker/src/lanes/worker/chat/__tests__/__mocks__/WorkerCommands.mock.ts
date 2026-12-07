@@ -24,6 +24,7 @@ import { WorkerCommands } from '../../WorkerCommands';
 import { WorkerSettings } from '../../../settings/WorkerSettings';
 import { WorkerState } from '../../../session/WorkerState';
 import { WorkerTimeZone } from '../../../settings/WorkerTimeZone';
+import { SimulatedLimit } from '../../../session/SimulatedLimit';
 
 /** What a WorkerCommands test works with: the real state and owner zone, everything else mocked. */
 export interface WorkerCommandsMocks {
@@ -49,10 +50,15 @@ export interface WorkerCommandsMocks {
   limitCancel: MockProxy<LimitCancelButton>;
   store: MockProxy<StateStore>;
   bestEffort: MockProxy<BestEffort>;
+  /** /simlimit (enabled: the template's own stack). */
+  simulated: MockProxy<SimulatedLimit>;
 }
 
 /** Bind WorkerCommands with its dependencies mocked (best effort runs its action). */
-export function bindWorkerCommandsMocks(container: Container): WorkerCommandsMocks {
+export function bindWorkerCommandsMocks(
+  container: Container,
+  { simulation = false }: { simulation?: boolean } = {}
+): WorkerCommandsMocks {
   const mocks: WorkerCommandsMocks = {
     state: new WorkerState(),
     zone: new OwnerTimeZone(container.get(Translator)),
@@ -76,6 +82,7 @@ export function bindWorkerCommandsMocks(container: Container): WorkerCommandsMoc
     limitCancel: mock<LimitCancelButton>(),
     store: mock<StateStore>(),
     bestEffort: mock<BestEffort>(),
+    simulated: mock<SimulatedLimit>({ enabled: simulation }),
   };
   mocks.bestEffort.run.mockImplementation((_call, action) => action());
   container.bind(WorkerState).toInstance(mocks.state);
@@ -100,6 +107,7 @@ export function bindWorkerCommandsMocks(container: Container): WorkerCommandsMoc
   container.bind(LimitCancelButton).toInstance(mocks.limitCancel);
   container.bind(StateStore).toInstance(mocks.store);
   container.bind(BestEffort).toInstance(mocks.bestEffort);
+  container.bind(SimulatedLimit).toInstance(mocks.simulated);
   container.bind(WorkerCommands).toSelf();
   return mocks;
 }

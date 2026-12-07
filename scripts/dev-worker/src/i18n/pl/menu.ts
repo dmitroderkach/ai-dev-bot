@@ -20,4 +20,5 @@ export const menu: SectionOf<typeof en> = {
   'menu.status': 'Status na górze czatu: pokaż i przypnij ponownie',
   'menu.scheduled': 'Zaplanowane zadania (anuluj)',
   'menu.timezone': 'Robocza strefa czasowa: nazwa miasta lub Europe/Kyiv',
+  'menu.simlimit': 'Symuluj limit Claude (test): 5h|week [min], off',
 };

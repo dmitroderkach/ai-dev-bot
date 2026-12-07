@@ -26,6 +26,9 @@ import { CompactCommand } from '../../../commands/CompactCommand';
 import { LANGUAGE_CALLBACK, LanguageCommand } from '../../../commands/LanguageCommand';
 import { SettingsCommands } from '../../../commands/SettingsCommands';
 import { VoiceCommand } from '../../../commands/VoiceCommand';
+import { LIMIT_SIMULATION } from '../../../constants/limits';
+import { SimulatedLimitState } from '../../../services/limits/SimulatedLimitState';
+import { parseSimulatedLimit } from '../../../utils/claude/SimulatedLimits';
 
 const COMMAND_LIST =
   '/model, /effort, /autocompact, /mode, /voice, /language, /timezone, /scheduled, /plans, /status, /context, /background, /agents, /stop, /compact, /up, /down';
@@ -50,7 +53,9 @@ export function parseCommand(text: unknown): { name: string; argument: string } 
  * - from S3: /scheduled with its cancel and series buttons (FastLaneScheduledCommands), /plans (FastLanePlans),
  *   /status (the pinned status of both lanes), /background, /context, /agents (FastLaneWorkerCommands);
  * - /stop (interrupts the worker's running turn); /compact (CompactCommand: the fast lane's own session, or the
- *   worker's, which is started only after the owner's button).
+ *   worker's, which is started only after the owner's button);
+ * - /simlimit, only in the template's own stack (LIMIT_SIMULATION; elsewhere an unknown command): applied here at once,
+ *   then handed to the worker as it came.
  */
 @injectable()
 export class FastLaneCommands {
@@ -68,7 +73,8 @@ export class FastLaneCommands {
     @inject(FastLaneSession) private readonly session: FastLaneSession,
     @inject(LimitGate) private readonly limitGate: LimitGate,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
-    @inject(Translator) private readonly i18n: Translator
+    @inject(Translator) private readonly i18n: Translator,
+    @inject(SimulatedLimitState) private readonly simulatedLimit: SimulatedLimitState
   ) {
     // A shared setting: settings.json, and a running worker gets it as a control message
     this.language.persist = (language) => this.link.setShared({ language });
@@ -140,10 +146,28 @@ export class FastLaneCommands {
       agents: () => this.worker.reportAgents(),
       stop: () => this.worker.stopCommand(),
       compact: () => this.compact.handleCommand(argument),
+      ...(this.simulatedLimit.enabled
+        ? { [LIMIT_SIMULATION.COMMAND]: () => this.simulate(argument) }
+        : {}),
     };
     if (handlers[name]) await handlers[name]();
     else await this.chat.say(this.i18n.t('commands.unknown', { commands: COMMAND_LIST }));
     return true;
+  }
+
+  /**
+   * `/simlimit …` (the template's own stack): applied here at once (this lane's copy and proxy: its next message is
+   * refused, or let go, without waiting for the worker's write), then to the worker as it came (dev-bot starts a
+   * sleeping one): it writes both copies, answers in the chat and ends the limit both lanes remember on `off`.
+   */
+  private async simulate(argument: string): Promise<void> {
+    const command = parseSimulatedLimit(argument);
+    if (command.kind !== 'usage')
+      await this.simulatedLimit.applyOwn(command.kind === 'on' ? command.limit : null);
+    await this.link.toWorker(
+      { text: `/${LIMIT_SIMULATION.COMMAND}${argument ? ` ${argument}` : ''}` },
+      this.i18n.t('commands.reasonSimlimit')
+    );
   }
 
   /** A button of these commands (callback data without the f| prefix, parsed); true when it was one. */

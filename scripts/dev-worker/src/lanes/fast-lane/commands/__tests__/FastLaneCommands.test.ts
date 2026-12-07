@@ -38,9 +38,9 @@ describe('FastLaneCommands', () => {
   let commands: FastLaneCommands;
   let i18n: Translator;
 
-  function build(objects: Record<string, unknown> = {}): void {
+  function build(objects: Record<string, unknown> = {}, simulation = false): void {
     const container = createTestContainer();
-    fixture = bindCommandsFixture(container, objects);
+    fixture = bindCommandsFixture(container, objects, null, { simulation });
     commands = container.get(FastLaneCommands);
     i18n = container.get(Translator);
   }
@@ -390,6 +390,44 @@ describe('FastLaneCommands', () => {
     expect(fixture.toWorker).toEqual([{ text: '/compact' }]);
     await commands.handleCommand('/whatever');
     expect(last().text).toMatch(/do not know this command/);
+  });
+
+  describe('/simlimit', () => {
+    it("the template's own stack: applied here at once (this lane refuses its next message), then handed to the worker as it came", async () => {
+      build({ [PROGRESS]: STOPPED }, true);
+      const before = Math.floor(Date.now() / 1000);
+      await commands.handleCommand('/simlimit 5h 2');
+      await commands.handleCommand('/simlimit off');
+      await commands.handleCommand('/simlimit nonsense');
+      const [[applied]] = fixture.simulatedLimit.applyOwn.mock.calls;
+      expect(applied?.claim).toBe('five_hour');
+      expect(applied?.resetsAt).toBeGreaterThanOrEqual(before + 120);
+      expect(applied?.resetsAt).toBeLessThanOrEqual(before + 121);
+      // Off: the off state (no window); the usage line applies nothing
+      expect(fixture.simulatedLimit.applyOwn).toHaveBeenNthCalledWith(2, null);
+      expect(fixture.simulatedLimit.applyOwn).toHaveBeenCalledTimes(2);
+      expect(fixture.simulatedLimit.applyOwn.mock.invocationCallOrder[0]).toBeLessThan(
+        fixture.handOver.handOverRaw.mock.invocationCallOrder[0]
+      );
+      expect(fixture.toWorker).toEqual([
+        { text: '/simlimit 5h 2' },
+        { text: '/simlimit off' },
+        { text: '/simlimit nonsense' },
+      ]);
+      expect(fixture.handOver.handOverRaw).toHaveBeenCalledWith(
+        { text: '/simlimit off' },
+        i18n.t('commands.reasonSimlimit')
+      );
+    });
+
+    it('any other stack: an unknown command, nothing applied or handed over', async () => {
+      build({ [PROGRESS]: STOPPED });
+      await commands.handleCommand('/simlimit 5h 2');
+      expect(last().text).toMatch(/do not know this command/);
+      expect(last().text).not.toContain('/simlimit');
+      expect(fixture.simulatedLimit.applyOwn).not.toHaveBeenCalled();
+      expect(fixture.toWorker).toEqual([]);
+    });
   });
 
   it("/stop and the worker's /compact: no line of their own, dev-bot's hand-over line is the only one", async () => {

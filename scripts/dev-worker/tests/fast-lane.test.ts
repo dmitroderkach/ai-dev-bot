@@ -31,6 +31,12 @@ const FIVE_HOUR_RESET_HOURS = 2;
 const WEEKLY_RESET_HOURS = 72;
 /** The chat language of the "in Ukrainian" runs (state/settings.json, as Settings.ts reads it). */
 const UK_SETTINGS = { 'state/settings.json': { shared: { language: 'uk' } } };
+/** The template's own stack (GITHUB_REPO, in another case than LIMIT_SIMULATION's): it has the limit simulation. */
+const TEMPLATE_STACK = { GITHUB_REPO: 'DmitroDerkach/AI-Dev-Bot' };
+/** A simulated window that still lasts when the scenario turns it off. */
+const SIMULATED_MINUTES = 10;
+/** The hash of the menu the fast lane set last (fast-lane/chat-menu.json): a placeholder (it follows the menu's texts). */
+const MENU_HASH: [RegExp, string] = [/\b[0-9a-f]{64}\b/g, '<menu-hash>'];
 
 interface FastLaneScenario {
   seed?: Record<string, unknown>;
@@ -47,6 +53,8 @@ interface FastLaneScenario {
   event?: Record<string, unknown>;
   /** More of the function's environment (e.g. the versions the apply and the image set). */
   env?: Record<string, string>;
+  /** False: no chat menu seeded as current (IntegrationWorld.seedChatMenu), the scenario's own seed or none. */
+  seedChatMenu?: boolean;
   /** While the invocation runs (button presses, a message during a turn). */
   during?: (world: IntegrationWorld) => Promise<void>;
   /** A second invocation after the first (the kept session, a later message). */
@@ -170,6 +178,7 @@ async function runIn(
   scenario: FastLaneScenario
 ): Promise<void> {
   for (const [key, value] of Object.entries(scenario.seed ?? {})) world.seedS3(key, value);
+  world.seedChatMenu = scenario.seedChatMenu ?? true;
   world.writeJson('claude.json', scenario.claude ?? {});
   if (scenario.google) world.writeJson('google.json', scenario.google);
   if (scenario.github) world.writeJson('github.json', scenario.github);
@@ -767,6 +776,67 @@ describe.concurrent("integration: the fast lane's own limit line", () => {
       SCENARIO_TIMEOUT_MS
     );
   }
+});
+
+describe.concurrent("integration: the owner chat's command menu", () => {
+  it(
+    "none set yet (the template's own stack): the first invocation sets it once, with /simlimit; the next one does not",
+    () =>
+      run('chat-menu-first', {
+        ...SCENARIO_ANSWER,
+        env: TEMPLATE_STACK,
+        seedChatMenu: false,
+        record: { replace: [MENU_HASH] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the menu changed since it was set (here: the chat language): set again, in the chat language, without /simlimit',
+    () =>
+      run('chat-menu-changed', {
+        ...SCENARIO_ANSWER,
+        then: undefined,
+        seed: {
+          ...UK_SETTINGS,
+          'fast-lane/chat-menu.json': { hash: 'the menu of an older version' },
+        },
+        seedChatMenu: false,
+        record: { replace: [MENU_HASH] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+describe.concurrent('integration: /simlimit', () => {
+  it(
+    "the template's own stack: applied here (the fast lane's copy written), then handed to the worker as it came",
+    () => run('simlimit-own-stack', { env: TEMPLATE_STACK, messages: [message('/simlimit 5h 2')] }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "the template's own stack, off: the off state written to the fast lane's copy (its role deletes nothing there), then handed to the worker",
+    () =>
+      run('simlimit-own-stack-off', {
+        env: TEMPLATE_STACK,
+        seed: {
+          'fast-lane/simlimit.json': {
+            state: 'on',
+            claim: 'five_hour',
+            resetsAt: nowSeconds() + SIMULATED_MINUTES * 60,
+          },
+        },
+        messages: [message('/simlimit off')],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'any other stack: an unknown command, nothing read, written or handed over',
+    () => run('simlimit-other-stack', { messages: [message('/simlimit 5h 2')] }),
+    SCENARIO_TIMEOUT_MS
+  );
 });
 
 /** The main scenarios with the chat language set to Ukrainian: the texts of the Ukrainian catalogue. */

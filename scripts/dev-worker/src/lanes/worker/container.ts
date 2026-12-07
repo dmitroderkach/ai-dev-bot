@@ -19,6 +19,7 @@ import { InterruptedTask } from './turns/InterruptedTask';
 import { RateLimits } from './turns/RateLimits';
 import { SavedPlans } from './chat/SavedPlans';
 import { SessionPersistence } from './session/SessionPersistence';
+import { SimulatedLimit } from './session/SimulatedLimit';
 import { ToolPermissions } from './turns/ToolPermissions';
 import { TurnTracker } from './turns/TurnTracker';
 import { WorkerActivity } from './WorkerActivity';
@@ -64,6 +65,7 @@ export function createWorkerContainer(env: Environment): Container {
     InterruptedTask,
     WorkerSettings,
     SessionPersistence,
+    SimulatedLimit,
     AgentsView,
     TurnTracker,
     BackgroundTasks,

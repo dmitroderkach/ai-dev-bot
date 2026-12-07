@@ -20,6 +20,8 @@ import { PinnedStatus } from '../services/chat/PinnedStatus';
 import { ClaudeTokenIdentity } from '../services/limits/ClaudeTokenIdentity';
 import { LimitCancelButton } from '../services/limits/LimitCancelButton';
 import { LimitContinuationStore } from '../services/limits/LimitContinuationStore';
+import { LimitSimulationScope } from '../services/limits/LimitSimulationScope';
+import { SimulatedLimitState } from '../services/limits/SimulatedLimitState';
 import { ScheduledTaskStore } from '../services/schedule/ScheduledTaskStore';
 import { VoiceReplies } from '../services/voice/VoiceReplies';
 import { VoiceSettings } from '../services/voice/VoiceSettings';
@@ -50,6 +52,8 @@ export function bindSharedChatServices(container: Container): void {
     ClaudeTokenIdentity,
     LimitContinuationStore,
     LimitCancelButton,
+    LimitSimulationScope,
+    SimulatedLimitState,
     VoiceReplies,
     VoiceSettings,
     CompactCommand,

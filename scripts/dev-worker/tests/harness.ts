@@ -21,6 +21,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAST_LANE } from '../src/constants/fastLane';
+import { LIMIT_SIMULATION } from '../src/constants/limits';
+import { STATE_KEYS } from '../src/constants/state';
+import { botCommands, menuHash } from '../src/services/chat/ChatMenu';
+import type { MetaFile, SettingsFile } from '../src/types/settings';
+import { resolveSettings, SETTINGS_KEY } from '../src/utils/Settings';
 import type {
   IntegrationEvent,
   IntegrationRecord,
@@ -124,6 +130,15 @@ export class IntegrationWorld {
   public writeJson(name: string, value: unknown): void {
     writeFileSync(join(this.root, name), JSON.stringify(value, null, 2));
   }
+
+  /**
+   * The owner chat's menu the fast lane set last (FAST_LANE.CHAT_MENU_KEY) is seeded as current before an invocation
+   * (for the chat language in the bucket and the invocation's repository), as a running stack has it, so a scenario's
+   * record shows no menu call; a scenario about the menu turns it off. The seeded object is the harness's: kept out of
+   * the record (`chatMenuSeeded`).
+   */
+  public seedChatMenu = true;
+  public chatMenuSeeded = false;
 
   /** An object of the state bucket before the run. */
   public seedS3(key: string, value: unknown): void {
@@ -337,6 +352,9 @@ export class IntegrationWorld {
       IDLE_TIMEOUT_SECONDS: '600',
       ...extra,
     });
+    // The working copy of the repository it serves (the fake git clones nothing): another one than the example's too
+    const repoName = String(env.GITHUB_REPO ?? '').split('/')[1];
+    if (repoName) mkdirSync(join(this.root, 'home', repoName, '.git'), { recursive: true });
     const child = spawn(process.execPath, [WORKER_ENTRY], {
       cwd: join(this.root, 'home'),
       env,
@@ -399,6 +417,7 @@ export class IntegrationWorld {
       TRUSTED_GITHUB_LOGINS: 'example-owner',
       ...extra,
     });
+    this.seedCurrentChatMenu(String(env.GITHUB_REPO ?? ''));
     const child = spawn(
       process.execPath,
       [FAST_LANE_RUNNER, FAST_LANE_ENTRY, JSON.stringify(event)],
@@ -436,6 +455,21 @@ export class IntegrationWorld {
   /** The normalized record of the run (what the fixture holds). */
   public record(options: RecordOptions = {}): IntegrationRecord {
     return buildRecord(this, options);
+  }
+
+  /** The menu the fast lane would set (FastLaneChatMenu), seeded as the one it set last (`seedChatMenu`). */
+  private seedCurrentChatMenu(repo: string): void {
+    const file = (key: string) => join(this.root, 's3', key);
+    if (!this.seedChatMenu || existsSync(file(FAST_LANE.CHAT_MENU_KEY))) return;
+    const read = <T>(key: string): T | null =>
+      existsSync(file(key)) ? (JSON.parse(readFileSync(file(key), 'utf8')) as T) : null;
+    const { language } = resolveSettings(
+      read<SettingsFile>(SETTINGS_KEY),
+      read<MetaFile>(STATE_KEYS.META)
+    ).shared;
+    const simulation = repo.trim().toLowerCase() === LIMIT_SIMULATION.TEMPLATE_REPOSITORY;
+    this.seedS3(FAST_LANE.CHAT_MENU_KEY, { hash: menuHash(botCommands(language, simulation)) });
+    this.chatMenuSeeded = true;
   }
 
   /** The state bucket now: key → JSON (parsed) or text; binary objects as their size class. */
@@ -557,6 +591,9 @@ function telegramEntry(call: TelegramCall): Record<string, unknown> {
   return entry;
 }
 
+/** The fast lane's record of the chat menu it set last (FAST_LANE.CHAT_MENU_KEY), as a key and as a write. */
+const CHAT_MENU_KEY_PATTERN = /(^|\s)fast-lane\/chat-menu\.json$/;
+
 /** Methods whose calls depend on timing only (typing indicators), left out of the record. */
 const TIMING_ONLY = new Set(['sendChatAction']);
 
@@ -581,7 +618,11 @@ function withoutIntermediateStatusEdits(events: IntegrationEvent[]): Integration
   return events.filter((e, index) => !isStatusEdit(e) || index === last);
 }
 
-function buildRecord(world: IntegrationWorld, options: RecordOptions): IntegrationRecord {
+function buildRecord(world: IntegrationWorld, given: RecordOptions): IntegrationRecord {
+  // The menu the harness seeded is not the scenario's (IntegrationWorld.seedChatMenu)
+  const options: RecordOptions = world.chatMenuSeeded
+    ? { ...given, dropS3: [...(given.dropS3 ?? []), CHAT_MENU_KEY_PATTERN] }
+    : given;
   const events = withoutIntermediateStatusEdits(world.events());
   const telegram = events
     .filter((e) => e.kind === 'telegram' && !TIMING_ONLY.has(String(e.method)))

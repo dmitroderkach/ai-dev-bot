@@ -45479,6 +45479,12 @@ var commands5 = {
   "commands.reasonStopBackground": "stop a background task",
   "commands.reasonStop": "stop the current task",
   "commands.reasonCompact": "compact the context",
+  "commands.reasonSimlimit": "simulate a Claude limit (/simlimit)",
+  // /simlimit (the template's own stack only: LIMIT_SIMULATION)
+  "commands.simlimitOn": "\u{1F9EA} Simulated {window} limit until {until} ({minutes} min) in both lanes{note}. /simlimit off ends it.",
+  "commands.simlimitProxyOff": " (the worker token proxy is off: only the fast lane refuses)",
+  "commands.simlimitOff": "\u{1F9EA} Simulated limit off: the next message goes to Claude at once, in both lanes; what was queued goes now.",
+  "commands.simlimitUsage": "\u{1F9EA} /simlimit 5h|week [minutes] (default {minutes}) or /simlimit off",
   // /timezone
   "commands.timeZoneSet": "\u{1F550} Time zone: {zone}, now {time}.",
   "commands.timeZoneSetPlace": "\u{1F550} Time zone: {zone} ({place}), now {time}.",
@@ -45785,9 +45791,12 @@ var BOT_COMMANDS = [
 ];
 
 // src/i18n/en/menu.ts
-var menu = Object.fromEntries(
-  BOT_COMMANDS.map(({ command: command7, description }) => [`menu.${command7}`, description])
-);
+var menu = {
+  ...Object.fromEntries(
+    BOT_COMMANDS.map(({ command: command7, description }) => [`menu.${command7}`, description])
+  ),
+  "menu.simlimit": "Simulate a Claude limit (test): 5h|week [min], off"
+};
 
 // src/i18n/en/oncall.ts
 var oncall = {
@@ -45893,6 +45902,11 @@ var commands6 = {
   "commands.reasonStopBackground": "zatrzyma\u0107 zadanie w tle",
   "commands.reasonStop": "zatrzyma\u0107 bie\u017C\u0105ce zadanie",
   "commands.reasonCompact": "skompresowa\u0107 kontekst",
+  "commands.reasonSimlimit": "zasymulowa\u0107 limit Claude (/simlimit)",
+  "commands.simlimitOn": "\u{1F9EA} Symulowany {window} limit do {until} ({minutes} min) w obu cz\u0119\u015Bciach{note}. /simlimit off go wy\u0142\u0105cza.",
+  "commands.simlimitProxyOff": " (proxy tokenu workera wy\u0142\u0105czone: odmawia tylko fast lane)",
+  "commands.simlimitOff": "\u{1F9EA} Symulowany limit wy\u0142\u0105czony: nast\u0119pna wiadomo\u015B\u0107 od razu trafi do Claude w obu cz\u0119\u015Bciach; to, co w kolejce, idzie teraz.",
+  "commands.simlimitUsage": "\u{1F9EA} /simlimit 5h|week [minuty] (domy\u015Blnie {minutes}) albo /simlimit off",
   "commands.timeZoneSet": "\u{1F550} Strefa czasowa: {zone}, teraz {time}.",
   "commands.timeZoneSetPlace": "\u{1F550} Strefa czasowa: {zone} ({place}), teraz {time}.",
   "commands.seriesMoved": "\u{1F501} Zadania cykliczne ({count}) dzia\u0142aj\u0105 teraz wed\u0142ug tego czasu.",
@@ -46064,7 +46078,8 @@ var menu2 = {
   "menu.language": "J\u0119zyk czatu",
   "menu.status": "Status na g\xF3rze czatu: poka\u017C i przypnij ponownie",
   "menu.scheduled": "Zaplanowane zadania (anuluj)",
-  "menu.timezone": "Robocza strefa czasowa: nazwa miasta lub Europe/Kyiv"
+  "menu.timezone": "Robocza strefa czasowa: nazwa miasta lub Europe/Kyiv",
+  "menu.simlimit": "Symuluj limit Claude (test): 5h|week [min], off"
 };
 
 // src/i18n/pl/oncall.ts
@@ -46521,6 +46536,11 @@ var commands7 = {
   "commands.reasonStopBackground": "\u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u0444\u043E\u043D\u043E\u0432\u0443 \u0437\u0430\u0434\u0430\u0447\u0443",
   "commands.reasonStop": "\u0437\u0443\u043F\u0438\u043D\u0438\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0437\u0430\u0434\u0430\u0447\u0443",
   "commands.reasonCompact": "\u0441\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442",
+  "commands.reasonSimlimit": "\u0456\u043C\u0456\u0442\u0443\u0432\u0430\u0442\u0438 \u043B\u0456\u043C\u0456\u0442 Claude (/simlimit)",
+  "commands.simlimitOn": "\u{1F9EA} \u0406\u043C\u0456\u0442\u043E\u0432\u0430\u043D\u0438\u0439 {window} \u043B\u0456\u043C\u0456\u0442 \u0434\u043E {until} ({minutes} \u0445\u0432) \u0432 \u043E\u0431\u043E\u0445 \u0447\u0430\u0441\u0442\u0438\u043D\u0430\u0445{note}. /simlimit off \u0432\u0438\u043C\u0438\u043A\u0430\u0454 \u0439\u043E\u0433\u043E.",
+  "commands.simlimitProxyOff": " (\u043F\u0440\u043E\u043A\u0441\u0456 \u0442\u043E\u043A\u0435\u043D\u0430 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u0435: \u0432\u0456\u0434\u043C\u043E\u0432\u043B\u044F\u0454 \u043B\u0438\u0448\u0435 fast lane)",
+  "commands.simlimitOff": "\u{1F9EA} \u0406\u043C\u0456\u0442\u043E\u0432\u0430\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E: \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043E\u0434\u0440\u0430\u0437\u0443 \u043F\u0456\u0434\u0435 \u0434\u043E Claude \u0432 \u043E\u0431\u043E\u0445 \u0447\u0430\u0441\u0442\u0438\u043D\u0430\u0445; \u0442\u0435, \u0449\u043E \u0432 \u0447\u0435\u0440\u0437\u0456, \u0439\u0434\u0435 \u0437\u0430\u0440\u0430\u0437.",
+  "commands.simlimitUsage": "\u{1F9EA} /simlimit 5h|week [\u0445\u0432\u0438\u043B\u0438\u043D\u0438] (\u0442\u0438\u043F\u043E\u0432\u043E {minutes}) \u0430\u0431\u043E /simlimit off",
   "commands.timeZoneSet": "\u{1F550} \u0422\u0430\u0439\u043C\u0437\u043E\u043D\u0430: {zone}, \u0437\u0430\u0440\u0430\u0437 {time}.",
   "commands.timeZoneSetPlace": "\u{1F550} \u0422\u0430\u0439\u043C\u0437\u043E\u043D\u0430: {zone} ({place}), \u0437\u0430\u0440\u0430\u0437 {time}.",
   "commands.seriesMoved": "\u{1F501} \u0420\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 ({count}) \u0442\u0435\u043F\u0435\u0440 \u0437\u0430 \u0446\u0438\u043C \u0447\u0430\u0441\u043E\u043C.",
@@ -46692,7 +46712,8 @@ var menu3 = {
   "menu.language": "\u041C\u043E\u0432\u0430 \u0447\u0430\u0442\u0443",
   "menu.status": "\u0421\u0442\u0430\u0442\u0443\u0441 \u0443\u0433\u043E\u0440\u0456 \u0447\u0430\u0442\u0443: \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0439 \u0437\u0430\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0437\u0430\u043D\u043E\u0432\u043E",
   "menu.scheduled": "\u0417\u0430\u043F\u043B\u0430\u043D\u043E\u0432\u0430\u043D\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 (\u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438)",
-  "menu.timezone": "\u0420\u043E\u0431\u043E\u0447\u0430 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430: \u043D\u0430\u0437\u0432\u0430 \u043C\u0456\u0441\u0442\u0430 \u0430\u0431\u043E Europe/Kyiv"
+  "menu.timezone": "\u0420\u043E\u0431\u043E\u0447\u0430 \u0442\u0430\u0439\u043C\u0437\u043E\u043D\u0430: \u043D\u0430\u0437\u0432\u0430 \u043C\u0456\u0441\u0442\u0430 \u0430\u0431\u043E Europe/Kyiv",
+  "menu.simlimit": "\u0406\u043C\u0456\u0442\u0443\u0432\u0430\u0442\u0438 \u043B\u0456\u043C\u0456\u0442 Claude (\u0442\u0435\u0441\u0442): 5h|week [\u0445\u0432], off"
 };
 
 // src/i18n/uk/oncall.ts

@@ -89,3 +89,22 @@ export interface ContinuationLine {
   text: string;
   keyboard?: InlineKeyboard;
 }
+
+/** A plan window the limit simulation refuses with (constants/limits.ts LIMIT_SIMULATION.HEADER_WINDOWS). */
+export type SimulatedClaim = 'five_hour' | 'seven_day';
+
+/** A simulated plan limit (`/simlimit`): its window and its reset (unix seconds). */
+export interface SimulatedPlanLimit {
+  claim: SimulatedClaim;
+  resetsAt: number;
+}
+
+/**
+ * A copy of the simulated window in the state bucket (LIMIT_SIMULATION.WORKER_KEY / FAST_LANE_KEY): on until its reset,
+ * or off (`/simlimit off` writes it: the fast lane's role cannot delete its copy).
+ */
+export type SimulatedLimitRecord = ({ state: 'on' } & SimulatedPlanLimit) | { state: 'off' };
+
+/** What `/simlimit …` asks for: a window of `minutes` from now, the simulation off, or the usage line. */
+export type SimulatedLimitCommand =
+  { kind: 'on'; limit: SimulatedPlanLimit; minutes: number } | { kind: 'off' } | { kind: 'usage' };

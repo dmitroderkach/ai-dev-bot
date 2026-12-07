@@ -312,6 +312,45 @@ export class LimitContinuationStore {
   }
 
   /**
+   * The limit is over now (the simulated limit turned off, `/simlimit off`): a record whose limit still lasts gets a
+   * reset just past, so what waits for it goes now. The worker's active continuation loses its scheduled task (the
+   * running worker continues it itself); the fast lane's keeps its task, made due now (dev-bot sends it to the fast
+   * lane, which answers it). A record already done, or with its limit over, is left as it is.
+   */
+  public async endLimit(now = Date.now()): Promise<void> {
+    const nowSeconds = Math.floor(now / MS_PER_SECOND);
+    let removed: string | null = null;
+    let due: string | null = null;
+    await this.store.update(LIMIT_CONTINUATION.KEY, (text) => {
+      removed = null;
+      due = null;
+      const record = text ? this.parse(text) : null;
+      if (!record || record.state === 'done' || record.resetsAt < nowSeconds) return null;
+      const ended: LimitContinuation = {
+        ...record,
+        resetsAt: nowSeconds - 1,
+        continueAt: nowSeconds,
+      };
+      delete ended.approximate;
+      if (record.state === 'active' && record.taskId) {
+        if (continuationLane(record) === 'fast-lane') due = record.taskId;
+        else {
+          removed = record.taskId;
+          ended.taskId = null;
+        }
+      }
+      return JSON.stringify(ended);
+    });
+    const removedTask = removed as string | null;
+    const dueTask = due as string | null;
+    if (removedTask) await this.removeTask(removedTask);
+    if (dueTask) await this.scheduled.makeDue(dueTask, isoSeconds(nowSeconds));
+    this.logger.info(
+      `the limit ended now${removedTask ? `, the task ${removedTask} removed` : ''}${dueTask ? `, the task ${dueTask} due now` : ''}`
+    );
+  }
+
+  /**
    * The task continues now: the active record marked done (its scheduled task removed, so it does not start the worker
    * again). Returns it as it was (with the queued messages), or null when none was active.
    */

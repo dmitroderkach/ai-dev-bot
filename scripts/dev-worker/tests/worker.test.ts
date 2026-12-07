@@ -60,6 +60,11 @@ interface WorkerScenario {
   drive: (world: IntegrationWorld, worker: ChildProcess) => Promise<void>;
 }
 
+/** The template's own stack (GITHUB_REPO, in another case than LIMIT_SIMULATION's): it has the limit simulation. */
+const TEMPLATE_STACK = { GITHUB_REPO: 'DmitroDerkach/AI-Dev-Bot' };
+/** The hash of the menu set last (fast-lane/chat-menu.json): a placeholder (it follows the menu's texts). */
+const MENU_HASH: [RegExp, string] = [/\b[0-9a-f]{64}\b/g, '<menu-hash>'];
+
 const message = (text: string, extra: Record<string, unknown> = {}) => ({
   text,
   attachments: [],
@@ -245,6 +250,12 @@ const LIMIT_KNOBS = { LIMIT_RESUME_MARGIN_SECONDS: '0' };
 const STOP_FIRST_KNOBS = { LIMIT_RESUME_MARGIN_SECONDS: '600' };
 /** A short limit: it resets 2 s after the refusal (well before the worker's idle stop). */
 const SHORT_LIMIT = { resetsIn: 2 };
+/**
+ * A short limit whose refused turn is followed by a refused notification turn: it resets 4 s after the turn's start (the
+ * fake counts from the start, floored to the second), so the notification's turn comes before the reset also on a busy
+ * machine (2 s left it after the reset under load: a "⏳" more).
+ */
+const SHORT_BACKGROUND_LIMIT = { resetsIn: 4 };
 /**
  * A limit the worker sleeps through on its idle stop (1 s): it resets 8 s after the refusal, so the fast lane, started
  * after the stop, still queues the owner's message.
@@ -1026,9 +1037,10 @@ describe.concurrent('integration: worker', () => {
   );
 
   it(
-    "/language in the worker: the chat switched, the owner chat's menu set in that language",
+    "/language in the worker: the chat switched, the owner chat's menu set in that language (and recorded for the fast lane's check)",
     () =>
       run('language', {
+        record: { replace: [MENU_HASH] },
         drive: async (world, worker) => {
           world.enqueueWorker(message('/language uk'));
           // The menu is set before the line that the language changed
@@ -1998,9 +2010,9 @@ describe.concurrent('integration: worker under the plan limit', () => {
               match: 'зроби звіт',
               steps: [
                 ...REPORT_STEPS,
-                { planLimit: { ...SHORT_LIMIT, endTurn: true } },
+                { planLimit: { ...SHORT_BACKGROUND_LIMIT, endTurn: true } },
                 ...TESTS_FINISHED,
-                { planLimit: SHORT_LIMIT },
+                { planLimit: SHORT_BACKGROUND_LIMIT },
               ],
             },
             { match: CONTINUE_NOTE, steps: [{ text: 'Звіт готовий.' }] },
@@ -2315,6 +2327,36 @@ describe.concurrent('integration: the plan limit end to end (both lanes)', () =>
           expect(continuationPrompts(world)).toHaveLength(1);
           expect(continuationRecord(world)).toMatchObject({ state: 'done' });
           expect(scheduledTasks(world)).toEqual([]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+describe.concurrent('integration: /simlimit in the worker', () => {
+  it(
+    "the template's own stack: the simulated window in both copies and one line; off writes the off state to both (no delete)",
+    () =>
+      run('simlimit-own-stack', {
+        env: TEMPLATE_STACK,
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('/simlimit 5h 2'));
+          await world.waitForTelegram('sendMessage', /Simulated 5-hour limit/, { process: worker });
+          world.enqueueWorker({ ...message('/simlimit off'), handover: true });
+          await world.waitForTelegram('sendMessage', /Simulated limit off/, { process: worker });
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'any other stack: not a command, the text goes to Claude as any other message',
+    () =>
+      run('simlimit-other-stack', {
+        claude: { turns: [{ match: 'simlimit', steps: [{ text: 'No such command here.' }] }] },
+        drive: async (world, worker) => {
+          world.enqueueWorker(message('/simlimit 5h 2'));
+          await world.waitForTelegram('sendMessage', /No such command here/, { process: worker });
         },
       }),
     SCENARIO_TIMEOUT_MS

@@ -257,6 +257,28 @@ describe('WorkerCommands', () => {
       expect(mocks.language.command).toHaveBeenNthCalledWith(1, UK);
       expect(mocks.language.command).toHaveBeenNthCalledWith(2, '');
     });
+
+    it('/simlimit in any other stack: not a command, the text goes to Claude as any other', async () => {
+      const message = text('/simlimit 5h 2');
+
+      await commands.handle(message, RECEIVED_AT);
+
+      expect(mocks.simulated.command).not.toHaveBeenCalled();
+      expect(mocks.delivery.deliver).toHaveBeenCalledWith(message, RECEIVED_AT);
+    });
+
+    it("/simlimit in the template's own stack (as typed or handed over): the simulated limit", async () => {
+      const container = createTestContainer();
+      const own = bindWorkerCommandsMocks(container, { simulation: true });
+      const ownCommands = container.get<WorkerCommands>(WorkerCommands);
+
+      await ownCommands.handle(text('/simlimit 5h 2'), RECEIVED_AT);
+      await ownCommands.handle({ text: '/simlimit@my_bot off', handover: true }, RECEIVED_AT);
+      await ownCommands.handle(text('/simlimit'), RECEIVED_AT);
+
+      expect(own.simulated.command.mock.calls).toEqual([['5h 2'], ['off'], [undefined]]);
+      expect(own.delivery.deliver).not.toHaveBeenCalled();
+    });
   });
 
   describe('messages for Claude', () => {

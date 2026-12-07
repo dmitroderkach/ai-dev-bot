@@ -43,6 +43,7 @@ import { WorkerActivity } from '../WorkerActivity';
 import { WorkerSettings } from '../settings/WorkerSettings';
 import { WorkerState } from '../session/WorkerState';
 import { WorkerTimeZone } from '../settings/WorkerTimeZone';
+import { SimulatedLimit } from '../session/SimulatedLimit';
 
 const STOP_COMMAND = /^\/stop(@\w+)?$/i;
 const COMPACT_COMMAND = /^\/compact(@\w+)?(\s+([\s\S]+))?$/i;
@@ -55,6 +56,7 @@ const SCHEDULED_COMMAND = /^\/scheduled(@\w+)?$/i;
 const TIMEZONE_COMMAND = /^\/timezone(@\w+)?(\s+(.+))?$/i;
 const VOICE_COMMAND = /^\/voice(@\w+)?(\s+(.+))?$/i;
 const LANGUAGE_COMMAND = /^\/language(@\w+)?(\s+(.+))?$/i;
+const SIMLIMIT_COMMAND = /^\/simlimit(@\w+)?(\s+(.+))?$/i;
 const ANY_COMMAND = /^\/([a-z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i;
 
 const PERCENT = 100;
@@ -95,6 +97,7 @@ export class WorkerCommands {
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Translator) private readonly i18n: Translator,
+    @inject(SimulatedLimit) private readonly simulated: SimulatedLimit,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('WorkerCommands');
@@ -174,6 +177,9 @@ export class WorkerCommands {
     if (voice) return this.voice.voiceCommand(voice[3]);
     const language = LANGUAGE_COMMAND.exec(command);
     if (language) return this.language.command(language[3] ?? '');
+    // The limit simulation: a command only in the template's own stack (elsewhere the text goes to Claude as any other)
+    const simlimit = this.simulated.enabled ? SIMLIMIT_COMMAND.exec(command) : null;
+    if (simlimit) return this.simulated.command(simlimit[3]);
     // While a question / plan / permission prompt waits, the owner's text is its answer
     if (!command.startsWith('/') && this.interactions.answersPending(message)) {
       await this.delivery.answerPending(message);

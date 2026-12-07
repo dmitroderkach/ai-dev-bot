@@ -24,6 +24,8 @@ import { TurnTracker } from '../../turns/TurnTracker';
 import { WorkerActivity } from '../../WorkerActivity';
 import { WorkerSettings } from '../../settings/WorkerSettings';
 import { WorkerState } from '../WorkerState';
+import { SimulatedLimitState } from '../../../../services/limits/SimulatedLimitState';
+import { LIMIT_SIMULATION } from '../../../../constants/limits';
 import { bindWorkerPaths } from '../../__tests__/__mocks__/WorkerPaths.mock';
 
 const SESSION_ID = 'session-1';
@@ -68,6 +70,7 @@ describe('ClaudeSessionRunner', () => {
   let activity: MockProxy<WorkerActivity>;
   let chat: MockProxy<Chat>;
   let failures: MockProxy<FailureReporter>;
+  let simulated: MockProxy<SimulatedLimitState>;
   let i18n: Translator;
   let runs: Run[];
 
@@ -122,6 +125,8 @@ describe('ClaudeSessionRunner', () => {
     container.bind(Chat).toInstance(chat);
     container.bind(BestEffort).toInstance(bestEffort);
     container.bind(FailureReporter).toInstance(failures);
+    simulated = mock<SimulatedLimitState>({ enabled: false });
+    container.bind(SimulatedLimitState).toInstance(simulated);
     container.bind(ClaudeSessionRunner).toSelf();
     runner = container.get(ClaudeSessionRunner);
     i18n = container.get(Translator);
@@ -365,6 +370,18 @@ describe('ClaudeSessionRunner', () => {
       const identity = container.get<ClaudeTokenIdentity>(ClaudeTokenIdentity);
       expect(identity.current).toMatch(/^[0-9a-f]+$/);
       expect(TOKEN).not.toContain(String(identity.current));
+      // Not the template's own stack: no simulated limit is read
+      expect(simulated.load).not.toHaveBeenCalled();
+    });
+
+    it("the template's own stack: a simulated limit that still lasts is read for this run's proxy", async () => {
+      container.bind(Config).toInstance(new Config({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN }));
+      container.bind(SimulatedLimitState).toInstance(mock<SimulatedLimitState>({ enabled: true }));
+      container.bind(ClaudeSessionRunner).toSelf();
+      runner = container.get(ClaudeSessionRunner);
+      await runner.startProxy();
+      const own = container.get<MockProxy<SimulatedLimitState>>(SimulatedLimitState);
+      expect(own.load).toHaveBeenCalledExactlyOnceWith(LIMIT_SIMULATION.WORKER_KEY);
     });
   });
 });

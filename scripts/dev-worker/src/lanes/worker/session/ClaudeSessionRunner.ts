@@ -29,6 +29,8 @@ import { WorkerActivity } from '../WorkerActivity';
 import { WorkerPaths } from './WorkerPaths';
 import { WorkerSettings } from '../settings/WorkerSettings';
 import { WorkerState } from './WorkerState';
+import { SimulatedLimitState } from '../../../services/limits/SimulatedLimitState';
+import { LIMIT_SIMULATION } from '../../../constants/limits';
 import { describeTool, errorText, type ContentItem } from '../turns/WorkerText';
 import { ownerReason } from '../../../utils/OwnerErrorText';
 
@@ -84,6 +86,7 @@ export class ClaudeSessionRunner {
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(Config) private readonly config: Config,
     @inject(Translator) private readonly i18n: Translator,
+    @inject(SimulatedLimitState) private readonly simulatedLimit: SimulatedLimitState,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('ClaudeSession');
@@ -99,6 +102,12 @@ export class ClaudeSessionRunner {
     this.proxy.onError = (line) => this.logger.warn(line);
     await this.proxy.start(token);
     this.logger.info(`claude token proxy on ${this.proxy.url}`);
+    // The template's own stack: a simulated plan limit (/simlimit) that still lasts applies to this run (else no read)
+    if (this.simulatedLimit.enabled)
+      await this.bestEffort.run(
+        { reason: 'simulated limit', service: 'S3', operation: 'getObject' },
+        () => this.simulatedLimit.load(LIMIT_SIMULATION.WORKER_KEY)
+      );
   }
 
   /** Run the Claude session until it ends; resumes `resumeId` when given. */

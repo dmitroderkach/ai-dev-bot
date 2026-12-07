@@ -21,6 +21,7 @@ import { ChatMenu } from '../../../../../services/chat/ChatMenu';
 import { OwnerTimeZone } from '../../../../../services/chat/OwnerTimeZone';
 import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
+import { SimulatedLimitState } from '../../../../../services/limits/SimulatedLimitState';
 import { SeriesConfirmations } from '../../../../../services/schedule/SeriesConfirmations';
 import { MemoryS3 } from '../../../../../test-utils/MemoryS3';
 import type { IncomingMessage } from '../../../../../types/chat';
@@ -68,6 +69,8 @@ export interface CommandsFixture {
   pinned: MockProxy<PinnedStatus>;
   /** The owner chat's command menu (set on a /language change). */
   menu: MockProxy<ChatMenu>;
+  /** The simulated limit of /simlimit (enabled: the template's own stack). */
+  simulatedLimit: MockProxy<SimulatedLimitState>;
   /** The fast lane's link to the worker and the shared settings (real, over the bucket and the hand-over mock). */
   workerLink: FastLaneWorkerLink;
   /** An object of the bucket as JSON (undefined when missing). */
@@ -133,7 +136,8 @@ export function bindStateStore(container: Container, objects: Record<string, unk
 export function bindCommandsFixture(
   container: Container,
   objects: Record<string, unknown> = {},
-  own: ContextUsage | null = null
+  own: ContextUsage | null = null,
+  { simulation = false }: { simulation?: boolean } = {}
 ): CommandsFixture {
   const bucket = bindStateStore(container, objects);
   const sent: SentItem[] = [];
@@ -149,6 +153,7 @@ export function bindCommandsFixture(
     geocoding: mock<GeocodingClient>(),
     pinned: mock<PinnedStatus>(),
     menu: mock<ChatMenu>(),
+    simulatedLimit: mock<SimulatedLimitState>({ enabled: simulation }),
     get workerLink() {
       return container.get<FastLaneWorkerLink>(FastLaneWorkerLink);
     },
@@ -179,6 +184,7 @@ export function bindCommandsFixture(
   container.bind(PinnedStatus).toInstance(fixture.pinned);
   container.bind(OwnerTimeZone).toSelf();
   container.bind(ChatMenu).toInstance(fixture.menu);
+  container.bind(SimulatedLimitState).toInstance(fixture.simulatedLimit);
   // "✖️ Don't continue" under the worker's limit line: the real gate on the bucket
   container.bind(FastLaneState).toSelf();
   container.bind(ClaudeLimitText).toSelf();

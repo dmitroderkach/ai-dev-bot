@@ -10,6 +10,14 @@ export const commands = {
   'commands.reasonStopBackground': 'stop a background task',
   'commands.reasonStop': 'stop the current task',
   'commands.reasonCompact': 'compact the context',
+  'commands.reasonSimlimit': 'simulate a Claude limit (/simlimit)',
+  // /simlimit (the template's own stack only: LIMIT_SIMULATION)
+  'commands.simlimitOn':
+    '🧪 Simulated {window} limit until {until} ({minutes} min) in both lanes{note}. /simlimit off ends it.',
+  'commands.simlimitProxyOff': ' (the worker token proxy is off: only the fast lane refuses)',
+  'commands.simlimitOff':
+    '🧪 Simulated limit off: the next message goes to Claude at once, in both lanes; what was queued goes now.',
+  'commands.simlimitUsage': '🧪 /simlimit 5h|week [minutes] (default {minutes}) or /simlimit off',
   // /timezone
   'commands.timeZoneSet': '🕐 Time zone: {zone}, now {time}.',
   'commands.timeZoneSetPlace': '🕐 Time zone: {zone} ({place}), now {time}.',

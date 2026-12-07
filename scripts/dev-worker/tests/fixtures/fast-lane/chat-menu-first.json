@@ -1,0 +1,292 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "Усе добре."
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "setMyCommands",
+      "commands": [
+        {
+          "command": "up",
+          "description": "Start the worker (Claude Code)"
+        },
+        {
+          "command": "down",
+          "description": "Stop the worker, keep the context"
+        },
+        {
+          "command": "stop",
+          "description": "Stop the current task of the worker at once"
+        },
+        {
+          "command": "mode",
+          "description": "Worker mode: bypass, auto, manual, plan"
+        },
+        {
+          "command": "model",
+          "description": "Claude model: the fast lane and the worker apart"
+        },
+        {
+          "command": "effort",
+          "description": "Effort: low … max, the fast lane and the worker apart"
+        },
+        {
+          "command": "autocompact",
+          "description": "Auto-compact: the context window, the fast lane and the worker apart"
+        },
+        {
+          "command": "agents",
+          "description": "Agents: the main one and subagents, whose messages to show"
+        },
+        {
+          "command": "plans",
+          "description": "Saved plans (plan mode)"
+        },
+        {
+          "command": "compact",
+          "description": "Compact the session context [instructions]"
+        },
+        {
+          "command": "context",
+          "description": "Session context and Claude limits (<dur>, week)"
+        },
+        {
+          "command": "background",
+          "description": "Background tasks of Claude"
+        },
+        {
+          "command": "voice",
+          "description": "Voice replies: mode, voice, samples"
+        },
+        {
+          "command": "language",
+          "description": "Chat language"
+        },
+        {
+          "command": "status",
+          "description": "Status at the top of the chat: show and pin again"
+        },
+        {
+          "command": "scheduled",
+          "description": "Scheduled tasks (cancel)"
+        },
+        {
+          "command": "timezone",
+          "description": "Working time zone: a city or Europe/Kyiv"
+        },
+        {
+          "command": "simlimit",
+          "description": "Simulate a Claude limit (test): <dur>|week [min], off"
+        }
+      ],
+      "scope": {
+        "type": "chat",
+        "chat_id": "4242"
+      }
+    },
+    {
+      "method": "sendMessage",
+      "text": "CI зелений."
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet ctx 13% · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low · ctx 13% · answer <hh:mm>\n🗜 Auto-compact: worker 1M · fast lane auto (1M)\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "sonnet",
+        "effort": "low",
+        "permissionMode": "default",
+        "tools": ["AskUserQuestion"],
+        "allowedTools": [
+          "mcp__fast_lane__chat_log",
+          "mcp__fast_lane__progress",
+          "mcp__fast_lane__memory_index",
+          "mcp__fast_lane__memory_read",
+          "mcp__fast_lane__memory_write",
+          "mcp__fast_lane__plan_write",
+          "mcp__fast_lane__plans_list",
+          "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__pull_requests",
+          "mcp__fast_lane__pull_request",
+          "mcp__fast_lane__workflow_runs",
+          "mcp__fast_lane__read_file",
+          "mcp__fast_lane__search_code",
+          "mcp__fast_lane__schedule_add",
+          "mcp__fast_lane__schedule_list",
+          "mcp__fast_lane__schedule_cancel",
+          "mcp__fast_lane__schedule_update",
+          "mcp__fast_lane__schedule_skip",
+          "mcp__fast_lane__schedule_unskip",
+          "mcp__fast_lane__schedule_pause",
+          "mcp__fast_lane__schedule_resume",
+          "mcp__fast_lane__view_attachment",
+          "mcp__fast_lane__stop_worker",
+          "mcp__fast_lane__hand_over",
+          "mcp__fast_lane__log_groups",
+          "mcp__fast_lane__logs",
+          "mcp__fast_lane__run_logs",
+          "mcp__fast_lane__oncall_reports",
+          "mcp__fast_lane__web"
+        ],
+        "mcpServers": ["fast_lane"],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nяк справи?\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in; the task, context and reason you give hand_over or stop_worker are shown in the chat, so write them in English too (the owner's own words only inside quotes).]"
+    },
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "sonnet",
+        "effort": "low",
+        "permissionMode": "default",
+        "tools": ["AskUserQuestion"],
+        "allowedTools": [
+          "mcp__fast_lane__chat_log",
+          "mcp__fast_lane__progress",
+          "mcp__fast_lane__memory_index",
+          "mcp__fast_lane__memory_read",
+          "mcp__fast_lane__memory_write",
+          "mcp__fast_lane__plan_write",
+          "mcp__fast_lane__plans_list",
+          "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__pull_requests",
+          "mcp__fast_lane__pull_request",
+          "mcp__fast_lane__workflow_runs",
+          "mcp__fast_lane__read_file",
+          "mcp__fast_lane__search_code",
+          "mcp__fast_lane__schedule_add",
+          "mcp__fast_lane__schedule_list",
+          "mcp__fast_lane__schedule_cancel",
+          "mcp__fast_lane__schedule_update",
+          "mcp__fast_lane__schedule_skip",
+          "mcp__fast_lane__schedule_unskip",
+          "mcp__fast_lane__schedule_pause",
+          "mcp__fast_lane__schedule_resume",
+          "mcp__fast_lane__view_attachment",
+          "mcp__fast_lane__stop_worker",
+          "mcp__fast_lane__hand_over",
+          "mcp__fast_lane__log_groups",
+          "mcp__fast_lane__logs",
+          "mcp__fast_lane__run_logs",
+          "mcp__fast_lane__oncall_reports",
+          "mcp__fast_lane__web"
+        ],
+        "mcpServers": ["fast_lane"],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: no progress record (state unknown; it has not run since the record exists).]\n\nа CI?\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in; the task, context and reason you give hand_over or stop_worker are shown in the chat, so write them in English too (the owner's own words only inside quotes).]"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "github",
+      "method": "GET",
+      "path": "/repos/DmitroDerkach/AI-Dev-Bot/actions/workflows/oncall.yml/runs?status=completed&per_page=10&created=%3E%3D<time>"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "github",
+      "method": "GET",
+      "path": "/repos/DmitroDerkach/AI-Dev-Bot/actions/workflows/oncall.yml/runs?status=completed&per_page=10&created=%3E%3D<time>"
+    }
+  ],
+  "s3": {
+    "fast-lane/chat-menu.json": {
+      "hash": "<menu-hash>"
+    },
+    "fast-lane/oncall-handled.json": {
+      "handled": []
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"як справи?\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Усе добре.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"а CI?\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"CI зелений.\"}\n",
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": 12.5,
+        "autoCompactWindow": null,
+        "ctxWindow": 1000000,
+        "ctxWindowSource": "flag",
+        "ctxThreshold": 900000,
+        "lastAnswerAt": "<time>",
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/chat-menu.json",
+    "put fast-lane/oncall-handled.json",
+    "put state/chat-log.jsonl",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 1,
+      "wake": true
+    },
+    {
+      "handled": 1,
+      "wake": true
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import { FastLaneNotes } from './session/FastLaneNotes';
 import { FastLaneSecrets } from './session/FastLaneSecrets';
 import { FastLaneSession } from './session/FastLaneSession';
 import { FastLaneState } from './session/FastLaneState';
+import { FastLaneChatMenu } from './chat/FastLaneChatMenu';
 import { FastLaneStatus } from './chat/FastLaneStatus';
 import { FastLaneTools } from './tools/FastLaneTools';
 import { FastLanePlans } from './commands/FastLanePlans';
@@ -59,6 +60,7 @@ export function createFastLaneContainer(env: Environment, secrets: FastLaneSecre
     FastLaneSession,
     FastLaneState,
     FastLaneStatus,
+    FastLaneChatMenu,
     FastLaneTools,
     FastLanePlans,
     FastLaneScheduledCommands,

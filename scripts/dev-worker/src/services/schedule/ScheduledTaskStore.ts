@@ -36,6 +36,16 @@ export class ScheduledTaskStore {
     await this.store.delete(scheduledKey(id));
   }
 
+  /**
+   * A one-off task made due at `dueAt` (ISO): dev-bot sends it within a minute. A task already gone (sent, removed) is
+   * left so (a conditional write: nothing is written over a change of the other lane's).
+   */
+  public async makeDue(id: string, dueAt: string): Promise<void> {
+    await this.store.update(scheduledKey(id), (text) =>
+      text ? JSON.stringify({ ...(JSON.parse(text) as ScheduledRecord), dueAt }) : null
+    );
+  }
+
   /** All records of state/scheduled/ (unreadable ones skipped and logged), one-off and series. */
   public async readAll(): Promise<ScheduledRecord[]> {
     const records: ScheduledRecord[] = [];
