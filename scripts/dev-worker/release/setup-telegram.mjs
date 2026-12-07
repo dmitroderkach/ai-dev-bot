@@ -2204,7 +2204,7 @@ var init_client = __esm({
           }
         }
       }
-      send(command7, optionsOrCb, cb) {
+      send(command8, optionsOrCb, cb) {
         const options = typeof optionsOrCb !== "function" ? optionsOrCb : void 0;
         const callback = typeof optionsOrCb === "function" ? optionsOrCb : cb;
         const useHandlerCache = options === void 0 && this.config.cacheMiddleware === true;
@@ -2214,21 +2214,21 @@ var init_client = __esm({
             this.handlers = /* @__PURE__ */ new WeakMap();
           }
           const handlers = this.handlers;
-          if (handlers.has(command7.constructor)) {
-            handler = handlers.get(command7.constructor);
+          if (handlers.has(command8.constructor)) {
+            handler = handlers.get(command8.constructor);
           } else {
-            handler = command7.resolveMiddleware(this.middlewareStack, this.config, options);
-            handlers.set(command7.constructor, handler);
+            handler = command8.resolveMiddleware(this.middlewareStack, this.config, options);
+            handlers.set(command8.constructor, handler);
           }
         } else {
           delete this.handlers;
-          handler = command7.resolveMiddleware(this.middlewareStack, this.config, options);
+          handler = command8.resolveMiddleware(this.middlewareStack, this.config, options);
         }
         if (callback) {
-          handler(command7).then((result) => callback(null, result.output), (err) => callback(err)).catch(() => {
+          handler(command8).then((result) => callback(null, result.output), (err) => callback(err)).catch(() => {
           });
         } else {
-          return handler(command7).then((result) => result.output);
+          return handler(command8).then((result) => result.output);
         }
       }
       destroy() {
@@ -3057,21 +3057,21 @@ var init_create_aggregated_client = __esm({
   "node_modules/@smithy/core/dist-es/submodules/client/smithy-client/create-aggregated-client.js"() {
     "use strict";
     createAggregatedClient = (commands8, Client2, options) => {
-      for (const [command7, CommandCtor] of Object.entries(commands8)) {
+      for (const [command8, CommandCtor] of Object.entries(commands8)) {
         const methodImpl = async function(args, optionsOrCb, cb) {
-          const command8 = new CommandCtor(args);
+          const command9 = new CommandCtor(args);
           if (typeof optionsOrCb === "function") {
-            this.send(command8, optionsOrCb);
+            this.send(command9, optionsOrCb);
           } else if (typeof cb === "function") {
             if (typeof optionsOrCb !== "object") {
               throw new Error(`Expected http options but got ${typeof optionsOrCb}`);
             }
-            this.send(command8, optionsOrCb || {}, cb);
+            this.send(command9, optionsOrCb || {}, cb);
           } else {
-            return this.send(command8, optionsOrCb);
+            return this.send(command9, optionsOrCb);
           }
         };
-        const methodName = (command7[0].toLowerCase() + command7.slice(1)).replace(/Command$/, "");
+        const methodName = (command8[0].toLowerCase() + command8.slice(1)).replace(/Command$/, "");
         Client2.prototype[methodName] = methodImpl;
       }
       const { paginators = {}, waiters = {} } = options ?? {};
@@ -23910,6 +23910,12 @@ var resolveClientEndpointParameters6 = (options) => {
     defaultSigningName: "lambda"
   });
 };
+var commonParams5 = {
+  UseFIPS: { type: "builtInParams", name: "useFipsEndpoint" },
+  Endpoint: { type: "builtInParams", name: "endpoint" },
+  Region: { type: "builtInParams", name: "region" },
+  UseDualStack: { type: "builtInParams", name: "useDualstackEndpoint" }
+};
 
 // node_modules/@aws-sdk/client-lambda/package.json
 var package_default3 = {
@@ -29944,6 +29950,17 @@ var LambdaClient = class extends Client {
   }
 };
 
+// node_modules/@aws-sdk/client-lambda/dist-es/commandBuilder.js
+init_client2();
+init_endpoints();
+var command5 = makeBuilder(commonParams5, "AWSGirApiService", "LambdaClient", getEndpointPlugin);
+var _ep05 = {};
+var _mw05 = (Command2, cs, config, o4) => [];
+
+// node_modules/@aws-sdk/client-lambda/dist-es/commands/InvokeCommand.js
+var InvokeCommand = class extends command5(_ep05, _mw05, "Invoke", Invoke$) {
+};
+
 // node_modules/@aws-sdk/checksums/dist-es/submodules/flexible-checksums/constants.js
 var RequestChecksumCalculation = {
   WHEN_SUPPORTED: "WHEN_SUPPORTED",
@@ -32672,7 +32689,7 @@ var resolveClientEndpointParameters7 = (options) => {
     clientContextParams: options.clientContextParams ?? {}
   });
 };
-var commonParams5 = {
+var commonParams6 = {
   ForcePathStyle: { type: "clientContextParams", name: "forcePathStyle" },
   UseArnRegion: { type: "clientContextParams", name: "useArnRegion" },
   DisableMultiRegionAccessPoints: { type: "clientContextParams", name: "disableMultiregionAccessPoints" },
@@ -32686,12 +32703,12 @@ var commonParams5 = {
 };
 
 // node_modules/@aws-sdk/client-s3/dist-es/commandBuilder.js
-var command5 = makeBuilder(commonParams5, "AmazonS3", "S3Client", getEndpointPlugin);
+var command6 = makeBuilder(commonParams6, "AmazonS3", "S3Client", getEndpointPlugin);
 var _ep4 = {
   DisableS3ExpressSessionAuth: { type: "staticContextParams", value: true },
   Bucket: { type: "contextParams", name: "Bucket" }
 };
-var _mw05 = (Command2, cs, config, o4) => [
+var _mw06 = (Command2, cs, config, o4) => [
   getThrow200ExceptionsPlugin(config)
 ];
 
@@ -38610,7 +38627,7 @@ var WriteGetObjectResponse$ = [
 ];
 
 // node_modules/@aws-sdk/client-s3/dist-es/commands/CreateSessionCommand.js
-var CreateSessionCommand = class extends command5(_ep4, _mw05, "CreateSession", CreateSession$) {
+var CreateSessionCommand = class extends command6(_ep4, _mw06, "CreateSession", CreateSession$) {
 };
 
 // node_modules/@aws-sdk/client-s3/package.json
@@ -39183,7 +39200,7 @@ var resolveClientEndpointParameters8 = (options) => {
     defaultSigningName: "secretsmanager"
   });
 };
-var commonParams6 = {
+var commonParams7 = {
   UseFIPS: { type: "builtInParams", name: "useFipsEndpoint" },
   Endpoint: { type: "builtInParams", name: "endpoint" },
   Region: { type: "builtInParams", name: "region" },
@@ -40192,16 +40209,16 @@ var SecretsManagerClient = class extends Client {
 // node_modules/@aws-sdk/client-secrets-manager/dist-es/commandBuilder.js
 init_client2();
 init_endpoints();
-var command6 = makeBuilder(commonParams6, "secretsmanager", "SecretsManagerClient", getEndpointPlugin);
-var _ep05 = {};
-var _mw06 = (Command2, cs, config, o4) => [];
+var command7 = makeBuilder(commonParams7, "secretsmanager", "SecretsManagerClient", getEndpointPlugin);
+var _ep06 = {};
+var _mw07 = (Command2, cs, config, o4) => [];
 
 // node_modules/@aws-sdk/client-secrets-manager/dist-es/commands/GetSecretValueCommand.js
-var GetSecretValueCommand = class extends command6(_ep05, _mw06, "GetSecretValue", GetSecretValue$) {
+var GetSecretValueCommand = class extends command7(_ep06, _mw07, "GetSecretValue", GetSecretValue$) {
 };
 
 // node_modules/@aws-sdk/client-secrets-manager/dist-es/commands/PutSecretValueCommand.js
-var PutSecretValueCommand = class extends command6(_ep05, _mw06, "PutSecretValue", PutSecretValue$) {
+var PutSecretValueCommand = class extends command7(_ep06, _mw07, "PutSecretValue", PutSecretValue$) {
 };
 
 // node_modules/@aws-sdk/client-sqs/dist-es/SQSClient.js
@@ -44701,25 +44718,6 @@ AwsClients = __decorateClass([
   __decorateParam(0, inject(Config))
 ], AwsClients);
 
-// src/core/Clock.ts
-var Clock = class {
-  /** Milliseconds since the epoch. */
-  now() {
-    return Date.now();
-  }
-  /** The current time as a Date. */
-  date() {
-    return new Date(this.now());
-  }
-  /** Resolves after `ms` milliseconds. */
-  sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-};
-Clock = __decorateClass([
-  injectable()
-], Clock);
-
 // src/errors/ExternalServiceError.ts
 var ExternalServiceError = class extends AppError {
   constructor(message, service, operation2, attempts, cause) {
@@ -44742,6 +44740,97 @@ function awsMessage(error) {
   const named = error;
   return named?.name ? `${named.name}: ${named.message ?? ""}`.trim() : String(error);
 }
+
+// src/clients/aws/LambdaInvoker.ts
+var ACCEPTED = 202;
+var LambdaInvoker = class {
+  constructor(aws) {
+    this.aws = aws;
+  }
+  aws;
+  /** Invoke and wait; the payload's JSON (null for an empty one). */
+  async invoke(functionName, payload) {
+    let out;
+    try {
+      out = await this.aws.lambda().send(
+        new InvokeCommand({
+          FunctionName: functionName,
+          Payload: new TextEncoder().encode(JSON.stringify(payload))
+        })
+      );
+    } catch (error) {
+      throw new ExternalServiceError(
+        `Lambda ${functionName}: ${awsMessage(error)}`,
+        "Lambda",
+        "invoke",
+        awsAttempts(error),
+        error
+      );
+    }
+    const text = out.Payload ? new TextDecoder().decode(out.Payload) : "";
+    if (out.FunctionError) {
+      throw new ExternalServiceError(
+        `Lambda ${functionName}: ${out.FunctionError}: ${text.slice(0, 300)}`,
+        "Lambda",
+        "invoke",
+        1
+      );
+    }
+    return text ? JSON.parse(text) : null;
+  }
+  /** Invoke without waiting (InvocationType Event); anything but 202 Accepted throws. */
+  async invokeAsync(functionName, payload) {
+    let status4;
+    try {
+      ({ StatusCode: status4 } = await this.aws.lambda().send(
+        new InvokeCommand({
+          FunctionName: functionName,
+          InvocationType: "Event",
+          Payload: new TextEncoder().encode(JSON.stringify(payload))
+        })
+      ));
+    } catch (error) {
+      throw new ExternalServiceError(
+        `Lambda ${functionName}: ${awsMessage(error)}`,
+        "Lambda",
+        "invokeAsync",
+        awsAttempts(error),
+        error
+      );
+    }
+    if (status4 !== ACCEPTED) {
+      throw new ExternalServiceError(
+        `Lambda ${functionName}: invoke status ${status4}`,
+        "Lambda",
+        "invokeAsync",
+        1
+      );
+    }
+  }
+};
+LambdaInvoker = __decorateClass([
+  injectable(),
+  __decorateParam(0, inject(AwsClients))
+], LambdaInvoker);
+
+// src/core/Clock.ts
+var Clock = class {
+  /** Milliseconds since the epoch. */
+  now() {
+    return Date.now();
+  }
+  /** The current time as a Date. */
+  date() {
+    return new Date(this.now());
+  }
+  /** Resolves after `ms` milliseconds. */
+  sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+};
+Clock = __decorateClass([
+  injectable()
+], Clock);
 
 // src/clients/aws/SecretsProvider.ts
 var SecretsProvider = class {
@@ -45793,7 +45882,7 @@ var BOT_COMMANDS = [
 // src/i18n/en/menu.ts
 var menu = {
   ...Object.fromEntries(
-    BOT_COMMANDS.map(({ command: command7, description }) => [`menu.${command7}`, description])
+    BOT_COMMANDS.map(({ command: command8, description }) => [`menu.${command8}`, description])
   ),
   "menu.simlimit": "Simulate a Claude limit (test): 5h|week [min], off"
 };
@@ -47995,16 +48084,61 @@ function createCoreContainer(env3 = process.env) {
 
 // src/services/TelegramSetup.ts
 import { randomBytes } from "node:crypto";
+
+// src/constants/fastLane.ts
+var FAST_LANE = {
+  /** Hand-overs for dev-bot: one object per task, read once by dev-bot's hand_over. */
+  HANDOVER_PREFIX: "fast-lane/handover/",
+  /** The fast lane's own session in the state bucket, resumed across invocations. */
+  SESSION_KEY: "fast-lane/session.json",
+  TRANSCRIPT_KEY: "fast-lane/transcript.jsonl",
+  /** The on-call runs the fast lane has looked at (its own list: the worker keeps one in its meta). */
+  ONCALL_HANDLED_KEY: "fast-lane/oncall-handled.json",
+  /** The owner chat's command menu the fast lane set last (a hash of it): set again only when it differs. */
+  CHAT_MENU_KEY: "fast-lane/chat-menu.json",
+  /** The event telegram-setup invokes the fast lane with after a deploy: the chat menu checked and set if it changed. */
+  REFRESH_MENU_EVENT: { action: "refresh_menu" },
+  MCP_NAME: "fast_lane",
+  /** Built-in tools Claude Code may use: none but asking the owner. */
+  BUILTIN_TOOLS: ["AskUserQuestion"],
+  /**
+   * No message and no turn for this long: the invocation ends (10 s, owner 2026-11-17: an invocation is billed while it
+   * waits). IDLE_SECONDS overrides it.
+   */
+  IDLE_SECONDS: 10,
+  /** Stop this long before the Lambda's deadline (save the session, answer the invocation). */
+  DEADLINE_MARGIN_MS: 9e4,
+  /** The deadline of an invocation without one (a local run). */
+  DEFAULT_DEADLINE_MS: 9e5,
+  RECEIVE_WAIT_SECONDS: 5,
+  /** /tmp is the only writable place in a Lambda; Claude Code's home and the working directory live there. */
+  HOME: "/tmp/fast-lane",
+  /** A voice reply still on its way at the end: waited for up to the deadline minus this. */
+  VOICE_SETTLE_MARGIN_MS: 3e4,
+  /** The Gemini speech budget pull is awaited at most this long before the invocation ends. */
+  BUDGET_PULL_WAIT_MS: 1e4,
+  /** A session that is not kept is given this long to end. */
+  SESSION_END_WAIT_MS: 1e4,
+  /** A file the owner sent is opened by view_attachment up to this size. */
+  ATTACHMENT_MAX_BYTES: 10 * 1024 * 1024,
+  ATTACHMENT_TEXT_CHARS: 3e4,
+  /** On-call reports read by the analyst (the rest of the on-call settings: constants/oncall.ts). */
+  ONCALL_REPORT_MAX_BYTES: 4 * 1024 * 1024
+};
+
+// src/services/TelegramSetup.ts
 var WEBHOOK_SECRET_BYTES = 32;
 var ALLOWED_UPDATES = ["message", "callback_query"];
 var MAX_CONNECTIONS = 1;
 var TelegramSetup = class {
-  constructor(telegram, secrets) {
+  constructor(telegram, secrets, lambda) {
     this.telegram = telegram;
     this.secrets = secrets;
+    this.lambda = lambda;
   }
   telegram;
   secrets;
+  lambda;
   /** Run the setup; `print` gets one status line per step (they go to the owner's chat from CodeBuild). */
   async run(target, print) {
     const secret = await this.webhookSecret(target.devSecret, print);
@@ -48020,12 +48154,18 @@ var TelegramSetup = class {
       { chat: false }
     );
     print("webhook: set");
-    await this.telegram.call("setMyCommands", { commands: BOT_COMMANDS }, { chat: false });
-    print(`commands: ${BOT_COMMANDS.map(({ command: command7 }) => `/${command7}`).join(", ")}`);
+    await this.telegram.call("deleteMyCommands", { scope: { type: "default" } }, { chat: false });
+    print("default command menu: removed (the chat menu follows the chat language)");
     const info = await this.telegram.call("getWebhookInfo", {}, { chat: false });
     print(
       `webhook info: url matches=${info.url === target.webhookUrl}, pending=${info.pending_update_count}, last error=${info.last_error_message ?? "none"}`
     );
+    if (!target.fastLaneFunction) {
+      print("chat menu: no fast lane named, set at its next start");
+      return;
+    }
+    await this.lambda.invokeAsync(target.fastLaneFunction, FAST_LANE.REFRESH_MENU_EVENT);
+    print("chat menu: the fast lane sets it if it changed");
   }
   /** The webhook secret of the dev worker secret, generated and stored on the first run. */
   async webhookSecret(devSecret2, print) {
@@ -48043,7 +48183,8 @@ var TelegramSetup = class {
 TelegramSetup = __decorateClass([
   injectable(),
   __decorateParam(0, inject(TelegramClient)),
-  __decorateParam(1, inject(SecretsProvider))
+  __decorateParam(1, inject(SecretsProvider)),
+  __decorateParam(2, inject(LambdaInvoker))
 ], TelegramSetup);
 
 // src/utils/Project.ts
@@ -48091,7 +48232,12 @@ await runCli("setup-telegram", bootstrap, async () => {
   const botToken = await secrets.field(oncallSecret, "telegram_bot_token");
   const container = createCoreContainer({ ...env2, TELEGRAM_BOT_TOKEN: botToken });
   container.bind(SecretsProvider).toInstance(secrets);
+  container.bind(AwsClients).toInstance(bootstrap.get(AwsClients));
+  container.bind(LambdaInvoker).toSelf();
   container.bind(TelegramClient).toSelf();
   container.bind(TelegramSetup).toSelf();
-  await container.get(TelegramSetup).run({ webhookUrl, devSecret }, (line) => console.log(line));
+  await container.get(TelegramSetup).run(
+    { webhookUrl, devSecret, fastLaneFunction: env2.FAST_LANE_FUNCTION },
+    (line) => console.log(line)
+  );
 });

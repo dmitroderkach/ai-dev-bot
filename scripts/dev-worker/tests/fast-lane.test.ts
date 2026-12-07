@@ -806,6 +806,27 @@ describe.concurrent("integration: the owner chat's command menu", () => {
       }),
     SCENARIO_TIMEOUT_MS
   );
+
+  it(
+    'refresh_menu from telegram-setup after a deploy, the menu changed: set in the chat language, nothing else',
+    () =>
+      run('refresh-menu-changed', {
+        event: { action: 'refresh_menu' },
+        seed: {
+          ...UK_SETTINGS,
+          'fast-lane/chat-menu.json': { hash: 'the menu of an older version' },
+        },
+        seedChatMenu: false,
+        record: { replace: [MENU_HASH] },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'refresh_menu from telegram-setup, the menu is the one set last: nothing at all',
+    () => run('refresh-menu-current', { event: { action: 'refresh_menu' } }),
+    SCENARIO_TIMEOUT_MS
+  );
 });
 
 describe.concurrent('integration: /simlimit', () => {

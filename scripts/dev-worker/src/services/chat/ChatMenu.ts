@@ -46,9 +46,9 @@ export function menuHash(commands: MenuCommand[]): string {
 /**
  * The bot's command menu of the owner's chat (both lanes): set in the chat language (`/language`, and by the fast lane
  * when the menu it would set is not the one set last: FastLaneChatMenu) with a chat-scoped menu (`scope: chat`), so it
- * follows the chat language and not the language of the owner's Telegram app. The default menu (TelegramSetup,
- * English) is only the fallback of a chat that never got one. In the template's own stack the chat menu also has
- * `/simlimit` (LimitSimulationScope); the default menu never does. Each menu set is recorded (a hash of it,
+ * follows the chat language and not the language of the owner's Telegram app. The bot has no default menu
+ * (TelegramSetup removes the one earlier versions set, and asks the fast lane for this check after a deploy). In the
+ * template's own stack the chat menu also has `/simlimit` (LimitSimulationScope). Each menu set is recorded (a hash of it,
  * FAST_LANE.CHAT_MENU_KEY, best effort), so the fast lane's check sets it again only once it changed. A failed call
  * throws (TelegramApiError): the caller runs it best effort.
  */

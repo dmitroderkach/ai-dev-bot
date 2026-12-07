@@ -170,9 +170,12 @@ class FakeBuilds:
         self.repo = repo
         self.runs = []
         self.status = {}
+        # Every build and every apply, in order (the workspaces add theirs)
+        self.steps = []
 
     def run(self, project, env):
         self.runs.append((project, env))
+        self.steps.append(project)
         status = self.status.get(project, "SUCCEEDED")
         if project == "p-github-gate" and status == "SUCCEEDED":
             self.repo.merge()
@@ -199,6 +202,7 @@ class FakeWorkspace:
 
     def apply(self, name):
         self.applied.append(name)
+        self.case.builds.steps.append(f"apply {name}")
         if self.case.apply_error:
             raise Stop("template.cause.step", step="terraform apply", tail="Error: AccessDenied")
         return APPLIED
@@ -278,6 +282,18 @@ class Done(Case):
         self.assertEqual(self.workspaces["merged"].prepared, (MERGE, TEMPLATE, "v1.3.0", TAG))
         self.assertEqual(self.workspaces["main"].applied, [])
         self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
+
+    def test_the_bot_step_runs_after_the_fast_lane_is_on_the_new_image(self):
+        # A changed menu text: the image (the fast lane sets the menu from its own code) and the bot step (it asks the
+        # fast lane to set it) both run, the bot step only once the fast lane was applied on the new image
+        self.repo.span_files = ["scripts/dev-worker/src/i18n/uk/menu.ts"]
+        self.plans["merged"].append(plan("module.stack.aws_lambda_function.fast_lane"))
+        code, _text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            self.builds.steps,
+            ["p-github-gate", "apply tfplan", "p-image-publish", "apply tfplan-image", "p-telegram-setup"],
+        )
 
     def test_image_menu_and_gate_changed(self):
         self.repo.template_files = ["modules/stack/dev_worker_ops.tf"]

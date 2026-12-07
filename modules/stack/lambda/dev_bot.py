@@ -96,8 +96,8 @@ HANDOVER_KEY = re.compile(r"fast-lane/handover/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{
 HANDOVER_MAX_AGE_SECONDS = 600
 # A task of the worker's cluster, as a STOPPED event names it (the rest of the event is read from ECS)
 TASK_ARN = re.compile(r"arn:aws[a-z-]*:ecs:[a-z0-9-]+:\d{12}:task/[A-Za-z0-9_-]+/[0-9a-f]{32}")
-# The worker's progress record (scripts/dev-worker/src/utils/SessionState.ts progressRecord): while it is in a turn,
-# the fast lane answers
+# The worker's progress record (scripts/dev-worker/src/utils/state/ProgressRecord.ts progressRecord): while it is in a
+# turn, the fast lane answers
 PROGRESS_KEY = "state/progress.json"
 # An older record is no evidence of a running turn: the message goes to the worker
 PROGRESS_FRESH_SECONDS = 15 * 60
@@ -132,14 +132,13 @@ CONTROL_KEYS = {"model", "effort", "mode", "timeZone", "voiceMode", "voiceName",
 # stopTask: the id of the worker's background task to stop (/background in the fast lane)
 CONTROL_TASK_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CONTROL_VALUE_MAX = 100
-# Tasks the owner scheduled (scripts/dev-worker/src/utils/ScheduledTasks.ts): one-off {id, dueAt (UTC ISO), timeZone,
-# text, createdAt}, or a series with `repeat` (scripts/dev-worker/src/utils/Recurrence.ts; state draft / active /
-# paused)
+# Tasks the owner scheduled (scripts/dev-worker/src/utils/schedule/ScheduledRecords.ts): one-off {id, dueAt (UTC ISO),
+# timeZone, text, createdAt}, or a series with `repeat` (scripts/dev-worker/src/utils/Recurrence.ts; state draft /
+# active / paused)
 SCHEDULED_PREFIX = "state/scheduled/"
 # The owner's working time zone (both lanes' /timezone): a series runs at its wall-clock time in the current one; the
 # chat language (/language, shared.language): the language of every line said here
 SETTINGS_KEY = "state/settings.json"
-META_KEY = "state/meta.json"
 DEFAULT_TIME_ZONE = "Europe/Warsaw"
 # A series the owner did not confirm (its ✅ button) within a day is dropped
 DRAFT_TTL_SECONDS = 24 * 3600
@@ -391,7 +390,8 @@ _candidate_cache = {}
 
 
 def candidate():
-    """The candidate mode record (state/candidate.json) while it is on, else None; read once per invocation."""
+    """The candidate mode record (gate/candidate.json in the ops bucket) while it is on, else None; read once per
+    invocation."""
     if not CANDIDATE_TASK_DEFINITION_ARN:
         return None
     if "record" not in _candidate_cache:
@@ -727,7 +727,7 @@ def attachments_of(message):
                     "file_id": item["file_id"],
                     "file_name": item.get("file_name"),
                     "mime_type": item.get("mime_type"),
-                    # Seconds of a voice / audio message: bounds the transcript's length (src/utils/TranscriptGuard.ts)
+                    # Seconds of a voice / audio message: bounds the transcript's length (scripts/dev-worker/src/utils/TranscriptGuard.ts)
                     **({"duration": item["duration"]} if isinstance(item.get("duration"), int) else {}),
                 }
             )

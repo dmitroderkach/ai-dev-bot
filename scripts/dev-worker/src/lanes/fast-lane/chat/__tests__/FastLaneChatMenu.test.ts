@@ -39,6 +39,31 @@ describe('FastLaneChatMenu', () => {
     expect(menu.set).not.toHaveBeenCalled();
   });
 
+  it('refresh (refresh_menu after a deploy): checks again even after this sandbox checked, sets only a changed menu', async () => {
+    menu.isCurrent
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    i18n.setLanguage('uk');
+
+    await sync.ensureCurrent();
+    await expect(sync.refresh()).resolves.toBe(false);
+    await expect(sync.refresh()).resolves.toBe(true);
+    await sync.ensureCurrent();
+
+    expect(menu.isCurrent).toHaveBeenCalledTimes(3);
+    expect(menu.set).toHaveBeenCalledExactlyOnceWith('uk');
+  });
+
+  it('a refresh counts as the sandbox check: the next invocation does not check again', async () => {
+    menu.isCurrent.mockResolvedValue(true);
+
+    await sync.refresh();
+    await sync.ensureCurrent();
+
+    expect(menu.isCurrent).toHaveBeenCalledOnce();
+  });
+
   it('a failure throws (the lane runs it best effort) and is not retried in this sandbox', async () => {
     menu.isCurrent.mockResolvedValue(false);
     menu.set.mockRejectedValueOnce(new Error('Telegram unavailable'));

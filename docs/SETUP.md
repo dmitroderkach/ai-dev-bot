@@ -107,7 +107,7 @@ AWS_REGION=<region> PROJECT_NAME=<project> \
   node scripts/dev-worker/release/setup-telegram.mjs "$(terraform -chdir=<project checkout>/terraform output -raw dev_bot_webhook_url)"
 ```
 
-(`PROJECT_NAME` names the secrets `<project>-oncall` / `<project>-dev-worker`; outside the stack the CLI cannot derive it. `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults; `AWS_REGION` defaults to `eu-central-1`.) It generates the webhook secret (stored in the secret, never printed), sets the webhook and the bot's default command menu (English). Later runs (a new menu after an upgrade) go through `dev-ops telegram` and the owner's ✅.
+(`PROJECT_NAME` names the secrets `<project>-oncall` / `<project>-dev-worker`; outside the stack the CLI cannot derive it. `ONCALL_SECRET_NAME` / `DEV_WORKER_SECRET_NAME` when the names differ from the defaults; `AWS_REGION` defaults to `eu-central-1`.) It generates the webhook secret (stored in the secret, never printed), sets the webhook and removes the bot's default command menu (earlier versions set one in English). The owner chat's menu is its own, in the chat language: the fast lane sets it at its first start (or right away with `FAST_LANE_FUNCTION=<prefix>-fast-lane` in the command above: the CLI then asks it to). Later runs (after an upgrade) go through `dev-ops telegram` and the owner's ✅; telegram-setup then asks the fast lane to set the chat menu when it changed.
 
 Say hello to the bot: the fast lane answers, and a longer task starts the worker.
 

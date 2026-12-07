@@ -53,10 +53,13 @@ import { FastLaneWorkerLink } from './commands/FastLaneWorkerLink';
 import { LimitGate } from './session/LimitGate';
 import { HandOverService } from './tools/HandOverService';
 
-/** The event of one invocation (dev-bot's wake-up, a status refresh, a series to confirm). */
+/**
+ * The event of one invocation (dev-bot's wake-up, a status refresh, a series to confirm; telegram-setup's menu refresh
+ * after a deploy).
+ */
 export interface FastLaneEvent {
   wake?: boolean;
-  action?: 'refresh_status' | 'confirm_series';
+  action?: 'refresh_status' | 'confirm_series' | 'refresh_menu';
   id?: string;
 }
 
@@ -225,6 +228,15 @@ export class FastLane {
       this.timing('fast-lane-refresh-status', { ms: Date.now() - invoked });
       return { refreshed: true };
     }
+    if (event?.action === 'refresh_menu') {
+      // telegram-setup after a deploy: the owner chat's menu set in the chat language when it is not the one set last,
+      // and nothing else (no status redraw, no message)
+      await this.loadSettings();
+      const set = await this.keepChatMenuCurrent(() => this.chatMenu.refresh());
+      this.timing('fast-lane-refresh-menu', { ms: Date.now() - invoked });
+      if (set === undefined) return { menu: 'failed' };
+      return { menu: set ? 'set' : 'current' };
+    }
     if (event?.action === 'confirm_series') {
       // dev-bot found a draft series the worker wrote: the owner gets its rule, the next dates and the buttons
       await this.initChat();
@@ -313,14 +325,7 @@ export class FastLane {
       this.logger.warn('a voice reply was still pending when the invocation ended');
     await this.busy.sync(false);
     // The owner chat's command menu kept current, once per sandbox (after the answers: it never delays one)
-    await this.bestEffort.run(
-      {
-        reason: 'command menu kept current',
-        service: FAILURES.TELEGRAM_SERVICE,
-        operation: 'setMyCommands',
-      },
-      () => this.chatMenu.ensureCurrent()
-    );
+    await this.keepChatMenuCurrent(() => this.chatMenu.ensureCurrent());
     let budgetTimer: NodeJS.Timeout | undefined;
     await Promise.race([
       budgetPull,
@@ -337,6 +342,18 @@ export class FastLane {
       });
     this.logger.info(`invocation done: ${handled} message(s)`);
     return { handled, wake: Boolean(event?.wake) };
+  }
+
+  /** A check of the owner chat's command menu (FastLaneChatMenu), best effort: undefined when it failed. */
+  private keepChatMenuCurrent<T>(check: () => Promise<T>): Promise<T | undefined> {
+    return this.bestEffort.run(
+      {
+        reason: 'command menu kept current',
+        service: FAILURES.TELEGRAM_SERVICE,
+        operation: 'setMyCommands',
+      },
+      check
+    );
   }
 
   /** The end of an invocation: the session kept or closed, saved, leftovers killed, the turn state reset. */

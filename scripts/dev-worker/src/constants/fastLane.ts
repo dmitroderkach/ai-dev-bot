@@ -9,6 +9,8 @@ export const FAST_LANE = {
   ONCALL_HANDLED_KEY: 'fast-lane/oncall-handled.json',
   /** The owner chat's command menu the fast lane set last (a hash of it): set again only when it differs. */
   CHAT_MENU_KEY: 'fast-lane/chat-menu.json',
+  /** The event telegram-setup invokes the fast lane with after a deploy: the chat menu checked and set if it changed. */
+  REFRESH_MENU_EVENT: { action: 'refresh_menu' },
   MCP_NAME: 'fast_lane',
   /** Built-in tools Claude Code may use: none but asking the owner. */
   BUILTIN_TOOLS: ['AskUserQuestion'],

@@ -1,7 +1,7 @@
 /**
- * The bot's command menu (Telegram setMyCommands), set by cli/setup-telegram: this English list is the default menu
- * and the catalogue section `menu.<command>` (src/i18n/en/menu.ts); the owner chat's menu follows /language, from the
- * chat language's catalogue (services/ChatMenu, chat-scoped). The dev-ops Lambda reads this file of the main commit to show the menu in
+ * The bot's command menu: its commands, in order, and their English descriptions (the catalogue section
+ * `menu.<command>`, src/i18n/en/menu.ts); the owner chat's menu is set from the chat language's catalogue
+ * (services/chat/ChatMenu, chat-scoped; the bot has no default menu). The dev-ops Lambda reads this file of the main commit to show the menu in
  * its request (modules/stack/lambda/dev_ops.py, menu_commands, a regex): keep the command and its description in
  * single quotes, with no other object literal of that shape in this file.
  */
