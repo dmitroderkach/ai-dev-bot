@@ -6,7 +6,9 @@ Invoked by the worker (scripts/dev-worker/dev-ops.sh) with one of:
   green here; the plan goes to the owner's chat with ✅ Apply.
 - {"action": "build", "image": "runner" | "dev-worker", "ref": "<branch or commit>"}: builds the image into the
   candidates repository (CodeBuild image-build), which neither CI nor the worker runs, from the commit the ref names
-  now (resolved here, recorded in the ops bucket as candidates/<image tag>.json: what "test" checks).
+  now (resolved here, recorded in the ops bucket as candidates/<image tag>.json: what "test" checks). Only where the
+  worker is built from this repository (the candidate test path, candidate.tf: IMAGE_BUILD_PROJECT set); elsewhere
+  "build" and "test" answer that candidates are off here.
 - {"action": "publish", "image": "runner" | "dev-worker"}: asks the owner (✅ / 🚫 under a message sent from here) to
   publish :latest built from the current main commit; dev-bot starts image-publish on ✅.
 - {"action": "telegram"}: asks the owner to set the bot up from the current main commit (webhook to dev-bot, the command
@@ -71,7 +73,9 @@ s3 = boto3.client("s3")
 secrets = boto3.client("secretsmanager")
 
 TF_PLAN_PROJECT = os.environ["TF_PLAN_PROJECT"]
-IMAGE_BUILD_PROJECT = os.environ["IMAGE_BUILD_PROJECT"]
+# The candidate test path (candidate.tf): image-build and the candidates repository exist only where the worker is built
+# from this repository (template_repository empty); empty elsewhere, and build / test answer that candidates are off
+IMAGE_BUILD_PROJECT = os.environ.get("IMAGE_BUILD_PROJECT", "")
 OPS_BUCKET = os.environ["OPS_BUCKET"]
 ONCALL_SECRET_ARN = os.environ["ONCALL_SECRET_ARN"]
 GITHUB_REPO = os.environ["GITHUB_REPO"]
@@ -79,7 +83,7 @@ GITHUB_REPO = os.environ["GITHUB_REPO"]
 # from the template at the version the project pins
 TEMPLATE_REPOSITORY = os.environ.get("TEMPLATE_REPOSITORY", "")
 TEMPLATE_SOURCE_FILE = os.environ.get("TEMPLATE_SOURCE_FILE", "terraform/main.tf")
-CANDIDATES_REPO_URL = os.environ["CANDIDATES_REPO_URL"]
+CANDIDATES_REPO_URL = os.environ.get("CANDIDATES_REPO_URL", "")
 CANDIDATES_REPO = os.environ.get("CANDIDATES_REPO", "")
 # The worker's state bucket: only its settings file is read here (the chat language); empty: English
 STATE_BUCKET = os.environ.get("STATE_BUCKET", "")
@@ -469,7 +473,18 @@ def error_code(error):
     return ((getattr(error, "response", None) or {}).get("Error") or {}).get("Code")
 
 
+def candidates_off():
+    """The answer of build / test where the candidate test path does not exist (a project on the template: its worker
+    comes from the template's releases), else None."""
+    if IMAGE_BUILD_PROJECT and CANDIDATES_REPO:
+        return None
+    return {"error": msg("ops.candidates.off"), "candidates": "off"}
+
+
 def build_image(event):
+    off = candidates_off()
+    if off:
+        return off
     image, ref = event.get("image"), event.get("ref") or "main"
     if image not in IMAGES:
         return {"error": f"image must be one of {sorted(IMAGES)}"}
@@ -649,6 +664,9 @@ def build_problem(build_id, images):
 
 
 def test_candidate(event):
+    off = candidates_off()
+    if off:
+        return off
     image, tag = event.get("image"), (event.get("tag") or "").strip()
     if image != "dev-worker":
         return {"error": "image must be dev-worker (the worker and the fast lane)"}

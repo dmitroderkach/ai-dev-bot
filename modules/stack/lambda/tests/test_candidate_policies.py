@@ -93,7 +93,7 @@ class CandidatePolicies(unittest.TestCase):
                         continue
                     if "local.candidate_record_key" in statement and "s3:PutObject" in statement:
                         writers.append(match.group(1))
-                    if "aws_ecr_repository.dev_worker_candidate.arn" in statement and "ecr:PutImage" in statement:
+                    if "aws_ecr_repository.dev_worker_candidate[0].arn" in statement and "ecr:PutImage" in statement:
                         pushers.append(match.group(1))
         self.assertEqual(sorted(set(writers)), ["dev_bot", "image_candidate"])
         self.assertEqual(pushers, ["image_candidate"])
@@ -105,8 +105,33 @@ class CandidatePolicies(unittest.TestCase):
 
     def test_the_candidate_task_definition_runs_the_protected_repository(self):
         task = block(source("candidate.tf"), 'resource "aws_ecs_task_definition" "dev_worker_candidate"')
-        self.assertIn("aws_ecr_repository.dev_worker_candidate.repository_url", task)
+        self.assertIn("aws_ecr_repository.dev_worker_candidate[0].repository_url", task)
         self.assertNotIn("image_candidates", task)
+
+    def test_the_feature_exists_only_where_the_worker_is_built_here(self):
+        # Every resource of the candidate test path has the same count (modules/stack/tests/gate_boundary.tftest.hcl
+        # plans both states)
+        self.assertRegex(source("candidate.tf"), r'worker_built_here\s*=\s*var\.template_repository == ""')
+        for file, header in (
+            ("candidate.tf", 'resource "aws_ecr_repository" "dev_worker_candidate"'),
+            ("candidate.tf", 'resource "aws_ecr_lifecycle_policy" "dev_worker_candidate"'),
+            ("candidate.tf", 'resource "aws_ecr_repository_policy" "dev_worker_candidate_lambda"'),
+            ("candidate.tf", 'resource "aws_ecs_task_definition" "dev_worker_candidate"'),
+            ("candidate.tf", 'resource "aws_sqs_queue" "fast_lane_candidate_inbox"'),
+            ("candidate.tf", 'resource "aws_cloudwatch_log_group" "fast_lane_candidate"'),
+            ("candidate.tf", 'resource "aws_lambda_function" "fast_lane_candidate"'),
+            ("candidate.tf", 'resource "aws_lambda_function_event_invoke_config" "fast_lane_candidate"'),
+            ("candidate.tf", 'resource "aws_iam_role" "image_candidate"'),
+            ("candidate.tf", 'resource "aws_iam_role_policy" "image_candidate"'),
+            ("candidate.tf", 'resource "aws_codebuild_project" "image_candidate"'),
+            ("dev_worker_ops.tf", 'resource "aws_ecr_repository" "image_candidates"'),
+            ("dev_worker_ops.tf", 'resource "aws_ecr_lifecycle_policy" "image_candidates"'),
+            ("dev_worker_ops.tf", 'resource "aws_iam_role" "image_build"'),
+            ("dev_worker_ops.tf", 'resource "aws_iam_role_policy" "image_build"'),
+            ("dev_worker_ops.tf", 'resource "aws_codebuild_project" "image_build"'),
+        ):
+            with self.subTest(resource=header):
+                self.assertIn("count = local.worker_built_here ? 1 : 0", block(source(file), header))
 
     def test_dev_bot_has_no_rights_on_the_candidates_repository(self):
         policy = block(source("dev_worker.tf"), 'resource "aws_iam_role_policy" "dev_bot"')

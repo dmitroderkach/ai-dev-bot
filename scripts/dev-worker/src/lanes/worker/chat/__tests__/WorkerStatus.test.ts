@@ -242,6 +242,17 @@ describe('WorkerStatus', () => {
     expect(body).toContain(`🧪 ${CANDIDATE}`);
   });
 
+  it('a worker of a project on the template (no candidate environment) never shows candidate mode', async () => {
+    liveSettings();
+    env[IMAGE_VERSION_ENV] = VERSION;
+
+    const body = await status.body({ sleeping: false });
+
+    expect(record().worker).not.toHaveProperty('candidate');
+    expect(record().worker).toMatchObject({ version: VERSION });
+    expect(body).not.toContain('🧪');
+  });
+
   describe('the pinned message id', () => {
     it("the record's (the lane that pinned last) wins over this worker's", async () => {
       liveSettings();

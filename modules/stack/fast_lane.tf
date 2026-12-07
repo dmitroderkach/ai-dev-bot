@@ -143,8 +143,9 @@ resource "aws_iam_role_policy" "fast_lane" {
       {
         Effect = "Allow"
         Action = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        # The candidate function (candidate.tf) runs with this role too
-        Resource = ["${aws_cloudwatch_log_group.fast_lane.arn}:*", "${aws_cloudwatch_log_group.fast_lane_candidate.arn}:*"]
+        # The candidate function (candidate.tf: only where the worker is built from this repository) runs with this
+        # role too
+        Resource = concat(["${aws_cloudwatch_log_group.fast_lane.arn}:*"], [for group in aws_cloudwatch_log_group.fast_lane_candidate : "${group.arn}:*"])
       },
       {
         Effect = "Allow"
@@ -213,7 +214,7 @@ resource "aws_iam_role_policy" "fast_lane" {
       {
         Effect   = "Allow"
         Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
-        Resource = [aws_sqs_queue.fast_lane_inbox.arn, aws_sqs_queue.fast_lane_candidate_inbox.arn]
+        Resource = concat([aws_sqs_queue.fast_lane_inbox.arn], aws_sqs_queue.fast_lane_candidate_inbox[*].arn)
       },
       {
         Effect   = "Allow"

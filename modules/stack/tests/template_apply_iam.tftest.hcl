@@ -126,3 +126,72 @@ run "template_apply_keeps_every_role_bounded" {
     error_message = "template-apply's policy does not deny removing a permissions boundary"
   }
 }
+
+# The candidate test path exists only where the worker is built from this repository (candidate.tf, worker_built_here):
+# the template update that brings that rule removes it from a project on the template (this file's variables), and
+# template-apply applies the removal with one ✅. Every delete of it is allowed by template-apply's policies (its own
+# and project_apply) and by gate-boundary, and denied by neither. The repositories go with their images: force_delete
+# is in their state since they were created (0.2.0), so DeleteRepository (force) is the only right that takes.
+run "template_apply_may_remove_the_candidate_feature" {
+  command = plan
+  plan_options {
+    target = [aws_iam_role_policy.template_apply, aws_iam_policy.project_apply, aws_iam_policy.gate_boundary]
+  }
+
+  assert {
+    condition = alltrue([
+      for request in [
+        "ecr:DeleteRepository arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-dev-worker-candidate",
+        "ecr:DeleteRepositoryPolicy arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-dev-worker-candidate",
+        "ecr:DeleteLifecyclePolicy arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-dev-worker-candidate",
+        "ecr:DeleteRepository arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-image-candidates",
+        "ecr:DeleteLifecyclePolicy arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-image-candidates",
+        "iam:DeleteRolePolicy arn:aws:iam::123456789012:role/example-project-prod-image-build-role",
+        "iam:DeleteRole arn:aws:iam::123456789012:role/example-project-prod-image-build-role",
+        "iam:DeleteRolePolicy arn:aws:iam::123456789012:role/example-project-prod-image-candidate-role",
+        "iam:DeleteRole arn:aws:iam::123456789012:role/example-project-prod-image-candidate-role",
+        "codebuild:DeleteProject arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-image-build",
+        "codebuild:DeleteProject arn:aws:codebuild:eu-central-1:123456789012:project/example-project-prod-image-candidate",
+        "lambda:DeleteFunction arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-fast-lane-candidate",
+        "lambda:DeleteFunctionEventInvokeConfig arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-fast-lane-candidate",
+        "sqs:DeleteQueue arn:aws:sqs:eu-central-1:123456789012:example-project-prod-fast-lane-candidate-inbox.fifo",
+        "logs:DeleteLogGroup arn:aws:logs:eu-central-1:123456789012:log-group:/aws/lambda/example-project-prod-fast-lane-candidate",
+        "logs:DeleteLogGroup arn:aws:logs:eu-central-1:123456789012:log-group:/aws/codebuild/example-project-prod-image-build",
+        "logs:DeleteLogGroup arn:aws:logs:eu-central-1:123456789012:log-group:/aws/codebuild/example-project-prod-image-candidate",
+        "ecs:DeregisterTaskDefinition *",
+        ] : (
+        # Allowed by template-apply's own policy or project_apply (a condition there is the role's boundary: these
+        # roles are under the gate's)
+        anytrue([
+          for statement in concat(jsondecode(aws_iam_role_policy.template_apply[0].policy).Statement, jsondecode(aws_iam_policy.project_apply.policy).Statement) :
+          statement.Effect == "Allow"
+          && anytrue([for pattern in flatten([statement.Action]) : can(regex("^${replace(pattern, "*", ".*")}$", split(" ", request)[0]))])
+          && anytrue([for pattern in flatten([statement.Resource]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", split(" ", request)[1]))])
+          && (try(statement.Condition, null) == null || try(statement.Condition.StringEquals["iam:PermissionsBoundary"], "") == "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary")
+        ])
+        # and by gate-boundary, which template-apply's role is under
+        && anytrue([
+          for statement in jsondecode(aws_iam_policy.gate_boundary.policy).Statement :
+          statement.Effect == "Allow" && try(statement.Condition, null) == null
+          && anytrue([for pattern in flatten([statement.Action]) : can(regex("^${replace(pattern, "*", ".*")}$", split(" ", request)[0]))])
+          && anytrue([for pattern in flatten([statement.Resource]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", split(" ", request)[1]))])
+        ])
+        # and denied by no statement of either (a Deny conditioned on a role without one of the boundaries, or on alarm
+        # actions, does not apply to these requests)
+        && !anytrue([
+          for statement in concat(jsondecode(aws_iam_role_policy.template_apply[0].policy).Statement, jsondecode(aws_iam_policy.gate_boundary.policy).Statement) :
+          statement.Effect == "Deny"
+          && anytrue([for pattern in flatten([try(statement.Action, [])]) : can(regex("^${replace(pattern, "*", ".*")}$", split(" ", request)[0]))])
+          && (
+            anytrue([for pattern in flatten([try(statement.Resource, [])]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", split(" ", request)[1]))])
+            || (try(statement.NotResource, null) != null && !anytrue([for pattern in flatten([try(statement.NotResource, [])]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", split(" ", request)[1]))]))
+          )
+          && !contains(flatten([for key, value in try(statement.Condition.StringNotEquals, {}) : flatten([value]) if key == "iam:PermissionsBoundary"]), "arn:aws:iam::123456789012:policy/example-project-prod-gate-boundary")
+          && !contains(keys(try(statement.Condition, {})), "StringEquals")
+          && !contains(keys(try(statement.Condition, {})), "ForAnyValue:StringNotLike")
+        ])
+      )
+    ])
+    error_message = "template-apply may not delete every resource of the candidate test path"
+  }
+}
