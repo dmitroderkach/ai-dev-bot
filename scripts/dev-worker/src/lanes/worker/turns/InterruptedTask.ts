@@ -122,7 +122,7 @@ export class InterruptedTask {
       begun.limit,
       steps,
       begun.record.resetsAt,
-      this.limits.sleepNotice(),
+      this.limits.sleepNotice({ continuing: true }),
       background
     );
   }
@@ -153,7 +153,7 @@ export class InterruptedTask {
       begun.limit,
       0,
       begun.record.resetsAt,
-      this.limits.sleepNotice()
+      this.limits.sleepNotice({ continuing: true })
     );
     await this.chat.call('sendMessage', { text: line.text, reply_markup: line.keyboard });
     return true;

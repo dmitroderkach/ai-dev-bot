@@ -130,6 +130,8 @@ describe('InterruptedTask', () => {
       const line = await task.onRefusedTurn(STEPS);
 
       expect(line?.text).toBe(`${SHORT_LINE}${SLEEP_NOTICE}`);
+      // The notice of a continuing task: the work continues by itself after the reset
+      expect(mocks.limits.sleepNotice).toHaveBeenCalledWith({ continuing: true });
       expect(line?.keyboard).toEqual({
         inline_keyboard: [[{ text: "✖️ Don't continue", callback_data: `f|lc:${SHORT_RESET}` }]],
       });

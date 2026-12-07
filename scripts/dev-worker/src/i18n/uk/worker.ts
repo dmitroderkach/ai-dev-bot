@@ -16,6 +16,8 @@ export const worker: SectionOf<typeof en> = {
     '⛔ Ліміт Claude вичерпано{limit}, {reset}. Напиши після цього; команди бота (/context, /background, /mode …) працюють і зараз.',
   'worker.limitSleep':
     '\n💤 Робочий воркер засне через {minutes} хв без твоїх повідомлень, і його фонові задачі ({count}) зупиняться разом з ним; наступне повідомлення після скидання запустить його знову.',
+  'worker.limitSleepContinuing':
+    '\n💤 Робочий воркер засне через {minutes} хв без твоїх повідомлень, і його фонові задачі ({count}) зупиняться разом з ним; після скидання робота продовжиться сама (воркер запуститься знову).',
   'worker.limitReachedContinuing':
     '⛔ Ліміт Claude вичерпано{limit}, {reset}. Команди бота (/context, /background, /mode …) працюють і зараз.',
   'worker.limitContinueSteps': {

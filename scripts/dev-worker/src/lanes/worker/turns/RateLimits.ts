@@ -37,6 +37,7 @@ const PERCENT = 100;
 @injectable()
 export class RateLimits {
   private readonly logger: Logger;
+  private readonly idleSeconds: number;
   private readonly idleMinutes: number;
   /** Plan windows from the last `rate_limit_event`: { five_hour, seven_day, … }. */
   public readonly windows: Record<string, PlanWindowState> = {};
@@ -61,9 +62,8 @@ export class RateLimits {
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
     this.logger = loggerFactory.create('RateLimits');
-    this.idleMinutes = Math.ceil(
-      config.number('IDLE_TIMEOUT_SECONDS', WORKER.IDLE_TIMEOUT_SECONDS) / SECONDS_PER_MINUTE
-    );
+    this.idleSeconds = config.number('IDLE_TIMEOUT_SECONDS', WORKER.IDLE_TIMEOUT_SECONDS);
+    this.idleMinutes = Math.ceil(this.idleSeconds / SECONDS_PER_MINUTE);
   }
 
   /** "Fri 21:00" in the owner's time zone. */
@@ -134,16 +134,31 @@ export class RateLimits {
 
   /**
    * The line of a request the plan limit refused: the window, its reset in the owner's zone, and, with background
-   * tasks running, that the worker sleeps after the idle time and they stop with it.
+   * tasks running and the reset later than the idle time, that the worker sleeps then and they stop with it.
    */
   public limitMessage(): string {
     return `${this.text.refusedLine(this.block)}${this.sleepNotice()}`;
   }
 
-  /** With background tasks running: the worker sleeps after the idle time and they stop with it (else nothing). */
-  public sleepNotice(): string {
+  /**
+   * With background tasks running and the limit lasting past the idle time (an unknown reset counts as later): the
+   * worker sleeps after the idle time and they stop with it; the owner's next message after the reset starts it again,
+   * or, with the refused work continuing by itself (`continuing`), the continuation does. Else nothing: the limit
+   * resets before the worker could sleep.
+   */
+  public sleepNotice({ continuing = false }: { continuing?: boolean } = {}): string {
     const count = this.state.backgroundTasks.size;
-    return count ? this.i18n.t('worker.limitSleep', { minutes: this.idleMinutes, count }) : '';
+    if (!count || !this.sleepsBeforeReset()) return '';
+    return this.i18n.t(continuing ? 'worker.limitSleepContinuing' : 'worker.limitSleep', {
+      minutes: this.idleMinutes,
+      count,
+    });
+  }
+
+  /** The limit outlasts the idle time from now (the worker would sleep under it); true with no known reset. */
+  private sleepsBeforeReset(): boolean {
+    const reset = effectiveReset(this.block);
+    return reset === null || reset * MS_PER_SECOND > Date.now() + this.idleSeconds * MS_PER_SECOND;
   }
 
   /** The limit that refused the last request while it is in force (its window and reset), else null. */

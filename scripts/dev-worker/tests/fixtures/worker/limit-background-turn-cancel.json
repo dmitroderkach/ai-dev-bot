@@ -31,7 +31,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\n⏯ Claude's turn for a background task's result continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (1) stop with it; your next message after the reset starts it again.",
+      "text": "⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\n⏯ Claude's turn for a background task's result continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.",
       "buttons": [[["✖️ Don't continue", "f|lc:<epoch>"]]]
     },
     {
@@ -140,7 +140,7 @@
       "startedAt": "<time>",
       "sessionId": "golden-session-1"
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"запусти збірку фоном\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Збірка йде у фоні.\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Claude's turn for a background task's result continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\\n💤 The worker goes to sleep after <dur> without your messages, and its background tasks (1) stop with it; your next message after the reset starts it again.\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"запусти збірку фоном\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"Збірка йде у фоні.\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Claude's turn for a background task's result continues by itself after the reset (at <hh:mm>). Your messages until then are queued and go to Claude with it.\"}\n",
     "state/meta.json": {
       "sessionId": "golden-session-1",
       "model": "opus",

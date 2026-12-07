@@ -13,6 +13,8 @@ export const worker = {
     '⛔ Claude limit reached{limit}, {reset}. Write after that; the bot commands (/context, /background, /mode …) work now too.',
   'worker.limitSleep':
     '\n💤 The worker goes to sleep after {minutes} min without your messages, and its background tasks ({count}) stop with it; your next message after the reset starts it again.',
+  'worker.limitSleepContinuing':
+    '\n💤 The worker goes to sleep after {minutes} min without your messages, and its background tasks ({count}) stop with it; after the reset the work continues by itself (the worker starts again).',
   'worker.limitReachedContinuing':
     '⛔ Claude limit reached{limit}, {reset}. The bot commands (/context, /background, /mode …) work now too.',
   'worker.limitContinueSteps': {

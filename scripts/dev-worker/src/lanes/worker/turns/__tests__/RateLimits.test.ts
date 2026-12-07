@@ -32,6 +32,8 @@ const SILENT = { silent: true };
 /** IDLE_TIMEOUT_SECONDS of the tests: 5 minutes. */
 const IDLE_SECONDS = 300;
 const IDLE_MINUTES = 5;
+/** In 3 minutes: sooner than the idle time (the worker continues before it could sleep). */
+const SOON_RESET = NOW_SECONDS + 3 * 60;
 /** Claude Code's refusal text: the weekly limit, its reset on a date in UTC (Monday 2026-12-07 01:00 UTC). */
 const WEEKLY_TEXT = "You've hit your weekly limit · resets Dec 7, 1am (UTC)";
 const WEEKLY_RESET = Date.parse('2026-12-07T01:00:00Z') / MS_PER_SECOND;
@@ -303,6 +305,45 @@ describe('RateLimits', () => {
       expect(limits.sleepNotice()).toBe(
         i18n.t('worker.limitSleep', { minutes: IDLE_MINUTES, count: 1 })
       );
+    });
+
+    it('sleepNotice: none when the limit resets before the worker could sleep (sooner than the idle time)', () => {
+      limits.onRateLimit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: SOON_RESET });
+      limits.onRefusedTurn('');
+      state.backgroundTasks.set('t1', BACKGROUND_TASK);
+
+      expect(limits.sleepNotice()).toBe('');
+      expect(limits.sleepNotice({ continuing: true })).toBe('');
+      expect(limits.limitMessage()).toBe(
+        i18n.t('worker.limitReached', {
+          limit: ` (${i18n.t(FIVE_HOUR)})`,
+          reset: text.resetText(SOON_RESET),
+        })
+      );
+    });
+
+    it('sleepNotice: a reset later than the idle time, worded for whether the work continues by itself', () => {
+      limits.onRateLimit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESET });
+      limits.onRefusedTurn('');
+      state.backgroundTasks.set('t1', BACKGROUND_TASK);
+
+      expect(limits.sleepNotice()).toBe(
+        i18n.t('worker.limitSleep', { minutes: IDLE_MINUTES, count: 1 })
+      );
+      expect(limits.sleepNotice({ continuing: true })).toBe(
+        i18n.t('worker.limitSleepContinuing', { minutes: IDLE_MINUTES, count: 1 })
+      );
+    });
+
+    it('sleepNotice: a reset exactly at the idle time is no later: no notice', () => {
+      limits.onRateLimit({
+        status: 'rejected',
+        rateLimitType: 'five_hour',
+        resetsAt: NOW_SECONDS + IDLE_SECONDS,
+      });
+      state.backgroundTasks.set('t1', BACKGROUND_TASK);
+
+      expect(limits.sleepNotice({ continuing: true })).toBe('');
     });
   });
 
