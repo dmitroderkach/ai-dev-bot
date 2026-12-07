@@ -284,7 +284,7 @@ variable "merge_sensitive_paths" {
 }
 
 variable "template_update_enabled" {
-  description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler Lambda checks the template's published releases, opens a PR moving the module to the newest one, with the automation App (Contents, Pull requests: write), and asks the owner for the one update request once its checks are green; on ✅ the gate build template-apply (created with this input, outside the permissions boundary) merges, applies, publishes and reports. Needs template_repository. The project subscribes here; the template keeps no list of projects. A gate change: applied locally."
+  description = "Template updates (docs/TEMPLATE_UPDATES.md): the scheduler Lambda checks the template's published releases, opens a PR moving the module to the newest one, with the automation App (Contents, Pull requests: write), and asks the owner for the one update request once its checks are green; on ✅ the gate build template-apply (created with this input; its role is under the gate's permissions boundary, gate_boundary, not the project's) merges, applies, publishes and reports. Needs template_repository. The project subscribes here; the template keeps no list of projects. A gate change: applied locally."
   type        = bool
   default     = false
 }

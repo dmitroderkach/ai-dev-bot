@@ -244,7 +244,7 @@ resource "aws_scheduler_schedule" "template_update" {
     role_arn = aws_iam_role.oncall_scheduler.arn
     input    = jsonencode({ action = "template_update" })
 
-    # Hourly: a failed check is simply retried by the next run
+    # Every minute by default (template_update_schedule): a failed check is simply retried by the next run
     retry_policy {
       maximum_retry_attempts       = 0
       maximum_event_age_in_seconds = 3600

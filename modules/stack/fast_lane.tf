@@ -129,7 +129,8 @@ resource "aws_iam_role" "fast_lane" {
 # Reads of the shared state (chat log, progress, memory, plans, settings), its own session (fast-lane/), the chat log
 # appends, the owner's scheduled tasks; its queue and dev-bot (hand-over: dev-bot writes the worker's queue and starts it; the boundary keeps that queue
 # dev-bot's alone).
-# No Transcribe (outside the project's boundary): voice messages are handed over to the worker.
+# Voice messages: Gemini first, AWS Transcribe as the fallback (jobs named <project_name>-voice-…, below); the worker
+# takes a message neither can transcribe.
 resource "aws_iam_role_policy" "fast_lane" {
   name = "${local.name_prefix}-fast-lane-policy"
   role = aws_iam_role.fast_lane.id
@@ -166,7 +167,7 @@ resource "aws_iam_role_policy" "fast_lane" {
       {
         Effect = "Allow"
         Action = "s3:DeleteObject"
-        # busy.json: the busy marker dev-bot routes by (scripts/dev-worker/src/utils/FastLaneCore.ts BUSY_KEY), cleared after each answer
+        # busy.json: the busy marker dev-bot routes by (scripts/dev-worker/src/utils/fast-lane/FastLaneInvocations.ts BUSY_KEY), cleared after each answer
         Resource = [
           "${aws_s3_bucket.dev_worker_state.arn}/state/scheduled/*",
           "${aws_s3_bucket.dev_worker_state.arn}/fast-lane/busy.json",
