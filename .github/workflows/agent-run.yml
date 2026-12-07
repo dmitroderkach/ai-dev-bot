@@ -94,6 +94,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      # The project's artifacts of this run (agent-run-files.sh place)
+      actions: read
     outputs:
       report: ${{ steps.decide.outputs.report == 'true' }}
       sent: ${{ steps.send.outcome == 'success' }}
@@ -168,17 +170,13 @@ jobs:
           mkdir -p oncall
           node "$CLI/oncall-report.js" language
 
-      - name: Download the project's artifacts
-        if: inputs.artifacts != ''
-        uses: actions/download-artifact@v7
-        with:
-          path: ${{ runner.temp }}/agent-run-artifacts
-
       - name: The project's artifacts under oncall/
+        # Each by its name from this run's artifacts (actions: read)
         if: inputs.artifacts != ''
         env:
           ARTIFACTS: ${{ inputs.artifacts }}
-        run: bash "$TEMPLATE/scripts/oncall/agent-run-files.sh" place "$RUNNER_TEMP/agent-run-artifacts"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$TEMPLATE/scripts/oncall/agent-run-files.sh" place
 
       - name: Decide
         id: decide

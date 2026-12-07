@@ -26,8 +26,10 @@ on:
 
 permissions:
   contents: read
-  # agent-run.yml's job asks for it (GitHub OIDC in a project); the test itself never assumes a role
+  # agent-run.yml's job asks for them: GitHub OIDC in a project (the test itself never assumes a role), the run's
+  # artifacts
   id-token: write
+  actions: read
 
 jobs:
   unit:

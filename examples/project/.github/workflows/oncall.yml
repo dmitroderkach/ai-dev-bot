@@ -17,8 +17,10 @@ on:
 
 permissions:
   contents: read
-  # The agent run's GitHub OIDC (the stack's ci role); the checks job does not ask for it
+  # The agent run's GitHub OIDC (the stack's ci role) and its read of this run's artifacts; the checks job asks for
+  # neither
   id-token: write
+  actions: read
 
 concurrency:
   group: oncall

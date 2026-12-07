@@ -39,6 +39,7 @@ Both lanes find a report by the steps that post it (`Send the report`, `Report o
 permissions:
   contents: read
   id-token: write # the agent run's GitHub OIDC
+  actions: read # the agent run reads this run's artifacts by name
 jobs:
   checks: # the project's own: no AWS, no secrets
     # … writes oncall/decision, uploads oncall/ as the artifact `oncall-checks`
@@ -62,7 +63,7 @@ The values come as inputs (a called workflow does not reliably see the caller's 
 | Input             | Default        | What                                                                                                                                                                                                                                  |
 | ----------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `instructions`    | (required)     | The project's instructions for the agent, a Markdown file of its repository: what its checks are, which files under `oncall/` hold their results, what to look for, the shape of the report. `{{LANGUAGE}}`: the chat language's name |
-| `artifacts`       | empty          | Artifacts of this run the agent reads, one per line: `name` (into `oncall/`) or `name=path` (into `oncall/<path>`). The name `oncall` is the template's                                                                               |
+| `artifacts`       | empty          | Artifacts of this run the agent reads, one per line: `name` (into `oncall/`) or `name=path` (into `oncall/<path>`), each fetched by its name (the caller grants `actions: read`). The name `oncall` is the template's                 |
 | `report`          | `decision`     | `decision`: the project's `oncall/decision`; `always`: report whatever it says (a manual run's "force report")                                                                                                                        |
 | `public-files`    | empty          | Files under `oncall/` (relative paths, one per line) kept in the public artifact `oncall` next to the report                                                                                                                          |
 | `title`           | empty          | The message's first words; empty: `On-call` in the chat language                                                                                                                                                                      |
