@@ -134,6 +134,29 @@ EN = {
     ),
     "hetzner.unknown_server": "🔴 Deleted a worker server of no current run: {name}",
     "hetzner.waking": "🛠 Waking the worker on its server (still paid for this hour)…",
+    "hetzner.restarting": (
+        "🔴 The worker stopped unexpectedly: its server went off without the worker's stop. Starting it again on the "
+        "same server (this hour is paid); messages wait for it. Context of the last save: {saved}"
+    ),
+    "hetzner.start_retry": (
+        "🔴 The worker did not start on its server (details: the worker's log group, stream hetzner/…/host). Trying "
+        "again on the same server; messages wait for it"
+    ),
+    "hetzner.no_heartbeat_restart": (
+        "🔴 The worker stopped answering ({minutes} min without a heartbeat): restarting it on the same server. "
+        "Context of the last save: {saved}"
+    ),
+    "hetzner.not_back": (
+        "🔴 The worker did not come back on its server ({reason}). The server stays until {until} (this hour is "
+        "paid): a message or /up before then tries again on it; after that the next message starts a new one"
+    ),
+    "hetzner.reason.stayed_off": "it stays off",
+    "hetzner.reason.no_sign_of_life": "no sign of the worker {minutes} min after the last restart",
+    "hetzner.retrying": "🛠 Trying the worker's start again on its server…",
+    "hetzner.revoke_failed": (
+        "🔴 The certificates of an ended worker run are not revoked yet ({count} tries: {reason}). dev-bot keeps "
+        "trying; at the latest they expire on their own in {hours} h"
+    ),
     "hetzner.down": (
         "😴 Stopping the worker, saving the context… Its server stays until {time} (an hour already paid): a message "
         "before then wakes it in seconds"
@@ -528,6 +551,31 @@ UK = {
     ),
     "hetzner.unknown_server": "🔴 Видалив сервер воркера, що не належить поточному запуску: {name}",
     "hetzner.waking": "🛠 Будю робочий воркер на його сервері (цю годину вже оплачено)…",
+    "hetzner.restarting": (
+        "🔴 Робочий воркер несподівано зупинився: його сервер вимкнувся без зупинки воркера. Запускаю його знову на "
+        "тому самому сервері (цю годину оплачено); повідомлення чекають на нього. Контекст останнього збереження: "
+        "{saved}"
+    ),
+    "hetzner.start_retry": (
+        "🔴 Робочий воркер не запустився на своєму сервері (подробиці: лог-група воркера, потік hetzner/…/host). "
+        "Пробую ще раз на тому самому сервері; повідомлення чекають на нього"
+    ),
+    "hetzner.no_heartbeat_restart": (
+        "🔴 Робочий воркер перестав відповідати ({minutes} хв без сигналу життя): перезапускаю його на тому самому "
+        "сервері. Контекст останнього збереження: {saved}"
+    ),
+    "hetzner.not_back": (
+        "🔴 Робочий воркер не повернувся на своєму сервері ({reason}). Сервер лишається до {until} (цю годину "
+        "оплачено): повідомлення або /up до того часу спробує ще раз на ньому; після того наступне повідомлення "
+        "підніме новий"
+    ),
+    "hetzner.reason.stayed_off": "сервер лишається вимкненим",
+    "hetzner.reason.no_sign_of_life": "воркер не подав ознак життя за {minutes} хв після останнього перезапуску",
+    "hetzner.retrying": "🛠 Пробую знову запустити робочий воркер на його сервері…",
+    "hetzner.revoke_failed": (
+        "🔴 Сертифікати завершеного запуску воркера ще не відкликано ({count} спроб: {reason}). dev-bot пробує далі; "
+        "щонайпізніше вони втратять чинність самі за {hours} год"
+    ),
     "hetzner.down": (
         "😴 Зупиняю робочий воркер, зберігаю контекст… Його сервер лишається до {time} (годину вже оплачено): "
         "повідомлення до того часу розбудить його за секунди"
@@ -914,6 +962,30 @@ PL = {
     "hetzner.server_gone": "🔴 Serwera workera już nie ma (usunięto go poza botem). Kontekst ostatniego zapisu: {saved}",
     "hetzner.unknown_server": "🔴 Usunąłem serwer workera, który nie należy do bieżącego uruchomienia: {name}",
     "hetzner.waking": "🛠 Budzę workera na jego serwerze (ta godzina jest już opłacona)…",
+    "hetzner.restarting": (
+        "🔴 Worker niespodziewanie się zatrzymał: jego serwer wyłączył się bez zatrzymania workera. Uruchamiam go "
+        "ponownie na tym samym serwerze (ta godzina jest opłacona); wiadomości na niego czekają. Kontekst ostatniego "
+        "zapisu: {saved}"
+    ),
+    "hetzner.start_retry": (
+        "🔴 Worker nie wystartował na swoim serwerze (szczegóły: grupa logów workera, strumień hetzner/…/host). "
+        "Próbuję ponownie na tym samym serwerze; wiadomości na niego czekają"
+    ),
+    "hetzner.no_heartbeat_restart": (
+        "🔴 Worker przestał odpowiadać ({minutes} min bez sygnału życia): uruchamiam go ponownie na tym samym "
+        "serwerze. Kontekst ostatniego zapisu: {saved}"
+    ),
+    "hetzner.not_back": (
+        "🔴 Worker nie wrócił na swoim serwerze ({reason}). Serwer zostaje do {until} (ta godzina jest opłacona): "
+        "wiadomość albo /up przed tym czasem spróbuje ponownie na nim; potem następna wiadomość uruchomi nowego"
+    ),
+    "hetzner.reason.stayed_off": "serwer pozostaje wyłączony",
+    "hetzner.reason.no_sign_of_life": "brak oznak życia workera {minutes} min po ostatnim ponownym uruchomieniu",
+    "hetzner.retrying": "🛠 Ponownie próbuję uruchomić workera na jego serwerze…",
+    "hetzner.revoke_failed": (
+        "🔴 Certyfikaty zakończonego uruchomienia workera nie są jeszcze unieważnione ({count} prób: {reason}). dev-bot "
+        "próbuje dalej; najpóźniej wygasną same za {hours} h"
+    ),
     "hetzner.down": (
         "😴 Zatrzymuję workera, zapisuję kontekst… Jego serwer zostaje do {time} (godzina już opłacona): wiadomość "
         "przed tym czasem obudzi go w kilka sekund"

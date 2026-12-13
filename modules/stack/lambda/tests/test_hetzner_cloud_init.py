@@ -120,7 +120,13 @@ class UserData(unittest.TestCase):
         self.assertIn("PREROUTING", bootcmd[0][2])
         # The keys' directory is root-only before write_files fills it
         self.assertEqual(bootcmd[2], ["install", "-d", "-m", "0700", "-o", "root", "-g", "root", "/etc/dev-worker"])
-        self.assertEqual(self.document["runcmd"], [["python3", hetzner_host.SCRIPT, "bootstrap"]])
+        # The bootstrap as an enabled unit: this boot and every later one (a power-on or a reset of the same server)
+        self.assertEqual(
+            self.document["runcmd"][-1], ["systemctl", "enable", "--now", "--no-block", "dev-worker-bootstrap.service"]
+        )
+        unit = self.files[hetzner_host.BOOTSTRAP_UNIT_FILE]["content"]
+        self.assertIn(f"ExecStart=/usr/bin/python3 {hetzner_host.SCRIPT} bootstrap", unit)
+        self.assertIn("WantedBy=multi-user.target", unit)
 
     def test_each_key_is_written_for_its_one_reader(self):
         host_key = self.files[hetzner_host.HOST_KEY]

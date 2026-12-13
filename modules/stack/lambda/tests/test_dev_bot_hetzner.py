@@ -173,6 +173,12 @@ class FakeHetzner:
     def shutdown(self, server_id):
         self.shut_down.append(server_id)
 
+    def poweron(self, server_id):
+        self.servers_by_id[server_id]["status"] = "starting"
+
+    def reset(self, server_id):
+        pass
+
     def delete(self, server_id):
         self.deleted.append(server_id)
         self.servers_by_id.pop(server_id, None)
@@ -264,28 +270,30 @@ class Decisions(unittest.TestCase):
         # The worker said its own stop line (and until when its server stays)
         self.assertEqual(plan["say"], [None])
 
-    def test_a_server_off_without_the_workers_stop_is_red(self):
+    def test_a_server_off_without_the_workers_stop_is_powered_on_again(self):
         plan = self.plan(RUN, [server("r1", "off")], progress("running", NOW + 500))
-        self.assertEqual(plan["say"], [("hetzner.stopped_unexpected", {})])
-        self.assertEqual(plan["delete"], [(1, None)])
+        self.assertEqual(plan["say"], [("hetzner.restarting", {})])
+        self.assertEqual((plan["delete"], plan["recover"]), ([], [(1, "poweron")]))
+        self.assertEqual((plan["run"]["recoveryAttempts"], plan["run"]["recovery"]["lastAt"]), (1, NOW + 600))
+        self.assertFalse(plan["ended"])
 
-    def test_a_server_off_before_the_worker_started_is_a_failed_start(self):
+    def test_a_failed_bootstrap_is_tried_again_on_the_same_server(self):
         plan = self.plan(RUN, [server("r1", "off")], None)
-        self.assertEqual(plan["say"], [("hetzner.start_failed", {})])
+        self.assertEqual((plan["say"], plan["recover"], plan["delete"]), ([("hetzner.start_retry", {})], [(1, "poweron")], []))
 
     def test_dev_bots_own_starting_record_is_not_the_workers(self):
         record = progress("starting", NOW + 10, startingRun="r1")
         plan = self.plan(RUN, [server("r1", "off")], record)
-        self.assertEqual(plan["run"]["outcome"], "start_failed")
+        self.assertEqual(plan["say"], [("hetzner.start_retry", {})])
 
     def test_a_record_of_before_the_run_is_not_the_workers(self):
         plan = self.plan(RUN, [server("r1", "off")], progress("stopped", NOW - 60))
-        self.assertEqual(plan["run"]["outcome"], "start_failed")
+        self.assertEqual(plan["say"], [("hetzner.start_retry", {})])
 
-    def test_a_missing_heartbeat_deletes_the_server(self):
+    def test_a_missing_heartbeat_resets_the_same_server(self):
         plan = self.plan(RUN, [server("r1")], progress("running", NOW + 60), now=NOW + 60 + 16 * 60)
-        self.assertEqual(plan["say"], [("hetzner.no_heartbeat", {"minutes": 16})])
-        self.assertEqual(plan["delete"], [(1, None)])
+        self.assertEqual(plan["say"], [("hetzner.no_heartbeat_restart", {"minutes": 16})])
+        self.assertEqual((plan["recover"], plan["delete"]), ([(1, "reset")], []))
 
     def test_a_worker_saving_its_session_is_never_deleted(self):
         plan = self.plan(RUN, [server("r1")], progress("stopping", NOW + 500), now=NOW + 600)
@@ -318,9 +326,9 @@ class Decisions(unittest.TestCase):
         running, stopping = hetzner_worker.views([server("r1")], RUN, NOW + 55 * 60 + 5, stopped)
         self.assertEqual((running, len(stopping)), ([], 1))
 
-    def test_a_woken_worker_without_a_heartbeat_is_deleted_red(self):
+    def test_a_woken_worker_without_a_heartbeat_is_reset(self):
         plan = self.plan(RUN, [server("r1")], progress("running", NOW + 600), now=NOW + 600 + 16 * 60)
-        self.assertEqual(plan["say"], [("hetzner.no_heartbeat", {"minutes": 16})])
+        self.assertEqual(plan["say"], [("hetzner.no_heartbeat_restart", {"minutes": 16})])
 
     def test_a_down_the_worker_ignores_falls_back_to_the_shutdown(self):
         run = {**RUN, "downRequestedAt": NOW + 100}
@@ -330,9 +338,9 @@ class Decisions(unittest.TestCase):
         self.assertEqual((plan["run"]["state"], plan["run"]["stopReason"]), ("stopping", "down"))
         self.assertEqual(plan["shutdown"], [1])
 
-    def test_a_start_that_never_brought_the_worker_up_ends_red(self):
+    def test_a_start_that_never_brought_the_worker_up_is_reset(self):
         plan = self.plan(RUN, [server("r1")], None, now=NOW + 16 * 60)
-        self.assertEqual(plan["say"], [("hetzner.start_failed", {})])
+        self.assertEqual((plan["say"], plan["recover"]), ([("hetzner.start_retry", {})], [(1, "reset")]))
 
     def test_a_booting_server_is_left_alone(self):
         plan = self.plan(RUN, [server("r1", "initializing")], None, now=NOW + 90)
@@ -452,7 +460,7 @@ class Certificates(unittest.TestCase):
         ca = hetzner_worker.load_ca(CA_CERTIFICATE, CA_KEY)
         entries = hetzner_worker.revoked_entries(
             {"entries": [{"serial": "aa", "until": NOW - 1}, {"serial": "bb", "until": NOW + 10}]},
-            {"serials": ["cc", "bb"], "certificatesUntil": NOW + 100},
+            hetzner_worker.to_revoke({"serials": ["cc", "bb"], "certificatesUntil": NOW + 100}),
             NOW,
         )
         self.assertEqual(sorted(entry["serial"] for entry in entries), ["bb", "cc"])
@@ -647,6 +655,8 @@ class Lifecycle(unittest.TestCase):
         self.bot.start_worker(NOW)
         serials = run_record(self.s3)["serials"]
         server_id = run_record(self.s3)["serverId"]
+        # The worker ran and stopped by itself; the server went off at its park's end
+        self.s3.set("state", "state/progress.json", progress("stopped", NOW + 200))
         self.api.servers_by_id[server_id]["status"] = "off"
         self.clock(NOW + 300)
         self.bot.hetzner_tick()
@@ -668,10 +678,11 @@ class Lifecycle(unittest.TestCase):
         self.api.add("r1", "off")
         self.s3.set("state", "state/progress.json", progress("running", NOW + 100))
         self.bot.due_tasks = mock.MagicMock(return_value=0)
+        self.api.poweron = mock.MagicMock()
         self.bot.handler({"source": "aws.events", "detail-type": "Scheduled Event"}, None)
-        self.assertEqual(self.api.deleted, [101])
+        self.api.poweron.assert_called_once_with(101)
+        self.assertEqual(self.api.deleted, [])
         self.assertTrue(any(line.startswith("🔴") for line in said(self.bot)))
-
 
 class Parked(unittest.TestCase):
     """The worker asleep on its parked server (Hetzner bills the started hour): reused, never deleted early."""
@@ -759,6 +770,239 @@ class Parked(unittest.TestCase):
         self.assertEqual(self.bot.callback(query)["body"], "no worker")
         self.assertEqual(self.bot.idle_watch(), {"status": "no worker"})
         self.assertEqual(self.sent(), [])
+
+
+class Recovery(unittest.TestCase):
+    """An unexpected stop or a failed start: recovered on the same server, never deleted inside its billed hour."""
+
+    def setUp(self):
+        self.bot, self.clients, self.s3, self.api = load_dev_bot()
+        self.api.poweron = mock.MagicMock()
+        self.api.reset = mock.MagicMock()
+        self.s3.set("ops", hetzner_worker.RUN_KEY, RUN)
+        self.api.add("r1", "off")
+        self.s3.set("state", "state/progress.json", progress("running", NOW + 5 * 60))
+        self.clock(NOW + 10 * 60)
+
+    def clock(self, now):
+        patcher = mock.patch("time.time", return_value=now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tick_at(self, minute):
+        self.clock(NOW + minute * 60)
+        self.bot.hetzner_tick()
+
+    def reds(self):
+        return [line for line in said(self.bot) if line.startswith("🔴")]
+
+    def test_off_twice_is_powered_on_once_then_retried_after_the_backoff(self):
+        self.tick_at(10)
+        self.tick_at(11)
+        self.tick_at(12)
+        self.assertEqual(self.api.poweron.call_count, 1)
+        self.tick_at(13)
+        self.assertEqual(self.api.poweron.call_count, 2)
+        # The next one waits twice as long
+        self.tick_at(18)
+        self.assertEqual(self.api.poweron.call_count, 2)
+        self.tick_at(19)
+        self.assertEqual(self.api.poweron.call_count, 3)
+        self.assertEqual(len(self.reds()), 1)
+        self.assertEqual(self.api.deleted, [])
+
+    def test_two_ticks_on_one_snapshot_power_on_once(self):
+        snapshot = self.bot.hetzner_snapshot(refresh=True)
+        real = self.bot.hetzner_snapshot
+        self.bot.hetzner_snapshot = mock.MagicMock(return_value=snapshot)
+        self.bot.hetzner_tick()
+        self.bot.hetzner_tick()
+        self.bot.hetzner_snapshot = real
+        self.assertEqual(self.api.poweron.call_count, 1)
+
+    def test_back_on_the_same_server(self):
+        self.tick_at(10)
+        self.api.servers_by_id[101]["status"] = "running"
+        self.s3.set("state", "state/progress.json", progress("starting", NOW + 11 * 60))
+        self.tick_at(12)
+        self.assertNotIn("recovery", {k: v for k, v in run_record(self.s3).items() if v})
+        self.assertEqual((self.api.created, self.api.deleted), ([], []))
+
+    def test_a_message_or_up_during_the_power_on_waits_for_it(self):
+        self.tick_at(10)
+        self.bot.FAST_LANE_FUNCTION = ""
+        self.bot._hetzner_cache.clear()
+        self.bot.forward({"message_id": 9, "date": NOW + 600, "chat": {"id": 42}, "text": "hi"}, "hi", [])
+        self.bot._hetzner_cache.clear()
+        self.bot.up({"message_id": 10, "date": NOW + 600, "chat": {"id": 42}, "text": "/up"})
+        bodies = [json.loads(c.kwargs["MessageBody"]) for c in self.clients["sqs"].send_message.call_args_list]
+        self.assertEqual([body.get("text") for body in bodies], ["hi"])
+        self.assertIn(self.bot.msg("up.starting_already"), said(self.bot))
+        self.assertEqual(self.api.created, [])
+
+    def test_the_owner_powering_it_off_again_during_the_restart(self):
+        self.tick_at(10)
+        self.api.servers_by_id[101]["status"] = "running"
+        self.tick_at(11)
+        self.api.servers_by_id[101]["status"] = "off"
+        self.tick_at(12)
+        self.assertEqual(self.api.poweron.call_count, 1)
+        self.tick_at(13)
+        self.assertEqual(self.api.poweron.call_count, 2)
+
+    def test_up_without_a_worker_is_reset_then_given_up_and_held(self):
+        self.api.servers_by_id[101]["status"] = "running"
+        self.s3.set("state", "state/progress.json", progress("running", NOW + 60))
+        self.tick_at(17)
+        self.tick_at(28)
+        self.tick_at(39)
+        self.assertEqual(self.api.reset.call_count, 3)
+        self.tick_at(50)
+        reds = self.reds()
+        self.assertEqual(len(reds), 2)
+        self.assertIn(self.bot.msg("hetzner.reason.no_sign_of_life", minutes=11), reds[-1])
+        self.assertTrue(run_record(self.s3)["recovery"]["gaveUp"])
+        self.assertEqual(self.api.deleted, [])
+        # Held: the views say so; the backstop deletes it, quietly
+        self.bot._hetzner_cache.clear()
+        self.assertTrue(self.bot.worker_tasks()[0]["held"])
+        self.tick_at(57)
+        self.assertEqual(self.api.deleted, [101])
+        self.assertEqual(len(self.reds()), 2)
+
+    def give_up(self):
+        for minute in (10, 13, 19, 31):
+            self.tick_at(minute)
+        self.assertTrue(run_record(self.s3)["recovery"]["gaveUp"])
+        self.assertIn(self.bot.msg("hetzner.reason.stayed_off"), self.reds()[-1])
+
+    def test_a_message_while_held_tries_again_on_the_same_server(self):
+        self.give_up()
+        self.bot.say.reset_mock()
+        self.bot._hetzner_cache.clear()
+        self.bot.up({"message_id": 11, "date": NOW + 40 * 60, "chat": {"id": 42}, "text": "/up"})
+        self.assertEqual(self.api.poweron.call_count, 4)
+        self.assertEqual(said(self.bot), [self.bot.msg("hetzner.retrying")])
+        self.assertFalse(run_record(self.s3)["recovery"]["gaveUp"])
+        self.assertEqual(self.api.created, [])
+
+    def test_two_retries_at_once_make_one_attempt(self):
+        self.give_up()
+        snapshot = self.bot.hetzner_snapshot(refresh=True)
+        real = self.bot.hetzner_snapshot
+        self.bot.hetzner_snapshot = mock.MagicMock(return_value=snapshot)
+        self.assertTrue(self.bot.hetzner_retry())
+        self.assertFalse(self.bot.hetzner_retry())
+        self.bot.hetzner_snapshot = real
+        self.assertEqual(self.api.poweron.call_count, 4)
+
+    def test_the_edge_reached_while_off_the_backstop_deletes_it(self):
+        self.tick_at(10)
+        self.tick_at(57)
+        self.assertEqual(self.api.deleted, [101])
+        self.assertEqual(run_record(self.s3)["state"], "ended")
+        # The next message: a new server
+        self.bot._hetzner_cache.clear()
+        self.bot.up({"message_id": 12, "date": NOW + 58 * 60, "chat": {"id": 42}, "text": "/up"})
+        self.assertEqual(len(self.api.created), 1)
+
+    def test_a_retry_never_crosses_the_backstop(self):
+        self.give_up()
+        self.clock(NOW + 57 * 60 + 30)
+        self.bot._hetzner_cache.clear()
+        self.assertFalse(self.bot.hetzner_retry())
+        self.assertEqual(self.api.poweron.call_count, 3)
+
+    def test_found_off_in_the_backstops_minutes_is_deleted(self):
+        self.tick_at(58)
+        self.assertEqual(self.api.poweron.call_count, 0)
+        self.assertEqual(self.api.deleted, [101])
+        self.assertEqual(len(self.reds()), 1)
+
+    def test_down_while_it_is_brought_back_holds_it(self):
+        self.tick_at(10)
+        self.bot._hetzner_cache.clear()
+        self.bot.down()
+        self.assertTrue(run_record(self.s3)["recovery"]["gaveUp"])
+        self.assertIn(self.bot.msg("hetzner.parked_down", time=self.bot.hetzner_clock(NOW + 57 * 60)), said(self.bot))
+        self.tick_at(20)
+        self.assertEqual((self.api.poweron.call_count, self.api.deleted), (1, []))
+
+
+class Revocation(unittest.TestCase):
+    """An ended run's certificates reach the CRL, durably; a run recovered on its server keeps them."""
+
+    def setUp(self):
+        self.bot, self.clients, self.s3, self.api = load_dev_bot()
+        self.run = {**RUN, "serials": ["a1", "b2"], "certificatesUntil": NOW + MAX + 3600}
+        self.s3.set("ops", hetzner_worker.RUN_KEY, self.run)
+        self.crls = self.clients["rolesanywhere"]
+        self.clock(NOW + 600)
+
+    def clock(self, now):
+        patcher = mock.patch("time.time", return_value=now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def crl_serials(self):
+        from cryptography import x509
+
+        call = (self.crls.update_crl.call_args or self.crls.import_crl.call_args).kwargs
+        return sorted(format(item.serial_number, "x") for item in x509.load_pem_x509_crl(call["crlData"]))
+
+    def test_a_server_deleted_outside_the_bot_revokes_both_certificates(self):
+        self.s3.set("state", "state/progress.json", progress("running", NOW + 500))
+        self.bot.hetzner_tick()
+        self.assertEqual(run_record(self.s3)["outcome"], "gone")
+        self.assertEqual(self.crl_serials(), ["a1", "b2"])
+        self.assertEqual(run_record(self.s3)["revoke"], [])
+
+    def test_a_failed_crl_update_is_tried_again_on_the_next_tick(self):
+        self.s3.set("state", "state/progress.json", progress("running", NOW + 500))
+        self.crls.import_crl.side_effect = [RuntimeError("HTTP 503"), {"crl": {"crlId": "crl-1"}}]
+        self.bot.hetzner_tick()
+        self.assertEqual([item["serial"] for item in run_record(self.s3)["revoke"]], ["a1", "b2"])
+        self.assertEqual(run_record(self.s3)["revokeFailures"], 1)
+        self.bot.hetzner_tick()
+        self.assertEqual(run_record(self.s3)["revoke"], [])
+        self.assertEqual(self.crl_serials(), ["a1", "b2"])
+        self.assertEqual(self.s3.value("ops", hetzner_worker.REVOKED_KEY)["crlId"], "crl-1")
+
+    def test_repeated_failures_say_one_red_line(self):
+        self.s3.set("state", "state/progress.json", progress("running", NOW + 500))
+        self.crls.import_crl.side_effect = RuntimeError("HTTP 503")
+        for _tick in range(5):
+            self.bot.hetzner_tick()
+        lines = [line for line in said(self.bot) if "revoke" in line or line.startswith("🔴")]
+        failed = [line for line in said(self.bot) if line == self.bot.msg(
+            "hetzner.revoke_failed", count=3, hours=MAX // 3600, reason=self.bot.reason_of(RuntimeError("HTTP 503"))
+        )]
+        self.assertEqual(len(failed), 1, lines)
+        self.assertEqual(run_record(self.s3)["revokeFailures"], 5)
+
+    def test_a_run_recovered_on_its_server_keeps_its_certificates(self):
+        self.api.add("r1", "off")
+        self.s3.set("state", "state/progress.json", progress("running", NOW + 500))
+        self.bot.hetzner_tick()
+        self.assertIsNotNone(run_record(self.s3)["recovery"])
+        self.crls.import_crl.assert_not_called()
+        self.crls.update_crl.assert_not_called()
+        self.assertNotIn("revoke", run_record(self.s3))
+
+    def test_a_new_run_carries_certificates_still_waiting(self):
+        self.s3.set(
+            "ops",
+            hetzner_worker.RUN_KEY,
+            {**self.run, "state": "ended", "revoke": [{"serial": "a1", "until": NOW + MAX}]},
+        )
+        self.crls.import_crl.side_effect = RuntimeError("HTTP 503")
+        self.bot.hetzner_start(NOW + 600, TASK_DEFINITION, "")
+        self.assertEqual([item["serial"] for item in run_record(self.s3)["revoke"]], ["a1"])
+        self.crls.import_crl.side_effect = None
+        self.crls.import_crl.return_value = {"crl": {"crlId": "crl-1"}}
+        self.bot.hetzner_tick()
+        self.assertEqual(run_record(self.s3)["revoke"], [])
+        self.assertEqual(self.crl_serials(), ["a1"])
 
 
 class EcsUnchanged(unittest.TestCase):

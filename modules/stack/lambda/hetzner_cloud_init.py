@@ -127,8 +127,14 @@ def user_data(settings, certificates, host_script=None):
             {"path": hetzner_host.WORKER_CERTIFICATE, **sidecar_only, "content": worker_certificate},
             {"path": hetzner_host.WORKER_KEY, **sidecar_only, "content": worker_key},
             {"path": hetzner_host.SCRIPT, **root_only, "permissions": "0700", "encoding": "gz+b64", "content": packed(host_script)},
+            {"path": hetzner_host.BOOTSTRAP_UNIT_FILE, "owner": "root:root", "permissions": "0644", "content": hetzner_host.BOOTSTRAP_UNIT},
         ],
-        "runcmd": [["python3", hetzner_host.SCRIPT, "bootstrap"]],
+        # The bootstrap as a unit: at this boot (after cloud-init, --no-block) and at every later one (a power-on or a
+        # reset of the same server after a crash or a failed start)
+        "runcmd": [
+            ["systemctl", "daemon-reload"],
+            ["systemctl", "enable", "--now", "--no-block", "dev-worker-bootstrap.service"],
+        ],
     }
     text = "#cloud-config\n" + json.dumps(document, separators=(",", ":"))
     if len(text.encode()) > USER_DATA_MAX_BYTES:

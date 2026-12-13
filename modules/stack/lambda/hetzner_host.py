@@ -3,7 +3,8 @@
 Not a Lambda handler: dev-bot carries this file into the server's cloud-init (hetzner_cloud_init.py), where it runs as
 root with the system's Python 3 (Hetzner's docker-ce app image, Ubuntu 24.04). Standard library only.
 
-- `bootstrap` (cloud-init runcmd, once): the metadata block checked (cloud-init's bootcmd set it before anything else
+- `bootstrap` (dev-worker-bootstrap.service, enabled by cloud-init's runcmd: at every boot, so a server dev-bot powers
+  on or resets again after a crash or a failed start comes back the same way): the metadata block checked (cloud-init's bootcmd set it before anything else
   ran: METADATA_RULES), cloud-init's copies of the user data removed (they hold the run's private keys), no login (root
   password locked, SSH off), the pinned aws_signing_helper, the Docker daemon's AWS credentials (the awslogs driver:
   credential_process with the host certificate), the image pulled from ECR, the metadata block checked again from a
@@ -47,6 +48,7 @@ WORKER_KEY = "/etc/dev-worker/worker.key"
 AWS_CONFIG_FILE = "/etc/dev-worker/aws-config"
 DOCKER_DROP_IN = "/etc/systemd/system/docker.service.d/dev-worker-aws.conf"
 UNIT_FILE = "/etc/systemd/system/dev-worker.service"
+BOOTSTRAP_UNIT_FILE = "/etc/systemd/system/dev-worker-bootstrap.service"
 SCRIPT = "/usr/local/lib/dev-worker/host.py"
 HELPER = "/usr/local/bin/aws_signing_helper"
 # IAM Roles Anywhere's credential helper, pinned by its sha256 (the Amazon Linux 2023 x86-64 build: glibc 2.34+, so it
@@ -100,10 +102,27 @@ USER_DATA_COPIES = [
 # Never on a docker run of this server: host namespaces, extra capabilities, the Docker socket
 FORBIDDEN_ARGUMENTS = ("host", "--privileged", "--cap-add", "--pid", "--ipc", "--userns", "/var/run/docker.sock")
 
+# The bootstrap at every boot (cloud-init's runcmd enables it once; its bootcmd blocks the metadata service at every
+# boot before this runs): a server powered on or reset again after a crash or a failed start bootstraps again
+BOOTSTRAP_UNIT = f"""[Unit]
+Description=Dev worker bootstrap (docs/HETZNER_WORKER.md)
+After=docker.service network-online.target cloud-final.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {SCRIPT} bootstrap
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target
+"""
+
 UNIT = f"""[Unit]
 Description=Dev worker (docs/DEV_WORKER.md, Backends)
-# After cloud-init: the bootstrap starts it with --no-block, and its start removes cloud-init's last copies of the keys
-After=docker.service network-online.target cloud-final.service
+# After cloud-init and the bootstrap (which starts it with --no-block): its start removes cloud-init's last copies of the
+# keys
+After=docker.service network-online.target cloud-final.service dev-worker-bootstrap.service
 Requires=docker.service
 Wants=network-online.target
 
@@ -467,6 +486,13 @@ class Host:
         self.sh(["systemctl", "disable", "--now", "ssh.socket", "ssh.service"], capture_output=True)
 
     def install_helper(self, fetch=None):
+        try:
+            with open(HELPER, "rb") as file:
+                if hashlib.sha256(file.read()).hexdigest() == HELPER_SHA256:
+                    # An earlier boot of this server installed it
+                    return
+        except FileNotFoundError:
+            pass
         data = (fetch or (lambda url: urllib.request.urlopen(url, timeout=60).read()))(HELPER_URL)
         if hashlib.sha256(data).hexdigest() != HELPER_SHA256:
             raise HostError("aws_signing_helper: unexpected sha256")
@@ -542,6 +568,8 @@ class Host:
     def start(self, clock=time.time, pause=time.sleep):
         """The unit's ExecStart: the sidecar and the checks, then the worker in the foreground, again on a message while
         the server is parked; returns once the worker has stopped for good (the unit's ExecStopPost powers off)."""
+        # The metadata block again (bootcmd set it on this boot): nothing runs without it
+        self.metadata_block()
         self.scrub()
         self.sh(["docker", "rm", "--force", SIDECAR, WORKER], capture_output=True)
         self.must(sidecar_command(self.run), "credentials sidecar")

@@ -286,8 +286,10 @@ class Start(unittest.TestCase):
         self.host(shell).start(clock=Clock(BILLED_SINCE + 60), pause=lambda _s: None)
         order = [call[:3] for call in shell.calls]
         self.assertLess(order.index(["docker", "run", "--detach"]), next(i for i, c in enumerate(shell.calls) if is_worker_run(c)))
-        probe = next(call for call in shell.calls if probe_of_metadata(call))
-        self.assertEqual(probe[probe.index("--network") + 1], f"container:{hetzner_host.SIDECAR}")
+        probes = [call for call in shell.calls if probe_of_metadata(call)]
+        # The block again from a non-root host user (every boot), then from the worker's network
+        self.assertEqual(probes[0][0], "setpriv")
+        self.assertEqual(probes[1][probes[1].index("--network") + 1], f"container:{hetzner_host.SIDECAR}")
         index = next(i for i, call in enumerate(shell.calls) if is_worker_run(call))
         environment = shell.kwargs[index]["env"]
         self.assertEqual(environment["TELEGRAM_BOT_TOKEN"], "123:bot-token")
@@ -404,6 +406,17 @@ class Files(unittest.TestCase):
         ), mock.patch.object(hetzner_host, "HELPER_SHA256", hashlib.sha256(data).hexdigest()):
             hetzner_host.Host(RUN, aws=FakeAws(), sh=FakeShell()).install_helper(fetch=lambda _url: data)
             self.assertEqual(os.stat(hetzner_host.HELPER).st_mode & 0o777, 0o755)
+
+    def test_a_later_boot_keeps_the_installed_helper(self):
+        data = b"helper"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            hetzner_host, "HELPER", os.path.join(directory, "aws_signing_helper")
+        ), mock.patch.object(hetzner_host, "HELPER_SHA256", hashlib.sha256(data).hexdigest()):
+            with open(hetzner_host.HELPER, "wb") as file:
+                file.write(data)
+            fetch = mock.MagicMock()
+            hetzner_host.Host(RUN, aws=FakeAws(), sh=FakeShell()).install_helper(fetch=fetch)
+            fetch.assert_not_called()
 
     def test_cloud_inits_copies_of_the_user_data_are_removed(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -63,6 +63,18 @@ HEARTBEAT_STALE_SECONDS = 15 * MINUTE
 # is gone), and deletes a parked server itself PARK_BACKSTOP_SECONDS before the hour's end whatever the server does
 BILLING_HOUR_SECONDS = 3600
 PARK_LEAD_SECONDS = 6 * MINUTE
+# Recovery on the same server (docs/HETZNER_WORKER.md, "Recovery on the same server"): a server of the current run that
+# is unhealthy (off without its worker's stop: a power-off, a crash, Hetzner's maintenance, a failed bootstrap; up but
+# with no worker start within START_STALE_SECONDS or no heartbeat for HEARTBEAT_STALE_SECONDS) is never deleted inside
+# its billed hour: the hour is paid, and the trouble may pass. dev-bot powers it on (off) or resets it (up), and the
+# bootstrap and the worker start again there. At most MAX_RECOVERY_ATTEMPTS per run, the next one RETRY_BACKOFF_SECONDS
+# · 2^(attempts − 1) after an attempt that left the server off, or RECOVERY_WAIT_SECONDS after one whose worker did
+# not come back (its own progress record after the attempt). Then one more 🔴; the server stays, and a message or /up
+# before the backstop tries again on it. The backstop wins over any attempt: PARK_BACKSTOP_SECONDS before the edge the
+# server is deleted, and the next message starts a new run
+MAX_RECOVERY_ATTEMPTS = 3
+RETRY_BACKOFF_SECONDS = 3 * MINUTE
+RECOVERY_WAIT_SECONDS = 10 * MINUTE
 PARK_ROUTE_MARGIN_SECONDS = MINUTE
 PARK_BACKSTOP_SECONDS = 3 * MINUTE
 # A requested stop: the worker has its 120 s to save, the server then powers off
@@ -152,6 +164,15 @@ class HetznerApi:
                 print(f"hetzner: no {body.get('server_type')} in {location}: {error}")
                 last = error
         raise last or HetznerError("no location to try")
+
+    def poweron(self, server_id):
+        """Power a server that is off on again (the same disk, the same run: its unit starts the worker at boot)."""
+        self.request("POST", f"/servers/{int(server_id)}/actions/poweron")
+
+    def reset(self, server_id):
+        """A hard reset of a server that is up but whose worker does not come up or answer (the bootstrap runs at
+        every boot)."""
+        self.request("POST", f"/servers/{int(server_id)}/actions/reset")
 
     def shutdown(self, server_id):
         """ACPI shutdown (the worker's unit stops it with SIGTERM); a server that is gone is fine."""
@@ -290,13 +311,26 @@ def revocation_list(ca, entries, now):
     return builder.sign(ca_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
 
 
-def revoked_entries(record, run, now):
-    """The revoked list with the run's certificates added and the expired ones dropped."""
+# An ended run's certificates wait in its record (`revoke`) until the CRL holds them: every tick tries again, and after
+# REVOKE_REPORT_AFTER failed tries one 🔴 says so (they expire on their own at the run's maximum plus an hour)
+REVOKE_REPORT_AFTER = 3
+
+
+def to_revoke(run):
+    """The certificates to revoke when `run` ends: its own, after any carried over from the run before it."""
+    pending = list(run.get("revoke") or [])
+    known = {entry["serial"] for entry in pending}
+    until = run.get("certificatesUntil", 0)
+    return pending + [{"serial": s, "until": until} for s in run.get("serials") or [] if s not in known]
+
+
+def revoked_entries(record, pending, now):
+    """The CRL's entries: the record's still valid ones, with `pending` ([{serial, until}]) added."""
     entries = [entry for entry in (record or {}).get("entries") or [] if entry.get("until", 0) > now]
     known = {entry["serial"] for entry in entries}
-    for serial in run.get("serials") or []:
-        if serial not in known:
-            entries.append({"serial": serial, "until": run.get("certificatesUntil", now), "at": now})
+    for item in pending:
+        if item["serial"] not in known and item.get("until", 0) > now:
+            entries.append({"serial": item["serial"], "until": item["until"], "at": now})
     return entries
 
 
@@ -351,12 +385,22 @@ def views(servers, run, now, progress=None):
     current = run if active(run) else None
     own = run_servers(servers, current)
     state, _updated = worker_progress(progress, current)
+    recovery = (current or {}).get("recovery")
     for server in servers:
         view = {
             "arn": f"hetzner:{server['id']}",
             "startedAt": datetime.datetime.fromtimestamp(server["created"], datetime.timezone.utc),
             "taskDefinitionArn": (current or {}).get("taskDefinitionArn", "") if server in own else "",
         }
+        if server in own and recovery and current.get("state") == "starting":
+            # Being brought back on the same server, or held there with the attempts spent: messages go to its queue,
+            # no new server (a message or /up tries again on a held one: dev_bot.hetzner_retry)
+            held = bool(recovery.get("gaveUp"))
+            until = billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS
+            running.append(
+                {**view, "lastStatus": "PROVISIONING", "recovering": not held, "held": held, "heldUntil": until}
+            )
+            continue
         if server["status"] == "off":
             continue
         parked_until = park_end(current, server, progress) if server in own else None
@@ -388,7 +432,7 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     """What the minute tick does, from one snapshot: {"run": the run record to write first (None: unchanged),
     "delete": [(server id, line)], "shutdown": [server id], "say": [line], "ended": bool}. A line is
     (catalogue key, params) or None. The record write comes first; the actions only once it succeeded."""
-    plan = {"run": None, "delete": [], "shutdown": [], "say": [], "ended": False}
+    plan = {"run": None, "delete": [], "shutdown": [], "recover": [], "say": [], "ended": False}
     current = run if active(run) else None
     for server in servers:
         if current and server["run"] == current["id"]:
@@ -408,7 +452,14 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     created = current.get("createdAt", 0)
 
     def end(outcome, line, server=None):
-        plan["run"] = {**current, "state": "ended", "outcome": outcome, "endedAt": int(now)}
+        # Its certificates wait in the record until the CRL holds them (dev_bot.hetzner_revoke_pending)
+        plan["run"] = {
+            **current,
+            "state": "ended",
+            "outcome": outcome,
+            "endedAt": int(now),
+            "revoke": to_revoke(current),
+        }
         plan["ended"] = True
         if server is not None and server["status"] != "deleting":
             plan["delete"].append((server["id"], None))
@@ -437,14 +488,28 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     for extra in own[1:]:
         plan["delete"].append((extra["id"], ("hetzner.unknown_server", {"name": extra["name"]})))
     status = server["status"]
+    recovery = current.get("recovery")
+    if recovery and not stopping:
+        return recovering(plan, current, server, recovery, state, updated, now, end)
+
+    def recover(line, late_line):
+        # The same server again; in the backstop's minutes the backstop wins (deleted before the next hour)
+        if now >= billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS:
+            return end("unexpected", late_line, server)
+        return attempt(plan, current, {"since": int(now)}, server, now, line)
+
     if status == "off":
         if state == "stopped":
             return end("stopped", quiet, server)
         if stopping and not seen:
             return end("stopped", stopped_line, server)
+        if stopping:
+            return end("unexpected", ("hetzner.stopped_unexpected", {}), server)
         if not seen:
-            return end("start_failed", ("hetzner.start_failed", {}), server)
-        return end("unexpected", ("hetzner.stopped_unexpected", {}), server)
+            # A failed bootstrap powers the server off (fail closed): started again on it
+            return recover(("hetzner.start_retry", {}), ("hetzner.start_failed", {}))
+        # Off without the worker's stop: the hour is paid, the same server is powered on again
+        return recover(("hetzner.restarting", {}), ("hetzner.stopped_unexpected", {}))
     if status not in UP_STATUSES and status not in STOPPING_STATUSES:
         return plan
     age_of_record = now - updated if seen else None
@@ -477,10 +542,11 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
         return plan
     if not seen:
         if now - created > START_STALE_SECONDS:
-            return end("start_failed", ("hetzner.start_failed", {}), server)
+            return recover(("hetzner.start_retry", {}), ("hetzner.start_failed", {}))
         return plan
     if state in ("starting", "running", "stopping") and age_of_record > HEARTBEAT_STALE_SECONDS:
-        return end("no_heartbeat", ("hetzner.no_heartbeat", {"minutes": int(age_of_record // 60)}), server)
+        minutes = {"minutes": int(age_of_record // 60)}
+        return recover(("hetzner.no_heartbeat_restart", minutes), ("hetzner.no_heartbeat", minutes))
     down = current.get("downRequestedAt")
     if down and state != "stopped" and now - down > STOP_GRACE_SECONDS:
         # /down went through the worker's queue and the worker did not stop: the server is shut down (SIGTERM, a save)
@@ -494,6 +560,70 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
         plan["shutdown"].append(server["id"])
         return plan
     # Parked (the worker stopped, its billed hour not over): left alone until the backstop above
+    return plan
+
+
+def attempt(plan, run, recovery, server, now, line=None):
+    """One more attempt on the same server: power it on when it is off, reset it when it is up (the bootstrap runs at
+    every boot). The run record first; `line`: the 🔴 of the first attempt."""
+    plan["run"] = {
+        **run,
+        "recoveryAttempts": int(run.get("recoveryAttempts") or 0) + 1,
+        "recovery": {**recovery, "lastAt": int(now), "gaveUp": False},
+    }
+    plan["recover"].append((server["id"], "poweron" if server["status"] == "off" else "reset"))
+    if line:
+        plan["say"].append(line)
+    return plan
+
+
+def give_up(plan, run, recovery, server, now, reason, params):
+    """The attempts are spent: one 🔴 with the reason; the server stays to its billed hour's backstop (a message or /up
+    meanwhile tries again on it: retry_record)."""
+    plan["run"] = {**run, "recovery": {**recovery, "gaveUp": True}}
+    until = billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS
+    plan["say"].append(("hetzner.not_back", {"reason": reason, "reason_params": params, "until": until}))
+    return plan
+
+
+def recovering(plan, run, server, recovery, state, updated, now, end):
+    """The tick for a server being brought back on the same server (or given up on, held to the backstop)."""
+    last = recovery.get("lastAt", 0)
+    if state is not None and updated is not None and updated > last:
+        # The worker wrote its own record after the last attempt: back (and from here on as any run)
+        plan["run"] = {**run, "recovery": None}
+        return plan
+    if now >= billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS:
+        # The backstop wins over any attempt: deleted before the next hour starts, quietly (the 🔴 was said)
+        return end("unexpected", None, server)
+    if recovery.get("gaveUp"):
+        return plan
+    attempts = int(run.get("recoveryAttempts") or 0)
+    if server["status"] == "off":
+        # Off again (the attempt did not take, a failed bootstrap again, the owner powered it off again): a backoff
+        if now - last < RETRY_BACKOFF_SECONDS * 2 ** max(0, attempts - 1):
+            return plan
+        if attempts < MAX_RECOVERY_ATTEMPTS:
+            return attempt(plan, run, recovery, server, now)
+        return give_up(plan, run, recovery, server, now, "hetzner.reason.stayed_off", {})
+    if server["status"] in UP_STATUSES and now - last > RECOVERY_WAIT_SECONDS:
+        if attempts < MAX_RECOVERY_ATTEMPTS:
+            return attempt(plan, run, recovery, server, now)
+        minutes = int((now - last) // MINUTE)
+        return give_up(plan, run, recovery, server, now, "hetzner.reason.no_sign_of_life", {"minutes": minutes})
+    return plan
+
+
+def retry_record(run, server, now):
+    """The owner's message or /up while the attempts are spent: the run record of one more attempt on the same server
+    (the count starts again), or None when it is not held."""
+    recovery = (run or {}).get("recovery")
+    if not recovery or not recovery.get("gaveUp") or not server:
+        return None
+    if now >= billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS:
+        return None
+    plan = {"run": None, "recover": [], "say": []}
+    attempt(plan, {**run, "recoveryAttempts": 0}, {"since": int(now)}, server, now)
     return plan
 
 
