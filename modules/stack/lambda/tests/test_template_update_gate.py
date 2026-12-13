@@ -204,6 +204,13 @@ class DevOpsRequest(unittest.TestCase):
         self.repo.texts[HEAD] += 'resource "null_resource" "x" {}\n'
         self.assert_refused(self.ask(), "not a template update: terraform/main.tf is not exactly")
 
+    def test_an_empty_pr_is_refused_in_plain_words(self):
+        # Opened from a read of main from before a merge (youtube-pip #337): no update request for it
+        self.repo.compare["files"] = []
+        self.assert_refused(
+            self.ask(), "PR #5 changes no files: main already has these pins, nothing to update (close the PR)"
+        )
+
     def test_the_tag(self):
         self.assert_refused(self.ask(tag_sha="8" * 40), "the tag v1.3.0 moved since the PR was offered (8888888 → 4444444)")
         self.assertIn("request_id", self.ask(tag_sha=TAG))

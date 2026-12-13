@@ -26,10 +26,11 @@ locals {
   fast_lane_process_name = "fast-lane"
 
   # Thresholds: one evaluation window; a datapoint at or above the threshold in it raises the alarm. Checked against
-  # the first day of data (docs/DEV_WORKER.md, "Failures"): kept; revisit after a week
+  # a week of data (docs/DEV_WORKER.md, "Failures"): the process threshold set while every worker failure was counted
+  # twice is one lower now that each counts once
   alarm_period_seconds = 600
   # Final failures of external calls of one process within the window (each already retried by its client)
-  process_errors_threshold = 5
+  process_errors_threshold = 4
   # Unhandled errors of a Lambda within the window (a crash or a timeout)
   lambda_errors_threshold = 1
 

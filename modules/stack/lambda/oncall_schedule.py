@@ -461,9 +461,12 @@ def _template_update_step():
     token = _github_installation_token({"contents": "write", "pull_requests": "write"})
 
     base_branch = _github(f"/repos/{project}", token)["default_branch"]
+    # One snapshot: the default branch's head read once, its pin files read at that commit (a read by the branch's name
+    # may still serve the files from before a merge that just landed), the update commit built on it
+    base_sha = _head_sha(project, token, base_branch)
     contents = {}
     for name in files:
-        text, exists = _read_file(project, name, base_branch, token)
+        text, exists = _read_file(project, name, base_sha, token)
         if exists:
             contents[name] = text
     pins = sorted({pin for text in contents.values() for pin in find_pins(text, template)}, key=semver)
@@ -487,18 +490,42 @@ def _template_update_step():
     if semver(flow.version()) and semver(current) >= semver(flow.version()):
         result = flow.landed(current)
     else:
-        sync = _sync_pr(project, template, token, base_branch, contents, current, compare, flow.held_rc())
+        base = (base_branch, base_sha)
+        sync = _sync_pr(project, template, token, base, contents, current, compare, flow.held_rc(), flow.claim_push)
         # One request at a time: the update request waits while a follow-up request is open
         result = flow.before_merge(sync, current, hold=followups.holding())
     step = followups.run(current, applied)
     return result if step is None else {**result, "followups": step}
 
 
-def _sync_pr(project, template, token, base_branch, contents, current, compare, held=None):
+def _head_sha(project, token, branch):
+    return _github(f"/repos/{project}/git/ref/heads/{urllib.parse.quote(branch)}", token)["object"]["sha"]
+
+
+def _moved(project, token, base_branch, base_sha):
+    """{"status": "main-moved", "main"} when the default branch's head is no longer `base_sha` (a merge landed after
+    the snapshot was read: the next run decides from the new head), else None."""
+    now = _head_sha(project, token, base_branch)
+    if now == base_sha:
+        return None
+    print(f"{base_branch} moved {base_sha[:7]} -> {now[:7]} since this run read it: nothing pushed this run")
+    return {"status": "main-moved", "main": now}
+
+
+def _sync_pr(project, template, token, base, contents, current, compare, held=None, claim=None):
     """Open or update the template update PR when the template published a newer release than the project pins:
-    {"status": up-to-date | declined | open | updated | opened | stopped, "version", "number", "url", "head",
-    "tag_sha"}. `held`: (version, commit) of the pre-release the record follows; while the open PR offers it (no newer
-    release) and its tag no longer resolves to that commit on the template's main, nothing is pushed ("stopped")."""
+    {"status": up-to-date | declined | open | updated | opened | stopped | unchanged | already-merged | main-moved |
+    pushing, "version", "number", "url", "head", "tag_sha"}. `base`: (the default branch, its head commit that
+    `contents`, its pin files, were read at). `held`: (version, commit) of the pre-release the record follows; while
+    the open PR offers it (no newer release) and its tag no longer resolves to that commit on the template's main,
+    nothing is pushed ("stopped"). `claim(key)`: claims the push of `key` in the record (False: an overlapping run
+    claimed it moments ago; StateConflict: one is claiming it now).
+
+    Nothing is pushed, opened or reused (the next run decides again from a fresh snapshot): the pins rendered for the
+    release equal the snapshot's, an empty diff ("unchanged"); a PR of this release was merged already, the snapshot
+    is from before that merge ("already-merged"); the default branch moved since the snapshot, checked right before
+    the PR is reused or the branch pushed ("main-moved"); an overlapping run claimed the same push ("pushing")."""
+    base_branch, base_sha = base
     releases = _template_get(f"/repos/{template}/releases?per_page=100", token)
     prereleases = os.environ.get("TEMPLATE_UPDATE_PRERELEASES", "").strip().lower() == "true"
     verdicts = {}
@@ -541,25 +568,38 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
     tag_sha = on_main(version) if _is_prerelease(target) else None
     changed = {name: rewrite_pins(text, template, version) for name, text in contents.items()}
     changed = {name: text for name, text in changed.items() if text != contents[name]}
+    if not changed:
+        # Never an empty update commit or PR
+        _log_once(f"{base_branch} {base_sha[:7]} already has the pins of {version}: nothing to push")
+        return {"status": "unchanged", "version": version}
 
     title = pr_title(template, version)
     if not open_pr:
-        # The owner closed the PR of this release without merging: do not reopen it every hour (the next release will)
         closed = _github(
             f"/repos/{project}/pulls?state=closed&per_page=20"
             f"&head={urllib.parse.quote(f'{owner}:{TEMPLATE_UPDATE_BRANCH}')}",
             token,
         )
-        declined = next((pr for pr in closed or [] if pr.get("title") == title and not pr.get("merged_at")), None)
+        mine = [pr for pr in closed or [] if pr.get("title") == title]
+        merged = next((pr for pr in mine if pr.get("merged_at")), None)
+        if merged:
+            # Merged (template-apply, the owner) while the snapshot shows main from before that merge: the next runs
+            # read a main that pins it; never a second PR of the same release
+            _log_once(f"{merged['html_url']} ({version}) is merged: nothing to push")
+            return {"status": "already-merged", "url": merged["html_url"], "version": version}
+        # The owner closed the PR of this release without merging: do not reopen it every hour (the next release will)
+        declined = next(iter(mine), None)
         if declined:
             _log_once(f"{declined['html_url']} ({version}) was closed without a merge: waiting for a newer release")
             return {"status": "declined", "url": declined["html_url"], "version": version}
-    base_sha = _github(f"/repos/{project}/git/ref/heads/{urllib.parse.quote(base_branch)}", token)["object"]["sha"]
     # Already exactly the pins-only commit on top of the default branch: nothing to push (an hourly force-push would
     # restart its checks). Anything else on the branch (another file, another change in a pin file, an older base) is
     # replaced by a fresh commit below, in the same PR.
     head = _reusable_head(project, token, base_branch, base_sha, open_pr, changed) if open_pr else None
     if head:
+        moved = _moved(project, token, base_branch, base_sha)
+        if moved:
+            return {**moved, "version": version}
         _log_once(f"{open_pr['html_url']} already moves to {version}")
         return {
             "status": "open",
@@ -595,6 +635,14 @@ def _sync_pr(project, template, token, base_branch, contents, current, compare, 
             "parents": [base_sha],
         },
     )["sha"]
+    # Right before the first write anyone sees: the default branch is still the snapshot's commit, and no overlapping
+    # run pushes the same update (claimed in the record; the loser of the conditional write stops)
+    moved = _moved(project, token, base_branch, base_sha)
+    if moved:
+        return {**moved, "version": version}
+    if claim and not claim(f"{version}:{base_sha}"):
+        _log_once(f"the push of {version} on {base_sha[:7]} was claimed by another run moments ago: nothing pushed")
+        return {"status": "pushing", "version": version}
     # Our own branch, rebuilt from the default branch on every change: an open PR always shows the newest release
     try:
         _github(
@@ -812,6 +860,7 @@ class UpdateFlow:
         the previous record of the same version, so a new PR cannot re-record a moved tag)."""
         if self.state and self.state.get("version") == version and self.state.get("tag_sha"):
             tag_sha = self.state["tag_sha"]
+        push = (self.state or {}).get("push")
         self.state = {
             "version": version,
             "from": old,
@@ -822,7 +871,23 @@ class UpdateFlow:
             "requests": {},
             "notices": {},
         }
+        if push:
+            self.state["push"] = push
         self._save()
+
+    def claim_push(self, key):
+        """Claim the push of the update commit `key` (its version and base commit) before it goes out: False when a run
+        claimed the same push less than CLAIM_SECONDS ago (it pushed it and opens its PR, which GitHub may not list
+        yet); a run that loses the conditional write raises StateConflict and pushes nothing. After CLAIM_SECONDS (that
+        run died, or the branch was changed since) the same push may go again."""
+        push = (self.state or {}).get("push") or {}
+        if push.get("key") == key and self.now - int(push.get("at") or 0) < CLAIM_SECONDS:
+            return False
+        if self.state is None:
+            self.state = {}
+        self.state["push"] = {"key": key, "at": self.now}
+        self._save()
+        return True
 
     def _rc_guard(self, version, verdict=None):
         """None when `version` may advance: a final release (its tag is protected by the template's rulesets), or a
@@ -939,6 +1004,9 @@ class UpdateFlow:
             if self.version() == result["version"]:
                 self._drop(f"{result['url']} closed without a merge")
             return result
+        if status in ("unchanged", "already-merged", "main-moved", "pushing"):
+            # Nothing pushed: the record stays as it is, the next run decides from a fresh snapshot
+            return {**result, "step": "none"}
         version, number = result["version"], result["number"]
         if status == "stopped":
             return {**result, "step": self._rc_stopped(version, result["problem"], result.get("tag_sha"))}

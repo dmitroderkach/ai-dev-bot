@@ -104,7 +104,7 @@ class PinBump(unittest.TestCase):
         self.assert_refused(modified("README.md"), {"README.md": bumped(README)}, base={"README.md": README}, files=["README.md"], why="no module source")
 
     def test_nothing_changed_or_no_pins_on_main(self):
-        self.assert_refused([], self.head(), why="changes nothing")
+        self.assert_refused([], self.head(), why="changes no files")
         self.assert_refused(modified("terraform/main.tf"), {"terraform/main.tf": "x"}, base={"terraform/main.tf": "x"}, files=["terraform/main.tf"], why="main pins no version")
 
     def test_a_file_missing_on_main(self):
