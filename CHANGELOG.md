@@ -4,6 +4,16 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [1.1.0] - unreleased
+
+### Changed
+
+- **Gemini voices: the Gemini 3.8 TTS models on Vertex AI** (docs/DEV_WORKER.md, "Voice replies"): Google retires the Gemini-TTS models of Cloud Text-to-Speech the worker spoke with (notice of 2026-12-09: `gemini-3.1-flash-tts-preview` closed to new and inactive projects from 2027-01-28 and gone from 2027-02-28, `gemini-2.5-flash-tts` / `gemini-2.5-pro-tts` gone from 2027-06-15), and their successors `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` are only on Vertex AI. `/voice` offers Chirp 3 HD (Cloud Text-to-Speech, unchanged), Gemini 3.8 Flash and Gemini 3.8 Flash-Lite, each with a line on what it is like (English, Ukrainian, Polish). A Gemini voice is one `generateContent` call on `aiplatform.googleapis.com` (`global`) with the service account the transcription already uses (the text word for word, the style in `speechMetadata`, the voice and the chat language in `speechConfig`), and its WAV answer becomes the OGG/Opus of a Telegram voice message through `opusenc` (opus-tools, new in the worker image). Timeouts, the Chirp 3 HD fallback and the speech budget work as before. **Saved voice choices keep working**: a saved `flash` (2.5 Flash) or `flash31` (3.1 Flash) speaks with Gemini 3.8 Flash-Lite, `pro` (2.5 Pro) with Gemini 3.8 Flash, also from a button of an older `/voice` message. The speech budget `tts-voice-monthly` was scoped to the Cloud Text-to-Speech service; Google's pages do not say which service bills Gemini 3.8 TTS on Vertex AI, so add the Vertex AI service to the budget's scope (docs/SETUP.md, step 4) or it may not count Gemini speech.
+
+### Fixed
+
+- **The worker start survives a transient `aws s3 sync` error**: a restore download (Claude Code's projects, memory, plans, the transcript, the working copy) that fails is tried once more after 3 s, and a sync that skipped files (exit code 2) logs the skipped paths and the start goes on; on 2026-12-09 a start failed on such an error and the next one restored fine. A failed command's error now carries its exit code and the end of its stderr (scrubbed, bounded) into the log, where before only the command line showed (the restore's `--quiet` hid the errors too: restores use `--only-show-errors`).
+
 ## [1.0.0] - 2026-12-07
 
 The first major version: the dev worker and the fast lane rewritten in TypeScript (dependency injection, one client per external service, the behaviour kept and proved by integration tests), the chat in English, Ukrainian or Polish, template updates in one ✅ with the gate under its own permissions boundary, alarms in the chat, and gate requests only after green checks. **Gate change: the owner applies it locally, once** (below).

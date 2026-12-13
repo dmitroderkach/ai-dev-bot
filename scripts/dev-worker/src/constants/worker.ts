@@ -25,6 +25,18 @@ export const WORKER = {
   /** Attempts at a workspace archive with no file changing while tar reads it, and the pause between them. */
   WORKSPACE_ARCHIVE_ATTEMPTS: 2,
   WORKSPACE_ARCHIVE_RETRY_MS: 5000,
+  /**
+   * A restore download from the state bucket (`aws s3 sync` / `cp`) that fails is tried once more after this pause (a
+   * start failed on a transient sync error, 2026-12-09; the next start restored fine).
+   */
+  RESTORE_ATTEMPTS: 2,
+  RESTORE_RETRY_MS: 3000,
+  /**
+   * `aws s3 sync`'s exit code when it skipped files (gone or unreadable meanwhile) and transferred all the others: a
+   * restore logs the skipped paths (at most RESTORE_SKIPPED_SHOWN lines) and goes on.
+   */
+  AWS_S3_SKIPPED_EXIT_CODE: 2,
+  RESTORE_SKIPPED_SHOWN: 20,
   /** A voice reply on its way is sent before the stop (at most this long). */
   STOP_VOICE_WAIT_MS: 20_000,
   /** Bounded waits of the last writes before the process exits. */

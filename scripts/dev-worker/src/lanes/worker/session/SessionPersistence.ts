@@ -10,18 +10,18 @@ import {
   WORKSPACE_EXCLUDES,
   WORKSPACE_EXCLUDES_ANYWHERE,
 } from '../../../constants/worker';
+import { ShellCommandError } from '../../../errors/ShellCommandError';
 import { PinnedStatus } from '../../../services/chat/PinnedStatus';
 import { IsolationRunner, NO_FOLLOW } from '../isolation/IsolationRunner';
 import { WorkerPaths } from './WorkerPaths';
 import { WorkerState, type WorkerMeta } from './WorkerState';
 
 const MS_PER_SECOND = 1000;
-
-/** A failed shell command's exit code and stderr. */
-interface ShellError {
-  code?: number;
-  stderr?: unknown;
-}
+/**
+ * Restore downloads show errors and warnings only: `--quiet` hid them too (a failed start logged the command line
+ * alone, 2026-12-09), and a skipped file's warning names its path.
+ */
+const RESTORE_OUTPUT = '--only-show-errors';
 
 /**
  * The session across runs (docs/DEV_WORKER.md, "State"): the working copy (an archive), Claude Code's projects
@@ -78,13 +78,7 @@ export class SessionPersistence {
     if (await this.store.exists(WORKER_KEYS.WORKSPACE)) {
       // Downloaded and unpacked by Claude's user into its own home
       await this.isolation.claudeSh('mkdir', ['-p', repoDir, claudeTmp]);
-      await this.isolation.awsClaude(
-        's3',
-        'cp',
-        `s3://${bucket}/${WORKER_KEYS.WORKSPACE}`,
-        workspaceArchive,
-        '--quiet'
-      );
+      await this.download('cp', `s3://${bucket}/${WORKER_KEYS.WORKSPACE}`, workspaceArchive);
       await this.isolation.claudeSh('tar', ['xzf', workspaceArchive, '-C', repoDir]);
       workspace = true;
     }
@@ -118,34 +112,28 @@ export class SessionPersistence {
     // `--exclude=…`: project names start with "-", which the CLI would read as an option
     const oldMemory = [...memoryProjects].map((project) => `--exclude=${project}/memory/*`);
     await Promise.all([
-      this.isolation.awsClaude(
-        's3',
+      this.download(
         'sync',
         `s3://${bucket}/${WORKER_KEYS.PROJECTS_PREFIX}`,
         projectsDir,
         ...legacy,
-        ...oldMemory,
-        '--quiet'
+        ...oldMemory
       ),
       (async () => {
         if (!transcriptKey) return;
         const dir = join(projectsDir, transcriptKey.split('/')[1]);
         await this.isolation.claudeSh('mkdir', ['-p', dir]);
-        await this.isolation.awsClaude(
-          's3',
+        await this.download(
           'cp',
           `s3://${bucket}/${transcriptKey}`,
-          join(dir, `${sessionId}.jsonl`),
-          '--quiet'
+          join(dir, `${sessionId}.jsonl`)
         );
       })(),
       ...[...memoryProjects].map((project) =>
-        this.isolation.awsClaude(
-          's3',
+        this.download(
           'sync',
           `s3://${bucket}/${WORKER_KEYS.MEMORY_PREFIX}${project}/`,
-          join(projectsDir, project, 'memory'),
-          '--quiet'
+          join(projectsDir, project, 'memory')
         )
       ),
     ]);
@@ -156,14 +144,45 @@ export class SessionPersistence {
   private async restorePlans(): Promise<void> {
     const { plansDir, bucket } = this.paths;
     await this.isolation.claudeSh('mkdir', ['-p', plansDir]);
-    await this.isolation.awsClaude(
-      's3',
-      'sync',
-      `s3://${bucket}/${WORKER_KEYS.PLANS_PREFIX}`,
-      plansDir,
-      '--quiet'
-    );
+    await this.download('sync', `s3://${bucket}/${WORKER_KEYS.PLANS_PREFIX}`, plansDir);
     this.state.plansRestored = true;
+  }
+
+  /**
+   * One restore download as Claude's user (`aws s3 sync` / `cp` from the state bucket into Claude's home). A failure is
+   * tried once more after a pause (WORKER.RESTORE_ATTEMPTS); a sync that skipped files (exit code 2: a file gone or
+   * unreadable meanwhile, every other one downloaded) is a warning with the skipped paths, and the restore goes on.
+   * The last failure throws (ShellCommandError: its exit code and stderr reach the start's log line).
+   */
+  private async download(
+    command: 'sync' | 'cp',
+    source: string,
+    target: string,
+    ...options: string[]
+  ): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.isolation.awsClaude('s3', command, source, target, ...options, RESTORE_OUTPUT);
+        return;
+      } catch (error) {
+        const shell = error instanceof ShellCommandError ? error : null;
+        if (command === 'sync' && shell?.exitCode === WORKER.AWS_S3_SKIPPED_EXIT_CODE) {
+          this.logger.warn(`restore: sync of ${source} skipped files, the rest restored`, {
+            skipped: shell.stderr
+              .split('\n')
+              .filter(Boolean)
+              .slice(0, WORKER.RESTORE_SKIPPED_SHOWN),
+          });
+          return;
+        }
+        if (attempt >= WORKER.RESTORE_ATTEMPTS) throw error;
+        this.logger.warn(
+          `restore: ${command} of ${source} failed (attempt ${attempt}/${WORKER.RESTORE_ATTEMPTS}), trying again`,
+          { error }
+        );
+        await new Promise((resolve) => setTimeout(resolve, WORKER.RESTORE_RETRY_MS));
+      }
+    }
   }
 
   /** Save now, after the saves before it. */
@@ -193,14 +212,12 @@ export class SessionPersistence {
         ]);
         return true;
       } catch (error) {
-        const shell = error as ShellError;
-        if (shell.code !== 1) throw error;
+        if (!(error instanceof ShellCommandError) || error.exitCode !== 1) throw error;
         this.logger.warn(
-          `workspace changed while archived (attempt ${attempt}/${WORKER.WORKSPACE_ARCHIVE_ATTEMPTS}): ${String(
-            shell.stderr ?? ''
-          )
-            .trim()
-            .slice(0, WORKER.ERROR_SHORT)}`
+          `workspace changed while archived (attempt ${attempt}/${WORKER.WORKSPACE_ARCHIVE_ATTEMPTS}): ${error.stderr.slice(
+            0,
+            WORKER.ERROR_SHORT
+          )}`
         );
         if (attempt < WORKER.WORKSPACE_ARCHIVE_ATTEMPTS) {
           await new Promise((resolve) => setTimeout(resolve, WORKER.WORKSPACE_ARCHIVE_RETRY_MS));

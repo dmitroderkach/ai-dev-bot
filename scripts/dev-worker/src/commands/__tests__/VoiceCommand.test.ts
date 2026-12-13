@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { VOICE_MODELS } from '../../constants/chat';
+import { VOICE_MODEL_ALIASES, VOICE_MODELS } from '../../constants/chat';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/chat/Chat';
 import { GeminiSpeechBudget } from '../../services/voice/GeminiSpeechBudget';
@@ -15,7 +15,9 @@ const AUDIO = Buffer.from('ogg');
 const USAGE_LINE = 'Gemini this month: $1.00 of $10.00';
 const CURRENT_VOICE = 'Aoede';
 const OTHER_VOICE = 'Kore';
-const GEMINI_MODEL = 'flash';
+const GEMINI_MODEL = 'flash38';
+/** A retired model's key (VOICE_MODEL_ALIASES), as a button of an older /voice message names it. */
+const RETIRED_MODEL = 'flash31';
 const FAILURE = 'TTS down';
 
 /** `/voice` in both lanes: the menu, the settings it changes (only after a working sample), the samples. */
@@ -145,6 +147,17 @@ describe('VoiceCommand', () => {
       );
       expect(saved).toEqual([{ voiceModel: GEMINI_MODEL }]);
       expect(chat.editHtml).toHaveBeenCalledWith(MESSAGE_ID, menu().html, menu().keyboard);
+    });
+
+    it('a retired model of an older /voice message: its 3.8 replacement, after a sample', async () => {
+      const replacement = VOICE_MODEL_ALIASES[RETIRED_MODEL];
+      await command.onVoiceButton(MESSAGE_ID, 'model', RETIRED_MODEL);
+      expect(voice.synthesize).toHaveBeenCalledWith(
+        i18n.t('voice.nowModel', { label: VOICE_MODELS[replacement].label }),
+        CURRENT_VOICE,
+        replacement
+      );
+      expect(saved).toEqual([{ voiceModel: replacement }]);
     });
 
     it('a model that does not work: said and not kept; the menu still edited', async () => {

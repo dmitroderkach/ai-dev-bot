@@ -12,7 +12,18 @@ function serializeError(error: unknown, depth = 0): unknown {
     message: error.message,
     stack: error.stack,
   };
-  for (const key of ['service', 'operation', 'attempts', 'status', 'timeoutMs'] as const) {
+  for (const key of [
+    'service',
+    'operation',
+    'attempts',
+    'status',
+    'timeoutMs',
+    // A failed local command (ShellCommandError): bounded and scrubbed
+    'command',
+    'exitCode',
+    'signal',
+    'stderr',
+  ] as const) {
     const value = (error as unknown as Record<string, unknown>)[key];
     if (value !== undefined) out[key] = value;
   }

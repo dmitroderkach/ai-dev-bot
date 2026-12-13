@@ -19,6 +19,7 @@ import {
   SPEECH_BUDGET_NAME,
   type ReceivedMessage,
 } from '../../utils/voice/SpeechBudget';
+import { voiceModelKey } from '../../utils/voice/VoiceModels';
 import { Chat } from '../chat/Chat';
 import { OwnerTimeZone } from '../chat/OwnerTimeZone';
 import { VoiceSettings } from './VoiceSettings';
@@ -181,10 +182,13 @@ export class GeminiSpeechBudget {
     }
   }
 
-  /** A Gemini speech model is chosen (VoiceService.voiceModel: an unknown one counts as Chirp 3 HD, which has none). */
+  /**
+   * A Gemini speech model is chosen (VoiceService.voiceModel: a retired key maps to its 3.8 model, an unknown one counts
+   * as Chirp 3 HD, which has none).
+   */
   private geminiChosen(): boolean {
-    const model = this.settings.get()?.voiceModel;
-    return Boolean(model && VOICE_MODELS[model]?.model);
+    const model = voiceModelKey(this.settings.get()?.voiceModel);
+    return Boolean(model && VOICE_MODELS[model].model);
   }
 
   /** Gemini speech is in use, but Google's figure is older than BUDGET_STALE_MS (said once per figure). */

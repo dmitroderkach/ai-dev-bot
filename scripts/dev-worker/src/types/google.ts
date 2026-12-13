@@ -32,15 +32,32 @@ export interface GeminiResult {
   finishReason?: string;
 }
 
-/** A Text-to-Speech request (Chirp 3 HD, or Gemini-TTS with a model name and a style prompt). */
+/** A Cloud Text-to-Speech request: a Chirp 3 HD voice (`<language code>-Chirp3-HD-<name>`). */
 export interface TtsRequest {
   text: string;
   languageCode: string;
   voiceName: string;
-  modelName?: string;
-  prompt?: string;
-  /** Gemini-TTS: the longest timeout the lane allows (its voice deadline); never below GOOGLE.TIMEOUT_MS. */
+}
+
+/** A Gemini TTS request on Vertex AI (generateContent with an audio answer). */
+export interface GeminiSpeechRequest {
+  /** The model id, e.g. gemini-3.8-flash-tts. */
+  model: string;
+  /** The transcript, spoken word for word. */
+  text: string;
+  /** How it is spoken (`speechMetadata.style`). */
+  style: string;
+  languageCode: string;
+  /** A prebuilt voice name (Aoede, Kore, …). */
+  voice: string;
+  /** The longest timeout the lane allows (its voice deadline); never below GOOGLE.TIMEOUT_MS. */
   maxTimeoutMs?: number;
+}
+
+/** The audio of a Gemini TTS answer: the bytes and their MIME type (`audio/wav` by default). */
+export interface GeminiAudio {
+  data: Buffer;
+  mimeType: string;
 }
 
 /** A message pulled from a Pub/Sub subscription. */

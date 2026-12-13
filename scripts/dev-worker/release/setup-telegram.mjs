@@ -44989,7 +44989,18 @@ function serializeError(error, depth = 0) {
     message: error.message,
     stack: error.stack
   };
-  for (const key of ["service", "operation", "attempts", "status", "timeoutMs"]) {
+  for (const key of [
+    "service",
+    "operation",
+    "attempts",
+    "status",
+    "timeoutMs",
+    // A failed local command (ShellCommandError): bounded and scrubbed
+    "command",
+    "exitCode",
+    "signal",
+    "stderr"
+  ]) {
     const value = error[key];
     if (value !== void 0) out[key] = value;
   }
@@ -45344,6 +45355,9 @@ var settings = {
   "settings.voiceModeAuto": "to your voice messages",
   "settings.voiceModeOn": "to every answer",
   "settings.voiceModeOff": "never",
+  "settings.voiceModelChirp3": "fast, the same voice every time (Cloud Text-to-Speech)",
+  "settings.voiceModelFlash38": "the most natural intonation and word stress, slower",
+  "settings.voiceModelLite38": "natural and faster, for everyday replies",
   "settings.laneFastLane": "Fast lane (Lambda)",
   "settings.laneWorker": "Worker",
   "settings.modelAboutHaiku": "the fastest, for short answers",
@@ -46286,6 +46300,9 @@ var settings2 = {
   "settings.voiceModeAuto": "na twoje g\u0142os\xF3wki",
   "settings.voiceModeOn": "na ka\u017Cd\u0105 odpowied\u017A",
   "settings.voiceModeOff": "nigdy",
+  "settings.voiceModelChirp3": "szybko, za ka\u017Cdym razem ten sam g\u0142os (Cloud Text-to-Speech)",
+  "settings.voiceModelFlash38": "najbardziej naturalna intonacja i akcent, wolniej",
+  "settings.voiceModelLite38": "naturalnie i szybciej, na codzienne odpowiedzi",
   "settings.laneFastLane": "Lambda (szybka \u015Bcie\u017Cka)",
   "settings.laneWorker": "Worker",
   "settings.modelAboutHaiku": "najszybszy, do kr\xF3tkich odpowiedzi",
@@ -46924,6 +46941,9 @@ var settings3 = {
   "settings.voiceModeAuto": "\u043D\u0430 \u0442\u0432\u043E\u0457 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0456",
   "settings.voiceModeOn": "\u043D\u0430 \u043A\u043E\u0436\u043D\u0443 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C",
   "settings.voiceModeOff": "\u043D\u0456\u043A\u043E\u043B\u0438",
+  "settings.voiceModelChirp3": "\u0448\u0432\u0438\u0434\u043A\u043E, \u0449\u043E\u0440\u0430\u0437\u0443 \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0433\u043E\u043B\u043E\u0441 (Cloud Text-to-Speech)",
+  "settings.voiceModelFlash38": "\u043D\u0430\u0439\u043F\u0440\u0438\u0440\u043E\u0434\u043D\u0456\u0448\u0456 \u0456\u043D\u0442\u043E\u043D\u0430\u0446\u0456\u044F \u0439 \u043D\u0430\u0433\u043E\u043B\u043E\u0441\u0438, \u043F\u043E\u0432\u0456\u043B\u044C\u043D\u0456\u0448\u0435",
+  "settings.voiceModelLite38": "\u043F\u0440\u0438\u0440\u043E\u0434\u043D\u043E \u0439 \u0448\u0432\u0438\u0434\u0448\u0435, \u0434\u043B\u044F \u0449\u043E\u0434\u0435\u043D\u043D\u0438\u0445 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0435\u0439",
   "settings.laneFastLane": "\u041B\u044F\u043C\u0431\u0434\u0430 (\u0448\u0432\u0438\u0434\u043A\u0430 \u0441\u043C\u0443\u0433\u0430)",
   "settings.laneWorker": "\u0420\u043E\u0431\u043E\u0447\u0438\u0439 \u0432\u043E\u0440\u043A\u0435\u0440",
   "settings.modelAboutHaiku": "\u043D\u0430\u0439\u0448\u0432\u0438\u0434\u0448\u0430, \u0434\u043B\u044F \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0445 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0435\u0439",

@@ -1,12 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
+import { OpusEncoder } from '../../clients/audio/OpusEncoder';
 import { GeminiSpeechClient } from '../../clients/google/GeminiSpeechClient';
 import { GoogleAuth } from '../../clients/google/GoogleAuth';
 import { PubSubClient } from '../../clients/google/PubSubClient';
 import { StateStore } from '../../clients/aws/StateStore';
 import { TranscribeClient } from '../../clients/aws/TranscribeClient';
 import { TtsClient } from '../../clients/google/TtsClient';
+import { VOICE_MODEL_ALIASES, VOICE_MODELS } from '../../constants/chat';
 import { LANGUAGE_PROFILES, LANGUAGES, type Language } from '../../constants/i18n';
 import { BestEffort } from '../../core/BestEffort';
 import { Config } from '../../core/Config';
@@ -29,6 +31,10 @@ import { VoiceSettings } from '../voice/VoiceSettings';
 import { voiceFile } from './__mocks__/VoiceService.mock';
 
 const AUDIO = Buffer.from('OggS');
+/** Gemini TTS's answer (a WAV file) and what the encoder makes of it. */
+const WAV = { data: Buffer.from('RIFF....WAVEfmt '), mimeType: 'audio/wav' } as const;
+const GEMINI_OGG = Buffer.from('OggS gemini');
+const FAILURE = 'Google synthesize 503: overloaded';
 const LANE_ROOM_MS = 100_000;
 const CLOCK_SLACK_MS = 1_000;
 /** Voice messages in each supported language (long enough for the old runaway rule: 10+ English words in a row). */
@@ -57,6 +63,8 @@ function promptOf(gemini: MockProxy<GeminiSpeechClient>): string {
 interface World {
   voice: VoiceService;
   tts: MockProxy<TtsClient>;
+  encoder: MockProxy<OpusEncoder>;
+  chat: MockProxy<Chat>;
   gemini: MockProxy<GeminiSpeechClient>;
   transcribe: MockProxy<TranscribeClient>;
   google: MockProxy<GoogleAuth>;
@@ -74,8 +82,12 @@ function world(
   container.get<Translator>(Translator).setLanguage(language);
   const tts = mock<TtsClient>();
   tts.synthesize.mockResolvedValue(AUDIO);
+  const encoder = mock<OpusEncoder>();
+  encoder.toOggOpus.mockResolvedValue(GEMINI_OGG);
+  const chat = mock<Chat>();
   const gemini = mock<GeminiSpeechClient>();
   gemini.generate.mockResolvedValue({ text: 'transcript', finishReason: 'STOP' } as never);
+  gemini.synthesize.mockResolvedValue({ ...WAV });
   const transcribe = mock<TranscribeClient>();
   transcribe.transcribe.mockResolvedValue('transcript');
   const google = mock<GoogleAuth>();
@@ -87,6 +99,7 @@ function world(
   settings.get.mockReturnValue({ voiceModel });
   container.bind(Config).toInstance(new Config({ TTS_MONTHLY_BUDGET_USD: '10', ...env }));
   container.bind(TtsClient).toInstance(tts);
+  container.bind(OpusEncoder).toInstance(encoder);
   container.bind(GeminiSpeechClient).toInstance(gemini);
   container.bind(TranscribeClient).toInstance(transcribe);
   container.bind(GoogleAuth).toInstance(google);
@@ -94,13 +107,15 @@ function world(
   container.bind(StateStore).toInstance(store);
   container.bind(BestEffort).toInstance(bestEffort);
   container.bind(VoiceSettings).toInstance(settings);
-  container.bind(Chat).toInstance(mock<Chat>());
+  container.bind(Chat).toInstance(chat);
   container.bind(OwnerTimeZone).toInstance(mock<OwnerTimeZone>());
   container.bind(GeminiSpeechBudget).toSelf();
   container.bind(VoiceService).toSelf();
   return {
     voice: container.get<VoiceService>(VoiceService),
     tts,
+    encoder,
+    chat,
     gemini,
     transcribe,
     google,
@@ -137,20 +152,87 @@ describe('voice in the chat language', () => {
   });
 
   it.each([
-    ['en', 'en-US', 'Read this English text aloud'],
-    ['uk', 'uk-UA', 'Read this Ukrainian text aloud'],
+    ['en', 'en-US', 'natural English word stress'],
+    ['uk', 'uk-UA', 'natural Ukrainian word stress'],
   ] as const)(
-    'Gemini-TTS in %s: the language code and a style prompt of that language',
-    async (language, code, prompt) => {
-      const { voice, tts } = world(language, { voiceModel: 'flash' });
-      await voice.synthesize('text', 'Kore', 'flash');
-      const request = tts.synthesize.mock.calls[0]?.[0];
+    'Gemini TTS in %s on Vertex AI: the model, the voice, the language code and a style of that language; its WAV as OGG/Opus',
+    async (language, code, style) => {
+      const { voice, tts, gemini, encoder } = world(language, { voiceModel: 'flash38' });
+      await expect(voice.synthesize('text', 'Kore', 'flash38')).resolves.toBe(GEMINI_OGG);
+      const request = gemini.synthesize.mock.calls[0]?.[0];
       if (!request) return expect.fail('no speech request');
-      expect(request.languageCode).toBe(code);
-      expect(request.voiceName).toBe('Kore');
-      expect(request.prompt).toContain(prompt);
+      expect(request).toMatchObject({
+        model: VOICE_MODELS.flash38.model,
+        text: 'text',
+        languageCode: code,
+        voice: 'Kore',
+      });
+      expect(request.style).toContain(style);
+      // The text is read word for word: no instruction in it
+      expect(request.style).not.toContain('text');
+      expect(encoder.toOggOpus).toHaveBeenCalledWith(WAV.data, WAV.mimeType);
+      expect(tts.synthesize).not.toHaveBeenCalled();
     }
   );
+
+  it('Gemini 3.8 Flash-Lite: its own model id', async () => {
+    const { voice, gemini } = world('en', { voiceModel: 'lite38' });
+    await voice.synthesize('text');
+    expect(gemini.synthesize.mock.calls[0]?.[0].model).toBe('gemini-3.8-flash-lite-tts');
+  });
+
+  it.each(Object.entries(VOICE_MODEL_ALIASES))(
+    'a saved retired model %s speaks with its 3.8 replacement %s',
+    async (saved, replacement) => {
+      const { voice, gemini } = world('en', { voiceModel: saved });
+      expect(voice.voiceModel()).toBe(replacement);
+      await voice.synthesize('text');
+      expect(gemini.synthesize.mock.calls[0]?.[0].model).toBe(VOICE_MODELS[replacement].model);
+    }
+  );
+
+  it('an unknown saved model is Chirp 3 HD', async () => {
+    const { voice, tts, gemini } = world('en', { voiceModel: 'gemini-9' });
+    expect(voice.voiceModel()).toBe('chirp3');
+    await voice.synthesize('text');
+    expect(tts.synthesize).toHaveBeenCalledTimes(1);
+    expect(gemini.synthesize).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Vertex AI fails', (w: World) => w.gemini.synthesize.mockRejectedValue(new Error(FAILURE))],
+    ['the encoding fails', (w: World) => w.encoder.toOggOpus.mockRejectedValue(new Error(FAILURE))],
+  ] as const)(
+    'a Gemini voice reply falls back to Chirp 3 HD when %s, with a silent note',
+    async (_case, fail) => {
+      const w = world('en', { voiceModel: 'lite38' });
+      fail(w);
+      await expect(w.voice.synthesizeWithFallback('text')).resolves.toBe(AUDIO);
+      expect(w.tts.synthesize).toHaveBeenCalledWith({
+        text: 'text',
+        languageCode: 'en-US',
+        voiceName: 'en-US-Chirp3-HD-Aoede',
+      });
+      expect(w.chat.say).toHaveBeenCalledWith(
+        expect.stringContaining(`${VOICE_MODELS.lite38.label} did not speak (${FAILURE})`),
+        { silent: true }
+      );
+    }
+  );
+
+  it('Gemini speech off (the budget): Chirp 3 HD without a note, Vertex AI never asked', async () => {
+    const w = world('en', { voiceModel: 'flash38', env: { TTS_MONTHLY_BUDGET_USD: '0' } });
+    await expect(w.voice.synthesizeWithFallback('text')).resolves.toBe(AUDIO);
+    expect(w.gemini.synthesize).not.toHaveBeenCalled();
+    expect(w.chat.say).not.toHaveBeenCalled();
+  });
+
+  it('Chirp 3 HD failing is not a fallback case: it throws', async () => {
+    const w = world('en');
+    w.tts.synthesize.mockRejectedValue(new Error(FAILURE));
+    await expect(w.voice.synthesizeWithFallback('text')).rejects.toThrow(FAILURE);
+    expect(w.tts.synthesize).toHaveBeenCalledTimes(1);
+  });
 
   it('the Gemini transcription prompt is the same in every chat language (its unclear marker aside): every supported language in the registry order, no time codes', async () => {
     const prompts = new Map<Language, string>();
@@ -227,26 +309,27 @@ describe('voice in the chat language', () => {
     await voice.synthesize('Dzień dobry', 'Kore', 'flash31');
     expect(logger.info).toHaveBeenCalledWith('voice-synthesize', {
       timing: 'voice-synthesize',
-      model: 'flash31',
+      // A retired key is logged as the model that spoke
+      model: VOICE_MODEL_ALIASES.flash31,
       chars: 'Dzień dobry'.length,
       ms: expect.any(Number),
     });
   });
 
-  it('Gemini-TTS gets no limit in the worker, the room before the lane deadline in the fast lane', async () => {
-    const { voice, tts } = world('pl', { voiceModel: 'flash31' });
-    await voice.synthesize('tekst', 'Kore', 'flash31');
-    expect(tts.synthesize.mock.calls[0]?.[0].maxTimeoutMs).toBeUndefined();
+  it('Gemini TTS gets no limit in the worker, the room before the lane deadline in the fast lane', async () => {
+    const { voice, tts, gemini } = world('pl', { voiceModel: 'lite38' });
+    await voice.synthesize('tekst', 'Kore', 'lite38');
+    expect(gemini.synthesize.mock.calls[0]?.[0].maxTimeoutMs).toBeUndefined();
     const deadline = Date.now() + LANE_ROOM_MS;
     voice.setSpeechDeadline(deadline);
-    await voice.synthesize('tekst', 'Kore', 'flash31');
-    const maxTimeoutMs = tts.synthesize.mock.calls[1]?.[0].maxTimeoutMs ?? 0;
+    await voice.synthesize('tekst', 'Kore', 'lite38');
+    const maxTimeoutMs = gemini.synthesize.mock.calls[1]?.[0].maxTimeoutMs ?? 0;
     // The room for the Chirp fallback is kept before the deadline
     expect(maxTimeoutMs).toBeLessThanOrEqual(LANE_ROOM_MS - GOOGLE.TIMEOUT_MS);
     expect(maxTimeoutMs).toBeGreaterThan(LANE_ROOM_MS - GOOGLE.TIMEOUT_MS - CLOCK_SLACK_MS);
-    // Chirp keeps its own fixed timeout
+    // Chirp keeps its own fixed timeout (Cloud Text-to-Speech, TtsClient)
     await voice.synthesize('tekst', 'Kore', 'chirp3');
-    expect(tts.synthesize.mock.calls[2]?.[0].maxTimeoutMs).toBeUndefined();
+    expect(tts.synthesize).toHaveBeenCalledTimes(1);
   });
 
   it('the <voice> note asks for the summary in the chat language', () => {

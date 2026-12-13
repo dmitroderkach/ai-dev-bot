@@ -50,7 +50,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "🔊 Voice replies: <b>auto</b> · model <b>Chirp 3 HD</b> · voice <b>Aoede</b>\nGemini: Google has not sent the tts-voice-monthly budget figure yet\n\n<b>auto</b>: to your voice messages\n<b>on</b>: to every answer\n<b>off</b>: never\n\n<i>Picking a model or a voice sends a sample. “Compare models”: one sentence in every model. Or as text: /voice auto | on | off | samples | compare | &lt;name&gt;</i>",
+      "text": "🔊 Voice replies: <b>auto</b> · model <b>Chirp 3 HD</b> · voice <b>Aoede</b>\nGemini: Google has not sent the tts-voice-monthly budget figure yet\n\n<b>auto</b>: to your voice messages\n<b>on</b>: to every answer\n<b>off</b>: never\n\n<b>Chirp 3 HD</b>: fast, the same voice every time (Cloud Text-to-Speech)\n<b>Gemini 3.8 Flash</b>: the most natural intonation and word stress, slower\n<b>Gemini 3.8 Flash-Lite</b>: natural and faster, for everyday replies\n\n<i>Picking a model or a voice sends a sample. “Compare models”: one sentence in every model. Or as text: /voice auto | on | off | samples | compare | &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
@@ -60,12 +60,9 @@
         ],
         [
           ["✓ Chirp 3 HD", "f|voice:model:<id>"],
-          ["Gemini 2.5 Flash", "f|voice:model:flash"]
+          ["Gemini 3.8 Flash", "f|voice:model:<id>"]
         ],
-        [
-          ["Gemini 2.5 Pro", "f|voice:model:pro"],
-          ["Gemini 3.1 Flash (preview)", "f|voice:model:<id>"]
-        ],
+        [["Gemini 3.8 Flash-Lite", "f|voice:model:<id>"]],
         [
           ["✓ Aoede", "f|voice:name:Aoede"],
           ["Kore", "f|voice:name:Kore"],

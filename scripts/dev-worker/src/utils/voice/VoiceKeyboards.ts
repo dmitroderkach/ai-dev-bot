@@ -63,6 +63,10 @@ export function voiceText(
     '',
     ...Object.entries(VOICE_MODE_ABOUT).map(([name, about]) => `<b>${name}</b>: ${i18n.t(about)}`),
     '',
+    ...Object.values(VOICE_MODELS).map(
+      ({ label, about }) => `<b>${escapeHtml(label)}</b>: ${i18n.t(about)}`
+    ),
+    '',
     i18n.t('keyboards.voiceHint'),
   ].join('\n');
 }

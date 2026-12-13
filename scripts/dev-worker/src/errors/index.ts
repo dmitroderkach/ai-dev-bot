@@ -12,3 +12,4 @@ export { ClaudeSessionError } from './ClaudeSessionError';
 export { HttpError } from './HttpError';
 export { TimeoutError } from './TimeoutError';
 export { NetworkError } from './NetworkError';
+export { ShellCommandError } from './ShellCommandError';

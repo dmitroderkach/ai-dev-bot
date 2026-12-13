@@ -6,6 +6,7 @@ import { GeminiSpeechBudget } from '../services/voice/GeminiSpeechBudget';
 import { TTS_SAMPLE_VOICES, VOICE_MODES, VoiceService } from '../services/VoiceService';
 import { VoiceSettings } from '../services/voice/VoiceSettings';
 import { voiceKeyboard, voiceText } from '../utils/voice/VoiceKeyboards';
+import { voiceModelKey } from '../utils/voice/VoiceModels';
 
 const ERROR_SHOWN_MAX = 300;
 
@@ -145,8 +146,9 @@ export class VoiceCommand {
   public async onVoiceButton(messageId: number, id: string, value: string): Promise<void> {
     if (id === 'samples') return this.voiceSamples();
     if (id === 'compare') return this.voiceCompare();
-    if (id === 'model' && VOICE_MODELS[value] && value !== this.voice.voiceModel())
-      await this.setVoiceModel(value);
+    // A button of an older /voice message may name a retired model: its 3.8 replacement
+    const model = id === 'model' ? voiceModelKey(value) : null;
+    if (model && model !== this.voice.voiceModel()) await this.setVoiceModel(model);
     if (id === 'mode' && VOICE_MODES.includes(value) && value !== this.voice.voiceMode())
       this.settings.set({ voiceMode: value });
     if (id === 'name' && TTS_SAMPLE_VOICES.includes(value) && value !== this.voice.voiceName())

@@ -9,7 +9,6 @@ import { HttpClient } from '../../../core/HttpClient';
 import { GOOGLE } from '../../../constants/google';
 import { GoogleApiError } from '../../../errors/GoogleApiError';
 import { TimeoutError } from '../../../errors/TimeoutError';
-import type { TtsRequest } from '../../../types/google';
 import { createTestContainer, stubFetch, timeoutError } from '../../../test-utils';
 import { createInstantClock } from '../../__tests__/__mocks__/clock.mock';
 import { createTestPrivateKey, jwtClaims } from '../../__tests__/__mocks__/keys.mock';
@@ -137,6 +136,146 @@ describe('GeminiSpeechClient', () => {
   });
 });
 
+const LONG_CHARS = 4000;
+const SHORT_CHARS = 100;
+const DEADLINE_ROOM_MS = 50_000;
+
+/**
+ * The timeout of one synthesize call that times out (the TimeoutError behind the GoogleApiError) and how many calls it
+ * made after the token.
+ */
+async function timedOut(
+  synthesize: (text: string, maxTimeoutMs?: number) => Promise<unknown>,
+  { text, maxTimeoutMs }: { text: string; maxTimeoutMs?: number }
+): Promise<{ timeoutMs: number; calls: number }> {
+  const spy = stubFetch([tokenAnswer, { throws: timeoutError() }, { throws: timeoutError() }]);
+  const error = await synthesize(text, maxTimeoutMs).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(GoogleApiError);
+  const cause = (error as GoogleApiError).cause;
+  expect(cause).toBeInstanceOf(TimeoutError);
+  return { timeoutMs: (cause as TimeoutError).timeoutMs, calls: spy.mock.calls.length - 1 };
+}
+
+/** A Gemini TTS answer: the audio part (base64) after a text part, as Vertex AI may send it. */
+const WAV_BYTES = Buffer.from('RIFF\u0000\u0000\u0000\u0000WAVEfmt ', 'latin1');
+const speechAnswer = (finishReason = 'STOP') => ({
+  status: OK,
+  body: JSON.stringify({
+    candidates: [
+      {
+        content: {
+          role: 'model',
+          parts: [
+            { text: '' },
+            { inlineData: { mimeType: 'audio/wav', data: WAV_BYTES.toString('base64') } },
+          ],
+        },
+        finishReason,
+      },
+    ],
+  }),
+});
+const SPEECH = {
+  model: 'gemini-3.8-flash-lite-tts',
+  text: 'Привіт',
+  style: 'calm',
+  languageCode: 'uk-UA',
+  voice: 'Aoede',
+} as const;
+
+describe('GeminiSpeechClient.synthesize (Gemini TTS on Vertex AI)', () => {
+  let gemini: GeminiSpeechClient;
+
+  beforeEach(() => {
+    gemini = containerWith(serviceAccount()).get<GeminiSpeechClient>(GeminiSpeechClient);
+  });
+
+  it("generateContent of the model with the account's token: the text, its style, the voice and language, audio only", async () => {
+    const spy = stubFetch([tokenAnswer, speechAnswer()]);
+    await gemini.synthesize({ ...SPEECH });
+    expect(String(spy.mock.calls[1][0])).toBe(
+      `${GOOGLE.VERTEX_BASE}/projects/${PROJECT}/locations/global/publishers/google/models/${SPEECH.model}:generateContent`
+    );
+    expect(headersOf(spy, 1)).toMatchObject({ Authorization: 'Bearer at-1' });
+    expect(bodyOf(spy, 1)).toEqual({
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: SPEECH.text, speechMetadata: { style: SPEECH.style } }],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { languageCode: SPEECH.languageCode, voiceConfig: { voice: SPEECH.voice } },
+      },
+    });
+  });
+
+  it('the audio part of the answer, decoded, with its MIME type', async () => {
+    stubFetch([tokenAnswer, speechAnswer()]);
+    await expect(gemini.synthesize({ ...SPEECH })).resolves.toEqual({
+      data: WAV_BYTES,
+      mimeType: 'audio/wav',
+    });
+  });
+
+  it('an answer without audio throws with its finish reason', async () => {
+    const blocked = {
+      status: OK,
+      body: JSON.stringify({ candidates: [{ content: { parts: [] }, finishReason: 'SAFETY' }] }),
+    };
+    stubFetch([tokenAnswer, blocked]);
+    const error = await gemini.synthesize({ ...SPEECH }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GoogleApiError);
+    expect((error as Error).message).toBe('Google synthesize: no audio (finishReason SAFETY)');
+  });
+
+  it("an error answer throws with Google's message and status", async () => {
+    const refused = {
+      status: 404,
+      body: JSON.stringify({ error: { message: 'Publisher Model was not found' } }),
+    };
+    stubFetch([tokenAnswer, refused]);
+    const error = await gemini.synthesize({ ...SPEECH }).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      constructor: GoogleApiError,
+      status: 404,
+      operation: 'synthesize',
+    });
+    expect((error as Error).message).toContain('Publisher Model was not found');
+  });
+
+  it('the timeout grows with the text, capped and within the lane deadline; one attempt only on a timeout', async () => {
+    // A new client each time: each call asks for its token first
+    const synthesize = (text: string, maxTimeoutMs?: number) =>
+      containerWith(serviceAccount())
+        .get<GeminiSpeechClient>(GeminiSpeechClient)
+        .synthesize({ ...SPEECH, text, ...(maxTimeoutMs === undefined ? {} : { maxTimeoutMs }) });
+    await expect(timedOut(synthesize, { text: 'x'.repeat(SHORT_CHARS) })).resolves.toEqual({
+      timeoutMs: GOOGLE.TTS_GEMINI_TIMEOUT_BASE_MS + SHORT_CHARS * GOOGLE.TTS_GEMINI_MS_PER_CHAR,
+      calls: 1,
+    });
+    await expect(timedOut(synthesize, { text: 'x'.repeat(LONG_CHARS) })).resolves.toEqual({
+      timeoutMs: GOOGLE.TTS_GEMINI_TIMEOUT_MAX_MS,
+      calls: 1,
+    });
+    // The lane's deadline is closer than the cap
+    await expect(
+      timedOut(synthesize, { text: 'x'.repeat(LONG_CHARS), maxTimeoutMs: DEADLINE_ROOM_MS })
+    ).resolves.toEqual({ timeoutMs: DEADLINE_ROOM_MS, calls: 1 });
+    // No room left: never shorter than Chirp's timeout
+    await expect(
+      timedOut(synthesize, { text: 'x'.repeat(LONG_CHARS), maxTimeoutMs: 0 })
+    ).resolves.toEqual({ timeoutMs: GOOGLE.TIMEOUT_MS, calls: 1 });
+  });
+
+  it('still retries an unavailable model (503)', async () => {
+    const spy = stubFetch([tokenAnswer, { status: UNAVAILABLE, body: '{}' }, speechAnswer()]);
+    await expect(gemini.synthesize({ ...SPEECH })).resolves.toMatchObject({ data: WAV_BYTES });
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('TtsClient', () => {
   it('asks Chirp 3 HD with the API key', async () => {
     const tts = containerWith('api-key-1').get<TtsClient>(TtsClient);
@@ -156,91 +295,31 @@ describe('TtsClient', () => {
     });
   });
 
-  it('asks Gemini-TTS with the account token, model and prompt', async () => {
+  it('asks Chirp 3 HD with the account token too (and its project for quota)', async () => {
     const tts = containerWith(serviceAccount()).get<TtsClient>(TtsClient);
     const spy = stubFetch([
       tokenAnswer,
       { status: OK, body: JSON.stringify({ audioContent: 'AA==' }) },
     ]);
-    await tts.synthesize({
-      text: 't',
-      languageCode: 'uk-UA',
-      voiceName: 'Aoede',
-      modelName: 'g',
-      prompt: 'calm',
-    });
+    await tts.synthesize({ text: 't', languageCode: 'uk-UA', voiceName: 'uk-UA-Chirp3-HD-Aoede' });
     expect(headersOf(spy, 1)).toMatchObject({
       Authorization: 'Bearer at-1',
       'x-goog-user-project': PROJECT,
     });
-    expect(bodyOf(spy, 1)).toMatchObject({
-      input: { text: 't', prompt: 'calm' },
-      voice: { modelName: 'g' },
+    expect(bodyOf(spy, 1)).toEqual({
+      input: { text: 't' },
+      voice: { languageCode: 'uk-UA', name: 'uk-UA-Chirp3-HD-Aoede' },
+      audioConfig: { audioEncoding: 'OGG_OPUS' },
     });
-  });
-
-  /** The timeout of one synthesize call that times out (the TimeoutError behind the GoogleApiError). */
-  async function timedOut(
-    request: Partial<TtsRequest>
-  ): Promise<{ timeoutMs: number; calls: number }> {
-    const tts = containerWith(serviceAccount()).get<TtsClient>(TtsClient);
-    const spy = stubFetch([tokenAnswer, { throws: timeoutError() }, { throws: timeoutError() }]);
-    const error = await tts
-      .synthesize({ text: 't', languageCode: 'pl-PL', voiceName: 'Kore', ...request })
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(GoogleApiError);
-    const cause = (error as GoogleApiError).cause;
-    expect(cause).toBeInstanceOf(TimeoutError);
-    return { timeoutMs: (cause as TimeoutError).timeoutMs, calls: spy.mock.calls.length - 1 };
-  }
-
-  const LONG_CHARS = 4000;
-  const SHORT_CHARS = 100;
-  const DEADLINE_ROOM_MS = 50_000;
-
-  it('Gemini-TTS: the timeout grows with the text, capped; one attempt only on a timeout', async () => {
-    const gemini = { modelName: 'g', prompt: 'calm' };
-    await expect(timedOut({ ...gemini, text: 'x'.repeat(SHORT_CHARS) })).resolves.toEqual({
-      timeoutMs: GOOGLE.TTS_GEMINI_TIMEOUT_BASE_MS + SHORT_CHARS * GOOGLE.TTS_GEMINI_MS_PER_CHAR,
-      calls: 1,
-    });
-    await expect(timedOut({ ...gemini, text: 'x'.repeat(LONG_CHARS) })).resolves.toEqual({
-      timeoutMs: GOOGLE.TTS_GEMINI_TIMEOUT_MAX_MS,
-      calls: 1,
-    });
-    // The lane's deadline is closer than the cap
-    await expect(
-      timedOut({ ...gemini, text: 'x'.repeat(LONG_CHARS), maxTimeoutMs: DEADLINE_ROOM_MS })
-    ).resolves.toEqual({ timeoutMs: DEADLINE_ROOM_MS, calls: 1 });
-    // No room left: never shorter than Chirp's timeout
-    await expect(
-      timedOut({ ...gemini, text: 'x'.repeat(LONG_CHARS), maxTimeoutMs: 0 })
-    ).resolves.toEqual({ timeoutMs: GOOGLE.TIMEOUT_MS, calls: 1 });
   });
 
   it('Chirp 3 HD: the fixed timeout whatever the length, one attempt only on a timeout', async () => {
-    await expect(timedOut({ text: 'x'.repeat(LONG_CHARS) })).resolves.toEqual({
-      timeoutMs: GOOGLE.TIMEOUT_MS,
-      calls: 1,
-    });
-  });
-
-  it('still retries an unavailable Gemini-TTS (503)', async () => {
     const tts = containerWith(serviceAccount()).get<TtsClient>(TtsClient);
-    const spy = stubFetch([
-      tokenAnswer,
-      { status: UNAVAILABLE, body: '{}' },
-      { status: OK, body: JSON.stringify({ audioContent: Buffer.from('ogg').toString('base64') }) },
-    ]);
-    const audio = await tts.synthesize({
-      text: 't',
-      languageCode: 'pl-PL',
-      voiceName: 'Kore',
-      modelName: 'g',
-      prompt: 'calm',
-    });
-    expect(audio.toString()).toBe('ogg');
-    expect(spy).toHaveBeenCalledTimes(3);
+    await expect(
+      timedOut((text) => tts.synthesize({ text, languageCode: 'pl-PL', voiceName: 'v' }), {
+        text: 'x'.repeat(LONG_CHARS),
+      })
+    ).resolves.toEqual({ timeoutMs: GOOGLE.TIMEOUT_MS, calls: 1 });
   });
 
   it('throws when Google returns no audio', async () => {

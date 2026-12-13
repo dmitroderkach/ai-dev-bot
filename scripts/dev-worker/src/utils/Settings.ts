@@ -11,7 +11,7 @@
  * Control messages: a setting the fast lane changes while the worker runs reaches it as `{ control: { … } }` in its
  * queue (validControl), which the worker applies to the live session without a model turn.
  */
-import { DEFAULT_MODE, EFFORT_LEVELS, MODES, VOICE_MODELS } from '../constants/chat';
+import { DEFAULT_MODE, EFFORT_LEVELS, MODES } from '../constants/chat';
 import { DEFAULT_LANGUAGE, LANGUAGES } from '../constants/i18n';
 import { catalogueOf, type PlainTextKey } from '../i18n/catalogues';
 import { languageName, validLanguage } from '../i18n/languages';
@@ -27,6 +27,7 @@ import type {
 } from '../types/settings';
 import { validBackgroundTaskId } from './background/BackgroundRecords';
 import { isTimeZone } from './settings/TimeZones';
+import { voiceModelKey } from './voice/VoiceModels';
 
 export const SETTINGS_KEY = 'state/settings.json';
 export const DEFAULT_TIME_ZONE = 'Europe/Warsaw';
@@ -298,8 +299,8 @@ export function validControl(control: unknown): ControlPatch | null {
   if (language) out.language = language;
   if (VOICE_MODES.includes(String(input.voiceMode))) out.voiceMode = String(input.voiceMode);
   if (VOICE_NAME_RE.test(String(input.voiceName ?? ''))) out.voiceName = String(input.voiceName);
-  if (typeof input.voiceModel === 'string' && VOICE_MODELS[input.voiceModel])
-    out.voiceModel = input.voiceModel;
+  const voiceModel = voiceModelKey(input.voiceModel);
+  if (voiceModel) out.voiceModel = voiceModel;
   const stopTask = validBackgroundTaskId(input.stopTask);
   if (stopTask && input.stopTask !== undefined) out.stopTask = stopTask;
   return Object.keys(out).length ? out : null;
