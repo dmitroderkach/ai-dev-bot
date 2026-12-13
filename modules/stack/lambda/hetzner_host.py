@@ -103,10 +103,13 @@ USER_DATA_COPIES = [
 FORBIDDEN_ARGUMENTS = ("host", "--privileged", "--cap-add", "--pid", "--ipc", "--userns", "/var/run/docker.sock")
 
 # The bootstrap at every boot (cloud-init's runcmd enables it once; its bootcmd blocks the metadata service at every
-# boot before this runs): a server powered on or reset again after a crash or a failed start bootstraps again
+# boot before this runs): a server powered on or reset again after a crash or a failed start bootstraps again. Never
+# After=cloud-final.service: cloud-final is ordered after multi-user.target, which wants this unit, so the ordering
+# cycle makes systemd drop a job at every later boot (write_files, in the init stage, has its files there anyway; the
+# dev-worker unit, wanted by no target, stays after cloud-final)
 BOOTSTRAP_UNIT = f"""[Unit]
 Description=Dev worker bootstrap (docs/HETZNER_WORKER.md)
-After=docker.service network-online.target cloud-final.service
+After=docker.service network-online.target
 Wants=network-online.target
 
 [Service]

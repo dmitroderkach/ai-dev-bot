@@ -128,6 +128,18 @@ class UserData(unittest.TestCase):
         self.assertIn(f"ExecStart=/usr/bin/python3 {hetzner_host.SCRIPT} bootstrap", unit)
         self.assertIn("WantedBy=multi-user.target", unit)
 
+    def test_the_bootstrap_unit_is_not_ordered_after_cloud_final(self):
+        # cloud-final.service is After=multi-user.target, which wants the bootstrap: an ordering cycle, and systemd
+        # drops a job at every boot after the first (the power-on of the same server never bootstrapped)
+        unit = self.files[hetzner_host.BOOTSTRAP_UNIT_FILE]["content"]
+        ordering = " ".join(line for line in unit.splitlines() if line.startswith(("After=", "Requires=", "Wants=")))
+        self.assertNotIn("cloud-final", ordering)
+        self.assertNotIn("cloud-init.target", ordering)
+        self.assertNotIn("multi-user.target", ordering)
+        # The worker's own unit is wanted by no target (the bootstrap starts it with --no-block): its After=cloud-final
+        # makes no cycle
+        self.assertNotIn("[Install]", hetzner_host.UNIT)
+
     def test_each_key_is_written_for_its_one_reader(self):
         host_key = self.files[hetzner_host.HOST_KEY]
         self.assertEqual((host_key["owner"], host_key["permissions"]), ("root:root", "0600"))
