@@ -166,6 +166,14 @@ class Isolation(unittest.TestCase):
         self.assertNotIn(hetzner_host.HOST_KEY, joined)
         self.assertIn(f"{hetzner_host.WORKER_KEY}:{hetzner_host.SIDECAR_MOUNTS}/worker.key:ro", joined)
 
+    def test_no_session_name_is_asked_for(self):
+        # The profile does not accept one: CreateSession refuses "Not authorized to set roleSessionName" (live check)
+        for command in (
+            hetzner_host.sidecar_command(RUN),
+            hetzner_host.helper_arguments(RUN, "host", "credential-process"),
+        ):
+            self.assertNotIn("--role-session-name", command)
+
     def test_a_host_namespace_or_more_rights_are_refused(self):
         base = ["docker", "run", "--network", "bridge", "image"]
         for extra in (

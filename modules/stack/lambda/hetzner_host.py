@@ -269,7 +269,9 @@ def secret_values(aws, secrets):
 
 
 def helper_arguments(run, role, command, paths=None):
-    """aws_signing_helper `command` with the run's certificate of `role` (host or worker)."""
+    """aws_signing_helper `command` with the run's certificate of `role` (host or worker). No --role-session-name: the
+    profile does not accept one (acceptRoleSessionName, which the AWS provider cannot set), and CreateSession refuses
+    it; the session is named after the certificate's serial, which the run record keeps (live check, 2026-12-13)."""
     certificate, key = paths or ((HOST_CERTIFICATE, HOST_KEY) if role == "host" else (WORKER_CERTIFICATE, WORKER_KEY))
     helper = HELPER if paths is None else f"{SIDECAR_MOUNTS}/aws_signing_helper"
     return [
@@ -289,8 +291,6 @@ def helper_arguments(run, role, command, paths=None):
         run["region"],
         "--session-duration",
         str(run["session_seconds"]),
-        "--role-session-name",
-        f"{role}-{run['run_id']}",
     ]
 
 
