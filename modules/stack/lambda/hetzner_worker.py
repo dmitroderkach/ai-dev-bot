@@ -1,0 +1,464 @@
+"""dev-bot's Hetzner backend (worker_backend = "hetzner"; docs/DEV_WORKER.md, "Backends"): the Hetzner Cloud API, the
+run's certificates and the CRL, and the decisions of the run's lifecycle. dev_bot.py wires them to its records, its
+chat lines and its ECS-shaped views of the worker.
+
+One run at a time, decided from one snapshot: the project's servers (listed by the label `dev-worker=<prefix>`), THEN
+the run record (the ops bucket, `hetzner/run.json`: only gate roles write there, never the worker), THEN the worker's
+progress record. A server is created only after its run was claimed by a conditional write of the run record, so a
+server listed first always belongs to the record read after it or to an ended one. Every change of the record is a
+conditional write over the version read (StateConflict: another actor changed it meanwhile; nothing is done, the next
+look decides again), and the change comes before the action it allows (a deletion, a chat line), so an action and its
+report happen once.
+
+- start: claim (a new run id, state `starting`), certificates, user data, the server; its id merged into the record.
+- /down: state `stopping` first, then Hetzner's shutdown (ACPI: the unit stops the worker with SIGTERM, it saves).
+- the minute tick (plan_tick): a server that is off is deleted (a stopped server is still billed) and the run ended;
+  so is one without a fresh heartbeat, one that outlived the maximum, one whose stop took too long, and one that is
+  not the current run's; each unexpected end is one 🔴 line, as an unexpected ECS stop.
+
+Standard library, plus `cryptography` (the Lambda layer) for the certificates.
+"""
+
+import datetime
+import json
+import os
+import secrets as token_bytes
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API_URL = "https://api.hetzner.cloud/v1"
+API_TIMEOUT_SECONDS = 10
+API_PAGE_SIZE = 50
+API_MAX_PAGES = 10
+# Hetzner's error codes of a location without room for the server type: the next location is tried
+FALLBACK_CODES = {"resource_unavailable", "placement_error", "server_type_unavailable", "unavailable"}
+# The label every server and the firewall of this project carry, and the run's own
+PROJECT_LABEL = "dev-worker"
+RUN_LABEL = "run"
+RUN_KEY = "hetzner/run.json"
+REVOKED_KEY = "hetzner/revoked.json"
+# 64 random bits: the run id in the certificates' subjects (CN at most 64 characters) and the server's name
+RUN_ID_BYTES = 8
+
+# Server statuses (Hetzner Cloud API): up or getting there; going down; down
+UP_STATUSES = {"initializing", "starting", "running", "migrating", "rebuilding", "unknown"}
+STOPPING_STATUSES = {"stopping", "deleting"}
+
+MINUTE = 60
+# A claimed run whose server never showed up (the start died between the claim and the create)
+CREATE_GRACE_SECONDS = 3 * MINUTE
+# No progress record of the run this long after its claim: the worker never started (the bootstrap takes ~2-3 min)
+START_STALE_SECONDS = 15 * MINUTE
+# The worker's heartbeat is every 5 minutes (scripts/dev-worker/src/utils/state/ProgressRecord.ts RUNNING_STALE_MS)
+HEARTBEAT_STALE_SECONDS = 15 * MINUTE
+# After its last record (`stopped`) the worker sends its last lines and exits, and the server powers off
+STOPPED_GRACE_SECONDS = 5 * MINUTE
+# A requested stop: the worker has its 120 s to save, the server then powers off
+STOP_GRACE_SECONDS = 6 * MINUTE
+# A shutdown request not followed yet (sent while the server was still booting): sent again
+SHUTDOWN_RESEND_SECONDS = MINUTE
+# The run is shut down this long before its maximum, so it saves before the certificates' end
+MAX_RUN_STOP_LEAD_SECONDS = 10 * MINUTE
+# The certificates outlive the run's maximum by this much (the shutdown and the deletion fit in it)
+CERTIFICATE_MARGIN_SECONDS = 60 * MINUTE
+CERTIFICATE_BACKDATE_SECONDS = 5 * MINUTE
+
+
+class HetznerError(Exception):
+    def __init__(self, message, *, status=None, code=""):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+class HetznerApi:
+    """The Hetzner Cloud API with the project's token (the secret `<project>-hetzner`); one call per method, no
+    retries: the caller decides again on its next look."""
+
+    def __init__(self, token, opener=None):
+        self.token = token
+        self.opener = opener or urllib.request.urlopen
+
+    def request(self, method, path, body=None, query=None):
+        url = f"{API_URL}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
+        request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with self.opener(request, timeout=API_TIMEOUT_SECONDS) as response:
+                payload = response.read()
+        except urllib.error.HTTPError as error:
+            try:
+                detail = json.loads(error.read() or b"{}").get("error") or {}
+            except ValueError:
+                detail = {}
+            raise HetznerError(
+                f"Hetzner {method} {path}: HTTP {error.code} {detail.get('code', '')}: {str(detail.get('message', ''))[:300]}",
+                status=error.code,
+                code=str(detail.get("code") or ""),
+            ) from error
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            raise HetznerError(f"Hetzner {method} {path}: {error}") from error
+        return json.loads(payload) if payload else {}
+
+    def servers(self, name_prefix):
+        """This project's servers: [{id, name, status, created (unix seconds), run}]."""
+        found = []
+        for page in range(1, API_MAX_PAGES + 1):
+            answer = self.request(
+                "GET",
+                "/servers",
+                query={"label_selector": f"{PROJECT_LABEL}={name_prefix}", "per_page": API_PAGE_SIZE, "page": page},
+            )
+            found += [server_view(server) for server in answer.get("servers") or []]
+            if not ((answer.get("meta") or {}).get("pagination") or {}).get("next_page"):
+                break
+        return found
+
+    def firewall(self, name_prefix):
+        """The project's Cloud Firewall with no inbound rule (created once): its id."""
+        listed = self.request("GET", "/firewalls", query={"label_selector": f"{PROJECT_LABEL}={name_prefix}"})
+        for firewall in listed.get("firewalls") or []:
+            return firewall["id"]
+        created = self.request(
+            "POST",
+            "/firewalls",
+            {"name": f"{name_prefix}-dev-worker", "labels": {PROJECT_LABEL: name_prefix}, "rules": []},
+        )
+        return created["firewall"]["id"]
+
+    def create_server(self, body, locations):
+        """The server in the first location that has room for it: (server view, location)."""
+        last = None
+        for location in locations:
+            try:
+                answer = self.request("POST", "/servers", {**body, "location": location})
+                return server_view(answer["server"]), location
+            except HetznerError as error:
+                if error.code not in FALLBACK_CODES and not (error.status or 0) >= 500:
+                    raise
+                print(f"hetzner: no {body.get('server_type')} in {location}: {error}")
+                last = error
+        raise last or HetznerError("no location to try")
+
+    def shutdown(self, server_id):
+        """ACPI shutdown (the worker's unit stops it with SIGTERM); a server that is gone is fine."""
+        try:
+            self.request("POST", f"/servers/{int(server_id)}/actions/shutdown")
+        except HetznerError as error:
+            if error.status != 404:
+                raise
+
+    def delete(self, server_id):
+        try:
+            self.request("DELETE", f"/servers/{int(server_id)}")
+        except HetznerError as error:
+            if error.status != 404:
+                raise
+
+
+def parse_time(value):
+    try:
+        moment = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment.timestamp() if moment.tzinfo else None
+
+
+def server_view(server):
+    labels = server.get("labels") or {}
+    return {
+        "id": server.get("id"),
+        "name": server.get("name"),
+        "status": str(server.get("status") or "unknown"),
+        "created": parse_time(server.get("created")) or 0,
+        "run": labels.get(RUN_LABEL, ""),
+    }
+
+
+def new_run_id():
+    return token_bytes.token_hex(RUN_ID_BYTES)
+
+
+# ------------------------------------------------------------------------------------------------ certificates
+
+
+def certificate_subject(name_prefix, role, run_id):
+    """The CN of a run's certificate: the role's trust (hetzner_worker.tf) matches `<prefix>-<role>-*`."""
+    cn = f"{name_prefix}-{role}-{run_id}"
+    if len(cn) > 64:
+        raise ValueError(f"certificate subject {cn!r} is longer than 64 characters (a shorter project name)")
+    return cn
+
+
+def load_ca(ca_certificate_pem, ca_key_pem):
+    """The CA's certificate (the trust anchor's) and its key (the secret's); the key must be the certificate's."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    certificate = x509.load_pem_x509_certificate(ca_certificate_pem.encode())
+    key = serialization.load_pem_private_key(ca_key_pem.encode(), password=None)
+    fingerprint = serialization.PublicFormat.SubjectPublicKeyInfo
+    if key.public_key().public_bytes(serialization.Encoding.DER, fingerprint) != certificate.public_key().public_bytes(
+        serialization.Encoding.DER, fingerprint
+    ):
+        raise ValueError("the CA key of the Hetzner secret is not the trust anchor's certificate's key")
+    return certificate, key
+
+
+def issue_certificate(ca, cn, not_after):
+    """A new EC P-256 key and its end-entity certificate (Roles Anywhere's requirements: X.509 v3, not a CA, digital
+    signature, SHA-256) valid until `not_after` (unix seconds): (certificate PEM, key PEM, serial)."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    ca_certificate, ca_key = ca
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.datetime.now(datetime.timezone.utc)
+    serial = x509.random_serial_number()
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)]))
+        .issuer_name(ca_certificate.subject)
+        .public_key(key.public_key())
+        .serial_number(serial)
+        .not_valid_before(now - datetime.timedelta(seconds=CERTIFICATE_BACKDATE_SECONDS))
+        .not_valid_after(datetime.datetime.fromtimestamp(not_after, datetime.timezone.utc))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_certificate.public_key()), critical=False
+        )
+        .sign(ca_key, hashes.SHA256())
+    )
+    key_pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    return certificate.public_bytes(serialization.Encoding.PEM).decode(), key_pem, format(serial, "x")
+
+
+def revocation_list(ca, entries, now):
+    """The CRL (PEM) of the revoked certificates still valid (`entries`: [{serial, until}]), signed by the CA."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+
+    ca_certificate, ca_key = ca
+    moment = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+    until = max([entry["until"] for entry in entries] + [now]) + CERTIFICATE_MARGIN_SECONDS
+    builder = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(ca_certificate.subject)
+        .last_update(moment)
+        .next_update(datetime.datetime.fromtimestamp(until, datetime.timezone.utc))
+    )
+    for entry in entries:
+        builder = builder.add_revoked_certificate(
+            x509.RevokedCertificateBuilder()
+            .serial_number(int(entry["serial"], 16))
+            .revocation_date(datetime.datetime.fromtimestamp(entry.get("at", now), datetime.timezone.utc))
+            .build()
+        )
+    return builder.sign(ca_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
+
+
+def revoked_entries(record, run, now):
+    """The revoked list with the run's certificates added and the expired ones dropped."""
+    entries = [entry for entry in (record or {}).get("entries") or [] if entry.get("until", 0) > now]
+    known = {entry["serial"] for entry in entries}
+    for serial in run.get("serials") or []:
+        if serial not in known:
+            entries.append({"serial": serial, "until": run.get("certificatesUntil", now), "at": now})
+    return entries
+
+
+# ------------------------------------------------------------------------------------------------ decisions
+
+
+def worker_progress(progress, run):
+    """(state, updated) of the worker's own progress record in this run, or (None, None): the record must be written
+    after the run's claim and by the worker (dev-bot's own write carries `startingRun`)."""
+    if not isinstance(progress, dict) or not run or progress.get("startingRun"):
+        return None, None
+    updated = parse_time(progress.get("updatedAt"))
+    if updated is None or updated < run.get("createdAt", 0):
+        return None, None
+    return progress.get("worker"), updated
+
+
+def active(run):
+    return bool(run) and run.get("state") in ("starting", "stopping")
+
+
+def run_servers(servers, run):
+    return [server for server in servers if run and server["run"] == run.get("id")]
+
+
+def views(servers, run, now):
+    """ECS-shaped views (dev_bot.task_view) of the run: (running, stopping). `running`: the current run's server while
+    it starts or runs (or is being created: claimed moments ago, no server yet); `stopping`: the current run's server
+    after /down or the maximum, and any other server not yet off (a previous run's, being deleted)."""
+    running, stopping = [], []
+    current = run if active(run) else None
+    own = run_servers(servers, current)
+    for server in servers:
+        view = {
+            "arn": f"hetzner:{server['id']}",
+            "startedAt": datetime.datetime.fromtimestamp(server["created"], datetime.timezone.utc),
+            "taskDefinitionArn": (current or {}).get("taskDefinitionArn", "") if server in own else "",
+        }
+        if server["status"] == "off":
+            continue
+        if server in own and current.get("state") == "starting" and server["status"] in UP_STATUSES:
+            running.append({**view, "lastStatus": "RUNNING" if server["status"] == "running" else "PROVISIONING"})
+        else:
+            stopping.append({**view, "lastStatus": "DEACTIVATING"})
+    if current and current.get("state") == "starting" and not own and not current.get("serverId"):
+        if now - current.get("createdAt", 0) < CREATE_GRACE_SECONDS:
+            running.append(
+                {
+                    "arn": "hetzner:new",
+                    "lastStatus": "PROVISIONING",
+                    "startedAt": None,
+                    "taskDefinitionArn": current.get("taskDefinitionArn", ""),
+                }
+            )
+    return running, stopping
+
+
+def plan_tick(run, servers, progress, now, max_run_seconds):
+    """What the minute tick does, from one snapshot: {"run": the run record to write first (None: unchanged),
+    "delete": [(server id, line)], "shutdown": [server id], "say": [line], "ended": bool}. A line is
+    (catalogue key, params) or None. The record write comes first; the actions only once it succeeded."""
+    plan = {"run": None, "delete": [], "shutdown": [], "say": [], "ended": False}
+    current = run if active(run) else None
+    for server in servers:
+        if current and server["run"] == current["id"]:
+            continue
+        if server["status"] == "deleting":
+            continue
+        # A server that is not the current run's: an ended run's whose deletion failed (said already), or one nobody
+        # knows (a lost record, a start that lost its claim): deleted, and said
+        known = bool(run) and server["run"] == run.get("id")
+        plan["delete"].append((server["id"], None if known else ("hetzner.unknown_server", {"name": server["name"]})))
+    if not current:
+        return plan
+    own = run_servers(servers, current)
+    state, updated = worker_progress(progress, current)
+    seen = state is not None
+    stopping = current.get("state") == "stopping"
+    created = current.get("createdAt", 0)
+
+    def end(outcome, line, server=None):
+        plan["run"] = {**current, "state": "ended", "outcome": outcome, "endedAt": int(now)}
+        plan["ended"] = True
+        if server is not None and server["status"] != "deleting":
+            plan["delete"].append((server["id"], None))
+        plan["say"].append(line)
+        return plan
+
+    stopped_line = ("stopped.worker", {})
+    if not own:
+        if current.get("serverId"):
+            # Deleted outside the bot (the Hetzner console, an API call)
+            if stopping or state == "stopped":
+                return end("stopped", stopped_line)
+            return end("gone", ("hetzner.server_gone", {}))
+        if stopping:
+            # /down before the server existed: nothing ran; a start still creating it finds the run ended and
+            # deletes its server
+            return end("stopped", stopped_line)
+        if now - created > CREATE_GRACE_SECONDS:
+            return end("not_created", ("hetzner.not_created", {}))
+        return plan
+    server = own[0]
+    for extra in own[1:]:
+        plan["delete"].append((extra["id"], ("hetzner.unknown_server", {"name": extra["name"]})))
+    status = server["status"]
+    if status == "off":
+        if state == "stopped" or (stopping and not seen):
+            return end("stopped", stopped_line, server)
+        if not seen:
+            return end("start_failed", ("hetzner.start_failed", {}), server)
+        return end("unexpected", ("hetzner.stopped_unexpected", {}), server)
+    if status not in UP_STATUSES and status not in STOPPING_STATUSES:
+        return plan
+    age_of_record = now - updated if seen else None
+    if stopping:
+        requested = current.get("stopRequestedAt") or now
+        if not seen:
+            # Nothing to save: the worker never started
+            return end("stopped", stopped_line, server)
+        if now - requested > STOP_GRACE_SECONDS:
+            return end("stop_timeout", ("hetzner.stop_timeout", {}), server)
+        sent = current.get("shutdownSentAt")
+        if status == "running" and (not sent or now - sent > SHUTDOWN_RESEND_SECONDS):
+            plan["run"] = {**current, "shutdownSentAt": int(now)}
+            plan["shutdown"].append(server["id"])
+        return plan
+    if now - created >= max_run_seconds - MAX_RUN_STOP_LEAD_SECONDS:
+        plan["run"] = {
+            **current,
+            "state": "stopping",
+            "stopReason": "max",
+            "stopRequestedAt": int(now),
+            "shutdownSentAt": int(now),
+        }
+        plan["shutdown"].append(server["id"])
+        plan["say"].append(("hetzner.max_run", {"hours": int(max_run_seconds // 3600)}))
+        return plan
+    if not seen:
+        if now - created > START_STALE_SECONDS:
+            return end("start_failed", ("hetzner.start_failed", {}), server)
+        return plan
+    if state in ("starting", "running", "stopping") and age_of_record > HEARTBEAT_STALE_SECONDS:
+        return end("no_heartbeat", ("hetzner.no_heartbeat", {"minutes": int(age_of_record // 60)}), server)
+    if state == "stopped" and age_of_record > STOPPED_GRACE_SECONDS:
+        # The worker stopped and said so; the server did not power off: deleted all the same
+        return end("stopped", stopped_line, server)
+    return plan
+
+
+def claimable(run, servers):
+    """A new run may be claimed: no run is starting or stopping and every server of the project is off or being
+    deleted (a previous worker has saved its session)."""
+    if active(run):
+        return False
+    return all(server["status"] in ("off", "deleting") for server in servers)
+
+
+def server_request(name_prefix, run_id, settings, user_data, firewall_id):
+    """The create request of a run's server (the location is added per try)."""
+    return {
+        "name": f"{name_prefix}-{run_id}",
+        "server_type": settings["server_type"],
+        "image": settings["image"],
+        "labels": {PROJECT_LABEL: name_prefix, RUN_LABEL: run_id},
+        "user_data": user_data,
+        "firewalls": [{"firewall": firewall_id}],
+        "public_net": {"enable_ipv4": True, "enable_ipv6": True},
+        "start_after_create": True,
+    }
+
+
+def settings_from_environment(environ=None):
+    """dev-bot's HETZNER_SETTINGS (dev_worker.tf): the stack's side of a run's launch."""
+    value = (environ if environ is not None else os.environ).get("HETZNER_SETTINGS", "")
+    return json.loads(value) if value else {}

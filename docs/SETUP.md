@@ -100,6 +100,18 @@ From the project repository's root:
 
 Later changes go through the gate (`dev-ops plan` → ✅ Apply). A plan that touches the gate (tf-plan's report says so and offers no button: `dev_worker_ops.tf`, the gate's roles, Lambdas and CodeBuild projects, the two permissions boundaries, the CI role) is applied by the owner the same way: `git checkout main && git pull`, `terraform -chdir=terraform init`, `bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh`, `terraform -chdir=terraform plan -out=tfplan`, `terraform -chdir=terraform apply tfplan`.
 
+### Optional: the worker on Hetzner
+
+`worker_backend = "hetzner"` runs the worker on an on-demand Hetzner Cloud server per run instead of a Fargate task ([DEV_WORKER.md](DEV_WORKER.md), "Backends"): for a worker that runs long, where Fargate of 8 vCPU / 16 GB costs several times a CPX42. Chosen per project; the default `ecs` needs none of this. Before the apply that sets it (a gate change: the owner's local apply):
+
+1. **A Hetzner Cloud project** of its own (its API token can create and delete any server of the project) → Security → API tokens → Read & Write.
+2. **The project's own CA** (no AWS Private CA): `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=<project> dev worker CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout ca.key -out terraform/hetzner-ca.crt`. The certificate is public: the module input `hetzner_ca_certificate = file("${path.module}/hetzner-ca.crt")`. The key never goes to Terraform.
+3. **The secret `<project>-hetzner`** (`hetzner_secret_name`), read by dev-bot only: `aws secretsmanager create-secret --name <project>-hetzner --secret-string "$(jq -n --arg token "<API token>" --rawfile key ca.key '{hcloud_token: $token, ca_private_key: $key}')"`, then `shred -u ca.key`.
+4. **Inputs** (defaults in parentheses): `worker_backend = "hetzner"`, `hetzner_ca_certificate`, `hetzner_server_type` (`cpx42`), `hetzner_locations` (`["nbg1", "fsn1", "hel1"]`), `hetzner_max_run_hours` (72, at most 168: a run is shut down and its server deleted at that age, the next message starts a new one). The worker's image, environment and secrets stay those of its ECS task definition (the same steps 3 and 5).
+5. The apply (step 5's last command). Afterwards: in the Hetzner console a server `<prefix>-<run id>` appears with the first `/up` and goes after the run; the worker's log group has the streams `hetzner/<run id>/…`.
+
+The template needs a public project repository either way (step 1). `terraform/hetzner-test/README.md` is the same setup for a throwaway stack of the template's own repository.
+
 ## 6. Telegram
 
 From a checkout at the same tag (the committed self-contained bundle: no `npm ci` or build):

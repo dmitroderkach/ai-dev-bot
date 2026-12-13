@@ -91,7 +91,10 @@ mock_provider "aws" {
   override_resource {
     target          = aws_ecr_repository.dev_worker
     override_during = plan
-    values          = { arn = "arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-dev-worker" }
+    values = {
+      arn            = "arn:aws:ecr:eu-central-1:123456789012:repository/example-project-prod-dev-worker"
+      repository_url = "123456789012.dkr.ecr.eu-central-1.amazonaws.com/example-project-prod-dev-worker"
+    }
   }
   override_resource {
     target          = aws_ecr_repository.dev_worker_candidate
@@ -195,6 +198,11 @@ mock_provider "aws" {
     values          = { arn = "arn:aws:rolesanywhere:eu-central-1:123456789012:trust-anchor/0f8fad5b-d9cb-469f-a165-70867728950e" }
   }
   override_resource {
+    target          = aws_rolesanywhere_profile.hetzner
+    override_during = plan
+    values          = { arn = "arn:aws:rolesanywhere:eu-central-1:123456789012:profile/0f8fad5b-d9cb-469f-a165-70867728950f" }
+  }
+  override_resource {
     target          = aws_iam_role.dev_worker_host
     override_during = plan
     values          = { arn = "arn:aws:iam::123456789012:role/example-project-prod-dev-worker-host-role" }
@@ -255,6 +263,17 @@ run "ecs_projects_get_nothing_of_it" {
   assert {
     condition     = length(local.gate_bounded_role_arns) == 11 && !anytrue([for address in output.dev_worker_gate_addresses : strcontains(address, "hetzner")])
     error_message = "An ECS project's gate names a role or an address of the Hetzner backend"
+  }
+
+  # dev-bot: no new right, no new variable (its code checks WORKER_BACKEND; without it the ECS path runs), none of the
+  # backend's files in its zip
+  assert {
+    condition = (
+      !strcontains(aws_iam_role_policy.dev_bot.policy, "hetzner") && !strcontains(aws_iam_role_policy.dev_bot.policy, "rolesanywhere") &&
+      !strcontains(aws_iam_role_policy.dev_bot.policy, "DescribeTaskDefinition") &&
+      length([for name in keys(aws_lambda_function.dev_bot.environment[0].variables) : name if strcontains(name, "HETZNER") || name == "WORKER_BACKEND"]) == 0
+    )
+    error_message = "An ECS project's dev-bot gets a right or a variable of the Hetzner backend"
   }
 }
 
@@ -332,6 +351,32 @@ run "hetzner_roles_trust_only_their_certificates" {
       ] : contains(output.dev_worker_gate_addresses, "module.stack.${address}")
     ])
     error_message = "A resource of the Hetzner backend is not a gate address (tf-plan would offer ✅ for it)"
+  }
+
+  # dev-bot creates, stops and deletes the servers: it alone reads the Hetzner secret, and it gets the run's settings
+  assert {
+    condition = (
+      aws_lambda_function.dev_bot.environment[0].variables.WORKER_BACKEND == "hetzner" &&
+      aws_lambda_function.dev_bot.environment[0].variables.HETZNER_SECRET_ARN == data.aws_secretsmanager_secret.hetzner[0].arn &&
+      jsondecode(aws_lambda_function.dev_bot.environment[0].variables.HETZNER_SETTINGS).max_run_seconds == 72 * 3600 &&
+      jsondecode(aws_lambda_function.dev_bot.environment[0].variables.HETZNER_SETTINGS).locations == ["nbg1", "fsn1", "hel1"] &&
+      jsondecode(aws_lambda_function.dev_bot.environment[0].variables.HETZNER_SETTINGS).server_type == "cpx42" &&
+      jsondecode(aws_lambda_function.dev_bot.environment[0].variables.HETZNER_SETTINGS).host_role_arn == "arn:aws:iam::123456789012:role/example-project-prod-dev-worker-host-role"
+    )
+    error_message = "dev-bot lacks the Hetzner backend's settings"
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.dev_bot.policy).Statement :
+      statement.Effect == "Allow" && statement.Action == "secretsmanager:GetSecretValue" && statement.Resource == data.aws_secretsmanager_secret.hetzner[0].arn
+      ]) && !anytrue([
+      for policy in concat(
+        [aws_iam_role_policy.dev_worker_task.policy, aws_iam_role_policy.dev_worker_execution_secrets.policy, aws_iam_role_policy.fast_lane.policy, aws_iam_role_policy.tf_apply.policy],
+        aws_iam_role_policy.template_apply[*].policy,
+      ) : strcontains(policy, data.aws_secretsmanager_secret.hetzner[0].arn)
+    ])
+    error_message = "The Hetzner secret is not dev-bot's alone"
   }
 }
 

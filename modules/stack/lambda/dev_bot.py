@@ -28,6 +28,12 @@ definition family; a /down before that keeps it), or an hour without a worker. O
 repository (CANDIDATE_* set; the template's own stack): elsewhere candidate() is always None and a test request is
 refused.
 
+The worker on Hetzner (worker_backend = "hetzner", WORKER_BACKEND; hetzner_worker.py): the same flows on a Hetzner Cloud
+server per run instead of an ECS task. A start claims the run (a conditional write of hetzner/run.json in the ops
+bucket) and creates the server, /down shuts it down, and the minute tick does what the STOPPED event does on ECS: it
+deletes servers that are off, without a heartbeat, past the run's maximum or not the current run's, and reports the
+unexpected ends; every other function sees the server through the same task views (worker_tasks, stopping_tasks).
+
 - SNS (alarms.tf): a CloudWatch alarm of the project changed its state; one plain-words line goes to the chat, checked
   against the alarm itself and said once per state change (alarm_line).
 
@@ -69,6 +75,18 @@ s3_once = boto3.client("s3")
 s3_once.meta.events.register(
     "before-sign.s3.PutObject", lambda request, **_: request.headers.__setitem__("If-None-Match", "*")
 )
+
+# Where the worker runs (worker_backend; docs/DEV_WORKER.md, "Backends"): an ECS task (the default), or a Hetzner Cloud
+# server per run (hetzner_worker.py; the ECS task definition still gives its image, environment and secrets)
+WORKER_BACKEND = os.environ.get("WORKER_BACKEND", "ecs")
+HETZNER = WORKER_BACKEND == "hetzner"
+if HETZNER:
+    import hetzner_cloud_init
+    import hetzner_worker
+
+    HETZNER_SECRET_ARN = os.environ["HETZNER_SECRET_ARN"]
+    HETZNER_SETTINGS = hetzner_worker.settings_from_environment()
+    rolesanywhere = boto3.client("rolesanywhere")
 
 CLUSTER_ARN = os.environ["CLUSTER_ARN"]
 TASK_DEFINITION_ARN = os.environ["TASK_DEFINITION_ARN"]
@@ -359,7 +377,10 @@ def task_view(task):
 
 
 def worker_tasks():
-    """Tasks of the worker that are starting or running: [task_view]."""
+    """Tasks of the worker that are starting or running: [task_view] (on Hetzner the current run's server)."""
+    if HETZNER:
+        snapshot = hetzner_snapshot()
+        return hetzner_worker.views(snapshot["servers"], snapshot["run"], time.time())[0]
     arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="RUNNING").get("taskArns", [])
     if not arns:
         return []
@@ -368,7 +389,11 @@ def worker_tasks():
 
 
 def stopping_tasks():
-    """Tasks of the worker that were stopped and are still shutting down (saving the session to S3): [task_view]."""
+    """Tasks of the worker that were stopped and are still shutting down (saving the session to S3): [task_view] (on
+    Hetzner the servers of a stop under way, or of a previous run not yet deleted)."""
+    if HETZNER:
+        snapshot = hetzner_snapshot()
+        return hetzner_worker.views(snapshot["servers"], snapshot["run"], time.time())[1]
     arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="STOPPED").get("taskArns", [])
     if not arns:
         return []
@@ -505,6 +530,19 @@ def start_worker(up_at):
             environment.append({"name": "CANDIDATE_TAG", "value": record.get("tag", "")})
         else:
             record = None
+    if HETZNER:
+        candidate_tag = next((e["value"] for e in environment if e["name"] == "CANDIDATE_TAG"), "")
+        started, run_id = hetzner_start(up_at, task_definition, candidate_tag)
+        if not started:
+            return False
+        if run_id is None:
+            # Another start claimed the run meanwhile: that worker gets this message too
+            return True
+        mark_starting(starting_run=run_id)
+        if record:
+            candidate_started(record)
+            say(msg("candidate.starting", tag=record.get("tag")))
+        return True
     try:
         response = ecs.run_task(
             cluster=CLUSTER_ARN,
@@ -560,6 +598,265 @@ def candidate_started(record):
         print(f"candidate started mark: {error!r}")
 
 
+# ------------------------------------------------------------------------------------------------ Hetzner backend
+# worker_backend = "hetzner" (hetzner_worker.py: the API, the certificates, the decisions). Every look at the worker is
+# one snapshot per invocation (the servers, then the run record, then the progress record), read again after a write.
+
+_hetzner_cache = {}
+_hetzner_secret = {}
+
+
+def hetzner_secret():
+    """The Hetzner secret (hcloud_token, ca_private_key), read once per Lambda instance; only dev-bot reads it."""
+    if "value" not in _hetzner_secret:
+        _hetzner_secret["value"] = json.loads(secrets.get_secret_value(SecretId=HETZNER_SECRET_ARN)["SecretString"])
+    return _hetzner_secret["value"]
+
+
+def hetzner_api():
+    if "api" not in _hetzner_secret:
+        _hetzner_secret["api"] = hetzner_worker.HetznerApi(hetzner_secret()["hcloud_token"])
+    return _hetzner_secret["api"]
+
+
+def hetzner_snapshot(refresh=False):
+    """{servers, run, etag, progress}: the servers listed first, so a server's run is the record read after it or an
+    ended one (a server is created only after its run's claim)."""
+    if refresh or "snapshot" not in _hetzner_cache:
+        servers = hetzner_api().servers(HETZNER_SETTINGS["name_prefix"])
+        stored = ops_store.read(hetzner_worker.RUN_KEY)
+        _hetzner_cache["snapshot"] = {
+            "servers": servers,
+            "run": stored.value if stored else None,
+            "etag": stored.etag if stored else None,
+            "progress": state_store.get(PROGRESS_KEY),
+        }
+    return _hetzner_cache["snapshot"]
+
+
+def hetzner_ca():
+    """The CA: its certificate from the trust anchor (the one IAM trusts), its key from the Hetzner secret."""
+    anchor = rolesanywhere.get_trust_anchor(trustAnchorId=HETZNER_SETTINGS["trust_anchor_arn"].rsplit("/", 1)[-1])
+    certificate = anchor["trustAnchor"]["source"]["sourceData"]["x509CertificateData"]
+    return hetzner_worker.load_ca(certificate, hetzner_secret()["ca_private_key"])
+
+
+def hetzner_end_run(run_id, outcome):
+    """End run `run_id` after a failed start (conditional over the record read; a record of another run is left)."""
+    stored = ops_store.read(hetzner_worker.RUN_KEY)
+    run = stored.value if stored else None
+    if not run or run.get("id") != run_id or run.get("state") == "ended":
+        return
+    ops_store.put(
+        hetzner_worker.RUN_KEY,
+        {**run, "state": "ended", "outcome": outcome, "endedAt": int(time.time())},
+        if_match=stored.etag,
+    )
+
+
+def hetzner_start(up_at, task_definition, candidate_tag):
+    """Start a run on a new server: (started, run id). (True, None) when a run already starts or runs (another start
+    claimed it first), or a previous one is still stopping (the start is then pending). The run is claimed by a
+    conditional write before anything is created; the server's id is merged in after."""
+    # A finished run (its server off) is ended and its server deleted first; no pending start from inside
+    hetzner_tick(consume_pending=False)
+    snapshot = hetzner_snapshot(refresh=True)
+    run = snapshot["run"]
+    if not hetzner_worker.claimable(run, snapshot["servers"]):
+        if not (hetzner_worker.active(run) and run.get("state") == "starting"):
+            # A previous run is still stopping (a race with the caller's own check): started once it is off
+            pending = state_store.get(PENDING_START_KEY) or {}
+            state_store.put(PENDING_START_KEY, {"up_at": min(up_at, int(pending.get("up_at", up_at)))})
+        return True, None
+    run_id = hetzner_worker.new_run_id()
+    now = int(time.time())
+    record = {
+        "id": run_id,
+        "state": "starting",
+        "createdAt": now,
+        "upAt": int(up_at),
+        "taskDefinitionArn": task_definition,
+        "candidateTag": candidate_tag,
+        "serverId": None,
+    }
+    try:
+        ops_store.put(hetzner_worker.RUN_KEY, record, if_match=snapshot["etag"], if_none_match=not snapshot["etag"])
+    except StateConflict:
+        print("hetzner: another start claimed the run meanwhile")
+        _hetzner_cache.clear()
+        return True, None
+    _hetzner_cache.clear()
+    settings = HETZNER_SETTINGS
+    server = None
+    try:
+        definition = ecs.describe_task_definition(taskDefinition=task_definition)["taskDefinition"]
+        launch_settings = hetzner_cloud_init.run_settings(
+            definition, settings, run_id=run_id, up_at=up_at, candidate_tag=candidate_tag
+        )
+        until = now + int(settings["max_run_seconds"]) + hetzner_worker.CERTIFICATE_MARGIN_SECONDS
+        ca = hetzner_ca()
+        issued = {
+            role: hetzner_worker.issue_certificate(
+                ca, hetzner_worker.certificate_subject(settings["name_prefix"], role, run_id), until
+            )
+            for role in ("host", "worker")
+        }
+        user_data = hetzner_cloud_init.user_data(launch_settings, {role: cert[:2] for role, cert in issued.items()})
+        api = hetzner_api()
+        firewall = api.firewall(settings["name_prefix"])
+        server, location = api.create_server(
+            hetzner_worker.server_request(settings["name_prefix"], run_id, settings, user_data, firewall),
+            settings["locations"],
+        )
+    except Exception as error:
+        print(f"worker start failed: {error!r}")
+        try:
+            hetzner_end_run(run_id, "start_failed")
+        except Exception as end_error:
+            print(f"hetzner: run {run_id} not ended: {end_error!r} (the tick ends it)")
+        say(msg("worker.start_failed", reason=reason_of(error)))
+        return False, None
+    print(f"hetzner: run {run_id} on server {server['id']} ({settings['server_type']}, {location})")
+    details = {
+        "serverId": server["id"],
+        "location": location,
+        "serials": [cert[2] for cert in issued.values()],
+        "certificatesUntil": until,
+    }
+    for _attempt in range(2):
+        stored = ops_store.read(hetzner_worker.RUN_KEY)
+        current = stored.value if stored else None
+        if not current or current.get("id") != run_id or current.get("state") == "ended":
+            # The run was ended meanwhile (its claim outlived the creation grace): its server goes too
+            print(f"hetzner: run {run_id} ended before its server {server['id']} was recorded: deleting it")
+            hetzner_api().delete(server["id"])
+            return False, None
+        try:
+            ops_store.put(hetzner_worker.RUN_KEY, {**current, **details}, if_match=stored.etag)
+            break
+        except StateConflict:
+            # /down meanwhile: its state stays, the server's id is merged into it
+            continue
+    _hetzner_cache.clear()
+    return True, run_id
+
+
+def hetzner_down():
+    """/down: the run says `stopping` first (conditional), then Hetzner's shutdown; a worker that never started is
+    deleted at once by the tick's look."""
+    for _attempt in range(2):
+        snapshot = hetzner_snapshot(refresh=True)
+        run = snapshot["run"]
+        if not run or run.get("state") != "starting":
+            return
+        now = int(time.time())
+        stopping = {**run, "state": "stopping", "stopReason": "down", "stopRequestedAt": now, "shutdownSentAt": now}
+        try:
+            ops_store.put(hetzner_worker.RUN_KEY, stopping, if_match=snapshot["etag"])
+        except StateConflict:
+            continue
+        for server in hetzner_worker.run_servers(snapshot["servers"], run):
+            if server["status"] in hetzner_worker.UP_STATUSES:
+                try:
+                    hetzner_api().shutdown(server["id"])
+                except Exception as error:
+                    print(f"hetzner: shutdown of {server['id']}: {error!r} (sent again by the tick)")
+        _hetzner_cache.clear()
+        hetzner_tick(consume_pending=False)
+        return
+
+
+def hetzner_revoke(run):
+    """The ended run's certificates into the trust anchor's CRL (best effort: their expiry is the backstop)."""
+    if not run.get("serials"):
+        return
+    try:
+        ca = hetzner_ca()
+        for _attempt in range(2):
+            stored = ops_store.read(hetzner_worker.REVOKED_KEY)
+            record = stored.value if stored else {}
+            now = int(time.time())
+            entries = hetzner_worker.revoked_entries(record, run, now)
+            crl = hetzner_worker.revocation_list(ca, entries, now)
+            crl_id = record.get("crlId")
+            if crl_id:
+                rolesanywhere.update_crl(crlId=crl_id, crlData=crl)
+            else:
+                crl_id = rolesanywhere.import_crl(
+                    name=f"{HETZNER_SETTINGS['name_prefix']}-dev-worker",
+                    crlData=crl,
+                    enabled=True,
+                    trustAnchorArn=HETZNER_SETTINGS["trust_anchor_arn"],
+                    tags=[{"key": "Project", "value": HETZNER_SETTINGS["project"]}],
+                )["crl"]["crlId"]
+            try:
+                ops_store.put(
+                    hetzner_worker.REVOKED_KEY,
+                    {"crlId": crl_id, "entries": entries},
+                    if_match=stored.etag if stored else None,
+                    if_none_match=not stored,
+                )
+                return
+            except StateConflict:
+                continue
+    except Exception as error:
+        print(f"hetzner: certificates of run {run.get('id')} not revoked: {error!r} (they expire on their own)")
+
+
+def hetzner_line(line):
+    key, params = line
+    return msg(key, **params, saved=last_save_time())
+
+
+def hetzner_tick(consume_pending=True, announcement=None):
+    """The minute tick's look at the servers (hetzner_worker.plan_tick): the run record first (conditional; another
+    actor changed it meanwhile: nothing now, the next look decides), then the deletions, the shutdowns and their lines;
+    an ended run: its certificates revoked, the progress record stopped; then a pending start once every server is
+    off."""
+    snapshot = hetzner_snapshot(refresh=True)
+    now = time.time()
+    plan = hetzner_worker.plan_tick(
+        snapshot["run"], snapshot["servers"], snapshot["progress"], now, int(HETZNER_SETTINGS["max_run_seconds"])
+    )
+    run = snapshot["run"]
+    if plan["run"] is not None:
+        try:
+            ops_store.put(hetzner_worker.RUN_KEY, plan["run"], if_match=snapshot["etag"])
+        except StateConflict:
+            print("hetzner: the run record changed meanwhile: the next look decides")
+            _hetzner_cache.clear()
+            return
+        run = plan["run"]
+    api = hetzner_api()
+    deleted = set()
+    for server_id, line in plan["delete"]:
+        try:
+            api.delete(server_id)
+            deleted.add(server_id)
+        except Exception as error:
+            print(f"hetzner: delete of {server_id}: {error!r} (the next look deletes it)")
+            continue
+        if line:
+            say(hetzner_line(line))
+    for server_id in plan["shutdown"]:
+        try:
+            api.shutdown(server_id)
+        except Exception as error:
+            print(f"hetzner: shutdown of {server_id}: {error!r} (sent again by the next look)")
+    for line in plan["say"]:
+        say(hetzner_line(line))
+    _hetzner_cache.clear()
+    if plan["ended"]:
+        hetzner_revoke(plan["run"])
+        # Candidate mode lasts an hour after its last worker stopped (task_stopped on ECS)
+        if candidate():
+            write_candidate({"until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
+        mark_stopped()
+    remaining = [server for server in snapshot["servers"] if server["id"] not in deleted]
+    if consume_pending and hetzner_worker.claimable(run, remaining):
+        start_pending(announcement)
+
+
 # What ECS says about a failed start or an unexpected stop (RunTask failures, stoppedReason, stopCode, a container's
 # reason), in plain words for the chat (catalogue keys); the first match wins, the raw text goes to the log
 ECS_REASONS = [
@@ -585,11 +882,13 @@ def ecs_reason(text):
     return msg("reason.with_details", reason=msg(found)) if found else reason_of(text)
 
 
-def update_progress_worker(state, *, unless_fresh_running=False, only_if=None):
+def update_progress_worker(state, *, unless_fresh_running=False, only_if=None, starting_run=None):
     """Set the progress record's worker state (`starting` / `stopped`), keeping its other fields; best effort. The record
     is the worker's: the write is conditional (the ETag read, or none when it did not exist), so a record the worker
     wrote in the meantime is never overwritten (on a conflict nothing is written). `unless_fresh_running`: leave a fresh
-    `running` record alone; `only_if`: write only when the record's state is one of these. True when written."""
+    `running` record alone; `only_if`: write only when the record's state is one of these. `starting_run` (Hetzner):
+    marks the record as dev-bot's for that run (`startingRun`), so it is never taken for the worker's own (the worker
+    writes its whole record, without it). True when written."""
     try:
         # Only a missing record means "none yet": a failed read raises and is never written over. dev-bot may not list
         # the bucket there, so S3 reports a missing record as AccessDenied rather than NoSuchKey; either way the write
@@ -607,6 +906,8 @@ def update_progress_worker(state, *, unless_fresh_running=False, only_if=None):
                 return False
         now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         record = {**progress, "worker": state, "turnActive": False, "awaitingAnswer": False, "updatedAt": now}
+        if starting_run:
+            record["startingRun"] = starting_run
         state_store.put(PROGRESS_KEY, record, if_match=etag, if_none_match=not etag)
         return True
     except Exception as error:
@@ -629,10 +930,10 @@ def refresh_status():
         print(f"status refresh: {error!r}")
 
 
-def mark_starting():
+def mark_starting(starting_run=None):
     """The progress record says the worker is being started (the pinned status shows it as such, the fast lane's note
     too), unless a fresh record says a worker is running; then the pinned status is redrawn."""
-    if update_progress_worker("starting", unless_fresh_running=True):
+    if update_progress_worker("starting", unless_fresh_running=True, starting_run=starting_run):
         refresh_status()
 
 
@@ -651,6 +952,11 @@ def request_start_after_stop(up_at):
     except Exception:
         pass
     state_store.put(PENDING_START_KEY, {"up_at": up_at})
+    if HETZNER:
+        # No stop event on Hetzner: the tick's look ends a run whose server is off and starts the pending one once
+        # every server of the project is off (now, or at the next minute)
+        hetzner_tick(announcement=msg("worker.previous_stopped_starting"))
+        return
     # It may have stopped between the check and the write: then its event saw no request, so start now (its STOPPED
     # event may still come after this start: task_stopped then names it the previous worker)
     if not worker_stopping() and not worker_tasks():
@@ -704,7 +1010,10 @@ def down():
         say(msg("down.not_running"))
     else:
         say(msg("down.stopping"))
-        for task in tasks:
+        if HETZNER:
+            # The run says `stopping` first, then Hetzner's shutdown: the unit gives the worker SIGTERM and 120 s
+            hetzner_down()
+        for task in [] if HETZNER else tasks:
             # SIGTERM: the worker saves the session to S3, reports and exits (stopTimeout 120 s)
             ecs.stop_task(cluster=CLUSTER_ARN, task=task["arn"], reason="/down from Telegram")
     record = candidate()
@@ -1912,6 +2221,7 @@ def handler(event, _context):
     # The candidate record and the chat language are read at most once per invocation
     _candidate_cache.clear()
     _language_cache.clear()
+    _hetzner_cache.clear()
     # Direct invocation by the fast lane (hand_over trusts only the S3 object the event names); a webhook event never
     # has a top-level "action"
     if event.get("action") == "hand_over" and "requestContext" not in event:
@@ -1926,6 +2236,12 @@ def handler(event, _context):
         except Exception as error:
             print(f"scheduled tasks failed: {error}")
             fired = 0
+        if HETZNER:
+            # Before the candidate tick and the watchdog: they read the servers this look may delete
+            try:
+                hetzner_tick()
+            except Exception as error:
+                print(f"hetzner tick failed: {error!r}")
         try:
             candidate_tick()
         except Exception as error:

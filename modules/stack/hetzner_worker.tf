@@ -28,6 +28,61 @@ locals {
   hetzner_session_seconds = 3600
 }
 
+# dev-bot's side (lambda/hetzner_worker.py): what it needs to start, stop and delete a run's server. Names, not
+# resources, where a resource would wait on dev-bot's own (the roles and the trust anchor are applied with it)
+locals {
+  hetzner_settings = local.hetzner ? jsonencode({
+    project          = var.project_name
+    name_prefix      = local.name_prefix
+    region           = var.aws_region
+    server_type      = var.hetzner_server_type
+    image            = "docker-ce"
+    locations        = var.hetzner_locations
+    max_run_seconds  = var.hetzner_max_run_hours * 3600
+    container        = local.dev_worker_container
+    registry         = split("/", aws_ecr_repository.dev_worker.repository_url)[0]
+    trust_anchor_arn = aws_rolesanywhere_trust_anchor.hetzner[0].arn
+    profile_arn      = aws_rolesanywhere_profile.hetzner[0].arn
+    host_role_arn    = local.hetzner_host_role_arn
+    worker_role_arn  = local.hetzner_worker_role_arn
+    session_seconds  = local.hetzner_session_seconds
+  }) : ""
+
+  hetzner_dev_bot_statements = [for statement in [
+    {
+      # The Hetzner API token and the CA's key: dev-bot is the only role given them
+      Effect   = "Allow"
+      Action   = "secretsmanager:GetSecretValue"
+      Resource = one(data.aws_secretsmanager_secret.hetzner[*].arn)
+    },
+    {
+      # The worker's environment and secrets come from its task definition (no resource-level permission)
+      Effect   = "Allow"
+      Action   = "ecs:DescribeTaskDefinition"
+      Resource = "*"
+    },
+    {
+      # The run record and the revoked certificates (the ops bucket: no role outside the gate writes there)
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject"]
+      Resource = "${aws_s3_bucket.dev_ops.arn}/hetzner/*"
+    },
+    {
+      # The CA's certificate from the trust anchor; the CRL of ended runs' certificates
+      Effect    = "Allow"
+      Action    = ["rolesanywhere:GetTrustAnchor", "rolesanywhere:UpdateCrl"]
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:ResourceTag/Project" = var.project_name } }
+    },
+    {
+      Effect    = "Allow"
+      Action    = ["rolesanywhere:ImportCrl", "rolesanywhere:TagResource"]
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:RequestTag/Project" = var.project_name } }
+    },
+  ] : statement if local.hetzner]
+}
+
 data "aws_secretsmanager_secret" "hetzner" {
   count = local.hetzner ? 1 : 0
   name  = local.hetzner_secret_name

@@ -32,7 +32,8 @@ sys.path.pop(0)
 
 # Where the phrases are used: the Lambdas, the CodeBuild scripts and the buildspecs (Terraform)
 SOURCES = [
-    os.path.join(LAMBDA_DIR, name) for name in ("dev_bot.py", "dev_ops.py", "oncall_schedule.py", "gate_common.py")
+    os.path.join(LAMBDA_DIR, name)
+    for name in ("dev_bot.py", "dev_ops.py", "oncall_schedule.py", "gate_common.py", "hetzner_worker.py")
 ] + [
     os.path.join(STACK_DIR, "gate", "report.py"),
     os.path.join(STACK_DIR, "gate", "template_apply.py"),
