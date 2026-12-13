@@ -12,11 +12,14 @@ tag (TAG_SHA). It trusts none of them beyond what it checks again here, all read
 2. terraform plan of main before the merge has no resource changes (otherwise the project has unapplied changes of its
    own or drift: nothing is merged).
 3. The merge, through github-gate (it holds the gate App's key; this build never does), waited for; then main's head
-   must be exactly that merge commit, on top of the main that was planned, with the PR head's tree.
+   must be exactly that merge commit, on top of the main that was planned, with the PR head's tree (read again for a
+   minute while GitHub still shows the PR or main from before the merge).
 4. terraform plan of the merge commit (its module: the template's source at VERSION, the commit TAG_SHA, on the
-   template's main), every resource change under the stack module and none to the permissions boundaries (either
-   boundary policy, which boundary a role is under, a new role under anything but the project's boundary: only the
-   owner's local apply changes those, and IAM denies them to template-apply); then the apply of exactly that plan.
+   template's main), every resource change under the stack module (outside it only a Lambda of the root
+   configuration whose only change is the move to the module's new layer version: layer_only) and none to the
+   permissions boundaries (either boundary policy, which boundary a role is under, a new role under anything but the
+   project's boundary: only the owner's local apply changes those, and IAM denies them to template-apply); then the
+   apply of exactly that plan.
 5. The steps that run template code outside terraform, each when the template's compare from the commit its record
    names (published/*.json in the ops bucket, written by the step's build when it succeeded: gate/published.py) to the
    new tag's commit TAG_SHA, one compare over the whole span however the pins reached main, touches one of the step's
@@ -52,6 +55,7 @@ from gate_messages import environment_language, local_apply_commands, t, templat
 from template_pins import (
     PUBLISHED_KEYS,
     SHA,
+    EmptyPinBump,
     NotPinBump,
     compare_files,
     gate_change,
@@ -70,6 +74,9 @@ POLL_SECONDS = 15
 BUILD_WAIT_SECONDS = 90 * 60
 START_ATTEMPTS = 20
 START_RETRY_SECONDS = 30
+# After github-gate's merge GitHub may serve the PR and main from before it for a while: read again this often
+MERGE_READ_ATTEMPTS = 7
+MERGE_READ_SECONDS = 10
 # Terraform waits this long for the state lock (a tf-apply the owner started may hold it)
 LOCK_TIMEOUT = "5m"
 TELEGRAM_MAX = 3800
@@ -79,6 +86,10 @@ ADDRESSES_SHOWN = 5
 # local apply; the project's boundary as the root configuration outputs it (gate/report.py reads it too)
 BOUNDARY_POLICIES = ("aws_iam_policy.project_boundary", "aws_iam_policy.gate_boundary")
 BOUNDARY_OUTPUT = "dev_worker_permissions_boundary"
+# The module's layer of the Lambdas' Python packages (main.tf) and its output: a project's own Lambdas may use it, and
+# a new layer version changes them too (layer_only)
+LAYER_RESOURCE = "aws_lambda_layer_version.lambda_deps"
+LAYER_OUTPUT = "lambda_deps_layer_arn"
 # The end of a failed command's output in the message (the rest is in the log; the local apply commands follow it)
 OUTPUT_TAIL_LINES = 15
 OUTPUT_TAIL_CHARS = 1500
@@ -235,6 +246,73 @@ def resource_changes(plan):
     return [change["address"] for change in changed(plan)]
 
 
+def _unknown(value):
+    """after_unknown mirrors an attribute's shape: True marks a value known only after the apply."""
+    if isinstance(value, dict):
+        return any(_unknown(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_unknown(v) for v in value)
+    return value is True
+
+
+def layer_only(rc, plan, module_address):
+    """Whether a change outside the stack module is only a project Lambda of the root configuration moving to the
+    module's new layer version: a Lambda whose `layers` is the module's output lambda_deps_layer_arn (youtube-pip's own
+    Lambdas use it) changes with every new layer version. Accepted only when the module's layer version is replaced in
+    this plan, the change is an in-place update whose only changed attribute is `layers` (nothing else differs or
+    becomes unknown), every layer the Lambda had that is the module's old layer ARN becomes the new one (unknown at plan
+    time, so the configuration must take it from the module's output alone) and every other layer stays as it is."""
+    change = rc.get("change") or {}
+    if rc.get("type") != "aws_lambda_function" or rc.get("module_address"):
+        return False
+    if tuple(change.get("actions") or ()) != ("update",):
+        return False
+    layer = next(
+        (c for c in plan.get("resource_changes") or [] if c.get("address") == f"{module_address}.{LAYER_RESOURCE}"), {}
+    ).get("change") or {}
+    old = (layer.get("before") or {}).get("arn")
+    if "create" not in (layer.get("actions") or ()) or not old:
+        return False
+    new_unknown = (layer.get("after_unknown") or {}).get("arn") is True
+    new = None if new_unknown else (layer.get("after") or {}).get("arn")
+    before, after, unknown = change.get("before") or {}, change.get("after") or {}, change.get("after_unknown") or {}
+    for name in set(before) | set(after) | set(unknown):
+        if name != "layers" and (before.get(name) != after.get(name) or _unknown(unknown.get(name))):
+            return False
+    was, now, marks = before.get("layers"), after.get("layers"), unknown.get("layers")
+    if not isinstance(was, list) or not isinstance(now, list) or len(was) != len(now) or marks is True:
+        return False
+    marks = marks if isinstance(marks, list) else []
+    moved = 0
+    for index, arn in enumerate(was):
+        unknown_now = index < len(marks) and marks[index] is True
+        if arn == old:
+            known = bool(new) and new != old and now[index] == new and not unknown_now
+            if not (unknown_now if new_unknown else known):
+                return False
+            moved += 1
+        elif unknown_now or now[index] != arn:
+            return False
+    if not moved:
+        return False
+    # The new ARN comes from the module's output and nothing else (the plan's configuration of the root resource)
+    resources = ((plan.get("configuration") or {}).get("root_module") or {}).get("resources") or []
+    config = next((r for r in resources if r.get("address") == f"{rc['type']}.{rc.get('name')}"), {})
+    references = set(((config.get("expressions") or {}).get("layers") or {}).get("references") or [])
+    output = f"{module_address}.{LAYER_OUTPUT}"
+    return output in references and references <= {output, module_address}
+
+
+def outside_changes(plan, module_address):
+    """The addresses of a plan's changes outside the stack module that template-apply does not apply: all of them but
+    a project Lambda's move to the module's new layer version (layer_only)."""
+    return [
+        rc["address"]
+        for rc in changed(plan)
+        if not rc["address"].startswith(module_address + ".") and not layer_only(rc, plan, module_address)
+    ]
+
+
 def boundary_changes(plan, module_address):
     """The addresses of a plan's changes that only the owner's local apply may make (both permissions boundaries deny
     them to every role under them, template-apply's own included): either boundary policy, the boundary of an existing
@@ -387,8 +465,9 @@ def build_link(build_id, build_arn):
 class TemplateApply:
     """One run: the checks, the merge, the applies, the image and the menu, the one message."""
 
-    def __init__(self, env, github, builds, workspace, chat, records=dict):
+    def __init__(self, env, github, builds, workspace, chat, records=dict, sleep=time.sleep):
         self.env = env
+        self.sleep = sleep
         self.github = github
         self.builds = builds
         # workspace(name) → a Workspace in a directory of its own
@@ -426,6 +505,11 @@ class TemplateApply:
         """Step 1: the PR, the tag, the checks."""
         try:
             update = update_pr(self.github.get, self.repo, self.template, self.files, self.number)
+        except EmptyPinBump:
+            # Opened from a read of main from before a merge: main already pins what it would bring
+            print(f"PR #{self.number} changes no files: main already has its pins")
+            self.current = self.version
+            raise Stop("template.cause.empty") from None
         except NotPinBump as error:
             print(f"not a template update: {error}")
             raise Stop("template.cause.not_update") from None
@@ -470,18 +554,46 @@ class TemplateApply:
             self.env["GITHUB_GATE_PROJECT"],
             {"ACTION": "merge", "PR": str(self.number), "SHA": self.sha, "QUIET": "true", **self.language()},
         )
-        pr = self.github.get(f"/repos/{self.repo}/pulls/{self.number}")
-        if not pr.get("merged") or not SHA.match(pr.get("merge_commit_sha") or ""):
+        merged, main = self.merged_main(status)
+        if not merged:
             raise Stop("template.cause.merge_failed", status=status, log=self.link(build_id))
         self.stage = "merged"
-        self.merged = pr["merge_commit_sha"]
-        main = self.github.get(f"/repos/{self.repo}/git/ref/heads/main")["object"]["sha"]
+        self.merged = merged
         commit = self.github.get(f"/repos/{self.repo}/git/commits/{self.merged}")
         head = self.github.get(f"/repos/{self.repo}/git/commits/{self.sha}")
         parents = [parent.get("sha") for parent in commit.get("parents") or []]
         if main != self.merged or parents != [self.main] or commit["tree"]["sha"] != head["tree"]["sha"]:
             raise Stop("template.cause.main_moved", main=main[:7], merged=self.merged[:7])
         print(f"merged: main is {self.merged[:7]}")
+
+    def merged_main(self, status):
+        """(the merge commit or None, main's head) as GitHub shows them after github-gate's build. Right after a merge
+        GitHub may still serve the PR and main from before it (a read by another replica), so after a build that
+        succeeded they are read again, MERGE_READ_ATTEMPTS times MERGE_READ_SECONDS apart, until main is the merge.
+        A PR GitHub still shows open counts as merged when main moved to exactly the squash of the approved head on top
+        of the planned main (github-gate accepts that after a 5xx: merged_anyway)."""
+        merged, main = None, None
+        for attempt in range(MERGE_READ_ATTEMPTS if status == "SUCCEEDED" else 1):
+            if attempt:
+                print(f"GitHub does not show the merge of PR #{self.number} on main yet: read again")
+                self.sleep(MERGE_READ_SECONDS)
+            pr = self.github.get(f"/repos/{self.repo}/pulls/{self.number}")
+            main = self.github.get(f"/repos/{self.repo}/git/ref/heads/main")["object"]["sha"]
+            merged = pr.get("merge_commit_sha") if pr.get("merged") else None
+            merged = merged if SHA.match(merged or "") else None
+            if not merged and main != self.main and self.squash_of_head(main):
+                print(f"PR #{self.number} shows open, but main {main[:7]} is the squash of its head on {self.main[:7]}")
+                merged = main
+            if merged and main == merged:
+                break
+        return merged, main
+
+    def squash_of_head(self, sha):
+        """`sha` is one commit on top of the planned main with exactly the approved head's tree."""
+        commit = self.github.get(f"/repos/{self.repo}/git/commits/{sha}")
+        head = self.github.get(f"/repos/{self.repo}/git/commits/{self.sha}")
+        parents = [parent.get("sha") for parent in commit.get("parents") or []]
+        return parents == [self.main] and commit["tree"]["sha"] == head["tree"]["sha"]
 
     def apply_merged(self):
         """Step 4: the plan of the merge commit, only the stack module's resources, and its apply."""
@@ -494,7 +606,10 @@ class TemplateApply:
     def plan_and_apply(self, name):
         plan = self.after.plan(name)
         changes = resource_changes(plan)
-        outside = [address for address in changes if not address.startswith(self.module_address + ".")]
+        outside = outside_changes(plan, self.module_address)
+        layered = [a for a in changes if not a.startswith(self.module_address + ".") and a not in outside]
+        if layered:
+            print(f"{name}: outside {self.module_address} only the move to its new layer version: {', '.join(layered)}")
         if outside:
             raise Stop("template.cause.outside", module=self.module_address, addresses=listed(outside))
         # Nothing of it is applied (IAM would deny it half-way): the owner's local apply

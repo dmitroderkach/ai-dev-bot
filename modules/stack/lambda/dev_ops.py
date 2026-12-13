@@ -59,6 +59,7 @@ from gate_messages import LANGUAGE_ENV, SETTINGS_KEY, settings_language, t, temp
 from template_pins import (
     PUBLISHED_KEYS,
     TEMPLATE_UPDATE_BRANCH,
+    EmptyPinBump,
     NotPinBump,
     compare_files,
     gate_change,
@@ -379,6 +380,11 @@ def template_merge(event):
         return {"error": "tag_sha must be a commit"}
     try:
         update = update_pr(github_api, GITHUB_REPO, TEMPLATE_REPOSITORY, TEMPLATE_UPDATE_FILES, number)
+    except EmptyPinBump:
+        # Opened from a read of main from before a merge: main already pins what it would bring
+        return {
+            "error": f"PR #{number} changes no files: main already has these pins, nothing to update (close the PR)"
+        }
     except NotPinBump as error:
         return {"error": f"not a template update: {error}"}
     version, current, sha = update["version"], update["current"], update["head"]

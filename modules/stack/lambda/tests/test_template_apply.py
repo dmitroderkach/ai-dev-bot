@@ -226,6 +226,8 @@ class Case(unittest.TestCase):
         self.prepare_errors = {}
         self.apply_error = False
         self.workspaces = {}
+        # The pauses between reads of GitHub after the merge (no real waiting)
+        self.sleeps = []
         # The steps' records (published/*.json): the image and the bot from v1.2.0
         self.records = {
             "image": {"step": "dev-worker", "template": TEMPLATE, "tag": "v1.2.0", "commit": OLD},
@@ -240,7 +242,9 @@ class Case(unittest.TestCase):
 
     def run_update(self):
         with mock.patch("builtins.print"), mock.patch("traceback.print_exc"):
-            code = TemplateApply(self.env, self.repo, self.builds, self.workspace, self.chat, lambda: self.records).run()
+            code = TemplateApply(
+                self.env, self.repo, self.builds, self.workspace, self.chat, lambda: self.records, self.sleeps.append
+            ).run()
         self.assertEqual(len(self.chat.texts), 1, self.chat.texts)  # exactly one message, whatever happened
         return code, self.chat.texts[0]
 
@@ -467,6 +471,19 @@ class BeforeTheMerge(Case):
                 self.assertIn("is not a pure template pin bump on top of main any more", text)
                 self.assertEqual((self.builds.runs, self.workspaces), ([], {}))
 
+    def test_an_empty_pr_is_refused_in_plain_words(self):
+        """An update PR opened from a read of main from before a merge changes no files: nothing to merge."""
+        self.repo.compare["files"] = []
+        self.repo.texts[HEAD] = MAIN_TF
+        code, text = self.run_update()
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            text,
+            "🔴 Platform update v1.3.0 → v1.3.0 (PR #5) stopped before the merge: the PR changes no files: main already "
+            f"has its pins (close the PR without merging). Nothing was merged or applied. Log: {LOG}",
+        )
+        self.assertEqual((self.builds.runs, self.workspaces), ([], {}))
+
     def test_the_tag_moved_or_left_main(self):
         self.repo.tag = ("commit", "8" * 40, "ahead")
         _code, text = self.run_update()
@@ -516,6 +533,49 @@ class BeforeTheMerge(Case):
         _code, text = self.run_update()
         self.assertIn("GitHub could not be read (502)", text)
         self.assertNotIn("Bad Gateway", text)
+
+
+class GitHubAfterTheMerge(Case):
+    """github-gate's build ended, but GitHub may still serve the PR and main from before the merge (another replica):
+    template-apply reads them again for a minute instead of reporting a merge that happened as failed or moved."""
+
+    def stale_reads(self, count, pr_open=False):
+        """The first `count` reads of the PR and of main after the merge show them from before it; with `pr_open` the
+        PR keeps showing open (GitHub merged after a 5xx, github-gate's merged_anyway)."""
+        repo, get = self.repo, self.repo.get
+        left = {"pr": count, "main": count}
+
+        def stale(path):
+            if repo.main == MERGE and path == f"/repos/{PROJECT}/pulls/5" and (pr_open or left["pr"] > 0):
+                left["pr"] -= 1
+                return {**repo.pr, "state": "open", "merged": False, "merge_commit_sha": None}
+            if repo.main == MERGE and path == f"/repos/{PROJECT}/git/ref/heads/main" and left["main"] > 0:
+                left["main"] -= 1
+                return {"object": {"sha": MAIN}}
+            return get(path)
+
+        repo.get = stale
+
+    def test_a_merge_github_shows_late_is_applied(self):
+        self.stale_reads(2)
+        code, text = self.run_update()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.sleeps, [template_apply.MERGE_READ_SECONDS] * 2)
+        self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
+
+    def test_a_merge_while_github_shows_the_pr_open_is_applied(self):
+        self.stale_reads(0, pr_open=True)
+        code, text = self.run_update()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.workspaces["merged"].prepared[0], MERGE)
+
+    def test_no_merge_within_the_minute_stops_before_anything_is_applied(self):
+        self.stale_reads(template_apply.MERGE_READ_ATTEMPTS)
+        code, text = self.run_update()
+        self.assertEqual(code, 1)
+        self.assertIn("stopped before the merge: github-gate did not merge it (SUCCEEDED, its log: ", text)
+        self.assertEqual(len(self.sleeps), template_apply.MERGE_READ_ATTEMPTS - 1)
+        self.assertNotIn("merged", self.workspaces)
 
 
 class AfterTheMerge(Case):
@@ -615,6 +675,168 @@ class AfterTheApply(Case):
         _code, text = self.run_update()
         self.assertIn("the bot was not set up again (TIMED_OUT, its log: ", text)
         self.assertIn("dev-ops telegram", text)
+
+
+OLD_LAYER = "arn:aws:lambda:eu-central-1:123456789012:layer:example-project-prod-lambda-deps:7"
+OWN_LAYER = "arn:aws:lambda:eu-central-1:123456789012:layer:example-project-prod-own:3"
+DISPATCHER = "aws_lambda_function.dispatcher"
+
+
+def lambda_before(name, layers):
+    """A Lambda's attributes as the state has them (what the plan's `before` shows)."""
+    return {
+        "function_name": f"example-project-prod-{name}",
+        "arn": f"arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-{name}",
+        "layers": list(layers),
+        "timeout": 180,
+        "publish": False,
+        "version": "$LATEST",
+        "last_modified": "2026-12-01T10:00:00.000+0000",
+        "qualified_arn": f"arn:aws:lambda:eu-central-1:123456789012:function:example-project-prod-{name}:$LATEST",
+        "source_code_hash": "hash",
+        "environment": [{"variables": {"QUEUE_URL": "https://sqs/queue"}}],
+        "tags_all": {"Project": "example-project"},
+    }
+
+
+def layer_move(address, layers=(OLD_LAYER,), unknown=None, after=None, references=None, actions=("update",), **attrs):
+    """(the resource change, its configuration) of a root Lambda whose `layers` is the module's output: in the plan of a
+    new layer version `layers` becomes unknown where it had the module's old layer (terraform show -json renders an
+    unknown list element as null in `after` and true in `after_unknown`), nothing else changes. `unknown` / `after` /
+    `attrs` change that for the refusals."""
+    resource_type, name = address.split(".")
+    before = lambda_before(name, layers)
+    marks = [arn == OLD_LAYER for arn in layers] if unknown is None else unknown
+    planned = {**before, **attrs, "layers": after if after is not None else [None if m else arn for arn, m in zip(layers, marks)]}
+    change = {
+        "address": address,
+        "mode": "managed",
+        "type": resource_type,
+        "name": name,
+        "change": {
+            "actions": list(actions),
+            "before": before,
+            "after": planned,
+            "after_unknown": {"layers": marks, "environment": [{"variables": {}}], "tags_all": {}},
+        },
+    }
+    config = {
+        "address": address,
+        "mode": "managed",
+        "type": resource_type,
+        "name": name,
+        "expressions": {
+            "layers": {"references": list(references or ["module.stack.lambda_deps_layer_arn", "module.stack"])},
+            "timeout": {"constant_value": 180},
+        },
+    }
+    return change, config
+
+
+def layer_plan(*moves, layer_replaced=True, extra=()):
+    """A plan of the merge commit that publishes a new version of the module's layer (a package pin moved): the layer
+    version replaced (its new ARN unknown), the module's own Lambdas on it and the root Lambdas `moves`."""
+    layer = {
+        "address": "module.stack.aws_lambda_layer_version.lambda_deps",
+        "mode": "managed",
+        "type": "aws_lambda_layer_version",
+        "name": "lambda_deps",
+        "module_address": "module.stack",
+        "change": {
+            "actions": ["delete", "create"] if layer_replaced else ["no-op"],
+            "before": {"arn": OLD_LAYER, "layer_name": "example-project-prod-lambda-deps", "version": "7"},
+            "after": {"layer_name": "example-project-prod-lambda-deps"} if layer_replaced else {"arn": OLD_LAYER},
+            "after_unknown": {"arn": True, "version": True} if layer_replaced else {},
+        },
+    }
+    own = {
+        "address": "module.stack.aws_lambda_function.dev_bot",
+        "mode": "managed",
+        "type": "aws_lambda_function",
+        "module_address": "module.stack",
+        "change": {"actions": ["update"], "before": {"layers": [OLD_LAYER]}, "after": {"layers": [None]}, "after_unknown": {"layers": [True]}},
+    }
+    return with_outputs({
+        "resource_changes": [layer, own] + [change for change, _config in moves] + list(extra),
+        "configuration": {"root_module": {"resources": [config for _change, config in moves]}},
+    })
+
+
+class ProjectLambdasOnTheModuleLayer(Case):
+    """youtube-pip's dispatcher and dispatcher_worker (root resources) use module.stack.lambda_deps_layer_arn: a new
+    layer version changes them outside the stack module. template-apply applies that change only when it is nothing but
+    the move to the module's new layer version; anything else outside the module still stops the update."""
+
+    def outside_stop(self, merged, addresses):
+        self.setUp()
+        self.plans["merged"] = [merged]
+        code, text = self.run_update()
+        self.assertEqual(code, 1)
+        self.assert_not_applied(text, f"the plan changes resources outside module.stack: {addresses}")
+        self.assertEqual(self.workspaces["merged"].applied, [])
+
+    def test_the_layer_move_of_a_project_s_own_lambdas_is_applied(self):
+        self.plans["merged"] = [layer_plan(layer_move(DISPATCHER), layer_move("aws_lambda_function.dispatcher_worker"))]
+        code, text = self.run_update()
+        self.assertEqual(code, 0, text)
+        self.assertTrue(text.startswith("✅ Platform updated to v1.3.0"), text)
+        self.assertEqual(self.workspaces["merged"].applied, ["tfplan"])
+
+    def test_the_rule_on_its_own(self):
+        merged = layer_plan(
+            layer_move(DISPATCHER),
+            # Its own layer first, the module's second, a count index on the address
+            layer_move("aws_lambda_function.with_own_layer", layers=(OWN_LAYER, OLD_LAYER)),
+        )
+        merged["resource_changes"][3]["address"] += "[0]"
+        self.assertEqual(template_apply.outside_changes(merged, "module.stack"), [])
+        self.assertTrue(template_apply.layer_only(merged["resource_changes"][2], merged, "module.stack"))
+        # The new ARN already known (an apply that reads it): the module's new layer exactly
+        known = layer_plan(layer_move(DISPATCHER, unknown=[False], after=[OLD_LAYER[:-1] + "8"]))
+        known["resource_changes"][0]["change"].update(after={"arn": OLD_LAYER[:-1] + "8"}, after_unknown={})
+        self.assertEqual(template_apply.outside_changes(known, "module.stack"), [])
+
+    def test_anything_more_than_the_layer_move_stops_as_before(self):
+        cases = {
+            "another attribute changes": layer_plan(layer_move(DISPATCHER, timeout=300)),
+            "an attribute becomes unknown": layer_plan(layer_move(DISPATCHER)),
+            "a layer that is not the module's moves": layer_plan(layer_move(DISPATCHER, layers=(OWN_LAYER,), unknown=[True])),
+            "the module's layer and an own layer both move": layer_plan(
+                layer_move(DISPATCHER, layers=(OLD_LAYER, OWN_LAYER), unknown=[True, True])
+            ),
+            "a layer is added": layer_plan(layer_move(DISPATCHER, unknown=[True, False], after=[None, OWN_LAYER])),
+            "a layer is dropped": layer_plan(layer_move(DISPATCHER, layers=(OLD_LAYER, OWN_LAYER), unknown=[True], after=[None])),
+            "to another known layer": layer_plan(layer_move(DISPATCHER, unknown=[False], after=[OWN_LAYER])),
+            "the whole list unknown": layer_plan(layer_move(DISPATCHER, unknown=True, after=[])),
+            "the module's layer does not change (drift)": layer_plan(layer_move(DISPATCHER), layer_replaced=False),
+            "the layers come from more than the module's output": layer_plan(
+                layer_move(DISPATCHER, references=["module.stack.lambda_deps_layer_arn", "module.stack", "var.extra_layer"])
+            ),
+            "the layers come from elsewhere": layer_plan(
+                layer_move(DISPATCHER, references=["aws_lambda_layer_version.own.arn", "aws_lambda_layer_version.own"])
+            ),
+            "the Lambda is replaced": layer_plan(layer_move(DISPATCHER, actions=("delete", "create"))),
+            "not a Lambda": layer_plan(layer_move("aws_lambda_alias.dispatcher")),
+        }
+        cases["an attribute becomes unknown"]["resource_changes"][2]["change"]["after_unknown"]["last_modified"] = True
+        for name, merged in cases.items():
+            with self.subTest(case=name):
+                self.outside_stop(merged, merged["resource_changes"][2]["address"])
+        # A Lambda in another module of the project: its layers come through that module's input
+        nested = layer_plan(layer_move(DISPATCHER))
+        nested["resource_changes"][2].update(address="module.runner.aws_lambda_function.dispatcher", module_address="module.runner")
+        self.outside_stop(nested, "module.runner.aws_lambda_function.dispatcher")
+
+    def test_only_the_other_outside_changes_are_named(self):
+        merged = layer_plan(layer_move(DISPATCHER), extra=plan("aws_s3_bucket.other")["resource_changes"])
+        self.outside_stop(merged, "aws_s3_bucket.other")
+
+    def test_the_fast_lane_apply_on_the_new_image_takes_the_same_rule(self):
+        self.repo.span_files = ["scripts/dev-worker/src/x.ts"]
+        self.plans["merged"] = [plan("module.stack.aws_lambda_function.dev_bot"), layer_plan(layer_move(DISPATCHER))]
+        code, text = self.run_update()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.workspaces["merged"].applied, ["tfplan", "tfplan-image"])
 
 
 class FakeShell:

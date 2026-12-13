@@ -161,6 +161,21 @@ class DevBotCandidate(unittest.TestCase):
         self.assertIn({"name": "CANDIDATE_TAG", "value": TAG}, environment)
         self.assertIn({"name": "UP_AT", "value": "100"}, environment)
 
+    def test_candidate_mode_ended_meanwhile_starts_the_regular_worker(self):
+        """The tick ended candidate mode between this start's read of the record and its write: the regular worker."""
+        self.turn_on()
+        self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": DIGEST}]}
+        self.clients["ecs"].run_task.return_value = {"tasks": [{"taskArn": "t"}], "failures": []}
+        self.bot.mark_starting = mock.MagicMock()
+        self.bot.candidate()
+        del self.state.objects[RECORD]
+        self.assertTrue(self.bot.start_worker(100))
+        call = self.clients["ecs"].run_task.call_args.kwargs
+        self.assertNotEqual(call["taskDefinition"], CANDIDATE_TD)
+        environment = call["overrides"]["containerOverrides"][0]["environment"]
+        self.assertEqual([entry["name"] for entry in environment], ["UP_AT"])
+        self.assertFalse([c for c in self.bot.say.call_args_list if "candidate" in c.args[0].lower()])
+
     def test_a_moved_candidate_tag_is_refused_and_ends_candidate_mode(self):
         self.turn_on()
         self.clients["ecr"].describe_images.return_value = {"imageDetails": [{"imageDigest": "sha256:" + "c" * 64}]}
@@ -386,9 +401,20 @@ class DevBotCandidate(unittest.TestCase):
         self.assertTrue(self.bot.start_worker(100))
         self.assertIsNone(self.state.candidate())
 
+    def test_the_tick_keeps_candidate_mode_while_the_last_worker_is_still_stopping(self):
+        """A candidate worker that ran longer than the hour stops: while it saves its session it is no running task, and
+        its stop (task_stopped) starts the hour again; the tick in between ends nothing."""
+        self.turn_on(until_offset=-1)
+        self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.worker_stopping = mock.MagicMock(return_value=True)
+        self.bot.candidate_tick()
+        self.assertIsNotNone(self.state.candidate())
+        self.bot.say.assert_not_called()
+
     def test_the_tick_ends_candidate_mode_an_hour_after_the_last_worker(self):
         self.turn_on(until_offset=-1)
         self.bot.worker_tasks = mock.MagicMock(return_value=[])
+        self.bot.worker_stopping = mock.MagicMock(return_value=False)
         self.bot.candidate_tick()
         self.assertIsNone(self.state.candidate())
         self.assertIn("an hour without a worker", self.bot.say.call_args.args[0])
