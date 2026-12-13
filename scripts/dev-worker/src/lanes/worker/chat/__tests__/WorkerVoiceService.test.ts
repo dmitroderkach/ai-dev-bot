@@ -7,6 +7,7 @@ import { GoogleAuth } from '../../../../clients/google/GoogleAuth';
 import { StateStore } from '../../../../clients/aws/StateStore';
 import { TranscribeClient } from '../../../../clients/aws/TranscribeClient';
 import { TtsClient } from '../../../../clients/google/TtsClient';
+import { OpusEncoder } from '../../../../clients/audio/OpusEncoder';
 import { BestEffort } from '../../../../core/BestEffort';
 import { Chat } from '../../../../services/chat/Chat';
 import { GeminiSpeechBudget } from '../../../../services/voice/GeminiSpeechBudget';
@@ -40,6 +41,7 @@ describe('WorkerVoiceService', () => {
       GoogleAuth,
       GeminiSpeechClient,
       TtsClient,
+      OpusEncoder,
       TranscribeClient,
       GeminiSpeechBudget,
       BestEffort,

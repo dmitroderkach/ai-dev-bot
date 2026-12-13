@@ -41,6 +41,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/awscli.zip \
     && rm -rf /var/lib/apt/lists/*
 
+# Voice replies of both lanes: opusenc (opus-tools, a small layer) turns the WAV / PCM of Gemini TTS into the OGG/Opus
+# of a Telegram voice message (src/clients/audio/OpusEncoder.ts). Checked here: a short WAV and raw PCM come out Ogg
+RUN apt-get update && apt-get install -y --no-install-recommends opus-tools \
+    && rm -rf /var/lib/apt/lists/* \
+    && node -e "const n=2400,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(24000,24);b.writeUInt32LE(48000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);process.stdout.write(b)" \
+      | opusenc --quiet --bitrate 32 - - | head -c 4 | grep -q OggS \
+    && head -c 4800 /dev/zero \
+      | opusenc --quiet --bitrate 32 --raw --raw-bits 16 --raw-rate 24000 --raw-chan 1 --raw-endianness 0 - - \
+      | head -c 4 | grep -q OggS
+
 # On demand: Chromium and its system libraries for local e2e runs (not read on start)
 RUN apt-get update \
     && npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps --only-shell chromium \

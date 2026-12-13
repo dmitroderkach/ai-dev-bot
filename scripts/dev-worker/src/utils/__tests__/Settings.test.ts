@@ -76,7 +76,7 @@ describe('Settings', () => {
         timeZone: 'Europe/Kyiv',
         voiceMode: 'on',
         voiceName: 'Kore',
-        voiceModel: 'flash',
+        voiceModel: 'flash38',
         evil: 'rm -rf /',
       })
     ).toEqual({
@@ -86,8 +86,12 @@ describe('Settings', () => {
       timeZone: 'Europe/Kyiv',
       voiceMode: 'on',
       voiceName: 'Kore',
-      voiceModel: 'flash',
+      voiceModel: 'flash38',
     });
+    // A retired model's key (a control queued before the update): its 3.8 replacement; an unknown one: dropped
+    expect(validControl({ voiceModel: 'flash31' })).toEqual({ voiceModel: 'lite38' });
+    expect(validControl({ voiceModel: 'pro' })).toEqual({ voiceModel: 'flash38' });
+    expect(validControl({ voiceModel: 'gemini-9' })).toBeNull();
     expect(validControl({ model: 'opus; rm', mode: 'god', timeZone: 'x' })).toBeNull();
     expect(validControl(null)).toBeNull();
     expect(controlText({ model: 'haiku' })).toBe('/model haiku');

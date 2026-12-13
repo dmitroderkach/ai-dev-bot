@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { inject, injectable } from '../di/decorators';
+import { OpusEncoder } from '../clients/audio/OpusEncoder';
 import { GeminiSpeechClient } from '../clients/google/GeminiSpeechClient';
 import { GoogleAuth } from '../clients/google/GoogleAuth';
 import { StateStore } from '../clients/aws/StateStore';
@@ -16,6 +17,7 @@ import { AppRuntimeError } from '../errors/AppRuntimeError';
 import { Translator } from '../i18n/Translator';
 import { projectConfig } from '../utils/Project';
 import { cleanTranscript } from '../utils/voice/TranscriptCleanup';
+import { voiceModelKey } from '../utils/voice/VoiceModels';
 import {
   audioSeconds,
   degenerateTranscript,
@@ -31,16 +33,17 @@ const INBOX_PREFIX = 'inbox/';
 /** A Chirp 3 HD voice of a language: `<language code>-Chirp3-HD-<name>` (e.g. uk-UA-Chirp3-HD-Aoede). */
 const TTS_VOICE_INFIX = '-Chirp3-HD-';
 /**
- * Gemini-TTS style instructions in the chat language (`language`: its English name): Chirp 3 HD takes none, and its
- * Ukrainian word stress was often off.
+ * The Gemini TTS style direction (`speechMetadata.style`) in the chat language (`language`: its English name): Chirp 3
+ * HD takes none, and its Ukrainian word stress was often off. Gemini 3.8 reads the text word for word and the style as
+ * how to speak it (Google's migration guide: keep it short, no instructions in the text).
  */
-export function ttsStylePrompt(language: string): string {
+export function ttsStyle(language: string): string {
   return (
-    `Read this ${language} text aloud the way a calm, friendly colleague talks: natural ${language} word stress and ` +
-    'intonation, clear sentence structure, an even pace, no dramatising.'
+    `a calm, friendly colleague talking: natural ${language} word stress and intonation, clear sentence ` +
+    'structure, an even pace, no dramatising'
   );
 }
-/** Female voices for `/voice samples` (Chirp 3 HD and Gemini-TTS share these names). */
+/** Female voices for `/voice samples` (Chirp 3 HD and Gemini TTS share these names). */
 export const TTS_SAMPLE_VOICES = ['Aoede', 'Kore', 'Leda', 'Zephyr', 'Despina', 'Sulafat'];
 /** Spoken text cap (a summary of 20–40 s; a fallback cut of a long answer stays short). */
 export const TTS_MAX_CHARS = 900;
@@ -111,11 +114,11 @@ const message = (error: unknown): string => String((error as Error)?.message ?? 
 
 /**
  * Voice of the chat (both lanes): speech to text of the owner's voice messages (Gemini on Vertex AI, AWS Transcribe as
- * the fallback), speech synthesis of replies (Chirp 3 HD or Gemini-TTS, within the Gemini budget: GeminiSpeechBudget)
+ * the fallback), speech synthesis of replies (Chirp 3 HD or Gemini TTS, within the Gemini budget: GeminiSpeechBudget)
  * and the voice settings they use (changed by `/voice`: VoiceCommand).
  *
  * Speech out is in the chat language (Translator, `/language`): the TTS language code and the Chirp voice, the
- * Gemini-TTS style prompt. Speech in may be in any supported language whatever the chat language: the transcription
+ * Gemini TTS style direction. Speech in may be in any supported language whatever the chat language: the transcription
  * prompt names them all (the same prompt in every chat language) and AWS Transcribe identifies the language among them.
  *
  * Env: TRANSCRIBE_LANGUAGE (a regional variant of a supported language for AWS Transcribe, e.g. en-GB; ignored when
@@ -135,6 +138,7 @@ export class VoiceService {
     @inject(GoogleAuth) private readonly google: GoogleAuth,
     @inject(GeminiSpeechClient) private readonly gemini: GeminiSpeechClient,
     @inject(TtsClient) private readonly tts: TtsClient,
+    @inject(OpusEncoder) private readonly encoder: OpusEncoder,
     @inject(TranscribeClient) private readonly transcribeClient: TranscribeClient,
     @inject(GeminiSpeechBudget) private readonly budget: GeminiSpeechBudget,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
@@ -158,9 +162,9 @@ export class VoiceService {
     return this.settings.get()?.voiceName ?? this.defaultVoice;
   }
 
+  /** The chosen speech model's VOICE_MODELS key (a retired key: its 3.8 model; unknown: Chirp 3 HD). */
   public voiceModel(): string {
-    const model = this.settings.get()?.voiceModel;
-    return model && VOICE_MODELS[model] ? model : 'chirp3';
+    return voiceModelKey(this.settings.get()?.voiceModel) ?? 'chirp3';
   }
 
   /**
@@ -298,44 +302,56 @@ export class VoiceService {
   }
 
   /**
-   * OGG/Opus audio of `text` in the voice `name` with the speech model `model` (VOICE_MODELS), or throws. A success is
-   * logged with its model, characters and ms (`voice-synthesize`), the data to tune the timeouts from.
+   * OGG/Opus audio of `text` in the voice `name` with the speech model `model` (a VOICE_MODELS key or a retired one),
+   * or throws: Chirp 3 HD on Cloud Text-to-Speech, a Gemini TTS model on Vertex AI (its WAV encoded to OGG/Opus). A
+   * success is logged with its model, characters and ms (`voice-synthesize`), the data to tune the timeouts from.
    */
   public async synthesize(
     text: string,
     name: string = this.voiceName(),
     model: string = this.voiceModel()
   ): Promise<Buffer> {
-    const modelName = VOICE_MODELS[model]?.model;
-    const { ttsLanguage, englishName } = this.i18n.profile;
+    const key = voiceModelKey(model) ?? 'chirp3';
+    const modelName = VOICE_MODELS[key].model;
+    const { ttsLanguage } = this.i18n.profile;
     if (modelName) await this.budget.checkSpeechBudget();
     const started = Date.now();
-    const audio = await this.tts.synthesize(
-      modelName
-        ? {
-            text,
-            prompt: ttsStylePrompt(englishName),
-            languageCode: ttsLanguage,
-            voiceName: name,
-            modelName,
-            // Room left for the Chirp fallback before the lane's deadline
-            ...(this.speechDeadline === null
-              ? {}
-              : { maxTimeoutMs: this.speechDeadline - started - GOOGLE.TIMEOUT_MS }),
-          }
-        : {
-            text,
-            languageCode: ttsLanguage,
-            voiceName: `${ttsLanguage}${TTS_VOICE_INFIX}${name}`,
-          }
-    );
+    const audio = modelName
+      ? await this.geminiSpeech(text, name, modelName, started)
+      : await this.tts.synthesize({
+          text,
+          languageCode: ttsLanguage,
+          voiceName: `${ttsLanguage}${TTS_VOICE_INFIX}${name}`,
+        });
     this.logger.info('voice-synthesize', {
       timing: 'voice-synthesize',
-      model,
+      model: key,
       chars: text.length,
       ms: Date.now() - started,
     });
     return audio;
+  }
+
+  /** A Gemini TTS voice (Vertex AI generateContent), as OGG/Opus for Telegram. */
+  private async geminiSpeech(
+    text: string,
+    voice: string,
+    model: string,
+    started: number
+  ): Promise<Buffer> {
+    const { ttsLanguage, englishName } = this.i18n.profile;
+    const speech = await this.gemini.synthesize({
+      model,
+      text,
+      style: ttsStyle(englishName),
+      languageCode: ttsLanguage,
+      voice,
+      // Room left for the Chirp fallback before the lane's deadline
+      ...(this.speechDeadline === null
+        ? {}
+        : { maxTimeoutMs: this.speechDeadline - started - GOOGLE.TIMEOUT_MS }),
+    });
+    return this.encoder.toOggOpus(speech.data, speech.mimeType);
   }
 
   /** Text to speak when Claude gave no <voice> block: the answer without links, code and markup, cut short. */

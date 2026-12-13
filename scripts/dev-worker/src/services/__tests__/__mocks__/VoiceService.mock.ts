@@ -15,6 +15,7 @@ import { StateStore } from '../../../clients/aws/StateStore';
 import type { Container } from '../../../di/container';
 import { TranscribeClient } from '../../../clients/aws/TranscribeClient';
 import { TtsClient } from '../../../clients/google/TtsClient';
+import { OpusEncoder } from '../../../clients/audio/OpusEncoder';
 import { Chat } from '../../chat/Chat';
 import { GeminiSpeechBudget } from '../../voice/GeminiSpeechBudget';
 import { OwnerTimeZone } from '../../chat/OwnerTimeZone';
@@ -78,6 +79,7 @@ function voiceContainer(awsCalls: string[]): Container {
   container.bind(VoiceSettings).toInstance(settings);
   container.bind(Chat).toInstance(mock<Chat>());
   container.bind(TtsClient).toInstance(mock<TtsClient>());
+  container.bind(OpusEncoder).toInstance(mock<OpusEncoder>());
   container.bind(TranscribeClient).toInstance(mock<TranscribeClient>());
   container.bind(OwnerTimeZone).toInstance(mock<OwnerTimeZone>());
   container.bind(GeminiSpeechBudget).toSelf();

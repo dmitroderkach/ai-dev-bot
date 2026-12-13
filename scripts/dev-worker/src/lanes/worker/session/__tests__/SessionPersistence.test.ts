@@ -8,6 +8,7 @@ import {
   WORKSPACE_EXCLUDES_ANYWHERE,
 } from '../../../../constants/worker';
 import { createTestContainer, EXAMPLE_REPO, useRealTimers } from '../../../../test-utils';
+import { ShellCommandError } from '../../../../errors/ShellCommandError';
 import { NO_FOLLOW } from '../../isolation/IsolationRunner';
 import { SessionPersistence } from '../SessionPersistence';
 import {
@@ -24,11 +25,36 @@ const PROJECT = '-home-claude-example-project';
 const OTHER_PROJECT = '-tmp';
 const MODEL = 'opus';
 const S3 = `s3://${TEST_BUCKET}/`;
-const TAR_CHANGED = { code: 1, stderr: 'tar: ./src: file changed as we read it\n' } as const;
-const TAR_BROKEN = { code: 2, stderr: 'tar: cannot open' } as const;
+const TAR_CHANGED = { exitCode: 1, stderr: 'tar: ./src: file changed as we read it' } as const;
+const TAR_BROKEN = { exitCode: 2, stderr: 'tar: cannot open' } as const;
+/** Restore downloads show errors and warnings (`--quiet` hid both). */
+const RESTORE_OUTPUT = '--only-show-errors';
+const SYNC_FAILED = {
+  exitCode: 1,
+  stderr: 'download failed: s3://bucket/claude/projects/a.json Connection was closed',
+} as const;
+const SYNC_SKIPPED = {
+  exitCode: 2,
+  stderr:
+    'warning: Skipping file /home/worker/.claude/projects/-x/a.jsonl. File does not exist.\n' +
+    'warning: Skipping file /home/worker/.claude/projects/-x/b.json. File/Directory is not readable.',
+} as const;
 
-const shellError = (fields: { code: number; stderr?: string }): Error =>
-  Object.assign(new Error(`exit ${fields.code}`), fields);
+/** IsolationRunner's error of a failed command. */
+const shellError = (fields: { exitCode: number; stderr?: string }): Error =>
+  new ShellCommandError(
+    `cmd: failed (exit ${fields.exitCode})`,
+    'cmd',
+    fields.exitCode,
+    fields.stderr ?? ''
+  );
+const syncError = (fields: { exitCode: number; stderr: string }): Error =>
+  new ShellCommandError(
+    `aws s3 sync: failed (exit ${fields.exitCode})`,
+    'aws s3 sync',
+    fields.exitCode,
+    fields.stderr
+  );
 
 describe('SessionPersistence', () => {
   let mocks: SessionPersistenceMocks;
@@ -76,13 +102,13 @@ describe('SessionPersistence', () => {
       expect(mocks.store.getJson).toHaveBeenCalledWith(WORKER_KEYS.META);
       expect(mocks.store.exists).toHaveBeenCalledWith(WORKER_KEYS.WORKSPACE);
       expect(awsCalls(mocks, 's3', 'cp')).toEqual([
-        ['s3', 'cp', `${S3}${WORKER_KEYS.WORKSPACE}`, paths.workspaceArchive, '--quiet'],
+        ['s3', 'cp', `${S3}${WORKER_KEYS.WORKSPACE}`, paths.workspaceArchive, RESTORE_OUTPUT],
         [
           's3',
           'cp',
           `${S3}${WORKER_KEYS.TRANSCRIPTS_PREFIX}${PROJECT}/${SESSION}.jsonl`,
           join(paths.projectsDir, PROJECT, `${SESSION}.jsonl`),
-          '--quiet',
+          RESTORE_OUTPUT,
         ],
       ]);
       expect(shellCalls(mocks, 'tar')).toEqual([
@@ -106,16 +132,16 @@ describe('SessionPersistence', () => {
             '--exclude',
             `*/${SESSION}.jsonl`,
             `--exclude=${PROJECT}/memory/*`,
-            '--quiet',
+            RESTORE_OUTPUT,
           ],
           [
             's3',
             'sync',
             `${S3}${WORKER_KEYS.MEMORY_PREFIX}${PROJECT}/`,
             join(paths.projectsDir, PROJECT, 'memory'),
-            '--quiet',
+            RESTORE_OUTPUT,
           ],
-          ['s3', 'sync', `${S3}${WORKER_KEYS.PLANS_PREFIX}`, paths.plansDir, '--quiet'],
+          ['s3', 'sync', `${S3}${WORKER_KEYS.PLANS_PREFIX}`, paths.plansDir, RESTORE_OUTPUT],
         ])
       );
       expect(awsCalls(mocks, 's3', 'sync')).toHaveLength(3);
@@ -144,7 +170,7 @@ describe('SessionPersistence', () => {
         'sync',
         `${S3}${WORKER_KEYS.PROJECTS_PREFIX}`,
         paths.projectsDir,
-        '--quiet',
+        RESTORE_OUTPUT,
       ]);
     });
 
@@ -158,6 +184,81 @@ describe('SessionPersistence', () => {
       expect(mocks.store.list).toHaveBeenCalledWith(WORKER_KEYS.TRANSCRIPTS_PREFIX);
       expect(awsCalls(mocks, 's3', 'cp')).toEqual([]);
       expect(awsCalls(mocks, 's3', 'sync')[0]).not.toContain('--exclude');
+    });
+
+    describe('a failed download', () => {
+      const first = () => {
+        mocks.store.getJson.mockResolvedValue(null);
+        mocks.store.exists.mockResolvedValue(false);
+        lists([], []);
+      };
+      const projectsSync = (args: string[]) =>
+        args[1] === 'sync' && args[2] === `${S3}${WORKER_KEYS.PROJECTS_PREFIX}`;
+      /** The projects sync fails as given (in order), then succeeds; the other calls succeed. */
+      const projectsSyncFails = (...errors: Error[]) =>
+        mocks.isolation.awsClaude.mockImplementation(async (...args) => {
+          if (projectsSync(args) && errors.length) throw errors.shift();
+          return '';
+        });
+      const projectsSyncs = () => mocks.isolation.awsClaude.mock.calls.filter(projectsSync);
+
+      it('a transient failure is tried once more after a pause, then the start goes on', async () => {
+        first();
+        projectsSyncFails(syncError(SYNC_FAILED));
+
+        const restore = persistence.restore();
+        await vi.advanceTimersByTimeAsync(WORKER.RESTORE_RETRY_MS);
+        await expect(restore).resolves.toEqual({ workspace: false });
+
+        expect(projectsSyncs()).toHaveLength(WORKER.RESTORE_ATTEMPTS);
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining(`failed (attempt 1/${WORKER.RESTORE_ATTEMPTS}), trying again`),
+          { error: expect.objectContaining({ exitCode: SYNC_FAILED.exitCode }) }
+        );
+      });
+
+      it('failing again: the error with its exit code and stderr reaches the start', async () => {
+        first();
+        const last = syncError(SYNC_FAILED);
+        projectsSyncFails(syncError(SYNC_FAILED), last);
+
+        const restore = persistence.restore().catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(WORKER.RESTORE_RETRY_MS);
+
+        await expect(restore).resolves.toBe(last);
+        expect(projectsSyncs()).toHaveLength(WORKER.RESTORE_ATTEMPTS);
+      });
+
+      it('exit code 2 (files skipped, the rest downloaded): a warning with the skipped paths, no retry', async () => {
+        first();
+        projectsSyncFails(syncError(SYNC_SKIPPED));
+
+        await expect(persistence.restore()).resolves.toEqual({ workspace: false });
+
+        expect(projectsSyncs()).toHaveLength(1);
+        expect(mocks.logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('skipped files, the rest restored'),
+          { skipped: SYNC_SKIPPED.stderr.split('\n') }
+        );
+        expect(mocks.state.memoryRestored).toBe(true);
+      });
+
+      it('exit code 2 of a single-file download is a failure: tried again', async () => {
+        mocks.store.getJson.mockResolvedValue({ sessionId: SESSION });
+        mocks.store.exists.mockResolvedValue(false);
+        lists([`${WORKER_KEYS.TRANSCRIPTS_PREFIX}${PROJECT}/${SESSION}.jsonl`], []);
+        const failures = [syncError(SYNC_SKIPPED)];
+        mocks.isolation.awsClaude.mockImplementation(async (...args) => {
+          if (args[1] === 'cp' && failures.length) throw failures.shift();
+          return '';
+        });
+
+        const restore = persistence.restore();
+        await vi.advanceTimersByTimeAsync(WORKER.RESTORE_RETRY_MS);
+        await expect(restore).resolves.toEqual({ workspace: false });
+
+        expect(awsCalls(mocks, 's3', 'cp')).toHaveLength(WORKER.RESTORE_ATTEMPTS);
+      });
     });
   });
 
@@ -303,7 +404,7 @@ describe('SessionPersistence', () => {
     it('the working copy kept changing: not uploaded (the previous copy stays), the rest of the save goes on', async () => {
       tarFails(
         ...Array.from({ length: WORKER.WORKSPACE_ARCHIVE_ATTEMPTS }, (_, attempt) =>
-          shellError(attempt ? { code: TAR_CHANGED.code } : TAR_CHANGED)
+          shellError(attempt ? { exitCode: TAR_CHANGED.exitCode } : TAR_CHANGED)
         )
       );
 

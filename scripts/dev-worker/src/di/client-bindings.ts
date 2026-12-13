@@ -1,5 +1,6 @@
 import { AppTokenProvider } from '../clients/github/AppTokenProvider';
 import { AwsClients } from '../clients/aws/AwsClients';
+import { OpusEncoder } from '../clients/audio/OpusEncoder';
 import { CloudWatchLogsClient } from '../clients/aws/CloudWatchLogsClient';
 import { DevOpsGateClient } from '../clients/aws/DevOpsGateClient';
 import { GeminiSpeechClient } from '../clients/google/GeminiSpeechClient';
@@ -37,6 +38,7 @@ export function bindClients(
   container.bind(GoogleAuth).toSelf();
   container.bind(GeminiSpeechClient).toSelf();
   container.bind(TtsClient).toSelf();
+  container.bind(OpusEncoder).toSelf();
   container.bind(PubSubClient).toSelf();
   container.bind(AppTokenProvider).toSelf();
   container.bind(GitHubTokenSource).toInstance(tokens);

@@ -50,7 +50,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "🔊 Голосові відповіді: <b>auto</b> · модель <b>Chirp 3 HD</b> · голос <b>Aoede</b>\nGemini: Google ще не надіслав суму бюджету tts-voice-monthly\n\n<b>auto</b>: на твої голосові\n<b>on</b>: на кожну відповідь\n<b>off</b>: ніколи\n\n<i>Вибір моделі чи голосу надсилає зразок. «Порівняти моделі» — одне речення всіма моделями. Або текстом: /voice auto | on | off | samples | compare | &lt;імʼя&gt;</i>",
+      "text": "🔊 Голосові відповіді: <b>auto</b> · модель <b>Chirp 3 HD</b> · голос <b>Aoede</b>\nGemini: Google ще не надіслав суму бюджету tts-voice-monthly\n\n<b>auto</b>: на твої голосові\n<b>on</b>: на кожну відповідь\n<b>off</b>: ніколи\n\n<b>Chirp 3 HD</b>: швидко, щоразу той самий голос (Cloud Text-to-Speech)\n<b>Gemini 3.8 Flash</b>: найприродніші інтонація й наголоси, повільніше\n<b>Gemini 3.8 Flash-Lite</b>: природно й швидше, для щоденних відповідей\n\n<i>Вибір моделі чи голосу надсилає зразок. «Порівняти моделі» — одне речення всіма моделями. Або текстом: /voice auto | on | off | samples | compare | &lt;імʼя&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
@@ -60,12 +60,9 @@
         ],
         [
           ["✓ Chirp 3 HD", "f|voice:model:<id>"],
-          ["Gemini 2.5 Flash", "f|voice:model:flash"]
+          ["Gemini 3.8 Flash", "f|voice:model:<id>"]
         ],
-        [
-          ["Gemini 2.5 Pro", "f|voice:model:pro"],
-          ["Gemini 3.1 Flash (preview)", "f|voice:model:<id>"]
-        ],
+        [["Gemini 3.8 Flash-Lite", "f|voice:model:<id>"]],
         [
           ["✓ Aoede", "f|voice:name:Aoede"],
           ["Kore", "f|voice:name:Kore"],

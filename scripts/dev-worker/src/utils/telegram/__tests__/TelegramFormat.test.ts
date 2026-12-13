@@ -254,7 +254,7 @@ test('voice keyboard: modes, models two per row, voices three per row, samples a
     ['Aoede', 'Kore', 'Leda', 'Zephyr'],
     'on',
     'Kore',
-    'flash'
+    'lite38'
   ).inline_keyboard;
   assert.deepEqual(
     rows.map((row) => row.map((b) => [b.text, b.callback_data])),
@@ -266,12 +266,9 @@ test('voice keyboard: modes, models two per row, voices three per row, samples a
       ],
       [
         ['Chirp 3 HD', 'voice:model:chirp3'],
-        ['✓ Gemini 2.5 Flash', 'voice:model:flash'],
+        ['Gemini 3.8 Flash', 'voice:model:flash38'],
       ],
-      [
-        ['Gemini 2.5 Pro', 'voice:model:pro'],
-        ['Gemini 3.1 Flash (preview)', 'voice:model:flash31'],
-      ],
+      [['✓ Gemini 3.8 Flash-Lite', 'voice:model:lite38']],
       [
         ['Aoede', 'voice:name:Aoede'],
         ['✓ Kore', 'voice:name:Kore'],
@@ -285,9 +282,12 @@ test('voice keyboard: modes, models two per row, voices three per row, samples a
     ]
   );
   assert.match(
-    voiceText(en, 'on', 'Kore', 'pro'),
-    /<b>on<\/b> · model <b>Gemini 2\.5 Pro<\/b> · voice <b>Kore<\/b>/
+    voiceText(en, 'on', 'Kore', 'flash38'),
+    /<b>on<\/b> · model <b>Gemini 3\.8 Flash<\/b> · voice <b>Kore<\/b>/
   );
+  // What each model is like, in the chat language
+  assert.match(voiceText(en, 'on', 'Kore'), /<b>Gemini 3\.8 Flash-Lite<\/b>: natural and faster/);
+  assert.match(voiceText(uk, 'on', 'Kore'), /<b>Gemini 3\.8 Flash<\/b>: найприродніші/);
   assert.match(voiceText(en, 'on', 'Kore'), /model <b>Chirp 3 HD<\/b>/);
   assert.match(voiceText(en, 'on', 'Kore'), /<b>auto<\/b>: to your voice messages/);
   assert.match(voiceText(uk, 'on', 'Kore'), /модель <b>Chirp 3 HD<\/b>/);

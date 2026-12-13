@@ -1,5 +1,7 @@
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { StateStore } from '../../../../../clients/aws/StateStore';
+import type { Logger } from '../../../../../core/Logger';
+import { LoggerFactory } from '../../../../../core/LoggerFactory';
 import type { Container } from '../../../../../di/container';
 import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
 import { IsolationRunner } from '../../../isolation/IsolationRunner';
@@ -7,6 +9,7 @@ import { SessionPersistence } from '../../SessionPersistence';
 import type { WorkerPaths } from '../../WorkerPaths';
 import { WorkerState } from '../../WorkerState';
 import { bindWorkerPaths } from '../../../__tests__/__mocks__/WorkerPaths.mock';
+import { createMockLogger, createMockLoggerFactory } from '../../../../../test-utils';
 
 /** What a SessionPersistence test works with: the real state and paths (a temporary home), the rest mocked. */
 export interface SessionPersistenceMocks {
@@ -15,6 +18,7 @@ export interface SessionPersistenceMocks {
   isolation: MockProxy<IsolationRunner>;
   store: MockProxy<StateStore>;
   pinned: MockProxy<PinnedStatus>;
+  logger: MockProxy<Logger>;
 }
 
 /** Bind SessionPersistence with its dependencies; the shell and the AWS CLI resolve with no output. */
@@ -25,7 +29,9 @@ export function bindSessionPersistence(container: Container): SessionPersistence
     isolation: mock<IsolationRunner>(),
     store: mock<StateStore>(),
     pinned: mock<PinnedStatus>(),
+    logger: createMockLogger(),
   };
+  container.bind(LoggerFactory).toInstance(createMockLoggerFactory(mocks.logger));
   mocks.isolation.claudeSh.mockResolvedValue('');
   mocks.isolation.awsClaude.mockResolvedValue('');
   container.bind(WorkerState).toInstance(mocks.state);

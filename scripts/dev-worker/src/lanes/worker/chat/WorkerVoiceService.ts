@@ -1,4 +1,5 @@
 import { inject, injectable } from '../../../di/decorators';
+import { OpusEncoder } from '../../../clients/audio/OpusEncoder';
 import { GeminiSpeechClient } from '../../../clients/google/GeminiSpeechClient';
 import { GoogleAuth } from '../../../clients/google/GoogleAuth';
 import { StateStore } from '../../../clients/aws/StateStore';
@@ -29,6 +30,7 @@ export class WorkerVoiceService extends VoiceService {
     @inject(GoogleAuth) google: GoogleAuth,
     @inject(GeminiSpeechClient) gemini: GeminiSpeechClient,
     @inject(TtsClient) tts: TtsClient,
+    @inject(OpusEncoder) encoder: OpusEncoder,
     @inject(TranscribeClient) transcribeClient: TranscribeClient,
     @inject(GeminiSpeechBudget) budget: GeminiSpeechBudget,
     @inject(BestEffort) bestEffort: BestEffort,
@@ -45,6 +47,7 @@ export class WorkerVoiceService extends VoiceService {
       google,
       gemini,
       tts,
+      encoder,
       transcribeClient,
       budget,
       bestEffort,

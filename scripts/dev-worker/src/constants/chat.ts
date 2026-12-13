@@ -17,14 +17,37 @@ export const VOICE_MODE_ABOUT: Record<string, PlainTextKey> = {
 };
 
 /**
- * Speech models of `/voice` (Google Cloud Text-to-Speech): Chirp 3 HD voices (`uk-UA-Chirp3-HD-<voice>`) or a
- * Gemini-TTS model (`modelName`, the same voice names, a style prompt).
+ * Speech models of `/voice` (a saved `voiceModel` is one of the keys): Chirp 3 HD voices on Cloud Text-to-Speech
+ * (`uk-UA-Chirp3-HD-<voice>`, `model` null) or a Gemini 3.8 TTS model on Vertex AI generateContent (the same voice
+ * names, a style direction; GeminiSpeechClient.synthesize), with what each is like (a phrase, `/voice`).
  */
-export const VOICE_MODELS: Record<string, { label: string; model: string | null }> = {
-  chirp3: { label: 'Chirp 3 HD', model: null },
-  flash: { label: 'Gemini 2.5 Flash', model: 'gemini-2.5-flash-tts' },
-  pro: { label: 'Gemini 2.5 Pro', model: 'gemini-2.5-pro-tts' },
-  flash31: { label: 'Gemini 3.1 Flash (preview)', model: 'gemini-3.1-flash-tts-preview' },
+export const VOICE_MODELS: Record<
+  string,
+  { label: string; model: string | null; about: PlainTextKey }
+> = {
+  chirp3: { label: 'Chirp 3 HD', model: null, about: 'settings.voiceModelChirp3' },
+  flash38: {
+    label: 'Gemini 3.8 Flash',
+    model: 'gemini-3.8-flash-tts',
+    about: 'settings.voiceModelFlash38',
+  },
+  lite38: {
+    label: 'Gemini 3.8 Flash-Lite',
+    model: 'gemini-3.8-flash-lite-tts',
+    about: 'settings.voiceModelLite38',
+  },
+};
+
+/**
+ * Keys of retired speech models (Cloud Text-to-Speech's Gemini-TTS; Google's notice of 2026-12-09: 3.1 Flash preview
+ * closed to new and inactive projects from 2027-01-28 and gone from 2027-02-28, 2.5 Flash / Pro gone from 2027-06-15)
+ * → the 3.8 model that replaces each, so a saved `voiceModel` keeps working (Google's migration guide: Flash-Lite for
+ * 3.1 Flash and everyday speech, Flash where fidelity matters). Never shown as buttons.
+ */
+export const VOICE_MODEL_ALIASES: Record<string, string> = {
+  flash: 'lite38',
+  pro: 'flash38',
+  flash31: 'lite38',
 };
 
 /** Effort levels of Claude Code (`/effort`); a model may support fewer. */

@@ -2,6 +2,8 @@ import { readdirSync, readFileSync, lstatSync, symlinkSync, writeFileSync } from
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../../../../constants/worker';
+import { ShellCommandError } from '../../../../errors/ShellCommandError';
+import { REDACTED } from '../../../../utils/workflows/ScrubSecrets';
 import { createTestContainer } from '../../../../test-utils';
 import { IsolationRunner } from '../IsolationRunner';
 import type { WorkerPaths } from '../../session/WorkerPaths';
@@ -29,6 +31,20 @@ const SECRET_VALUE = 'secret-value';
 const CONTENT = 'new content\n';
 const OLD_CONTENT = 'old content\n';
 const VICTIM_CONTENT = 'must stay\n';
+/** A secret long enough to be scrubbed (ScrubSecrets: 16 characters at least). */
+const SECRET_VALUE_LONG = 'secret-value-0123456789';
+const SKIPPED_EXIT = 2;
+const SYNC_WARNING = 'warning: Skipping file /home/worker/a.jsonl. File does not exist.\n';
+const STDERR_LONG = 5000;
+
+/** execFile's rejection: an Error with the exit code or signal and the output. */
+const execFailure = (fields: { code?: number; signal?: string; stderr?: string }): Error =>
+  Object.assign(new Error('Command failed: sudo -n -u worker -- /usr/bin/env -i HOME=/x git'), {
+    stderr: '',
+    stdout: '',
+    signal: null,
+    ...fields,
+  });
 
 describe('IsolationRunner', () => {
   let runner: IsolationRunner;
@@ -61,11 +77,55 @@ describe('IsolationRunner', () => {
     ]);
   });
 
-  it('a failed command throws', async () => {
-    const failure = new Error('exit 2');
-    execFileAsync.mockRejectedValue(failure);
+  it('a failed command throws ShellCommandError: its exit code and the end of its stderr', async () => {
+    execFileAsync.mockRejectedValue(execFailure({ code: SKIPPED_EXIT, stderr: SYNC_WARNING }));
 
-    await expect(runner.sh('false', [])).rejects.toBe(failure);
+    const error = await runner.sh('aws', ['s3', 'sync', 'a', 'b']).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ShellCommandError);
+    expect(error).toMatchObject({
+      command: 'aws s3 sync a b',
+      exitCode: SKIPPED_EXIT,
+      stderr: SYNC_WARNING.trim(),
+      message: `aws s3 sync a b: failed (exit ${SKIPPED_EXIT}): ${SYNC_WARNING.trim()}`,
+    });
+  });
+
+  it("claudeSh's failure names the command as called, never sudo's environment; secrets scrubbed; stderr bounded", async () => {
+    vi.stubEnv(SECRET, SECRET_VALUE_LONG);
+    const stderr = `${'x'.repeat(STDERR_LONG)}\nfatal: token ${SECRET_VALUE_LONG} refused\n`;
+    execFileAsync.mockRejectedValue(execFailure({ code: 1, stderr }));
+
+    const error = (await runner
+      .claudeSh('git', ['push', 'origin'])
+      .catch((e: unknown) => e)) as ShellCommandError;
+
+    expect(error.command).toBe('git push origin');
+    expect(error.message).not.toContain('env');
+    expect(error.message).not.toContain(SECRET_VALUE_LONG);
+    expect(error.stderr).not.toContain(SECRET_VALUE_LONG);
+    expect(error.stderr).toContain(`fatal: token ${REDACTED} refused`);
+    expect(error.stderr.length).toBeLessThan(STDERR_LONG);
+  });
+
+  it('a command that never exited (a signal, a timeout): no exit code, the signal', async () => {
+    execFileAsync.mockRejectedValue(execFailure({ signal: 'SIGTERM' }));
+
+    await expect(runner.sh('npm', ['ci'])).rejects.toMatchObject({
+      exitCode: null,
+      signal: 'SIGTERM',
+      message: 'npm ci: failed (signal SIGTERM)',
+    });
+  });
+
+  it("claudeRead's failure is a ShellCommandError of `cat`", async () => {
+    execFileAsync.mockRejectedValue(execFailure({ code: 1, stderr: 'cat: x: Permission denied' }));
+
+    await expect(runner.claudeRead('x')).rejects.toMatchObject({
+      constructor: ShellCommandError,
+      command: 'cat -- x',
+      exitCode: 1,
+    });
   });
 
   it("claudeSh: through sudo as Claude's user, with a clean environment without the worker's secrets", async () => {
