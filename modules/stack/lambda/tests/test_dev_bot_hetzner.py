@@ -772,6 +772,88 @@ class Parked(unittest.TestCase):
         self.assertEqual(self.sent(), [])
 
 
+class DownThenWoken(unittest.TestCase):
+    """The live test of 2026-12-13: /down, parked, a message wakes the worker on the same server. The woken worker is
+    never taken for the one that did not stop for the /down; the server goes only at the backstop after its next own
+    stop."""
+
+    def setUp(self):
+        self.bot, self.clients, self.s3, self.api = load_dev_bot()
+        self.bot.FAST_LANE_FUNCTION = ""
+        self.s3.set("ops", hetzner_worker.RUN_KEY, RUN)
+        self.api.add("r1", "running")
+        self.at(2 * 60, "running")
+        self.clock(NOW + 3 * 60)
+        self.bot.down()
+        self.assertEqual(run_record(self.s3)["downRequestedAt"], NOW + 3 * 60)
+        # The worker stops for it (its own stop line) and parks
+        self.at(3 * 60 + 6, "stopped")
+
+    def clock(self, now):
+        patcher = mock.patch("time.time", return_value=now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def at(self, seconds, worker):
+        self.s3.set("state", "state/progress.json", progress(worker, NOW + seconds))
+        self.bot._hetzner_cache.clear()
+
+    def tick(self, seconds):
+        self.clock(NOW + seconds)
+        self.bot._hetzner_cache.clear()
+        self.bot.hetzner_tick()
+
+    def works_then_sleeps_to_the_backstop(self):
+        # Woken: it works for 25 minutes (a heartbeat a minute), past the /down's grace
+        for minute in range(4, 30):
+            self.at(minute * 60, "running")
+            self.tick(minute * 60 + 30)
+        self.assertEqual((self.api.shut_down, self.api.deleted), ([], []))
+        self.assertEqual(run_record(self.s3)["state"], "starting")
+        self.assertNotIn("downRequestedAt", run_record(self.s3))
+        # Idle: its own stop at minute 30, parked to minute 54; deleted at the backstop (minute 57), not before
+        self.at(30 * 60, "stopped")
+        for minute in (31, 45, 54, 56):
+            self.tick(minute * 60 + 30)
+        self.assertEqual(self.api.deleted, [])
+        self.tick(57 * 60)
+        self.assertEqual(self.api.deleted, [101])
+        self.assertEqual(self.api.shut_down, [])
+
+    def test_the_message_clears_the_down_when_no_tick_saw_the_stop(self):
+        # Stop and wake both between two ticks: dev-bot's look before it queues the message clears the /down
+        self.clock(NOW + 3 * 60 + 30)
+        self.bot.forward({"message_id": 9, "date": NOW + 3 * 60 + 30, "chat": {"id": 42}, "text": "go"}, "go", [])
+        self.assertNotIn("downRequestedAt", run_record(self.s3))
+        self.assertEqual(self.api.created, [])
+        self.works_then_sleeps_to_the_backstop()
+
+    def test_the_tick_clears_the_down_when_it_sees_the_stop(self):
+        self.tick(3 * 60 + 20)
+        self.assertNotIn("downRequestedAt", run_record(self.s3))
+        self.assertEqual((self.api.shut_down, self.api.deleted), ([], []))
+        self.works_then_sleeps_to_the_backstop()
+
+    def test_a_new_down_of_the_woken_worker_still_falls_back_to_the_shutdown(self):
+        self.tick(3 * 60 + 20)
+        self.at(4 * 60, "running")
+        self.clock(NOW + 10 * 60)
+        self.bot.down()
+        self.assertEqual(run_record(self.s3)["downRequestedAt"], NOW + 10 * 60)
+        # It does not stop for this one: shut down after the grace (a save on SIGTERM)
+        self.at(16 * 60 + 30, "running")
+        self.tick(16 * 60 + 40)
+        self.assertEqual(self.api.shut_down, [101])
+
+    def test_a_conflicting_write_leaves_the_clearing_to_the_next_look(self):
+        stale = self.bot.hetzner_snapshot(refresh=True)
+        self.s3.set("ops", hetzner_worker.RUN_KEY, {**run_record(self.s3), "note": "changed meanwhile"})
+        self.bot.hetzner_clear_done_down(stale)
+        self.assertIn("downRequestedAt", run_record(self.s3))
+        self.bot.worker_tasks()
+        self.assertNotIn("downRequestedAt", run_record(self.s3))
+
+
 class Recovery(unittest.TestCase):
     """An unexpected stop or a failed start: recovered on the same server, never deleted inside its billed hour."""
 

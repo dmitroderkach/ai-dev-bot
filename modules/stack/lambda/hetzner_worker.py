@@ -348,6 +348,20 @@ def worker_progress(progress, run):
     return progress.get("worker"), updated
 
 
+def down_done(run, progress):
+    """True when the run notes a /down (`downRequestedAt`, set only while its worker started or ran) and the worker has
+    stopped since in this run: the request is done and must be cleared (without_down) before the worker is woken again
+    on its parked server, or the woken worker would be shut down as one that ignored the /down."""
+    if not run or not run.get("downRequestedAt"):
+        return False
+    state, _updated = worker_progress(progress, run)
+    return state == "stopped"
+
+
+def without_down(run):
+    return {key: value for key, value in run.items() if key != "downRequestedAt"}
+
+
 def active(run):
     return bool(run) and run.get("state") in ("starting", "stopping")
 
@@ -548,7 +562,12 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
         minutes = {"minutes": int(age_of_record // 60)}
         return recover(("hetzner.no_heartbeat_restart", minutes), ("hetzner.no_heartbeat", minutes))
     down = current.get("downRequestedAt")
-    if down and state != "stopped" and now - down > STOP_GRACE_SECONDS:
+    if down_done(current, progress):
+        # The worker stopped for that /down (parked now): its request is done, so a worker woken later on this server
+        # is never taken for the one that did not stop
+        plan["run"] = without_down(current)
+        return plan
+    if down and now - down > STOP_GRACE_SECONDS:
         # /down went through the worker's queue and the worker did not stop: the server is shut down (SIGTERM, a save)
         plan["run"] = {
             **current,

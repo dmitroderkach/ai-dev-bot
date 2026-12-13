@@ -397,6 +397,7 @@ def worker_tasks():
     """Tasks of the worker that are starting or running: [task_view] (on Hetzner the current run's server)."""
     if HETZNER:
         snapshot = hetzner_snapshot()
+        hetzner_clear_done_down(snapshot)
         return hetzner_worker.views(snapshot["servers"], snapshot["run"], time.time(), snapshot["progress"])[0]
     arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="RUNNING").get("taskArns", [])
     if not arns:
@@ -649,6 +650,21 @@ def hetzner_snapshot(refresh=False):
             "progress": state_store.get(PROGRESS_KEY),
         }
     return _hetzner_cache["snapshot"]
+
+
+def hetzner_clear_done_down(snapshot):
+    """A /down the worker stopped for is cleared from the run record whenever dev-bot looks at the worker (every
+    message routed to a parked worker's queue looks first, and only a message in the queue wakes it), not only by the
+    minute tick, which may miss a stop and a wake that both fall between two ticks. Conditional over the snapshot; a
+    conflict or a failed write is left to the next look (the tick clears it too)."""
+    run = snapshot["run"]
+    if not hetzner_worker.down_done(run, snapshot["progress"]):
+        return
+    try:
+        ops_store.put(hetzner_worker.RUN_KEY, hetzner_worker.without_down(run), if_match=snapshot["etag"])
+    except Exception as error:
+        print(f"hetzner: clearing the done /down of run {run.get('id')}: {error!r} (the next look clears it)")
+    _hetzner_cache.clear()
 
 
 def hetzner_ca():
