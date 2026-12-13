@@ -73,6 +73,13 @@ PARK_LEAD_SECONDS = 6 * MINUTE
 # before the backstop tries again on it. The backstop wins over any attempt: PARK_BACKSTOP_SECONDS before the edge the
 # server is deleted, and the next message starts a new run
 MAX_RECOVERY_ATTEMPTS = 3
+# Held off (docs/HETZNER_WORKER.md, "Held off to the backstop"): a server of the current run is never deleted inside its
+# billed hour, only at its backstop (or when it is gone already). A parked server powered off from outside, a /down
+# before the worker started, a /down or maximum stop the worker did not finish: the server is (powered) off and held,
+# and a message or /up powers it on again (a wake, not a recovery attempt; one that fails takes the recovery path). The
+# fields of the stop that held it are cleared, so none of them acts on the woken worker
+STOP_FIELDS = ("downRequestedAt", "stopRequestedAt", "shutdownSentAt", "stopReason")
+POWEROFF_RESEND_SECONDS = MINUTE
 RETRY_BACKOFF_SECONDS = 3 * MINUTE
 RECOVERY_WAIT_SECONDS = 10 * MINUTE
 PARK_ROUTE_MARGIN_SECONDS = MINUTE
@@ -82,7 +89,6 @@ STOP_GRACE_SECONDS = 6 * MINUTE
 # A shutdown request not followed yet (sent while the server was still booting): sent again
 SHUTDOWN_RESEND_SECONDS = MINUTE
 # The run is shut down this long before its maximum, so it saves before the certificates' end
-MAX_RUN_STOP_LEAD_SECONDS = 10 * MINUTE
 # The certificates outlive the run's maximum by this much (the shutdown and the deletion fit in it)
 CERTIFICATE_MARGIN_SECONDS = 60 * MINUTE
 CERTIFICATE_BACKDATE_SECONDS = 5 * MINUTE
@@ -168,6 +174,14 @@ class HetznerApi:
     def poweron(self, server_id):
         """Power a server that is off on again (the same disk, the same run: its unit starts the worker at boot)."""
         self.request("POST", f"/servers/{int(server_id)}/actions/poweron")
+
+    def poweroff(self, server_id):
+        """A hard power-off (held off: nothing of the worker to save); a server that is gone is fine."""
+        try:
+            self.request("POST", f"/servers/{int(server_id)}/actions/poweroff")
+        except HetznerError as error:
+            if error.status != 404:
+                raise
 
     def reset(self, server_id):
         """A hard reset of a server that is up but whose worker does not come up or answer (the bootstrap runs at
@@ -411,6 +425,10 @@ def views(servers, run, now, progress=None):
             # no new server (a message or /up tries again on a held one: dev_bot.hetzner_retry)
             held = bool(recovery.get("gaveUp"))
             until = billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS
+            if held and recovery.get("wake") is False:
+                # Held after the maximum's stop: no wake; a message takes the stopping path (a new run after it)
+                stopping.append({**view, "lastStatus": "DEACTIVATING"})
+                continue
             running.append(
                 {**view, "lastStatus": "PROVISIONING", "recovering": not held, "held": held, "heldUntil": until}
             )
@@ -446,7 +464,7 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     """What the minute tick does, from one snapshot: {"run": the run record to write first (None: unchanged),
     "delete": [(server id, line)], "shutdown": [server id], "say": [line], "ended": bool}. A line is
     (catalogue key, params) or None. The record write comes first; the actions only once it succeeded."""
-    plan = {"run": None, "delete": [], "shutdown": [], "recover": [], "say": [], "ended": False}
+    plan = {"run": None, "delete": [], "shutdown": [], "poweroff": [], "recover": [], "say": [], "ended": False}
     current = run if active(run) else None
     for server in servers:
         if current and server["run"] == current["id"]:
@@ -486,7 +504,7 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     if not own:
         if current.get("serverId"):
             # Deleted outside the bot (the Hetzner console, an API call)
-            if state == "stopped":
+            if state == "stopped" or (current.get("recovery") or {}).get("heldOff"):
                 return end("stopped", quiet)
             if stopping:
                 return end("stopped", stopped_line)
@@ -512,13 +530,21 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
             return end("unexpected", late_line, server)
         return attempt(plan, current, {"since": int(now)}, server, now, line)
 
+    max_stop = current.get("stopReason") == "max"
     if status == "off":
         if state == "stopped":
+            if max_stop:
+                # The maximum's stop, at the hour's edge already: the run ends
+                return end("stopped", quiet, server)
+            stop_end = billed_edge(server["created"], updated) - PARK_LEAD_SECONDS
+            if updated < stop_end and now < stop_end - PARK_ROUTE_MARGIN_SECONDS:
+                # Parked, and powered off from outside before its park's end (the console, maintenance): held
+                return hold(plan, current, server, now, None)
+            # The host's own poweroff at the park's end, or a stop in the hour's last minutes: at the edge already
             return end("stopped", quiet, server)
-        if stopping and not seen:
-            return end("stopped", stopped_line, server)
         if stopping:
-            return end("unexpected", ("hetzner.stopped_unexpected", {}), server)
+            # A /down's fallback or the maximum's stop that went off without the worker's `stopped`
+            return hold(plan, current, server, now, ("hetzner.stop_held", {}), wake=not max_stop)
         if not seen:
             # A failed bootstrap powers the server off (fail closed): started again on it
             return recover(("hetzner.start_retry", {}), ("hetzner.start_failed", {}))
@@ -527,6 +553,9 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     if status not in UP_STATUSES and status not in STOPPING_STATUSES:
         return plan
     age_of_record = now - updated if seen else None
+    if state == "stopped" and max_stop:
+        # The maximum's stop is done (the worker saved): the run ends, at the hour's edge already
+        return end("stopped", quiet, server)
     if state == "stopped" and now >= billed_edge(server["created"], updated) - PARK_BACKSTOP_SECONDS:
         # The backstop: the park is over (or there was none) and the server is still here, PARK_BACKSTOP_SECONDS before
         # the end of the hour the worker stopped in: deleted now, before another hour is billed
@@ -534,16 +563,17 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     if stopping:
         requested = current.get("stopRequestedAt") or now
         if not seen:
-            # Nothing to save: the worker never started
-            return end("stopped", stopped_line, server)
+            # Nothing to save: the worker never started; powered off and held
+            return hold(plan, current, server, now, None, wake=not max_stop)
         if now - requested > STOP_GRACE_SECONDS:
-            return end("stop_timeout", ("hetzner.stop_timeout", {}), server)
+            # The worker did not finish its stop: powered off and held to the backstop
+            return hold(plan, current, server, now, ("hetzner.stop_held", {}), wake=not max_stop)
         sent = current.get("shutdownSentAt")
         if status == "running" and (not sent or now - sent > SHUTDOWN_RESEND_SECONDS):
             plan["run"] = {**current, "shutdownSentAt": int(now)}
             plan["shutdown"].append(server["id"])
         return plan
-    if now - created >= max_run_seconds - MAX_RUN_STOP_LEAD_SECONDS:
+    if now >= max_stop_at(current, server, max_run_seconds):
         plan["run"] = {
             **current,
             "state": "stopping",
@@ -582,13 +612,50 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     return plan
 
 
+def without_stop(run):
+    """The run without the fields of a stop (STOP_FIELDS): none of them may act on a worker woken later."""
+    return {key: value for key, value in run.items() if key not in STOP_FIELDS}
+
+
+def hold(plan, run, server, now, line, wake=True):
+    """Held off to the backstop: the run stays (`starting`, held), its server is powered off when it is up, and a
+    message or /up powers it on again (`wake`; not after the maximum: the run ends at the backstop)."""
+    recovery = {"since": int(now), "lastAt": int(now), "gaveUp": True, "heldOff": True, "wake": wake}
+    if server and server["status"] in UP_STATUSES:
+        recovery["offSentAt"] = int(now)
+        plan["poweroff"].append(server["id"])
+    plan["run"] = {**without_stop(run), "state": "starting", "recovery": recovery}
+    if line and server:
+        key, params = line
+        until = billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS
+        plan["say"].append((key, {**params, "until": until}))
+    return plan
+
+
+def down_hold(run, servers, now):
+    """/down before the worker started (it has written nothing of its own in this run): the plan that holds the run's
+    server off to its backstop (powered off when it is up; none yet: the start powers it off as it records it)."""
+    plan = {"run": None, "poweroff": [], "say": []}
+    own = run_servers(servers, run)
+    return hold(plan, run, own[0] if own else None, now, None)
+
+
+def max_stop_at(run, server, max_run_seconds):
+    """When the maximum's stop starts: PARK_LEAD_SECONDS before the last billed-hour edge within the run's maximum (at
+    least the first edge, for a maximum under an hour), so the stop ends in that hour's last minutes and the server goes
+    at the edge, while the certificates (valid to the claim + the maximum + an hour) stay valid."""
+    created = server["created"]
+    hours = max(1, int((run.get("createdAt", created) + max_run_seconds - created) // BILLING_HOUR_SECONDS))
+    return created + hours * BILLING_HOUR_SECONDS - PARK_LEAD_SECONDS
+
+
 def attempt(plan, run, recovery, server, now, line=None):
     """One more attempt on the same server: power it on when it is off, reset it when it is up (the bootstrap runs at
     every boot). The run record first; `line`: the 🔴 of the first attempt."""
     plan["run"] = {
         **run,
         "recoveryAttempts": int(run.get("recoveryAttempts") or 0) + 1,
-        "recovery": {**recovery, "lastAt": int(now), "gaveUp": False},
+        "recovery": {**recovery, "lastAt": int(now), "gaveUp": False, "heldOff": False},
     }
     plan["recover"].append((server["id"], "poweron" if server["status"] == "off" else "reset"))
     if line:
@@ -606,8 +673,16 @@ def give_up(plan, run, recovery, server, now, reason, params):
 
 
 def recovering(plan, run, server, recovery, state, updated, now, end):
-    """The tick for a server being brought back on the same server (or given up on, held to the backstop)."""
+    """The tick for a server being brought back on the same server (or given up on, or held off, to the backstop)."""
     last = recovery.get("lastAt", 0)
+    if recovery.get("heldOff"):
+        # Held off: only a wake brings it back (retry_record); powered off again while it is up, deleted at the backstop
+        if now >= billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS:
+            return end("stopped", None, server)
+        if server["status"] in UP_STATUSES and now - recovery.get("offSentAt", 0) >= POWEROFF_RESEND_SECONDS:
+            plan["run"] = {**run, "recovery": {**recovery, "offSentAt": int(now)}}
+            plan["poweroff"].append(server["id"])
+        return plan
     if state is not None and updated is not None and updated > last:
         # The worker wrote its own record after the last attempt: back (and from here on as any run)
         plan["run"] = {**run, "recovery": None}
@@ -634,15 +709,17 @@ def recovering(plan, run, server, recovery, state, updated, now, end):
 
 
 def retry_record(run, server, now):
-    """The owner's message or /up while the attempts are spent: the run record of one more attempt on the same server
-    (the count starts again), or None when it is not held."""
+    """The owner's message or /up while the server is held (off, or its attempts spent): a wake, the run record of a
+    power-on (a reset when it is still up) of the same server. Not a recovery attempt: the count starts from none, and a
+    wake that fails takes the recovery path. The stop's fields go (without_stop). None when it is not held, cannot be
+    woken (the maximum's stop) or the backstop's minutes have begun."""
     recovery = (run or {}).get("recovery")
-    if not recovery or not recovery.get("gaveUp") or not server:
+    if not recovery or not recovery.get("gaveUp") or not server or recovery.get("wake") is False:
         return None
     if now >= billed_edge(server["created"], now) - PARK_BACKSTOP_SECONDS:
         return None
     plan = {"run": None, "recover": [], "say": []}
-    attempt(plan, {**run, "recoveryAttempts": 0}, {"since": int(now)}, server, now)
+    attempt(plan, {**without_stop(run), "recoveryAttempts": -1}, {"since": int(now), "wake": True}, server, now)
     return plan
 
 

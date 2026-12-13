@@ -147,6 +147,8 @@ class FakeHetzner:
         self.shut_down = []
         self.on_create = None
         self.unavailable = set()
+        self.powered_on = []
+        self.powered_off = []
 
     def add(self, run, status="running", created=NOW):
         self.next_id += 1
@@ -174,7 +176,13 @@ class FakeHetzner:
         self.shut_down.append(server_id)
 
     def poweron(self, server_id):
+        self.powered_on.append(server_id)
         self.servers_by_id[server_id]["status"] = "starting"
+
+    def poweroff(self, server_id):
+        self.powered_off.append(server_id)
+        if server_id in self.servers_by_id:
+            self.servers_by_id[server_id]["status"] = "off"
 
     def reset(self, server_id):
         pass
@@ -262,13 +270,15 @@ class Decisions(unittest.TestCase):
         plan = self.plan(RUN, [server("r1")], progress("running", NOW + 500))
         self.assertEqual((plan["run"], plan["delete"], plan["shutdown"], plan["say"]), (None, [], [], []))
 
-    def test_a_server_that_is_off_after_the_workers_own_stop_is_deleted_quietly(self):
+    def test_a_parked_server_powered_off_from_outside_is_held(self):
         plan = self.plan(RUN, [server("r1", "off")], progress("stopped", NOW + 500))
-        self.assertEqual(plan["run"]["state"], "ended")
+        self.assertEqual((plan["delete"], plan["say"]), ([], []))
+        self.assertTrue(plan["run"]["recovery"]["heldOff"])
+
+    def test_a_server_off_at_its_parks_end_is_deleted_quietly(self):
+        plan = self.plan(RUN, [server("r1", "off")], progress("stopped", NOW + 500), now=NOW + 54 * 60 + 5)
         self.assertEqual(plan["run"]["outcome"], "stopped")
-        self.assertEqual(plan["delete"], [(1, None)])
-        # The worker said its own stop line (and until when its server stays)
-        self.assertEqual(plan["say"], [None])
+        self.assertEqual((plan["delete"], plan["say"]), ([(1, None)], [None]))
 
     def test_a_server_off_without_the_workers_stop_is_powered_on_again(self):
         plan = self.plan(RUN, [server("r1", "off")], progress("running", NOW + 500))
@@ -346,18 +356,39 @@ class Decisions(unittest.TestCase):
         plan = self.plan(RUN, [server("r1", "initializing")], None, now=NOW + 90)
         self.assertEqual((plan["run"], plan["delete"]), (None, []))
 
-    def test_the_maximum_shuts_the_run_down_before_its_certificates_end(self):
-        plan = self.plan(RUN, [server("r1")], progress("running", NOW + MAX - 700), now=NOW + MAX - 600)
-        self.assertEqual(plan["run"]["state"], "stopping")
-        self.assertEqual(plan["run"]["stopReason"], "max")
+    def test_the_maximum_stops_at_the_last_billed_hours_edge(self):
+        # 72 h from the claim: the last edge within it is 72 h after the creation; the stop starts PARK_LEAD before it
+        stop = NOW + MAX - 6 * 60
+        early = self.plan(RUN, [server("r1")], progress("running", stop - 100), now=stop - 1)
+        self.assertIsNone(early["run"])
+        plan = self.plan(RUN, [server("r1")], progress("running", stop - 100), now=stop)
+        self.assertEqual((plan["run"]["state"], plan["run"]["stopReason"]), ("stopping", "max"))
         self.assertEqual(plan["shutdown"], [1])
         self.assertEqual(plan["say"], [("hetzner.max_run", {"hours": 72})])
+        # Created a few seconds after the claim: the last edge within the maximum is an hour earlier
+        late = server("r1", created=NOW + 5)
+        self.assertEqual(hetzner_worker.max_stop_at(RUN, late, MAX), NOW + 5 + (MAX - 3600) - 6 * 60)
 
-    def test_a_stop_that_takes_too_long_deletes_the_server(self):
-        run = {**RUN, "state": "stopping", "stopRequestedAt": NOW + 100, "shutdownSentAt": NOW + 100}
+    def test_a_maximum_under_an_hour_stops_at_the_first_edge(self):
+        self.assertEqual(hetzner_worker.max_stop_at(RUN, server("r1", created=NOW + 5), 1800), NOW + 5 + 3600 - 6 * 60)
+
+    def test_the_maximums_stop_ends_the_run_at_the_edge(self):
+        run = {**RUN, "state": "stopping", "stopReason": "max", "stopRequestedAt": NOW + MAX - 360}
+        plan = self.plan(run, [server("r1", "off")], progress("stopped", NOW + MAX - 300), now=NOW + MAX - 240)
+        self.assertEqual((plan["run"]["state"], plan["delete"]), ("ended", [(1, None)]))
+        # Without the worker's `stopped`: powered off and held, never woken (a new run after the backstop)
+        held = self.plan(run, [server("r1", "off")], progress("running", NOW + MAX - 600), now=NOW + MAX - 240)
+        self.assertEqual(held["run"]["recovery"]["wake"], False)
+        self.assertIsNone(hetzner_worker.retry_record(held["run"], server("r1", "off"), NOW + MAX - 230))
+
+    def test_a_stop_that_takes_too_long_is_powered_off_and_held(self):
+        run = {**RUN, "state": "stopping", "stopReason": "down", "stopRequestedAt": NOW + 100, "shutdownSentAt": NOW + 100}
         plan = self.plan(run, [server("r1")], progress("stopping", NOW + 200), now=NOW + 100 + 7 * 60)
-        self.assertEqual(plan["say"], [("hetzner.stop_timeout", {})])
-        self.assertEqual(plan["delete"], [(1, None)])
+        self.assertEqual(plan["say"], [("hetzner.stop_held", {"until": NOW + 57 * 60})])
+        self.assertEqual((plan["delete"], plan["poweroff"]), ([], [1]))
+        self.assertEqual(plan["run"]["state"], "starting")
+        for field in hetzner_worker.STOP_FIELDS:
+            self.assertNotIn(field, plan["run"])
 
     def test_a_shutdown_sent_while_booting_is_sent_again(self):
         run = {**RUN, "state": "stopping", "stopRequestedAt": NOW + 100, "shutdownSentAt": NOW + 100}
@@ -365,11 +396,11 @@ class Decisions(unittest.TestCase):
         self.assertEqual(plan["shutdown"], [1])
         self.assertEqual(plan["run"]["shutdownSentAt"], NOW + 200)
 
-    def test_a_stop_of_a_worker_that_never_started_deletes_at_once(self):
-        run = {**RUN, "state": "stopping", "stopRequestedAt": NOW + 100}
+    def test_a_stop_of_a_worker_that_never_started_holds_the_server_off(self):
+        run = {**RUN, "state": "stopping", "stopReason": "down", "stopRequestedAt": NOW + 100}
         plan = self.plan(run, [server("r1", "initializing")], None, now=NOW + 110)
-        self.assertEqual(plan["delete"], [(1, None)])
-        self.assertEqual(plan["say"], [("stopped.worker", {})])
+        self.assertEqual((plan["delete"], plan["poweroff"]), ([], [1]))
+        self.assertTrue(plan["run"]["recovery"]["heldOff"])
 
     def test_a_server_of_no_current_run_is_deleted_and_said(self):
         plan = self.plan(RUN, [server("r1"), server("stray", server_id=2)], progress("running", NOW + 500))
@@ -561,12 +592,14 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(run_record(self.s3)["downRequestedAt"], NOW + 20 * 60)
         self.assertIn(self.bot.msg("hetzner.down", time=self.bot.hetzner_clock(NOW + 54 * 60)), said(self.bot))
 
-    def test_down_before_the_worker_started_shuts_the_server_down(self):
+    def test_down_before_the_worker_started_holds_the_server_off(self):
         self.s3.set("ops", hetzner_worker.RUN_KEY, RUN)
         self.api.add("r1", "initializing")
         self.bot.down()
-        self.assertEqual(run_record(self.s3)["state"], "ended")
-        self.assertEqual(self.api.deleted, [101])
+        self.assertEqual(run_record(self.s3)["state"], "starting")
+        self.assertTrue(run_record(self.s3)["recovery"]["heldOff"])
+        self.assertEqual((self.api.deleted, self.api.powered_off), ([], [101]))
+        self.assertIn(self.bot.msg("hetzner.down_held", time=self.bot.hetzner_clock(NOW + 57 * 60)), said(self.bot))
 
     def test_the_workers_own_stop_against_the_deletion(self):
         self.s3.set("ops", hetzner_worker.RUN_KEY, RUN)
@@ -621,18 +654,18 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(self.api.created), 1)
         self.assertIsNone(self.s3.value("state", "state/pending-start.json"))
 
-    def test_up_after_the_workers_idle_stop_ends_the_run_and_starts_a_new_one(self):
+    def test_up_after_the_parks_end_ends_the_run_and_starts_a_new_one(self):
         self.s3.set("ops", hetzner_worker.RUN_KEY, RUN)
         self.api.add("r1", "off")
         self.s3.set("state", "state/progress.json", progress("stopped", NOW + 100))
-        self.clock(NOW + 200)
-        self.bot.up({"message_id": 5, "date": NOW + 200, "chat": {"id": 42}, "text": "/up"})
+        self.clock(NOW + 54 * 60 + 30)
+        self.bot.up({"message_id": 5, "date": NOW + 54 * 60, "chat": {"id": 42}, "text": "/up"})
         self.assertEqual(self.api.deleted, [101])
         self.assertEqual(len(self.api.created), 1)
         self.assertNotEqual(run_record(self.s3)["id"], "r1")
 
     def test_down_while_the_server_is_being_created(self):
-        # /down lands between the claim and the create: the run says stopping, the server is deleted at once
+        # /down lands between the claim and the create: the run is held, the new server powered off and kept
         def down_meanwhile():
             self.bot._hetzner_cache.clear()
             self.bot.down()
@@ -641,8 +674,9 @@ class Lifecycle(unittest.TestCase):
         self.bot.start_worker(NOW)
         self.assertEqual(len(self.api.created), 1)
         self.bot.hetzner_tick()
-        self.assertEqual(self.api.servers_by_id, {})
-        self.assertEqual(run_record(self.s3)["state"], "ended")
+        self.assertEqual(self.api.powered_off, [101])
+        self.assertEqual((self.api.deleted, run_record(self.s3)["state"]), ([], "starting"))
+        self.assertTrue(run_record(self.s3)["recovery"]["heldOff"])
         self.assertFalse([line for line in said(self.bot) if line.startswith("🔴")])
 
     def test_a_failed_create_ends_the_run_and_says_why(self):
@@ -658,7 +692,7 @@ class Lifecycle(unittest.TestCase):
         # The worker ran and stopped by itself; the server went off at its park's end
         self.s3.set("state", "state/progress.json", progress("stopped", NOW + 200))
         self.api.servers_by_id[server_id]["status"] = "off"
-        self.clock(NOW + 300)
+        self.clock(NOW + 54 * 60 + 10)
         self.bot.hetzner_tick()
         imported = self.clients["rolesanywhere"].import_crl.call_args.kwargs
         self.assertEqual(imported["tags"], [{"key": "Project", "value": "example-project"}])
@@ -1085,6 +1119,201 @@ class Revocation(unittest.TestCase):
         self.bot.hetzner_tick()
         self.assertEqual(run_record(self.s3)["revoke"], [])
         self.assertEqual(self.crl_serials(), ["a1"])
+
+
+class HeldOff(unittest.TestCase):
+    """Never deleted inside its billed hour: held off to the backstop, woken by a power-on of the same server."""
+
+    def setUp(self):
+        self.bot, self.clients, self.s3, self.api = load_dev_bot()
+        self.bot.FAST_LANE_FUNCTION = ""
+        self.s3.set("ops", hetzner_worker.RUN_KEY, RUN)
+        self.api.add("r1", "off")
+        # Parked (stopped at minute 8), then powered off from outside at minute 20
+        self.s3.set("state", "state/progress.json", progress("stopped", NOW + 8 * 60))
+        self.tick_at(20)
+
+    def clock(self, now):
+        patcher = mock.patch("time.time", return_value=now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tick_at(self, minute):
+        self.clock(NOW + minute * 60)
+        self.bot._hetzner_cache.clear()
+        self.bot.hetzner_tick()
+
+    def message(self, minute, text="hi", message_id=20):
+        self.clock(NOW + minute * 60)
+        self.bot._hetzner_cache.clear()
+        self.bot.forward({"message_id": message_id, "date": NOW + minute * 60, "chat": {"id": 42}, "text": text}, text, [])
+
+    def back(self, minute):
+        """The woken worker writes its own record."""
+        self.api.servers_by_id[101]["status"] = "running"
+        self.s3.set("state", "state/progress.json", progress("starting", NOW + minute * 60))
+
+    def test_held_not_deleted(self):
+        self.assertTrue(run_record(self.s3)["recovery"]["heldOff"])
+        self.assertEqual(self.api.deleted, [])
+        self.bot._hetzner_cache.clear()
+        self.assertTrue(self.bot.worker_tasks()[0]["held"])
+
+    def test_a_message_powers_the_same_server_on_and_is_queued(self):
+        self.message(25)
+        self.assertEqual(self.api.powered_on, [101])
+        bodies = [json.loads(c.kwargs["MessageBody"]) for c in self.clients["sqs"].send_message.call_args_list]
+        self.assertEqual([b.get("text") for b in bodies], ["hi"])
+        self.assertEqual(self.api.created, [])
+        # A wake, not a recovery attempt
+        self.assertEqual(run_record(self.s3)["recoveryAttempts"], 0)
+
+    def test_two_messages_one_power_on(self):
+        self.message(25, "one", 21)
+        self.message(25, "two", 22)
+        self.assertEqual(self.api.powered_on, [101])
+
+    def test_up_against_a_tick(self):
+        snapshot = self.bot.hetzner_snapshot(refresh=True)
+        self.bot.up({"message_id": 23, "date": NOW + 25 * 60, "chat": {"id": 42}, "text": "/up"})
+        # The tick decided from the snapshot before /up's wake: its write loses, nothing more
+        real = self.bot.hetzner_snapshot
+        self.bot.hetzner_snapshot = mock.MagicMock(return_value=snapshot)
+        self.bot.hetzner_tick()
+        self.bot.hetzner_snapshot = real
+        self.assertEqual(self.api.powered_on, [101])
+        self.assertEqual(self.api.deleted, [])
+
+    def test_down_while_held_off_says_until_when(self):
+        self.bot._hetzner_cache.clear()
+        self.bot.down()
+        self.assertIn(self.bot.msg("hetzner.parked_down", time=self.bot.hetzner_clock(NOW + 57 * 60)), said(self.bot))
+        self.assertEqual((self.api.powered_on, self.api.deleted), ([], []))
+
+    def test_a_wake_that_fails_takes_the_recovery_path(self):
+        self.api.poweron = mock.MagicMock(side_effect=hetzner_worker.HetznerError("HTTP 503", status=503))
+        self.message(25)
+        self.tick_at(26)
+        self.tick_at(28)
+        self.assertEqual(self.api.poweron.call_count, 2)
+        self.assertEqual(run_record(self.s3)["recoveryAttempts"], 1)
+
+    def test_a_message_against_the_backstop(self):
+        self.message(57)
+        self.assertEqual(self.api.powered_on, [])
+        self.tick_at(57)
+        self.assertEqual(self.api.deleted, [101])
+        # The next message: a new server
+        self.message(58, "later", 24)
+        self.tick_at(58)
+        self.assertEqual(len(self.api.created), 1)
+
+    def test_a_power_on_in_the_backstops_minutes_is_refused(self):
+        self.clock(NOW + 57 * 60 + 10)
+        self.bot._hetzner_cache.clear()
+        self.assertFalse(self.bot.hetzner_retry())
+
+    def test_no_stale_field_acts_on_the_woken_worker(self):
+        # Held after a /down's fallback: every field of that stop is gone from the record, and stays gone
+        stale = {
+            **RUN,
+            "state": "stopping",
+            "stopReason": "down",
+            "downRequestedAt": NOW + 60,
+            "stopRequestedAt": NOW + 120,
+            "shutdownSentAt": NOW + 120,
+        }
+        self.s3.set("ops", hetzner_worker.RUN_KEY, stale)
+        self.s3.set("state", "state/progress.json", progress("stopped", NOW + 150))
+        self.api.servers_by_id[101]["status"] = "off"
+        self.tick_at(21)
+        record = run_record(self.s3)
+        self.assertEqual(record["state"], "starting")
+        for field in hetzner_worker.STOP_FIELDS:
+            self.assertNotIn(field, record)
+        self.message(25)
+        self.back(26)
+        self.tick_at(27)
+        record = run_record(self.s3)
+        self.assertIsNone(record.get("recovery"))
+        for field in hetzner_worker.STOP_FIELDS:
+            self.assertNotIn(field, record)
+        # Work past every grace: no shutdown, no power-off, no deletion
+        for minute in range(28, 50, 2):
+            self.s3.set("state", "state/progress.json", progress("running", NOW + minute * 60))
+            self.tick_at(minute)
+        self.assertEqual((self.api.shut_down, self.api.powered_off, self.api.deleted), ([], [], []))
+
+
+def scenario(test, hold):
+    """The case `hold` (held off), then a message, the same server back, work past every grace, an idle stop, the
+    park, and the deletion only at the backstop."""
+    hold()
+    test.assertTrue(run_record(test.s3)["recovery"]["heldOff"])
+    test.assertEqual(test.api.deleted, [])
+    test.message(25)
+    test.assertEqual(test.api.created, [])
+    test.back(26)
+    shut_down, powered_off = len(test.api.shut_down), len(test.api.powered_off)
+    for minute in range(27, 46, 2):
+        test.s3.set("state", "state/progress.json", progress("running", NOW + minute * 60))
+        test.tick_at(minute)
+    # Nothing of the stop that held it acts on the woken worker
+    test.assertEqual((len(test.api.shut_down), len(test.api.powered_off), test.api.deleted), (shut_down, powered_off, []))
+    # The idle stop at minute 46: parked to minute 54, deleted only at the backstop (minute 57)
+    test.s3.set("state", "state/progress.json", progress("stopped", NOW + 46 * 60))
+    for minute in (47, 50, 53, 56):
+        test.tick_at(minute)
+    test.assertEqual(test.api.deleted, [])
+    test.tick_at(57)
+    test.assertEqual(test.api.deleted, [101])
+    test.assertEqual(test.api.created, [])
+
+
+class HeldOffScenarios(unittest.TestCase):
+    """End to end through dev_bot, one per case of a held server."""
+
+    def setUp(self):
+        self.bot, self.clients, self.s3, self.api = load_dev_bot()
+        self.bot.FAST_LANE_FUNCTION = ""
+        self.s3.set("ops", hetzner_worker.RUN_KEY, RUN)
+
+    clock = HeldOff.clock
+    tick_at = HeldOff.tick_at
+    message = HeldOff.message
+    back = HeldOff.back
+
+    def test_a_parked_server_powered_off_from_outside(self):
+        def hold():
+            self.api.add("r1", "off")
+            self.s3.set("state", "state/progress.json", progress("stopped", NOW + 8 * 60))
+            self.tick_at(20)
+
+        scenario(self, hold)
+
+    def test_down_before_the_worker_started(self):
+        def hold():
+            self.api.add("r1", "initializing")
+            self.clock(NOW + 60)
+            self.bot._hetzner_cache.clear()
+            self.bot.down()
+            self.tick_at(20)
+
+        scenario(self, hold)
+
+    def test_a_down_the_worker_did_not_finish(self):
+        def hold():
+            self.api.add("r1", "running")
+            self.s3.set("state", "state/progress.json", progress("running", NOW + 60))
+            self.clock(NOW + 2 * 60)
+            self.bot._hetzner_cache.clear()
+            self.bot.down()
+            # It does not stop: the fallback's shutdown, then the stop's grace passes
+            for minute in (9, 11, 16):
+                self.s3.set("state", "state/progress.json", progress("running", NOW + (minute - 1) * 60))
+                self.tick_at(minute)
+
+        scenario(self, hold)
 
 
 class EcsUnchanged(unittest.TestCase):

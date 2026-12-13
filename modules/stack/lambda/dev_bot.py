@@ -761,13 +761,22 @@ def hetzner_start(up_at, task_definition, candidate_tag):
     for _attempt in range(2):
         stored = ops_store.read(hetzner_worker.RUN_KEY)
         current = stored.value if stored else None
-        if not current or current.get("id") != run_id or current.get("state") == "ended":
-            # The run was ended meanwhile (its claim outlived the creation grace): its server goes too
-            print(f"hetzner: run {run_id} ended before its server {server['id']} was recorded: deleting it")
+        if not current or current.get("id") != run_id:
+            # Another run was claimed meanwhile (this one ended and a new one began): not this run's server any more
+            print(f"hetzner: run {run_id} is no longer the current one: deleting its server {server['id']}")
             hetzner_api().delete(server["id"])
             return False, None
+        if current.get("state") == "ended":
+            # Ended meanwhile because its server took longer than the creation grace: taken back with it (the hour is
+            # paid; a new start would bill another)
+            print(f"hetzner: run {run_id} ended before its server {server['id']} was recorded: taken back")
+            current = {key: value for key, value in current.items() if key not in ("outcome", "endedAt")}
+            current["state"] = "starting"
         try:
             ops_store.put(hetzner_worker.RUN_KEY, {**current, **details}, if_match=stored.etag)
+            if (current.get("recovery") or {}).get("heldOff"):
+                # /down came while the server was being created: it stays off, held to its backstop
+                hetzner_poweroff(server["id"])
             break
         except StateConflict:
             # /down meanwhile: its state stays, the server's id is merged into it
@@ -779,13 +788,14 @@ def hetzner_start(up_at, task_definition, candidate_tag):
 def hetzner_down():
     """/down. A worker that runs gets it through its queue (a `down` message: it stops, saves, says so, and its server
     stays, parked, to its billed hour; the run record notes when, and the tick shuts the server down if the worker has
-    not stopped within STOP_GRACE_SECONDS). A worker not started yet: the run says `stopping` (conditional), then
-    Hetzner's shutdown, and the tick deletes the server at once (nothing to save)."""
+    not stopped within STOP_GRACE_SECONDS). A worker not started yet: its server is powered off and held to its backstop
+    (hetzner_worker.down_hold; a message or /up powers it on again). Returns when a held server is let go (unix seconds),
+    or None."""
     for _attempt in range(2):
         snapshot = hetzner_snapshot(refresh=True)
         run = snapshot["run"]
         if not run or run.get("state") != "starting":
-            return
+            return None
         now = int(time.time())
         state, _updated = hetzner_worker.worker_progress(snapshot["progress"], run)
         if state in ("starting", "running"):
@@ -800,21 +810,26 @@ def hetzner_down():
                 MessageDeduplicationId=f"down-{run['id']}-{now}",
             )
             _hetzner_cache.clear()
-            return
-        stopping = {**run, "state": "stopping", "stopReason": "down", "stopRequestedAt": now, "shutdownSentAt": now}
+            return None
+        plan = hetzner_worker.down_hold(run, snapshot["servers"], now)
         try:
-            ops_store.put(hetzner_worker.RUN_KEY, stopping, if_match=snapshot["etag"])
+            ops_store.put(hetzner_worker.RUN_KEY, plan["run"], if_match=snapshot["etag"])
         except StateConflict:
             continue
-        for server in hetzner_worker.run_servers(snapshot["servers"], run):
-            if server["status"] in hetzner_worker.UP_STATUSES:
-                try:
-                    hetzner_api().shutdown(server["id"])
-                except Exception as error:
-                    print(f"hetzner: shutdown of {server['id']}: {error!r} (sent again by the tick)")
+        for server_id in plan["poweroff"]:
+            hetzner_poweroff(server_id)
         _hetzner_cache.clear()
-        hetzner_tick(consume_pending=False)
-        return
+        own = hetzner_worker.run_servers(snapshot["servers"], run)
+        return hetzner_worker.billed_edge(own[0]["created"], now) - hetzner_worker.PARK_BACKSTOP_SECONDS if own else None
+    return None
+
+
+def hetzner_poweroff(server_id):
+    """Held off: a hard power-off; a failure is sent again by the tick."""
+    try:
+        hetzner_api().poweroff(server_id)
+    except Exception as error:
+        print(f"hetzner: poweroff of {server_id}: {error!r} (sent again by the tick)")
 
 
 def hetzner_sync_crl(pending):
@@ -1011,6 +1026,8 @@ def hetzner_tick(consume_pending=True, announcement=None):
             print(f"hetzner: shutdown of {server_id}: {error!r} (sent again by the next look)")
     for server_id, action in plan["recover"]:
         hetzner_recover(server_id, action)
+    for server_id in plan["poweroff"]:
+        hetzner_poweroff(server_id)
     for line in plan["say"]:
         if line:
             say(hetzner_line(line))
@@ -1208,12 +1225,17 @@ def down():
         say(msg("hetzner.parked_down", time=hetzner_clock(tasks[0]["heldUntil"])))
     elif not tasks:
         say(msg("down.not_running"))
+    elif HETZNER:
+        # Through the worker's queue (its server stays, parked, to its billed hour), or, before the worker started, its
+        # server powered off and held to its backstop
+        held = hetzner_held_until(time.time())
+        held_off = hetzner_down()
+        if held_off:
+            say(msg("hetzner.down_held", time=hetzner_clock(held_off)))
+        else:
+            say(msg("hetzner.down", time=hetzner_clock(held)) if held else msg("down.stopping"))
     else:
-        held = hetzner_held_until(time.time()) if HETZNER else None
-        say(msg("hetzner.down", time=hetzner_clock(held)) if held else msg("down.stopping"))
-        if HETZNER:
-            # Through the worker's queue (its server stays to its billed hour), or a shutdown before it started
-            hetzner_down()
+        say(msg("down.stopping"))
         for task in [] if HETZNER else tasks:
             # SIGTERM: the worker saves the session to S3, reports and exits (stopTimeout 120 s)
             ecs.stop_task(cluster=CLUSTER_ARN, task=task["arn"], reason="/down from Telegram")

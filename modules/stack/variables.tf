@@ -241,7 +241,7 @@ variable "hetzner_locations" {
 }
 
 variable "hetzner_max_run_hours" {
-  description = "worker_backend = \"hetzner\": the longest a worker server lives. Its certificates (IAM Roles Anywhere) are valid this long plus a margin and are not renewed; the AWS sessions they give (an hour each) are renewed all along. dev-bot shuts a run down at this age (the worker saves its session) and deletes the server; the next message starts a new run that continues the session. 1 to 168 hours."
+  description = "worker_backend = \"hetzner\": the longest a worker server lives. Its certificates (IAM Roles Anywhere) are valid this long plus a margin and are not renewed; the AWS sessions they give (an hour each) are renewed all along. dev-bot shuts a run down at the last billed-hour edge within this age (the worker saves its session) and deletes the server there; the next message starts a new run that continues the session. 1 to 168 hours."
   type        = number
   default     = 72
 

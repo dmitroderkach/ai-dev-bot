@@ -126,9 +126,6 @@ EN = {
         "🔴 The worker stopped answering ({minutes} min without a heartbeat): its server was deleted. Context of the "
         "last save: {saved}"
     ),
-    "hetzner.stop_timeout": (
-        "🔴 The worker did not finish its stop in time: its server was deleted. Context of the last save: {saved}"
-    ),
     "hetzner.server_gone": (
         "🔴 The worker's server is gone (deleted outside the bot). Context of the last save: {saved}"
     ),
@@ -153,6 +150,14 @@ EN = {
     "hetzner.reason.stayed_off": "it stays off",
     "hetzner.reason.no_sign_of_life": "no sign of the worker {minutes} min after the last restart",
     "hetzner.retrying": "🛠 Trying the worker's start again on its server…",
+    "hetzner.down_held": (
+        "😴 Stopping the worker before it started: its server is powered off and stays until {time} (this hour is "
+        "paid); a message or /up before then starts it again on it"
+    ),
+    "hetzner.stop_held": (
+        "🔴 The worker did not finish its stop: its server is powered off and kept until {until} (this hour is paid). "
+        "Context of the last save: {saved}"
+    ),
     "hetzner.revoke_failed": (
         "🔴 The certificates of an ended worker run are not revoked yet ({count} tries: {reason}). dev-bot keeps "
         "trying; at the latest they expire on their own in {hours} h"
@@ -543,9 +548,6 @@ UK = {
         "🔴 Робочий воркер перестав відповідати ({minutes} хв без сигналу життя): його сервер видалено. Контекст "
         "останнього збереження: {saved}"
     ),
-    "hetzner.stop_timeout": (
-        "🔴 Робочий воркер не встиг завершити зупинку: його сервер видалено. Контекст останнього збереження: {saved}"
-    ),
     "hetzner.server_gone": (
         "🔴 Сервера робочого воркера більше немає (його видалили поза ботом). Контекст останнього збереження: {saved}"
     ),
@@ -572,6 +574,14 @@ UK = {
     "hetzner.reason.stayed_off": "сервер лишається вимкненим",
     "hetzner.reason.no_sign_of_life": "воркер не подав ознак життя за {minutes} хв після останнього перезапуску",
     "hetzner.retrying": "🛠 Пробую знову запустити робочий воркер на його сервері…",
+    "hetzner.down_held": (
+        "😴 Зупиняю робочий воркер ще до старту: його сервер вимкнено, він лишається до {time} (цю годину оплачено); "
+        "повідомлення або /up до того часу запустить його знову на ньому"
+    ),
+    "hetzner.stop_held": (
+        "🔴 Робочий воркер не завершив зупинку: його сервер вимкнено, він лишається до {until} (цю годину оплачено). "
+        "Контекст останнього збереження: {saved}"
+    ),
     "hetzner.revoke_failed": (
         "🔴 Сертифікати завершеного запуску воркера ще не відкликано ({count} спроб: {reason}). dev-bot пробує далі; "
         "щонайпізніше вони втратять чинність самі за {hours} год"
@@ -956,9 +966,6 @@ PL = {
         "🔴 Worker przestał odpowiadać ({minutes} min bez sygnału życia): jego serwer usunięto. Kontekst ostatniego "
         "zapisu: {saved}"
     ),
-    "hetzner.stop_timeout": (
-        "🔴 Worker nie zdążył zakończyć zatrzymania: jego serwer usunięto. Kontekst ostatniego zapisu: {saved}"
-    ),
     "hetzner.server_gone": "🔴 Serwera workera już nie ma (usunięto go poza botem). Kontekst ostatniego zapisu: {saved}",
     "hetzner.unknown_server": "🔴 Usunąłem serwer workera, który nie należy do bieżącego uruchomienia: {name}",
     "hetzner.waking": "🛠 Budzę workera na jego serwerze (ta godzina jest już opłacona)…",
@@ -982,6 +989,14 @@ PL = {
     "hetzner.reason.stayed_off": "serwer pozostaje wyłączony",
     "hetzner.reason.no_sign_of_life": "brak oznak życia workera {minutes} min po ostatnim ponownym uruchomieniu",
     "hetzner.retrying": "🛠 Ponownie próbuję uruchomić workera na jego serwerze…",
+    "hetzner.down_held": (
+        "😴 Zatrzymuję workera przed startem: jego serwer jest wyłączony i zostaje do {time} (ta godzina jest "
+        "opłacona); wiadomość albo /up przed tym czasem uruchomi go ponownie na nim"
+    ),
+    "hetzner.stop_held": (
+        "🔴 Worker nie zakończył zatrzymania: jego serwer jest wyłączony i zostaje do {until} (ta godzina jest "
+        "opłacona). Kontekst ostatniego zapisu: {saved}"
+    ),
     "hetzner.revoke_failed": (
         "🔴 Certyfikaty zakończonego uruchomienia workera nie są jeszcze unieważnione ({count} prób: {reason}). dev-bot "
         "próbuje dalej; najpóźniej wygasną same za {hours} h"
