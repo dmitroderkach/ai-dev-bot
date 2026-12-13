@@ -198,9 +198,15 @@ resource "aws_iam_role_policy_attachment" "dev_worker_task_read" {
 }
 
 resource "aws_iam_role_policy" "dev_worker_task" {
-  name = "${local.name_prefix}-dev-worker-task-policy"
-  role = aws_iam_role.dev_worker_task.id
-  policy = jsonencode({
+  name   = "${local.name_prefix}-dev-worker-task-policy"
+  role   = aws_iam_role.dev_worker_task.id
+  policy = local.dev_worker_task_policy
+}
+
+# The worker's rights, on ECS (the task role above) and on a Hetzner server (hetzner_worker.tf: the role its credentials
+# sidecar takes through IAM Roles Anywhere): one policy document for both
+locals {
+  dev_worker_task_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {

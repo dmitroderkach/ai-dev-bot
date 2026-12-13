@@ -35,6 +35,11 @@ mock_provider "aws" {
     target = data.aws_secretsmanager_secret.github_app_private_key
     values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:shared/automation-github-app-private-key-AbCdEf" }
   }
+  # The worker on Hetzner (run "boundary_fits_iam_on_hetzner"): its secret is in the project's boundary too
+  override_data {
+    target = data.aws_secretsmanager_secret.hetzner
+    values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:example-project-with-long-name-hetzner-AbCdEf" }
+  }
   override_resource {
     target          = aws_sqs_queue.dev_worker_inbox
     override_during = plan
@@ -116,5 +121,23 @@ run "boundary_fits_iam" {
       statement.Effect == "Deny" && contains(flatten([try(statement.Action, [])]), "iam:PassRole") && contains(flatten([try(statement.Resource, [])]), "arn:aws:iam::*:role/example-project-with-long-name-prod-template-apply-*")
     ])
     error_message = "The permissions boundary does not protect template-apply's role"
+  }
+}
+
+# The worker on Hetzner adds Roles Anywhere to gate-boundary and the Hetzner secret to the project's boundary
+run "boundary_fits_iam_on_hetzner" {
+  command = plan
+  plan_options {
+    target = [aws_iam_policy.project_boundary, aws_iam_policy.gate_boundary]
+  }
+
+  variables {
+    worker_backend         = "hetzner"
+    hetzner_ca_certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+  }
+
+  assert {
+    condition     = length(aws_iam_policy.project_boundary.policy) < 6144 && length(aws_iam_policy.gate_boundary.policy) < 6144
+    error_message = "On Hetzner a boundary is over IAM's 6144 characters: project ${length(aws_iam_policy.project_boundary.policy)}, gate ${length(aws_iam_policy.gate_boundary.policy)}"
   }
 }

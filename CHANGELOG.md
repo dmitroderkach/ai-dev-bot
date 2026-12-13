@@ -6,7 +6,11 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [1.1.0] - unreleased
 
-**Gate change**: the scheduler, dev-ops, dev-bot and template-apply change (`template_pins.py`, `dev_ops.py`, `dev_bot.py`, `gate/template_apply.py`), the permissions boundaries do not. A project on template updates gets it with the update's one ✅ (template-apply applies it); the template's own stack applies it locally.
+**Gate change**: the scheduler, dev-ops, dev-bot and template-apply change (`template_pins.py`, `dev_ops.py`, `dev_bot.py`, `gate/template_apply.py`), the permissions boundaries do not (they do only for a project that switches to `worker_backend = "hetzner"`, below). A project on template updates gets it with the update's one ✅ (template-apply applies it); the template's own stack applies it locally.
+
+### Added
+
+- **The worker on a Hetzner Cloud server** (`worker_backend = "hetzner"`, a per-project choice; docs/DEV_WORKER.md, "Backends"): an on-demand server (CPX42 by default, 8 vCPU / 16 GB, ≈ €0.10 an hour) per run instead of a Fargate task, with the same image, entry point, environment and secrets (read from the worker's ECS task definition), AWS through IAM Roles Anywhere with the project's own CA (its certificate the input `hetzner_ca_certificate`, its key only in the secret `<project>-hetzner`, never in Terraform), the metadata service blocked first thing in cloud-init and every container on a bridge network, logs through the Docker `awslogs` driver into the worker's log group. The module side: the trust anchor and profile, the host's and the worker's roles under gate-boundary, Roles Anywhere in gate-boundary by the Project tag only (the project's boundary allows none of it) and the Hetzner secret kept from every role under the project's boundary (`hetzner_worker.tf`); the server's bootstrap (`lambda/hetzner_cloud_init.py`, `lambda/hetzner_host.py`). **Gate change, only with `worker_backend = "hetzner"`**: applied by the owner locally. **With the default `ecs` nothing changes**: no new resource, right or boundary statement (`modules/stack/tests/hetzner_backend.tftest.hcl`; the full plans of the default are the same as before), so ECS projects take the release with the usual one ✅.
 
 ### Changed
 
