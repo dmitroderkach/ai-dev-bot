@@ -4,6 +4,22 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [1.1.0] - unreleased
+
+**Gate change**: the scheduler, dev-ops, dev-bot and template-apply change (`template_pins.py`, `dev_ops.py`, `dev_bot.py`, `gate/template_apply.py`), the permissions boundaries do not. A project on template updates gets it with the update's one ✅ (template-apply applies it); the template's own stack applies it locally.
+
+### Changed
+
+- **template-apply applies a project's own Lambdas on the module's layer** (gate; docs/TEMPLATE_UPDATES.md): a root Lambda whose `layers` is the module's output `lambda_deps_layer_arn` (youtube-pip's `dispatcher` and `dispatcher_worker`) changes with every new layer version, outside `module.stack`, and template-apply stopped for the owner's local apply. It now applies such a change when it is nothing but that move: the module's layer version is replaced in the same plan, the Lambda's only changed attribute is `layers`, each of its layers that was the module's old one becomes the new one (taken from the module's output alone, by the plan's configuration) and every other layer stays. Anything else outside the module still stops with the same message. template-apply's role already may update the project's Lambdas (`<project>-*`, under the gate boundary): no new right.
+- **Alarm threshold of the worker and the fast lane**: 4 failed external calls in 10 minutes (was 5). The 5 was set against the first day of data, when every worker failure was counted twice; a week of single counts (docs/DEV_WORKER.md, "Failures") had at most 3 in any 10 minutes, and the one real incident (a Telegram 429 burst) had 4. The Lambdas' alarms stay at one error.
+
+### Fixed
+
+- **No empty or duplicate template update PR after a merge** (gate): right after template-apply merged the update PR, a scheduler run could read main's pins from before the merge, rebuild the PR on the merged main and open an empty duplicate (youtube-pip #337, 0 files). The scheduler now decides from one snapshot (main's head read once, the pin files read at that commit, the commit built on it), never pushes when the rendered pins equal main's, stops when main moved before its first write or a PR of the release is already merged, and claims the push in its record so overlapping runs never both push or open. dev-ops refuses the update request for a PR that changes no files, and template-apply stops on one, in plain words. Close such a PR left open by hand.
+- **template-apply after the merge** (gate): GitHub may still show the PR open or main at its old head for a while after github-gate's merge; template-apply reads them again for about a minute instead of reporting a merge that happened as failed (or main as moved), and takes a merge GitHub made while the PR still shows open (github-gate's 5xx case) when main is exactly the squash of the approved head.
+- **dev-bot's minute tick**: a due one-off task, or the last run of a series, is claimed by a conditional write before it is removed and sent, so an overlapping tick sends nothing twice. Candidate mode (the template's own stack) no longer ends while its last worker is still shutting down after more than an hour, and a start that finds the mode ended meanwhile starts the regular worker.
+- **`dev-worker-publish.yml`**: GitHub links a merge commit to its PR a little after the push; the workflow reads the link again for a minute, so a template update's merge is not taken for a plain one (a plan request while template-apply applies it). A project keeps its own copy of the workflow: take it by hand when wanted.
+
 ## [1.0.0] - 2026-12-07
 
 The first major version: the dev worker and the fast lane rewritten in TypeScript (dependency injection, one client per external service, the behaviour kept and proved by integration tests), the chat in English, Ukrainian or Polish, template updates in one ✅ with the gate under its own permissions boundary, alarms in the chat, and gate requests only after green checks. **Gate change: the owner applies it locally, once** (below).

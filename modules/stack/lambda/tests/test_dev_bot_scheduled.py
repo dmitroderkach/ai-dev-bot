@@ -76,9 +76,11 @@ SERIES = {
 
 
 class MinuteTick(unittest.TestCase):
-    def tick(self, records, now, zone="Europe/Warsaw", language=None):
+    def tick(self, records, now, zone="Europe/Warsaw", language=None, put_error=None):
         bot, clients = load_dev_bot()
         s3 = clients["s3"]
+        if put_error:
+            s3.put_object.side_effect = put_error
         s3.list_objects_v2.return_value = {
             "Contents": [{"Key": f"state/scheduled/{name}.json"} for name in records]
         }
@@ -143,7 +145,10 @@ class MinuteTick(unittest.TestCase):
         bot, s3, fired = self.tick({"a": last}, "2026-12-03T08:00:20Z")
         self.assertEqual(fired, 1)
         s3.delete_object.assert_called_once_with(Bucket="bucket", Key="state/scheduled/a.json")
-        s3.put_object.assert_not_called()
+        # Only the claim over the version read before the removal: no next occurrence written
+        claim = s3.put_object.call_args.kwargs
+        self.assertEqual((claim["IfMatch"], "firing" in json.loads(claim["Body"])), ('"etag-a"', True))
+        s3.put_object.assert_called_once()
         self.assertIn("last occurrence", bot.forward.call_args.args[1])
 
     def test_a_zone_change_re_times_a_series_without_running_it(self):
@@ -207,9 +212,23 @@ class MinuteTick(unittest.TestCase):
         }
         bot, s3, fired = self.tick({"t": one_off}, "2026-12-03T08:00:20Z")
         self.assertEqual(fired, 1)
+        # Claimed over the version read, then removed, then sent
+        claim = s3.put_object.call_args.kwargs
+        self.assertEqual((claim["Key"], claim["IfMatch"]), ("state/scheduled/t.json", '"etag-t"'))
         s3.delete_object.assert_called_once_with(Bucket="bucket", Key="state/scheduled/t.json")
         self.assertEqual(bot.say.call_args.args[0], "⏰ Scheduled task: remind me")
         self.assertEqual(bot.forward.call_args.args[0]["message_id"], "scheduled-20261202T155500-7")
+
+    def test_an_overlapping_tick_that_loses_the_claim_sends_nothing(self):
+        one_off = {"id": "x", "dueAt": "2026-12-03T08:00:00Z", "text": "remind me", "createdAt": "2026-12-02T15:55:00Z"}
+        last = {**SERIES, "repeat": {**SERIES["repeat"], "count": 1}}
+        conflict = Exception("An error occurred (PreconditionFailed) when calling the PutObject operation")
+        with mock.patch("builtins.print"):
+            bot, s3, fired = self.tick({"t": one_off, "a": last}, "2026-12-03T08:00:20Z", put_error=conflict)
+        self.assertEqual(fired, 0)
+        s3.delete_object.assert_not_called()
+        bot.say.assert_not_called()
+        bot.forward.assert_not_called()
 
     def test_the_lines_in_the_chat_language_of_the_settings_file(self):
         bot, _s3, _fired = self.tick({"a": SERIES}, "2026-12-05T12:00:00Z", language="uk")

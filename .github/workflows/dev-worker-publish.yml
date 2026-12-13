@@ -72,7 +72,14 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           api() { curl -fsS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${GITHUB_REPOSITORY}$1"; }
-          if api "/commits/${GITHUB_SHA}/pulls" | python3 -c 'import json,sys; sys.exit(0 if any(p["head"]["ref"] == "template-update" for p in json.load(sys.stdin)) else 1)'; then
+          # GitHub links a merge commit to its PR a little after the push: an empty list is read again for a minute (a
+          # template update's merge taken for a plain one would ask for a plan while template-apply applies it)
+          for _ in $(seq 1 6); do
+            api "/commits/${GITHUB_SHA}/pulls" > pulls.json
+            [ "$(python3 -c 'import json; print(len(json.load(open("pulls.json"))))')" != "0" ] && break
+            sleep 10
+          done
+          if python3 -c 'import json,sys; sys.exit(0 if any(p["head"]["ref"] == "template-update" for p in json.load(open("pulls.json"))) else 1)'; then
             echo "::notice::A template update's merge: template-apply applies and publishes it, no request"
             echo "action=none" >> "$GITHUB_OUTPUT"
             exit 0

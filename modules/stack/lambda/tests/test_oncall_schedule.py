@@ -100,7 +100,6 @@ class FakeGitHub:
         self.closed_prs = list(closed_prs)
         self.branch_file = branch_file
         self.compare_files = list(compare_files)
-        self.main_version = main_version
         self.check_runs = list(check_runs)
         self.compare_error = compare_error
         # tag -> (ref object type, sha, compare status of <commit>...main); an annotated tag's object -> its commit
@@ -109,12 +108,19 @@ class FakeGitHub:
         self.branch_parent = branch_parent
         self.branch_extra_files = list(branch_extra_files)
         self.tag_error = tag_error
+        # main's head at successive reads, and the version main's pin file pins at each commit
+        self.main_heads = ["base-sha"]
+        self.versions_at = {"base-sha": main_version}
 
     def branch_compare(self, head):
         if self.branch_file is None:
             raise self.module.GitHubError(404, "Not Found")
         on_main = self.branch_parent == "base-sha"
-        files = [{"filename": "terraform/main.tf", "status": "modified", "sha": blob(self.branch_file)}]
+        # An empty branch file: the commit changes nothing at all (an update PR opened from a read of main from before a
+        # merge)
+        files = []
+        if self.branch_file:
+            files = [{"filename": "terraform/main.tf", "status": "modified", "sha": blob(self.branch_file)}]
         files += [{"filename": name, "status": "added", "sha": blob(name)} for name in self.branch_extra_files]
         return {
             "status": "ahead" if on_main else "diverged",
@@ -131,8 +137,9 @@ class FakeGitHub:
         if method == "GET":
             if path == f"/repos/{PROJECT}":
                 return {"default_branch": "main"}
-            if path == f"/repos/{PROJECT}/contents/terraform/main.tf?ref=main":
-                return encoded(MAIN_TF.replace("v1.2.0", self.main_version))
+            # main's files are read at the commit its head was read at (one snapshot), never by the branch's name
+            if path.startswith(f"/repos/{PROJECT}/contents/terraform/main.tf?ref=") and path.split("=", 1)[1] in self.versions_at:
+                return encoded(MAIN_TF.replace("v1.2.0", self.versions_at[path.split("=", 1)[1]]))
             if path == f"/repos/{PROJECT}/contents/terraform/main.tf?ref=template-update":
                 if self.branch_file is None:
                     raise self.module.GitHubError(404, "Not Found")
@@ -144,7 +151,9 @@ class FakeGitHub:
             if path.startswith(f"/repos/{PROJECT}/pulls?state=closed"):
                 return self.closed_prs
             if path == f"/repos/{PROJECT}/git/ref/heads/main":
-                return {"object": {"sha": "base-sha"}}
+                # main's head at each read (the last one stays): another actor may merge between two reads
+                sha = self.main_heads.pop(0) if len(self.main_heads) > 1 else self.main_heads[0]
+                return {"object": {"sha": sha}}
             if path == f"/repos/{PROJECT}/git/commits/base-sha":
                 return {"tree": {"sha": "base-tree"}}
             if path.startswith(f"/repos/{PROJECT}/compare/base-sha..."):
@@ -566,7 +575,7 @@ class TemplateUpdate(FlowCase):
             def __call__(self, path, token=None, method="GET", body=None):
                 if method != "GET":
                     tokens.append((method, path, token))
-                if path == f"/repos/{PROJECT}/contents/{workflow}?ref=main":
+                if path == f"/repos/{PROJECT}/contents/{workflow}?ref=base-sha":
                     self.calls.append((method, path, body))
                     return encoded(self.workflow_text)
                 return super().__call__(path, token, method, body)
@@ -1017,6 +1026,138 @@ class ReuseCheck(FlowCase):
         self.assertEqual(self.dev_ops.events, [UPDATE])
         self.assertEqual(len(github.writes()), writes)
         self.assertEqual(github.find("POST", f"/repos/{PROJECT}/pulls"), [])
+
+
+MERGED_PR = {"number": 5, "title": "Template ai-dev-bot v1.3.0", "merged_at": "2026-12-07T23:38:53Z", "html_url": PR_URL}
+
+
+class AfterAMergeRace(FlowCase):
+    """youtube-pip #337: 7 s after template-apply merged the update PR, a run read main's pins from before the merge,
+    rebuilt the PR on the merged main and opened an empty duplicate. Every run decides from one snapshot (main's head
+    read once, its pin files read at that commit), never pushes an empty diff, stops when main moved before its first
+    write or a PR of the release is merged already, and overlapping runs never both push."""
+
+    def ref_and_pull_writes(self, github):
+        return [call for call in github.writes() if "/git/refs" in call[1] or "/pulls" in call[1]]
+
+    def test_the_merge_landed_before_the_run_its_pins_are_read_at_main_s_head(self):
+        """The exact interleaving: the record still follows PR #5, template-apply merged it, main's head is the merge.
+        Read by the branch's name GitHub could still serve the old pins (the fake would fail the test: it answers only
+        reads at a commit); read at the merge commit they are the release's: merged, waiting for the apply."""
+        self.put_record(requests={"merge": {"key": "a" * 40, "sent_at": self.now - 300, "count": 1, "id": "req-1"}})
+        github = FakeGitHub(self.mod, [release("v1.3.0")], closed_prs=[MERGED_PR])
+        github.main_heads, github.versions_at = ["merge-sha"], {"merge-sha": "v1.3.0", "base-sha": "v1.2.0"}
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["step"]), ("merged", "waiting-for-apply"))
+        self.assertEqual((github.writes(), self.dev_ops.events, self.chat.texts), ([], [], []))
+        self.assertTrue(github.find("GET", f"/repos/{PROJECT}/contents/terraform/main.tf?ref=merge-sha"))
+        self.assertEqual(self.s3.record()["pr"], 5)
+
+    def test_the_merge_lands_between_the_read_and_the_push(self):
+        """The run read main before the merge (old pins), GitHub does not list the merged PR yet; main moved by the time
+        it would push: nothing pushed or opened, the record untouched; the next run reads the merge and waits."""
+        self.put_record()
+        github = FakeGitHub(self.mod, [release("v1.3.0")])
+        github.main_heads = ["base-sha", "merge-sha"]
+        github.versions_at["merge-sha"] = "v1.3.0"
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["step"], result["main"]), ("main-moved", "none", "merge-sha"))
+        self.assertEqual(self.ref_and_pull_writes(github), [])
+        self.assertEqual((self.dev_ops.events, self.chat.texts), ([], []))
+        self.assertEqual(self.s3.record()["pr"], 5)
+
+        github.calls.clear()
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["step"]), ("merged", "waiting-for-apply"))
+        self.assertEqual(github.writes(), [])
+
+    def test_a_snapshot_from_before_the_merge_opens_no_second_pr_of_the_release(self):
+        """GitHub serves main's head from before the merge, but lists the PR of the release as merged: nothing."""
+        self.put_record()
+        github = FakeGitHub(self.mod, [release("v1.3.0")], closed_prs=[MERGED_PR])
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["step"]), ("already-merged", "none"))
+        self.assertEqual((github.writes(), self.dev_ops.events, self.chat.texts), ([], [], []))
+        self.assertEqual(self.s3.record()["version"], "v1.3.0")
+
+    def test_an_empty_diff_is_never_pushed(self):
+        """Pins rendered for the release equal main's (whatever led there): no commit, no branch, no PR."""
+        github = FakeGitHub(self.mod, [release("v1.3.0")])
+        with mock.patch.object(self.mod, "_github", github):
+            result = self.mod._sync_pr(
+                PROJECT,
+                TEMPLATE,
+                "app-token",
+                ("main", "base-sha"),
+                {"terraform/main.tf": AT_RELEASE},
+                "v1.2.0",
+                lambda _old, _new: [],
+            )
+        self.assertEqual(result, {"status": "unchanged", "version": "v1.3.0"})
+        self.assertEqual(github.writes(), [])
+
+    def test_main_moved_before_an_open_pr_is_reused_sends_no_request(self):
+        self.put_record()
+        github = FakeGitHub(
+            self.mod, [release("v1.3.0")], open_prs=[OPEN_PR], branch_file=AT_RELEASE, check_runs=[run("lint")]
+        )
+        github.main_heads = ["base-sha", "other-sha"]
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["step"]), ("main-moved", "none"))
+        self.assertEqual((github.writes(), self.dev_ops.events), ([], []))
+
+    def test_an_open_empty_pr_never_gets_an_update_request(self):
+        """An empty PR left open (youtube-pip #337, from before this fix): with nothing newer it is not even looked at;
+        with a newer release it is rebuilt into a real one; dev-ops and template-apply refuse it on their own
+        (test_template_update_gate, test_template_apply)."""
+        os.environ["MODULE_VERSION"] = "v1.3.0"
+        empty = {**OPEN_PR, "number": 6}
+        github = FakeGitHub(
+            self.mod, [release("v1.3.0")], open_prs=[empty], branch_file="", main_version="v1.3.0", check_runs=[run("lint")]
+        )
+        self.assertEqual(self.run_with(github)["status"], "up-to-date")
+        self.assertEqual((github.writes(), self.dev_ops.events), ([], []))
+
+        github = FakeGitHub(
+            self.mod,
+            [release("v1.3.0"), release("v1.4.0")],
+            open_prs=[empty],
+            branch_file="",
+            main_version="v1.3.0",
+            check_runs=[run("lint")],
+        )
+        result = self.run_with(github)
+        self.assertEqual((result["status"], result["number"], result["step"]), ("updated", 6, "ci"))
+        tree = github.find("POST", f"/repos/{PROJECT}/git/trees")[0][2]["tree"]
+        self.assertEqual([entry["path"] for entry in tree], ["terraform/main.tf"])
+        self.assertIn("?ref=v1.4.0", tree[0]["content"])
+        self.assertEqual(self.dev_ops.events, [])
+
+    def test_overlapping_runs_push_and_open_once(self):
+        """Two runs read the record before either claimed the push: the second loses the conditional write and pushes
+        nothing. A run moments later that GitHub does not show the new PR yet does not push it again either; once the
+        claim is old (that run died before its PR), the next run may."""
+        store = self.mod._state_store()
+        stale = store.read(STATE_KEY)
+        first = FakeGitHub(self.mod, [release("v1.3.0")])
+        self.assertEqual(self.run_with(first)["status"], "opened")
+        self.assertEqual(self.s3.record()["push"], {"key": "v1.3.0:base-sha", "at": self.now})
+
+        second = FakeGitHub(self.mod, [release("v1.3.0")])
+        with mock.patch.object(store, "read", return_value=stale), mock.patch("builtins.print"):
+            self.assertEqual(self.run_with(second), {"status": "busy"})
+        self.assertEqual(self.ref_and_pull_writes(second), [])
+
+        self.now += 60
+        late = FakeGitHub(self.mod, [release("v1.3.0")])
+        result = self.run_with(late)
+        self.assertEqual((result["status"], result["step"]), ("pushing", "none"))
+        self.assertEqual(self.ref_and_pull_writes(late), [])
+        self.assertEqual(self.s3.record()["pr"], 7)
+
+        self.now += self.mod.CLAIM_SECONDS
+        again = FakeGitHub(self.mod, [release("v1.3.0")])
+        self.assertEqual(self.run_with(again)["status"], "opened")
 
 
 RC = "v1.3.0-rc.1"

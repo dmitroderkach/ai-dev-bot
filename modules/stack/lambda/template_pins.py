@@ -94,6 +94,11 @@ class NotPinBump(ValueError):
     """The PR is not the template update PR or not a pure pin bump; the message says why (for the log)."""
 
 
+class EmptyPinBump(NotPinBump):
+    """The update PR changes no files: main already has what it would bring (a PR opened from a read of main from
+    before a merge). Nothing to update; the owner closes it."""
+
+
 def semver(tag):
     """A sortable key of vX.Y.Z or vX.Y.Z-rc.N (every rc of a version before the version itself: rc.1 < rc.2 < final),
     or None for anything else."""
@@ -157,7 +162,7 @@ def pin_bump(template, files, changed, base, head):
     whose pins would move is left out."""
     names = [entry.get("filename") for entry in changed or []]
     if not names:
-        raise NotPinBump("it changes nothing")
+        raise EmptyPinBump("it changes no files")
     outside = sorted({name for name in names if name not in files})
     if outside:
         raise NotPinBump(f"it changes files other than the template update files: {', '.join(outside[:5])}")

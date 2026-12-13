@@ -470,9 +470,10 @@ def candidate_reply(record):
 
 
 def candidate_tick():
-    """Minute tick: candidate mode ends an hour after the last candidate worker stopped (none running)."""
+    """Minute tick: candidate mode ends an hour after the last candidate worker stopped (none running, none still
+    shutting down: a worker that ran longer than the hour is stopping, and its stop starts the hour again)."""
     record = candidate()
-    if record and time.time() > record.get("until", 0) and not worker_tasks():
+    if record and time.time() > record.get("until", 0) and not worker_tasks() and not worker_stopping():
         candidate_off(msg("candidate.off_idle", tag=record.get("tag")))
 
 
@@ -498,9 +499,12 @@ def start_worker(up_at):
                 )
             )
             return False
-        task_definition = CANDIDATE_TASK_DEFINITION_ARN
-        environment.append({"name": "CANDIDATE_TAG", "value": record.get("tag", "")})
-        write_candidate({"until": int(time.time()) + CANDIDATE_IDLE_SECONDS})
+        # Candidate mode may have ended meanwhile (the tick, image-candidate): then the regular worker starts
+        if write_candidate({"until": int(time.time()) + CANDIDATE_IDLE_SECONDS}):
+            task_definition = CANDIDATE_TASK_DEFINITION_ARN
+            environment.append({"name": "CANDIDATE_TAG", "value": record.get("tag", "")})
+        else:
+            record = None
     try:
         response = ecs.run_task(
             cluster=CLUSTER_ARN,
@@ -1556,6 +1560,13 @@ def send_scheduled(task, note, run_suffix=""):
     forward(message, f"{note}\n\n{str(task.get('text', ''))[:4000]}", [])
 
 
+def remove_due(key, task, etag):
+    """Remove a due task before it is sent, claimed first by a conditional write over the version read: an overlapping
+    tick (or a change the fast lane made meanwhile) loses the write (StateConflict) and sends nothing."""
+    state_store.put(key, {**task, "firing": int(time.time())}, if_match=etag, ensure_ascii=False)
+    state_store.delete(key)
+
+
 def due_series(key, stored, task, now, zone):
     """One series record of state/scheduled/: expire an old draft, re-time it for a changed zone, or run it (the
     record is rewritten first, conditionally on the ETag read: a retried or overlapping tick, or a change the fast lane
@@ -1593,7 +1604,7 @@ def due_series(key, stored, task, now, zone):
         return 0
     if result["finished"]:
         # The last run (or a series with nothing left): removed before it is sent, as a one-off task
-        state_store.delete(key)
+        remove_due(key, task, etag)
     else:
         state_store.put(key, result["record"], if_match=etag, ensure_ascii=False)
     if not result["fire"]:
@@ -1648,8 +1659,12 @@ def due_tasks():
             continue
         if due > now_ts:
             continue
-        # Removed before it is sent: a retried invocation never sends it twice
-        state_store.delete(item["Key"])
+        # Removed before it is sent: a retried invocation never sends it twice, an overlapping tick loses the claim
+        try:
+            remove_due(item["Key"], task, stored.etag)
+        except StateConflict:
+            print(f"scheduled task {item['Key']}: taken by another tick")
+            continue
         text = str(task.get("text", ""))[:4000]
         task_zone = task.get("timeZone") or "UTC"
         say(msg("scheduled.task", text=text[:300]))
