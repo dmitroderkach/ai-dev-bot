@@ -143,6 +143,8 @@ export const worker = {
   'worker.fallingAsleep': '😴 The worker is going to sleep: {context}',
   'worker.fallingAsleepIdle': '{text} ({minutes} min without activity)',
   'worker.fallingAsleepInterrupted': '{text}. The current task was interrupted',
+  'worker.serverStays':
+    '. Its server stays until {time} (an hour already paid): a message before then wakes it in seconds',
   'worker.noPlans': '📋 No saved plans (they appear in plan mode: /mode plan)',
   'worker.plansHeader': '📋 <b>Plans</b> (s3: {prefix})\n\n{lines}',
   'worker.planGone': 'ℹ️ This plan is no longer in the list: /plans',

@@ -30,7 +30,7 @@ Every key must exist (an empty string where optional). The values of ai-dev-bot'
 | Secret                                | Keys                                                                                                                                                                                                                    |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hetzner-test-oncall`                 | `claude_code_oauth_token` (ai-dev-bot's), `telegram_bot_token` and `telegram_chat_id` (**the new bot's**, step 1), `github_read_token` (ai-dev-bot's), `google_tts_api_key` `""`                                        |
-| `hetzner-test-dev-worker`             | `github_app_id`, `github_app_installation_id`, `github_app_private_key`: **ai-dev-bot's worker App** (`ai-dev-bot-dev-worker`, reused); `google_tts_api_key` `""` (no voice). `telegram_webhook_secret` comes in step 6 |
+| `hetzner-test-dev-worker`             | `github_app_id`, `github_app_installation_id`, `github_app_private_key`: **ai-dev-bot's worker App** (`ai-dev-bot-dev-worker`, reused); `google_tts_api_key` `""` (no voice). `telegram_webhook_secret` comes in step 5 |
 | `hetzner-test-gate-github-app`        | `app_id`, `installation_id`, `private_key`: ai-dev-bot's gate App (`ai-dev-bot-gate`, reused)                                                                                                                           |
 | `hetzner-test-github-app-private-key` | ai-dev-bot's automation App key, a plain string (the ids are in `main.tf`)                                                                                                                                              |
 | `hetzner-test-budget-alert-email`     | any e-mail, a plain string (`budget_enabled = false`, but the secret must exist)                                                                                                                                        |
@@ -69,7 +69,11 @@ AWS_REGION=eu-central-1 ECR_REPO=hetzner-test-prod-dev-worker scripts/build-dev-
 terraform -chdir=terraform/hetzner-test apply
 ```
 
+On a Mac (or any host but Linux x86-64) the script pushes the image without a SOCI index and says so: the SOCI tools run on Linux x86-64 only. The Hetzner server pulls the image whole either way; Fargate (not used here) would only start a little slower, and the gate's image-publish (CodeBuild) adds the index with the next publish.
+
 The full apply creates the gate too (both boundaries with the Roles Anywhere statements, the trust anchor of `hetzner-ca.crt`, the profile, the host's and the worker's roles). The worker image is this checkout's: the Hetzner server pulls `:latest` at each start.
+
+IAM takes a few minutes to propagate new rights: the first minute ticks after the first apply may fail with `AccessDenied` (the state bucket's `ListBucket`, the Hetzner secret) and raise the dev-bot alarm once in the test chat. It clears by itself; nothing to do.
 
 ## 5. Telegram
 
@@ -84,9 +88,10 @@ In the test chat (the times are what to expect, not limits):
 
 1. `/up`: `🛠 Starting the worker…`; a server `hetzner-test-prod-<run id>` (CPX42, nbg1, label `dev-worker=hetzner-test-prod`) in the Hetzner console; `🛠 The worker is ready` in about 2–3 minutes.
 2. A task that needs AWS (e.g. "list the objects under state/ of your state bucket") and one that needs GitHub: both work (the worker's role through the credentials sidecar; the worker App).
-3. `/down`: `😴 Stopping the worker…`, the worker's own stop line, `😴 The worker has stopped` within about a minute after the server is off, and the server gone from the console.
-4. A message after the stop starts a new run; let it fall asleep (10 minutes idle): the server powers off and is deleted within a minute, `😴 The worker has stopped`.
-5. A crash: during a run, `hcloud server poweroff <id>` (or Power off in the console): within a minute one `🔴 The worker stopped unexpectedly…` and the server deleted.
+3. `/down`: `😴 Stopping the worker… Its server stays until hh:mm`, the worker's own stop line with the same time; the server stays in the console (parked, [DEV_WORKER.md](../../docs/DEV_WORKER.md), "Parked on its server"), the pinned status says `💤 asleep since …, its server stays until hh:mm`.
+4. A message (or `/up`: `🛠 Waking the worker on its server…`) before that time: the worker is back on the same server in seconds, no new server in the console. `/down` again while asleep: only the time, nothing deleted.
+5. Let it fall asleep (10 minutes idle) and send nothing: at hh:mm the server powers off and is deleted within about a minute, before its billed hour ends (the console's creation time + whole hours), without a chat line.
+6. A crash: during a run, `hcloud server poweroff <id>` (or Power off in the console): within a minute one `🔴 The worker stopped unexpectedly…` and the server deleted.
 
 What the owner reads in the logs meanwhile (log group `/ecs/hetzner-test-prod-dev-worker`): streams `hetzner/<run id>/host` (the bootstrap: the metadata block, the image pull and its time), `…/credentials` (the sidecar), `…/dev-worker` (the worker).
 
@@ -96,6 +101,7 @@ What the owner reads in the logs meanwhile (log group `/ecs/hetzner-test-prod-de
 - Roles Anywhere: both certificates get sessions (the host pulls the image and reads the secrets; the worker's role works for the worker and for Claude Code's user); the CRL import at the end of a run (`aws rolesanywhere list-crls`: `hetzner-test-prod-dev-worker`) and that a revoked certificate gets no session.
 - The Docker `awslogs` driver keeps delivering past the first hour (its credential_process session renewed).
 - The image pull time and the time to "ready".
+- The park: the server deleted before its billed hour's end (the console's creation time); a message while parked wakes the worker on it; a message in the park's last minute starts a new run after the deletion.
 
 ## 8. Destroying the stack
 

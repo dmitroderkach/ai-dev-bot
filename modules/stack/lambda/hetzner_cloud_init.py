@@ -29,7 +29,7 @@ USER_DATA_MAX_BYTES = 32 * 1024
 HOST_SCRIPT_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hetzner_host.py")
 CONFIG_DIR = os.path.dirname(hetzner_host.SETTINGS_FILE)
 # Set per run, as the ECS start's container overrides do
-RUN_VARIABLES = ("UP_AT", "CANDIDATE_TAG")
+RUN_VARIABLES = ("UP_AT", "CANDIDATE_TAG", "BILLED_SINCE")
 # Never taken from a task definition: where the worker's credentials are is the server's own
 RESERVED_VARIABLES = (*hetzner_host.CREDENTIALS_ENVIRONMENT, "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 DEFAULT_STOP_TIMEOUT = 120
@@ -46,9 +46,11 @@ def worker_container(task_definition, container_name):
     raise LaunchError(f"the task definition has no container {container_name!r}")
 
 
-def run_settings(task_definition, launch, *, run_id, up_at, candidate_tag=""):
+def run_settings(task_definition, launch, *, run_id, up_at, billed_since, candidate_tag=""):
     """The run's settings file (/etc/dev-worker/run.json) from the task definition and the stack's `launch` settings
-    (dev-bot's HETZNER_* environment: region, container, registry, trust anchor, profile, role ARNs, session length)."""
+    (dev-bot's HETZNER_* environment: region, container, registry, trust anchor, profile, role ARNs, session length).
+    `billed_since`: the run's claim (unix seconds), a moment before the server's creation: its billed hours count
+    from there for the park (hetzner_host.park_until) and the worker's stop line (BILLED_SINCE, ServerHold)."""
     container = worker_container(task_definition, launch["container"])
     image = str(container.get("image") or "")
     registry = image.split("/", 1)[0]
@@ -63,6 +65,7 @@ def run_settings(task_definition, launch, *, run_id, up_at, candidate_tag=""):
         if item.get("name") not in RUN_VARIABLES + RESERVED_VARIABLES
     ]
     environment.append({"name": "UP_AT", "value": str(int(up_at))})
+    environment.append({"name": "BILLED_SINCE", "value": str(int(billed_since))})
     if candidate_tag:
         environment.append({"name": "CANDIDATE_TAG", "value": candidate_tag})
     secrets = [{"name": item["name"], "valueFrom": item["valueFrom"]} for item in container.get("secrets") or []]
@@ -83,6 +86,9 @@ def run_settings(task_definition, launch, *, run_id, up_at, candidate_tag=""):
         "worker_role_arn": launch["worker_role_arn"],
         "session_seconds": int(launch["session_seconds"]),
         "stop_timeout": int(container.get("stopTimeout") or DEFAULT_STOP_TIMEOUT),
+        "billed_since": int(billed_since),
+        # The parked server watches it for a message (hetzner_host.Host.wait_for_message)
+        "queue_url": next((item["value"] for item in environment if item["name"] == "QUEUE_URL"), ""),
     }
 
 

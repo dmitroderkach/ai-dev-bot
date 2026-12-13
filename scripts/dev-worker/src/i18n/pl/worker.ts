@@ -158,6 +158,8 @@ export const worker: SectionOf<typeof en> = {
   'worker.fallingAsleep': '😴 Worker zasypia: {context}',
   'worker.fallingAsleepIdle': '{text} ({minutes} min bez aktywności)',
   'worker.fallingAsleepInterrupted': '{text}. Bieżące zadanie przerwane',
+  'worker.serverStays':
+    '. Jego serwer zostaje do {time} (godzina już opłacona): wiadomość przed tym czasem obudzi go w kilka sekund',
   'worker.noPlans': '📋 Brak zapisanych planów (pojawiają się w trybie plan: /mode plan)',
   'worker.plansHeader': '📋 <b>Plany</b> (s3: {prefix})\n\n{lines}',
   'worker.planGone': 'ℹ️ Tego planu nie ma już na liście: /plans',

@@ -25,6 +25,11 @@ export interface ProgressRecord {
   waitingOn?: WaitingOn[];
   agents?: { description?: string; since?: string }[];
   lastAnswerAt?: string | null;
+  /**
+   * The worker on Hetzner, asleep: its server stays until then (ISO; the hour is billed already), and a message
+   * before then wakes the worker on it. Absent elsewhere.
+   */
+  serverUntil?: string;
 }
 
 /** A chat log line (state/chat-log.jsonl). */

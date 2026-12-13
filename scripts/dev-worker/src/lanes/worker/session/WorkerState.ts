@@ -85,7 +85,8 @@ export interface ToolCall {
 }
 
 /** Why the worker is stopping. */
-export type StopReason = 'sigterm' | 'idle' | 'crash';
+/** `down`: dev-bot's /down on Hetzner (a queue message): the worker stops, its server stays to its billed hour. */
+export type StopReason = 'sigterm' | 'idle' | 'crash' | 'down';
 
 /**
  * The worker run's shared state: the session handle, meta.json, the turn, the background tasks and subagents, and the
@@ -162,6 +163,8 @@ export class WorkerState {
   public plansRestored = false;
   public stopReason: StopReason | null = null;
   public stopping = false;
+  /** Asleep on a server kept to its billed hour (Hetzner, ServerHold): until when, ISO; null elsewhere. */
+  public serverUntil: string | null = null;
   private stopListener: (() => void) | null = null;
 
   /** Ask the lane to stop for `reason` (the first reason wins). */

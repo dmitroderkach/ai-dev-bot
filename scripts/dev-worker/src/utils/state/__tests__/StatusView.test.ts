@@ -271,4 +271,26 @@ describe('StatusView', () => {
       workerView({ state: 'busy', model: 'opus' }, { progress: stale, stored: {}, now }).state
     ).toBe('stopped');
   });
+
+  it('asleep on a server kept to its billed hour (Hetzner): until when, while still ahead', () => {
+    const now = Date.parse('2026-11-16T19:40:00Z');
+    const progress: ProgressRecord = {
+      updatedAt: '2026-11-16T19:30:00Z',
+      worker: 'stopped',
+      serverUntil: '2026-11-16T20:24:00Z',
+    };
+    const held = workerView(undefined, { progress, stored: {}, now });
+    expect(held.serverUntil).toBe('2026-11-16T20:24:00Z');
+    const record = mergeStatus({}, { lane: 'worker', figures: held, now: new Date(now) });
+    expect(renderStatus(createTranslator('en'), record)).toMatch(
+      /💤 asleep since 20:30, its server stays until 21:24/
+    );
+    // Once that time has passed: asleep, as anywhere
+    const later = workerView(undefined, {
+      progress,
+      stored: {},
+      now: Date.parse('2026-11-16T20:30:00Z'),
+    });
+    expect(later.serverUntil).toBeUndefined();
+  });
 });

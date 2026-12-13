@@ -10,6 +10,7 @@ export const status: SectionOf<typeof en> = {
   'status.starting': '⏳ uruchamia się od {time}',
   'status.stopping': '😴 zasypia, zapisuje kontekst',
   'status.stopped': '💤 śpi od {time}',
+  'status.stoppedServer': '💤 śpi od {time}, jego serwer zostaje do {until}',
   'status.unknown': '❔ stan nieznany',
   'status.workerLine': '🛠 Worker: {state} · tryb {mode} · {model} · effort {effort}',
   'status.fastLaneLine': '⚡ Lambda: {model} · effort {effort}',

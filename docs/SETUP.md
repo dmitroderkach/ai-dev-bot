@@ -95,14 +95,14 @@ What it gives: voice messages transcribed by Gemini 3.5 Flash on Vertex AI (`gem
 From the project repository's root:
 
 1. `terraform -chdir=terraform init`, then `bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh` (the Lambda layer is not in git), then `terraform -chdir=terraform apply -target=module.stack.aws_ecr_repository.dev_worker`.
-2. In a checkout of this repository at the same tag: `AWS_REGION=<region> ECR_REPO=<prefix>-dev-worker scripts/build-dev-worker-image.sh latest` builds and pushes `:latest` and `latest-lambda` (the fast lane's function needs that tag before it is created).
+2. In a checkout of this repository at the same tag: `AWS_REGION=<region> ECR_REPO=<prefix>-dev-worker scripts/build-dev-worker-image.sh latest` builds and pushes `:latest` and `latest-lambda` (the fast lane's function needs that tag before it is created). On a Mac (any host but Linux x86-64) it pushes them without the SOCI index and says so (its tools are Linux x86-64 builds): Fargate pulls that first image whole (a slower start); the gate's image-publish adds the index with the next publish.
 3. `terraform -chdir=terraform apply`: the whole stack, including the gate, the alarms and the OIDC provider / CI role.
 
 Later changes go through the gate (`dev-ops plan` → ✅ Apply). A plan that touches the gate (tf-plan's report says so and offers no button: `dev_worker_ops.tf`, the gate's roles, Lambdas and CodeBuild projects, the two permissions boundaries, the CI role) is applied by the owner the same way: `git checkout main && git pull`, `terraform -chdir=terraform init`, `bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh`, `terraform -chdir=terraform plan -out=tfplan`, `terraform -chdir=terraform apply tfplan`.
 
 ### Optional: the worker on Hetzner
 
-`worker_backend = "hetzner"` runs the worker on an on-demand Hetzner Cloud server per run instead of a Fargate task ([DEV_WORKER.md](DEV_WORKER.md), "Backends"): for a worker that runs long, where Fargate of 8 vCPU / 16 GB costs several times a CPX42. Chosen per project; the default `ecs` needs none of this. Before the apply that sets it (a gate change: the owner's local apply):
+`worker_backend = "hetzner"` runs the worker on an on-demand Hetzner Cloud server per run instead of a Fargate task ([HETZNER_WORKER.md](HETZNER_WORKER.md); [DEV_WORKER.md](DEV_WORKER.md), "Backends"): for a worker that runs long, where Fargate of 8 vCPU / 16 GB costs several times a CPX42. Chosen per project; the default `ecs` needs none of this. Before the apply that sets it (a gate change: the owner's local apply):
 
 1. **A Hetzner Cloud project** of its own (its API token can create and delete any server of the project) → Security → API tokens → Read & Write.
 2. **The project's own CA** (no AWS Private CA): `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=<project> dev worker CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout ca.key -out terraform/hetzner-ca.crt`. The certificate is public: the module input `hetzner_ca_certificate = file("${path.module}/hetzner-ca.crt")`. The key never goes to Terraform.

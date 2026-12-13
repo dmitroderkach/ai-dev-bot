@@ -52,8 +52,19 @@ CREATE_GRACE_SECONDS = 3 * MINUTE
 START_STALE_SECONDS = 15 * MINUTE
 # The worker's heartbeat is every 5 minutes (scripts/dev-worker/src/utils/state/ProgressRecord.ts RUNNING_STALE_MS)
 HEARTBEAT_STALE_SECONDS = 15 * MINUTE
-# After its last record (`stopped`) the worker sends its last lines and exits, and the server powers off
-STOPPED_GRACE_SECONDS = 5 * MINUTE
+# The parked server (docs/DEV_WORKER.md, "Parked on its server"). Hetzner bills every started hour from the server's
+# creation (the API's `created`): a worker that stopped by itself or on /down leaves its server up, asleep, until
+# PARK_LEAD_SECONDS before the end of the billed hour it stopped in (hetzner_host.park_until, the same constants), and
+# a message meanwhile wakes it there. The chain after the park's end, budgeted to end before the hour does: the
+# server's poweroff (~10-20 s), the minute tick (up to 60 s, plus a Lambda start), the delete call (seconds; the live
+# /down took 32 s from the stop to the deletion), clock skew (NTP: well under a second; the park counts from the run's
+# claim, a moment before `created`: it ends early, never late). dev-bot stops routing to a parked worker
+# PARK_ROUTE_MARGIN_SECONDS before the park's end (a later message takes the stopping path: a new run once the server
+# is gone), and deletes a parked server itself PARK_BACKSTOP_SECONDS before the hour's end whatever the server does
+BILLING_HOUR_SECONDS = 3600
+PARK_LEAD_SECONDS = 6 * MINUTE
+PARK_ROUTE_MARGIN_SECONDS = MINUTE
+PARK_BACKSTOP_SECONDS = 3 * MINUTE
 # A requested stop: the worker has its 120 s to save, the server then powers off
 STOP_GRACE_SECONDS = 6 * MINUTE
 # A shutdown request not followed yet (sent while the server was still booting): sent again
@@ -311,13 +322,35 @@ def run_servers(servers, run):
     return [server for server in servers if run and server["run"] == run.get("id")]
 
 
-def views(servers, run, now):
+def billed_edge(created, moment):
+    """The end of the billed hour `moment` (unix seconds) is in, for a server created at `created`: the next full hour
+    since the creation, strictly after `moment` (at an hour's very edge the next one has begun)."""
+    return created + (int((moment - created) // BILLING_HOUR_SECONDS) + 1) * BILLING_HOUR_SECONDS
+
+
+def park_end(run, server, progress):
+    """When the parked server of the current run is let go (unix seconds), or None: the worker wrote `stopped` in this
+    run, its server is up, and the stop came before its hour's park end (a stop in the hour's last PARK_LEAD_SECONDS is
+    not parked)."""
+    if not run or run.get("state") != "starting" or not server or server["status"] not in UP_STATUSES:
+        return None
+    state, stopped_at = worker_progress(progress, run)
+    if state != "stopped":
+        return None
+    end = billed_edge(server["created"], stopped_at) - PARK_LEAD_SECONDS
+    return end if stopped_at < end else None
+
+
+def views(servers, run, now, progress=None):
     """ECS-shaped views (dev_bot.task_view) of the run: (running, stopping). `running`: the current run's server while
-    it starts or runs (or is being created: claimed moments ago, no server yet); `stopping`: the current run's server
-    after /down or the maximum, and any other server not yet off (a previous run's, being deleted)."""
+    it starts or runs (or is being created: claimed moments ago, no server yet), and while it is parked up to
+    PARK_ROUTE_MARGIN_SECONDS before the park's end (`parked`: messages go to its queue and wake it); `stopping`: the
+    current run's server after /down's fallback or the maximum, once its worker stopped and it is not (or no longer)
+    parked, and any other server not yet off (a previous run's, being deleted)."""
     running, stopping = [], []
     current = run if active(run) else None
     own = run_servers(servers, current)
+    state, _updated = worker_progress(progress, current)
     for server in servers:
         view = {
             "arn": f"hetzner:{server['id']}",
@@ -326,7 +359,15 @@ def views(servers, run, now):
         }
         if server["status"] == "off":
             continue
-        if server in own and current.get("state") == "starting" and server["status"] in UP_STATUSES:
+        parked_until = park_end(current, server, progress) if server in own else None
+        if parked_until is not None and now < parked_until - PARK_ROUTE_MARGIN_SECONDS:
+            running.append({**view, "lastStatus": "RUNNING", "parked": True, "parkedUntil": parked_until})
+        elif (
+            server in own
+            and current.get("state") == "starting"
+            and server["status"] in UP_STATUSES
+            and state != "stopped"
+        ):
             running.append({**view, "lastStatus": "RUNNING" if server["status"] == "running" else "PROVISIONING"})
         else:
             stopping.append({**view, "lastStatus": "DEACTIVATING"})
@@ -375,10 +416,14 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
         return plan
 
     stopped_line = ("stopped.worker", {})
+    # The worker said its own stop line (and, parked, until when its server stays): its deletion is said no more
+    quiet = None
     if not own:
         if current.get("serverId"):
             # Deleted outside the bot (the Hetzner console, an API call)
-            if stopping or state == "stopped":
+            if state == "stopped":
+                return end("stopped", quiet)
+            if stopping:
                 return end("stopped", stopped_line)
             return end("gone", ("hetzner.server_gone", {}))
         if stopping:
@@ -393,7 +438,9 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
         plan["delete"].append((extra["id"], ("hetzner.unknown_server", {"name": extra["name"]})))
     status = server["status"]
     if status == "off":
-        if state == "stopped" or (stopping and not seen):
+        if state == "stopped":
+            return end("stopped", quiet, server)
+        if stopping and not seen:
             return end("stopped", stopped_line, server)
         if not seen:
             return end("start_failed", ("hetzner.start_failed", {}), server)
@@ -401,6 +448,10 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
     if status not in UP_STATUSES and status not in STOPPING_STATUSES:
         return plan
     age_of_record = now - updated if seen else None
+    if state == "stopped" and now >= billed_edge(server["created"], updated) - PARK_BACKSTOP_SECONDS:
+        # The backstop: the park is over (or there was none) and the server is still here, PARK_BACKSTOP_SECONDS before
+        # the end of the hour the worker stopped in: deleted now, before another hour is billed
+        return end("stopped", quiet, server)
     if stopping:
         requested = current.get("stopRequestedAt") or now
         if not seen:
@@ -430,9 +481,19 @@ def plan_tick(run, servers, progress, now, max_run_seconds):
         return plan
     if state in ("starting", "running", "stopping") and age_of_record > HEARTBEAT_STALE_SECONDS:
         return end("no_heartbeat", ("hetzner.no_heartbeat", {"minutes": int(age_of_record // 60)}), server)
-    if state == "stopped" and age_of_record > STOPPED_GRACE_SECONDS:
-        # The worker stopped and said so; the server did not power off: deleted all the same
-        return end("stopped", stopped_line, server)
+    down = current.get("downRequestedAt")
+    if down and state != "stopped" and now - down > STOP_GRACE_SECONDS:
+        # /down went through the worker's queue and the worker did not stop: the server is shut down (SIGTERM, a save)
+        plan["run"] = {
+            **current,
+            "state": "stopping",
+            "stopReason": "down",
+            "stopRequestedAt": int(now),
+            "shutdownSentAt": int(now),
+        }
+        plan["shutdown"].append(server["id"])
+        return plan
+    # Parked (the worker stopped, its billed hour not over): left alone until the backstop above
     return plan
 
 

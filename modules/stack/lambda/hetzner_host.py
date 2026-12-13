@@ -13,7 +13,10 @@ root with the system's Python 3 (Hetzner's docker-ce app image, Ubuntu 24.04). S
   127.0.0.1 and nothing else holds the worker certificate), the worker's secrets read from Secrets Manager with the host
   certificate, then the worker's container in the foreground: the image and entry point of the ECS task, the task
   definition's environment and secrets, logs through awslogs, SIGTERM and 120 s on a stop (`docker stop`, the unit's
-  ExecStop: a Hetzner shutdown, the server's poweroff).
+  ExecStop: a Hetzner shutdown, the server's poweroff). When the worker stops by itself (idle, dev-bot's /down through
+  its queue: exit 0) the server is parked to its billed hour (park_until): asleep, it watches the worker's queue
+  (GetQueueAttributes, no message read) and starts the worker again on the first message; at the park's end it powers
+  off (docs/DEV_WORKER.md, "Parked on its server").
 - `after-stop` (ExecStopPost): the sidecar removed, the exit logged, and the server powered off unless it is already
   shutting down (the worker stopped by itself: dev-bot deletes the server it finds off).
 
@@ -61,6 +64,12 @@ METADATA_RULES = [
     ["-t", "raw", "PREROUTING", "-d", f"{METADATA_IP}/32", "-j", "DROP"],
     ["-t", "filter", "OUTPUT", "-d", f"{METADATA_IP}/32", "-m", "owner", "!", "--uid-owner", "0", "-j", "DROP"],
 ]
+# A stopped worker's server is kept, asleep, until PARK_LEAD_SECONDS before the end of its billed hour (Hetzner bills
+# every started hour from the server's creation; scripts/dev-worker/src/constants/worker.ts, the same constants). The
+# hour's start is the run's claim (BILLED_SINCE), a moment before the creation: the park ends a little early, never late
+BILLING_HOUR_SECONDS = 3600
+PARK_LEAD_SECONDS = 360
+PARK_POLL_SECONDS = 10
 # A host user without rights (the metadata check) and the credentials sidecar's user: it alone reads the worker key
 NOBODY = "65534"
 
@@ -122,13 +131,13 @@ def settings():
 # ------------------------------------------------------------------------------------------------ AWS (SigV4)
 
 
-def sigv4_headers(credentials, region, service, host, target, body, now=None):
-    """The headers of a signed AWS JSON 1.1 POST to https://<host>/ (Signature Version 4)."""
+def sigv4_headers(credentials, region, service, host, target, body, now=None, content_type="application/x-amz-json-1.1"):
+    """The headers of a signed AWS JSON POST to https://<host>/ (Signature Version 4)."""
     moment = now or datetime.datetime.now(datetime.timezone.utc)
     amz_date = moment.strftime("%Y%m%dT%H%M%SZ")
     day = moment.strftime("%Y%m%d")
     headers = {
-        "content-type": "application/x-amz-json-1.1",
+        "content-type": content_type,
         "host": host,
         "x-amz-date": amz_date,
         "x-amz-target": target,
@@ -178,12 +187,14 @@ class Aws:
         self._credentials = json.loads(output.stdout)
         return self._credentials
 
-    def call(self, service, endpoint, target, payload):
+    def call(self, service, endpoint, target, payload, content_type="application/x-amz-json-1.1"):
         host = f"{endpoint}.{self.region}.amazonaws.com"
         body = json.dumps(payload).encode()
         last = None
         for attempt in range(HTTP_ATTEMPTS):
-            headers = sigv4_headers(self.credentials(), self.region, service, host, target, body)
+            headers = sigv4_headers(
+                self.credentials(), self.region, service, host, target, body, content_type=content_type
+            )
             request = urllib.request.Request(f"https://{host}/", data=body, headers=headers, method="POST")
             try:
                 with self.opener(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
@@ -209,6 +220,17 @@ class Aws:
         return self.call("secretsmanager", "secretsmanager", "secretsmanager.GetSecretValue", {"SecretId": secret_id})[
             "SecretString"
         ]
+
+    def queued_messages(self, queue_url):
+        """How many messages wait in the worker's queue (an approximate count; none is read)."""
+        answer = self.call(
+            "sqs",
+            "sqs",
+            "AmazonSQS.GetQueueAttributes",
+            {"QueueUrl": queue_url, "AttributeNames": ["ApproximateNumberOfMessages"]},
+            content_type="application/x-amz-json-1.0",
+        )
+        return int((answer.get("Attributes") or {}).get("ApproximateNumberOfMessages") or 0)
 
     def log(self, stream, lines):
         """Best effort: the host's own lines in the worker's log group (stream <prefix>/host)."""
@@ -237,6 +259,16 @@ def expires_after(expiration, margin):
     if moment.tzinfo is None:
         return False
     return moment > datetime.datetime.now(datetime.timezone.utc) + margin
+
+
+def park_until(billed_since, now):
+    """When a server whose worker stopped at `now` (unix seconds) is let go: PARK_LEAD_SECONDS before the end of the
+    billed hour `now` is in, or None in that hour's last PARK_LEAD_SECONDS (never into the next billed hour)."""
+    if not billed_since:
+        return None
+    hours = max(1, -(-(now - billed_since) // BILLING_HOUR_SECONDS))
+    until = billed_since + hours * BILLING_HOUR_SECONDS - PARK_LEAD_SECONDS
+    return until if now < until else None
 
 
 def secret_reference(value_from):
@@ -507,20 +539,51 @@ class Host:
         if any(mode.strip() == "host" for mode in modes.splitlines()):
             raise HostError("a container runs on the host network")
 
-    def start(self, execute=None):
-        """The unit's ExecStart: the sidecar, the checks, the secrets, then the worker in place of this process."""
+    def start(self, clock=time.time, pause=time.sleep):
+        """The unit's ExecStart: the sidecar and the checks, then the worker in the foreground, again on a message while
+        the server is parked; returns once the worker has stopped for good (the unit's ExecStopPost powers off)."""
         self.scrub()
         self.sh(["docker", "rm", "--force", SIDECAR, WORKER], capture_output=True)
         self.must(sidecar_command(self.run), "credentials sidecar")
         self.wait_for_credentials()
         self.metadata_block_in_container(f"container:{SIDECAR}")
         self.no_host_network()
-        variables = worker_environment(self.run, secret_values(self.aws, self.run["secrets"]))
-        command = worker_command(self.run, sorted(variables))
-        self.log(f"starting the worker ({len(variables)} variables)")
-        self.flush()
-        environment = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"), **variables}
-        (execute or os.execvpe)(command[0], command, environment)
+        while True:
+            # The secrets read for each start: a run of hours sees a rotated one
+            variables = worker_environment(self.run, secret_values(self.aws, self.run["secrets"]))
+            command = worker_command(self.run, sorted(variables))
+            self.log(f"starting the worker ({len(variables)} variables)")
+            self.flush()
+            environment = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"), **variables}
+            code = self.sh(command, env=environment).returncode
+            self.log(f"worker exited with {code}")
+            if code != 0 or self.shutting_down():
+                return
+            until = park_until(self.run.get("billed_since"), clock())
+            if until is None:
+                self.log("stopped in its billed hour's last minutes: not parked")
+                return
+            self.log(f"parked until {datetime.datetime.fromtimestamp(until, datetime.timezone.utc).isoformat()}")
+            self.flush()
+            if not self.wait_for_message(until, clock, pause):
+                self.log("park over: no message")
+                return
+            self.log("a message while parked: starting the worker again")
+
+    def shutting_down(self):
+        state = self.sh(["systemctl", "is-system-running"], capture_output=True, text=True).stdout or ""
+        return state.strip() == "stopping"
+
+    def wait_for_message(self, until, clock, pause):
+        """True as soon as the worker's queue has a message, False at `until`."""
+        while clock() < until:
+            try:
+                if self.aws.queued_messages(self.run["queue_url"]) > 0:
+                    return True
+            except Exception as error:
+                print(f"queue check failed: {error}", flush=True)
+            pause(max(0, min(PARK_POLL_SECONDS, until - clock())))
+        return False
 
     def after_stop(self):
         self.sh(["docker", "rm", "--force", SIDECAR], capture_output=True)

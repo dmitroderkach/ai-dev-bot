@@ -62,6 +62,13 @@ locals {
       Resource = "*"
     },
     {
+      # A run that ended with messages still in the worker's queue (one sent as its parked server was let go): a new
+      # run starts for them
+      Effect   = "Allow"
+      Action   = "sqs:GetQueueAttributes"
+      Resource = aws_sqs_queue.dev_worker_inbox.arn
+    },
+    {
       # The run record and the revoked certificates (the ops bucket: no role outside the gate writes there)
       Effect   = "Allow"
       Action   = ["s3:GetObject", "s3:PutObject"]
@@ -176,6 +183,13 @@ resource "aws_iam_role_policy" "dev_worker_host" {
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
         Resource = [data.aws_secretsmanager_secret.oncall.arn, data.aws_secretsmanager_secret.dev_worker.arn]
+      },
+      {
+        # Parked (the worker stopped, its billed hour not over): a message in the worker's queue wakes it. The count
+        # only: no message is read
+        Effect   = "Allow"
+        Action   = "sqs:GetQueueAttributes"
+        Resource = aws_sqs_queue.dev_worker_inbox.arn
       },
     ]
   })

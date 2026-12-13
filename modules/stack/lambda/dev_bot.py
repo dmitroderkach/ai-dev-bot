@@ -302,7 +302,24 @@ def config():
             "chat_id": str(oncall["telegram_chat_id"]),
             "webhook_secret": dev.get("telegram_webhook_secret", ""),
         }
+        _config_read_at["at"] = time.time()
     return _config
+
+
+# A request whose secret token does not match makes dev-bot read its secrets again, at most this often (a stranger's
+# requests cannot make it read them more)
+CONFIG_REREAD_SECONDS = 60
+_config_read_at = {}
+
+
+def config_reread():
+    """config() read again when the last read is older than CONFIG_REREAD_SECONDS, else the cached one."""
+    global _config, _telegram
+    now = time.time()
+    if now - _config_read_at.get("at", 0) >= CONFIG_REREAD_SECONDS:
+        _config_read_at["at"] = now
+        _config, _telegram = None, None
+    return config()
 
 
 def telegram():
@@ -380,7 +397,7 @@ def worker_tasks():
     """Tasks of the worker that are starting or running: [task_view] (on Hetzner the current run's server)."""
     if HETZNER:
         snapshot = hetzner_snapshot()
-        return hetzner_worker.views(snapshot["servers"], snapshot["run"], time.time())[0]
+        return hetzner_worker.views(snapshot["servers"], snapshot["run"], time.time(), snapshot["progress"])[0]
     arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="RUNNING").get("taskArns", [])
     if not arns:
         return []
@@ -393,7 +410,7 @@ def stopping_tasks():
     Hetzner the servers of a stop under way, or of a previous run not yet deleted)."""
     if HETZNER:
         snapshot = hetzner_snapshot()
-        return hetzner_worker.views(snapshot["servers"], snapshot["run"], time.time())[1]
+        return hetzner_worker.views(snapshot["servers"], snapshot["run"], time.time(), snapshot["progress"])[1]
     arns = ecs.list_tasks(cluster=CLUSTER_ARN, desiredStatus="STOPPED").get("taskArns", [])
     if not arns:
         return []
@@ -691,7 +708,7 @@ def hetzner_start(up_at, task_definition, candidate_tag):
     try:
         definition = ecs.describe_task_definition(taskDefinition=task_definition)["taskDefinition"]
         launch_settings = hetzner_cloud_init.run_settings(
-            definition, settings, run_id=run_id, up_at=up_at, candidate_tag=candidate_tag
+            definition, settings, run_id=run_id, up_at=up_at, billed_since=now, candidate_tag=candidate_tag
         )
         until = now + int(settings["max_run_seconds"]) + hetzner_worker.CERTIFICATE_MARGIN_SECONDS
         ca = hetzner_ca()
@@ -742,14 +759,30 @@ def hetzner_start(up_at, task_definition, candidate_tag):
 
 
 def hetzner_down():
-    """/down: the run says `stopping` first (conditional), then Hetzner's shutdown; a worker that never started is
-    deleted at once by the tick's look."""
+    """/down. A worker that runs gets it through its queue (a `down` message: it stops, saves, says so, and its server
+    stays, parked, to its billed hour; the run record notes when, and the tick shuts the server down if the worker has
+    not stopped within STOP_GRACE_SECONDS). A worker not started yet: the run says `stopping` (conditional), then
+    Hetzner's shutdown, and the tick deletes the server at once (nothing to save)."""
     for _attempt in range(2):
         snapshot = hetzner_snapshot(refresh=True)
         run = snapshot["run"]
         if not run or run.get("state") != "starting":
             return
         now = int(time.time())
+        state, _updated = hetzner_worker.worker_progress(snapshot["progress"], run)
+        if state in ("starting", "running"):
+            try:
+                ops_store.put(hetzner_worker.RUN_KEY, {**run, "downRequestedAt": now}, if_match=snapshot["etag"])
+            except StateConflict:
+                continue
+            sqs.send_message(
+                QueueUrl=QUEUE_URL,
+                MessageBody=json.dumps({"down": True, "date": now}),
+                MessageGroupId=str(config()["chat_id"]),
+                MessageDeduplicationId=f"down-{run['id']}-{now}",
+            )
+            _hetzner_cache.clear()
+            return
         stopping = {**run, "state": "stopping", "stopReason": "down", "stopRequestedAt": now, "shutdownSentAt": now}
         try:
             ops_store.put(hetzner_worker.RUN_KEY, stopping, if_match=snapshot["etag"])
@@ -803,6 +836,42 @@ def hetzner_revoke(run):
         print(f"hetzner: certificates of run {run.get('id')} not revoked: {error!r} (they expire on their own)")
 
 
+def hetzner_clock(moment):
+    """hh:mm of a unix time in the owner's working zone."""
+    return datetime.fromtimestamp(moment, ZoneInfo(owner_zone())).strftime("%H:%M")
+
+
+def hetzner_held_until(now):
+    """When the current run's server would be let go if its worker stopped now (the park's end), or None."""
+    snapshot = hetzner_snapshot()
+    own = hetzner_worker.run_servers(snapshot["servers"], snapshot["run"])
+    if not own:
+        return None
+    end = hetzner_worker.billed_edge(own[0]["created"], now) - hetzner_worker.PARK_LEAD_SECONDS
+    return end if now < end else None
+
+
+def hetzner_wake():
+    """A message for a parked worker's server: its next look at the queue starts the worker again there."""
+    now = int(time.time())
+    sqs.send_message(
+        QueueUrl=QUEUE_URL,
+        MessageBody=json.dumps({"wake": True, "date": now}),
+        MessageGroupId=str(config()["chat_id"]),
+        MessageDeduplicationId=f"wake-{now}",
+    )
+
+
+def hetzner_queue_waits():
+    """Messages wait in the worker's queue (an approximate count; best effort: False when it cannot be read)."""
+    try:
+        attributes = sqs.get_queue_attributes(QueueUrl=QUEUE_URL, AttributeNames=["ApproximateNumberOfMessages"])
+        return int((attributes.get("Attributes") or {}).get("ApproximateNumberOfMessages") or 0) > 0
+    except Exception as error:
+        print(f"hetzner: queue count: {error!r}")
+        return False
+
+
 def hetzner_line(line):
     key, params = line
     return msg(key, **params, saved=last_save_time())
@@ -844,9 +913,22 @@ def hetzner_tick(consume_pending=True, announcement=None):
         except Exception as error:
             print(f"hetzner: shutdown of {server_id}: {error!r} (sent again by the next look)")
     for line in plan["say"]:
-        say(hetzner_line(line))
+        if line:
+            say(hetzner_line(line))
     _hetzner_cache.clear()
+    state, _updated = hetzner_worker.worker_progress(snapshot["progress"], run)
+    if hetzner_worker.active(run) and state in ("starting", "running") and consume_pending:
+        # The parked server woke its worker for a message dev-bot had already counted as for a new run: that worker
+        # reads the queue, no other one is started for it
+        if state_store.get(PENDING_START_KEY) is not None:
+            print("hetzner: the woken worker takes the pending start's messages")
+            state_store.delete(PENDING_START_KEY)
     if plan["ended"]:
+        if plan["run"].get("outcome") == "stopped" and hetzner_queue_waits():
+            # A message came as the parked server was let go: a new run for it (the stopping path)
+            pending = state_store.get(PENDING_START_KEY) or {}
+            up_at = int(plan["run"].get("upAt") or time.time())
+            state_store.put(PENDING_START_KEY, {"up_at": min(up_at, int(pending.get("up_at", up_at)))})
         hetzner_revoke(plan["run"])
         # Candidate mode lasts an hour after its last worker stopped (task_stopped on ECS)
         if candidate():
@@ -975,6 +1057,11 @@ def start_pending(announcement=None):
 
 def up(message):
     tasks = worker_tasks()
+    if HETZNER and tasks and all(task.get("parked") for task in tasks):
+        # Asleep on its server for the rest of its billed hour: woken there, no new server
+        hetzner_wake()
+        say(msg("hetzner.waking"))
+        return
     if tasks:
         running = any(t["lastStatus"] == "RUNNING" for t in tasks)
         say(msg("up.running" if running else "up.starting_already"))
@@ -1006,12 +1093,17 @@ def candidate_ran(record, tasks):
 
 def down():
     tasks = worker_tasks()
-    if not tasks:
+    parked = HETZNER and bool(tasks) and all(task.get("parked") for task in tasks)
+    if parked:
+        # Asleep already; its server stays to the end of its billed hour (a new one would bill another)
+        say(msg("hetzner.parked_down", time=hetzner_clock(tasks[0]["parkedUntil"])))
+    elif not tasks:
         say(msg("down.not_running"))
     else:
-        say(msg("down.stopping"))
+        held = hetzner_held_until(time.time()) if HETZNER else None
+        say(msg("hetzner.down", time=hetzner_clock(held)) if held else msg("down.stopping"))
         if HETZNER:
-            # The run says `stopping` first, then Hetzner's shutdown: the unit gives the worker SIGTERM and 120 s
+            # Through the worker's queue (its server stays to its billed hour), or a shutdown before it started
             hetzner_down()
         for task in [] if HETZNER else tasks:
             # SIGTERM: the worker saves the session to S3, reports and exits (stopTimeout 120 s)
@@ -1379,7 +1471,7 @@ def agents_command(message, text, attachments):
     live session, so a running worker gets the command straight into its queue (not through the fast lane, and without
     a "handed over" line: its list follows at once); with no running worker dev-bot answers itself (no subagents).
     Never starts a worker."""
-    if any(t["lastStatus"] == "RUNNING" for t in worker_tasks()):
+    if any(t["lastStatus"] == "RUNNING" and not t.get("parked") for t in worker_tasks()):
         sqs.send_message(
             QueueUrl=QUEUE_URL,
             MessageBody=json.dumps(message_body(message, text, attachments)),
@@ -1562,8 +1654,8 @@ def callback(query):
             f"callback-{query['id']}",
         )
         return {"statusCode": 200, "body": "fast lane"}
-    running = any(t["lastStatus"] == "RUNNING" for t in worker_tasks())
-    # The question it answers went away with the worker's run
+    running = any(t["lastStatus"] == "RUNNING" and not t.get("parked") for t in worker_tasks())
+    # The question it answers went away with the worker's run (also when it sleeps on its parked server)
     notice = None if running else msg("callback.no_worker")
     bot_api("answerCallbackQuery", TelegramApi.callback_answer(query["id"], notice))
     if not running:
@@ -1585,9 +1677,14 @@ def callback(query):
 
 def telegram_update(event):
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    token = headers.get("x-telegram-bot-api-secret-token")
     cfg = config()
-    if not cfg["webhook_secret"] or headers.get("x-telegram-bot-api-secret-token") != cfg["webhook_secret"]:
-        return {"statusCode": 403, "body": "forbidden"}
+    if not cfg["webhook_secret"] or token != cfg["webhook_secret"]:
+        # The secret may have changed since this instance read it (setup-telegram stores a new webhook secret, and a
+        # first setup always comes after the first apply warmed the Lambda): read again, at most once a minute
+        cfg = config_reread()
+        if not cfg["webhook_secret"] or token != cfg["webhook_secret"]:
+            return {"statusCode": 403, "body": "forbidden"}
     body = event.get("body") or "{}"
     if event.get("isBase64Encoded"):
         import base64
@@ -1706,7 +1803,7 @@ def idle_watch():
     Scheduled: once the worker is still up IDLE_ALERT_MINUTES after its last answer with no turn running, warn the owner
     and tell the worker (its Claude stops the orphaned background tasks); again every IDLE_ALERT_MINUTES while it stays so.
     """
-    running = [t for t in worker_tasks() if t["lastStatus"] == "RUNNING" and t["startedAt"]]
+    running = [t for t in worker_tasks() if t["lastStatus"] == "RUNNING" and t["startedAt"] and not t.get("parked")]
     if not running:
         return {"status": "no worker"}
     activity = read_json(ACTIVITY_KEY) or {}
@@ -2017,7 +2114,8 @@ def hand_over(event):
     only_running = request.get("interrupt") is True or request.get("start") is False
     # One snapshot of the worker's tasks for both decisions (queue only for a running worker; start one or not)
     tasks = worker_tasks()
-    if only_running and not tasks:
+    # A worker asleep on its parked server (Hetzner) is not running for these: they would only wake it
+    if only_running and not [t for t in tasks if not t.get("parked")]:
         print(f"hand-over {key}: only for a running worker, none runs: dropped")
         return {"handed_over": False, "running": False}
     message = request.get("message") or {}
@@ -2052,6 +2150,10 @@ def hand_over(event):
     # The whole task, not a clipped title (the owner, 2026-11-17, could not see what was handed over), folded
     reason = str(request.get("reason") or "").strip()
     task, context = handover_task_and_context(reason, message.get("text"))
+    if tasks and all(t.get("parked") for t in tasks):
+        # Asleep on its parked server: the message in its queue wakes it there
+        say_task(msg("handover.starting"), task, context)
+        return {"handed_over": True, "running": True}
     if tasks or only_running:
         say_task(msg("handover.to_worker"), task, context)
         return {"handed_over": True, "running": True}
@@ -2088,7 +2190,7 @@ def hand_over_control(request):
     if not control:
         print(f"hand-over control rejected: {str(request.get('control'))[:300]}")
         return {"handed_over": False, "error": "bad control"}
-    if not worker_tasks():
+    if not [t for t in worker_tasks() if not t.get("parked")]:
         return {"handed_over": False, "control": True, "running": False}
     now = int(time.time())
     body = {"text": "", "attachments": [], "date": now, "handover": True, "control": control}

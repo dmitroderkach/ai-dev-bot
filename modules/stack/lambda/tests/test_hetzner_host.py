@@ -72,10 +72,12 @@ class FakeShell:
 
     def __init__(self, answers=()):
         self.calls = []
+        self.kwargs = []
         self.answers = list(answers)
 
     def __call__(self, args, **kwargs):
         self.calls.append(list(args))
+        self.kwargs.append(kwargs)
         for matches, returncode, stdout in self.answers:
             if matches(args):
                 return subprocess.CompletedProcess(args, returncode, stdout, "")
@@ -242,29 +244,55 @@ class MetadataBlock(unittest.TestCase):
         run.assert_called_once_with(["systemctl", "poweroff", "--no-block"])
 
 
+BILLED_SINCE = 1_800_000_000
+HOUR = hetzner_host.BILLING_HOUR_SECONDS
+LEAD = hetzner_host.PARK_LEAD_SECONDS
+PARKED_RUN = {**RUN, "billed_since": BILLED_SINCE, "queue_url": "https://sqs/queue.fifo"}
+
+
+def is_worker_run(args):
+    return args[:2] == ["docker", "run"] and "--detach" not in args and hetzner_host.WORKER in args
+
+
+def checks_pass():
+    return [
+        (probe_of_metadata, 1, ""),
+        (lambda args: args[:3] == ["docker", "ps", "--all"], 0, "a\nb\n"),
+        (lambda args: args[:2] == ["docker", "inspect"], 0, "bridge\ncontainer:abc\n"),
+    ]
+
+
+class Clock:
+    """A clock the park's pauses move forward."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def pause(self, seconds):
+        self.now += max(seconds, 1)
+
+
 class Start(unittest.TestCase):
-    def test_the_worker_starts_after_the_sidecar_and_the_checks(self):
-        shell = FakeShell(
-            [
-                (probe_of_metadata, 1, ""),
-                (lambda args: args[:3] == ["docker", "ps", "--all"], 0, "a\nb\n"),
-                (lambda args: args[:2] == ["docker", "inspect"], 0, "bridge\ncontainer:abc\n"),
-            ]
-        )
-        host = hetzner_host.Host(RUN, aws=FakeAws(), sh=shell)
+    def host(self, shell, run=PARKED_RUN, aws=None):
+        host = hetzner_host.Host(run, aws=aws or FakeAws(), sh=shell)
         host.scrub = mock.MagicMock()
-        executed = mock.MagicMock()
-        host.start(execute=executed)
+        return host
+
+    def test_the_worker_starts_after_the_sidecar_and_the_checks(self):
+        shell = FakeShell(checks_pass() + [(is_worker_run, 3, "")])
+        self.host(shell).start(clock=Clock(BILLED_SINCE + 60), pause=lambda _s: None)
         order = [call[:3] for call in shell.calls]
-        self.assertIn(["docker", "run", "--detach"], order)
+        self.assertLess(order.index(["docker", "run", "--detach"]), next(i for i, c in enumerate(shell.calls) if is_worker_run(c)))
         probe = next(call for call in shell.calls if probe_of_metadata(call))
         self.assertEqual(probe[probe.index("--network") + 1], f"container:{hetzner_host.SIDECAR}")
-        program, command, environment = executed.call_args.args
-        self.assertEqual(program, "docker")
+        index = next(i for i, call in enumerate(shell.calls) if is_worker_run(call))
+        environment = shell.kwargs[index]["env"]
         self.assertEqual(environment["TELEGRAM_BOT_TOKEN"], "123:bot-token")
         self.assertEqual(environment["QUEUE_URL"], "https://sqs/queue.fifo")
-        self.assertNotIn("123:bot-token", command)
-        host.scrub.assert_called_once()
+        self.assertNotIn("123:bot-token", shell.calls[index])
 
     def test_a_container_on_the_host_network_stops_the_start(self):
         shell = FakeShell(
@@ -274,19 +302,74 @@ class Start(unittest.TestCase):
                 (lambda args: args[:2] == ["docker", "inspect"], 0, "host\n"),
             ]
         )
-        host = hetzner_host.Host(RUN, aws=FakeAws(), sh=shell)
-        host.scrub = mock.MagicMock()
-        executed = mock.MagicMock()
         with self.assertRaises(hetzner_host.HostError):
-            host.start(execute=executed)
-        executed.assert_not_called()
+            self.host(shell).start()
+        self.assertFalse(any(is_worker_run(call) for call in shell.calls))
 
     def test_no_credentials_from_the_sidecar_stops_the_start(self):
         shell = FakeShell([(lambda args: args[:2] == ["docker", "exec"], 1, "")])
-        host = hetzner_host.Host(RUN, aws=FakeAws(), sh=shell)
-        host.scrub = mock.MagicMock()
         with mock.patch.object(hetzner_host.time, "sleep"), self.assertRaises(hetzner_host.HostError):
-            host.start(execute=mock.MagicMock())
+            self.host(shell).start()
+
+    def test_a_crash_is_not_parked(self):
+        shell = FakeShell(checks_pass() + [(is_worker_run, 1, "")])
+        aws = FakeAws()
+        aws.queued_messages = mock.MagicMock(return_value=1)
+        self.host(shell, aws=aws).start(clock=Clock(BILLED_SINCE + 60), pause=lambda _s: None)
+        self.assertEqual(sum(is_worker_run(call) for call in shell.calls), 1)
+        aws.queued_messages.assert_not_called()
+
+    def test_the_servers_shutdown_is_not_parked(self):
+        shell = FakeShell(checks_pass() + [(lambda args: args[:2] == ["systemctl", "is-system-running"], 0, "stopping\n")])
+        aws = FakeAws()
+        aws.queued_messages = mock.MagicMock(return_value=1)
+        self.host(shell, aws=aws).start(clock=Clock(BILLED_SINCE + 60), pause=lambda _s: None)
+        aws.queued_messages.assert_not_called()
+
+    def test_a_message_while_parked_starts_the_worker_again_on_the_same_server(self):
+        shell = FakeShell(checks_pass())
+        aws = FakeAws()
+        aws.queued_messages = mock.MagicMock(side_effect=[0, 0, 1, 0])
+        clock = Clock(BILLED_SINCE + 20 * 60)
+        self.host(shell, aws=aws).start(clock=clock, pause=clock.pause)
+        # Started, parked, woken by the message, parked again until the park's end
+        self.assertEqual(sum(is_worker_run(call) for call in shell.calls), 2)
+        self.assertGreaterEqual(clock.now, BILLED_SINCE + HOUR - LEAD)
+        self.assertLess(clock.now, BILLED_SINCE + HOUR)
+        aws.queued_messages.assert_called_with("https://sqs/queue.fifo")
+
+    def test_without_a_message_the_park_ends_before_the_billed_hours_end(self):
+        shell = FakeShell(checks_pass())
+        aws = FakeAws()
+        aws.queued_messages = mock.MagicMock(return_value=0)
+        clock = Clock(BILLED_SINCE + 7 * HOUR + 10 * 60)
+        self.host(shell, aws=aws).start(clock=clock, pause=clock.pause)
+        self.assertEqual(sum(is_worker_run(call) for call in shell.calls), 1)
+        self.assertGreaterEqual(clock.now, BILLED_SINCE + 8 * HOUR - LEAD)
+        self.assertLessEqual(clock.now, BILLED_SINCE + 8 * HOUR - LEAD + hetzner_host.PARK_POLL_SECONDS)
+
+    def test_a_failed_queue_check_keeps_the_park(self):
+        shell = FakeShell(checks_pass())
+        aws = FakeAws()
+        aws.queued_messages = mock.MagicMock(side_effect=[hetzner_host.HostError("HTTP 500"), 1, 0])
+        clock = Clock(BILLED_SINCE + 50 * 60 - LEAD)
+        self.host(shell, aws=aws).start(clock=clock, pause=clock.pause)
+        self.assertEqual(sum(is_worker_run(call) for call in shell.calls), 2)
+
+
+class Park(unittest.TestCase):
+    def test_a_stop_at_minute_0_of_a_fresh_server_parks_to_its_first_hour(self):
+        self.assertEqual(hetzner_host.park_until(BILLED_SINCE, BILLED_SINCE), BILLED_SINCE + HOUR - LEAD)
+
+    def test_a_stop_at_hour_7_parks_to_the_eighth_hours_end(self):
+        self.assertEqual(
+            hetzner_host.park_until(BILLED_SINCE, BILLED_SINCE + 7 * HOUR + 600), BILLED_SINCE + 8 * HOUR - LEAD
+        )
+
+    def test_a_stop_in_an_hours_last_minutes_is_not_parked(self):
+        self.assertIsNone(hetzner_host.park_until(BILLED_SINCE, BILLED_SINCE + HOUR - LEAD))
+        self.assertIsNone(hetzner_host.park_until(BILLED_SINCE, BILLED_SINCE + HOUR - 1))
+        self.assertIsNone(hetzner_host.park_until(None, BILLED_SINCE))
 
 
 class Stop(unittest.TestCase):

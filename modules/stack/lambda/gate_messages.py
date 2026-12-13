@@ -133,6 +133,14 @@ EN = {
         "🔴 The worker's server is gone (deleted outside the bot). Context of the last save: {saved}"
     ),
     "hetzner.unknown_server": "🔴 Deleted a worker server of no current run: {name}",
+    "hetzner.waking": "🛠 Waking the worker on its server (still paid for this hour)…",
+    "hetzner.down": (
+        "😴 Stopping the worker, saving the context… Its server stays until {time} (an hour already paid): a message "
+        "before then wakes it in seconds"
+    ),
+    "hetzner.parked_down": (
+        "😴 The worker is asleep already; its server stays until {time} (an hour already paid), then it goes"
+    ),
     "hetzner.max_run": (
         "😴 The worker has run {hours} h, the longest one run lasts: stopping it, saving the context. The next "
         "message starts a new one"
@@ -519,6 +527,14 @@ UK = {
         "🔴 Сервера робочого воркера більше немає (його видалили поза ботом). Контекст останнього збереження: {saved}"
     ),
     "hetzner.unknown_server": "🔴 Видалив сервер воркера, що не належить поточному запуску: {name}",
+    "hetzner.waking": "🛠 Будю робочий воркер на його сервері (цю годину вже оплачено)…",
+    "hetzner.down": (
+        "😴 Зупиняю робочий воркер, зберігаю контекст… Його сервер лишається до {time} (годину вже оплачено): "
+        "повідомлення до того часу розбудить його за секунди"
+    ),
+    "hetzner.parked_down": (
+        "😴 Робочий воркер уже спить; його сервер лишається до {time} (годину вже оплачено), потім його не стане"
+    ),
     "hetzner.max_run": (
         "😴 Робочий воркер працює вже {hours} год, це найдовший запуск: зупиняю його, зберігаю контекст. Наступне "
         "повідомлення підніме новий"
@@ -897,6 +913,14 @@ PL = {
     ),
     "hetzner.server_gone": "🔴 Serwera workera już nie ma (usunięto go poza botem). Kontekst ostatniego zapisu: {saved}",
     "hetzner.unknown_server": "🔴 Usunąłem serwer workera, który nie należy do bieżącego uruchomienia: {name}",
+    "hetzner.waking": "🛠 Budzę workera na jego serwerze (ta godzina jest już opłacona)…",
+    "hetzner.down": (
+        "😴 Zatrzymuję workera, zapisuję kontekst… Jego serwer zostaje do {time} (godzina już opłacona): wiadomość "
+        "przed tym czasem obudzi go w kilka sekund"
+    ),
+    "hetzner.parked_down": (
+        "😴 Worker już śpi; jego serwer zostaje do {time} (godzina już opłacona), potem zniknie"
+    ),
     "hetzner.max_run": (
         "😴 Worker działa już {hours} h, to najdłuższe uruchomienie: zatrzymuję go, zapisuję kontekst. Następna "
         "wiadomość uruchomi nowego"

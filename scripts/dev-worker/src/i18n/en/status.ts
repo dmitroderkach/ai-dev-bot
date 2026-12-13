@@ -8,6 +8,7 @@ export const status = {
   'status.starting': '⏳ starting since {time}',
   'status.stopping': '😴 going to sleep, saving the context',
   'status.stopped': '💤 asleep since {time}',
+  'status.stoppedServer': '💤 asleep since {time}, its server stays until {until}',
   'status.unknown': '❔ state unknown',
   'status.workerLine': '🛠 Worker: {state} · mode {mode} · {model} · effort {effort}',
   'status.fastLaneLine': '⚡ Fast lane: {model} · effort {effort}',

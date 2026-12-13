@@ -55,6 +55,9 @@ function spokenMessage(message: IncomingMessage): boolean {
 /** A message of the worker's queue (dev-bot or the fast lane wrote it). */
 export interface QueuedMessage extends IncomingMessage {
   watchdog?: string;
+  /** dev-bot on Hetzner: /down (the worker stops, its server stays), or a wake for a parked server (nothing to do) */
+  down?: boolean;
+  wake?: boolean;
   lastAnswerAt?: string;
   minutes?: number;
 }

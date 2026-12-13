@@ -141,6 +141,7 @@ export interface ProgressInput {
   worker?: WorkerState;
   awaitingAnswer?: boolean;
   agents?: { description?: string; since: number | string }[];
+  serverUntil?: string | null;
   now?: Date;
 }
 
@@ -159,6 +160,7 @@ export function progressRecord({
   worker = 'running',
   awaitingAnswer = false,
   agents = [],
+  serverUntil = null,
   now = new Date(),
 }: ProgressInput): ProgressRecord {
   const running = [...(backgroundTasks ?? [])];
@@ -184,6 +186,8 @@ export function progressRecord({
       since: new Date(agent.since).toISOString(),
     })),
     lastAnswerAt: lastAnswerAt ?? null,
+    // Only on Hetzner, asleep on a server kept to its billed hour (records elsewhere are unchanged)
+    ...(serverUntil ? { serverUntil } : {}),
   };
 }
 

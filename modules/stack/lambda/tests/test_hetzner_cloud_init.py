@@ -64,7 +64,7 @@ def unpacked(content):
 
 class Settings(unittest.TestCase):
     def test_the_worker_gets_the_task_definitions_environment_and_secret_references(self):
-        settings = hetzner_cloud_init.run_settings(TASK_DEFINITION, LAUNCH, run_id=RUN_ID, up_at=1700, candidate_tag="")
+        settings = hetzner_cloud_init.run_settings(TASK_DEFINITION, LAUNCH, run_id=RUN_ID, up_at=1700, billed_since=1650, candidate_tag="")
         variables = {item["name"]: item["value"] for item in settings["environment"]}
         self.assertEqual(variables["QUEUE_URL"], "https://sqs/queue.fifo")
         # The run's start time, as the ECS start's override; never the task definition's own value
@@ -78,10 +78,13 @@ class Settings(unittest.TestCase):
         self.assertEqual(settings["log_stream_prefix"], f"hetzner/{RUN_ID}")
         self.assertEqual(settings["stop_timeout"], 120)
         self.assertEqual(settings["registry"], REGISTRY)
+        # The park: the billed hour's start for the host and the worker, the queue it watches
+        self.assertEqual(variables["BILLED_SINCE"], "1650")
+        self.assertEqual((settings["billed_since"], settings["queue_url"]), (1650, "https://sqs/queue.fifo"))
 
     def test_candidate_mode_names_its_tag(self):
         settings = hetzner_cloud_init.run_settings(
-            TASK_DEFINITION, LAUNCH, run_id=RUN_ID, up_at=1700, candidate_tag="feature-x"
+            TASK_DEFINITION, LAUNCH, run_id=RUN_ID, up_at=1700, billed_since=1650, candidate_tag="feature-x"
         )
         self.assertIn({"name": "CANDIDATE_TAG", "value": "feature-x"}, settings["environment"])
 
@@ -89,16 +92,16 @@ class Settings(unittest.TestCase):
         other = json.loads(json.dumps(TASK_DEFINITION))
         other["containerDefinitions"][0]["image"] = "docker.io/someone/worker:latest"
         with self.assertRaises(hetzner_cloud_init.LaunchError):
-            hetzner_cloud_init.run_settings(other, LAUNCH, run_id=RUN_ID, up_at=1)
+            hetzner_cloud_init.run_settings(other, LAUNCH, run_id=RUN_ID, up_at=1, billed_since=1)
 
     def test_a_task_definition_without_the_container_is_refused(self):
         with self.assertRaises(hetzner_cloud_init.LaunchError):
-            hetzner_cloud_init.run_settings({"containerDefinitions": []}, LAUNCH, run_id=RUN_ID, up_at=1)
+            hetzner_cloud_init.run_settings({"containerDefinitions": []}, LAUNCH, run_id=RUN_ID, up_at=1, billed_since=1)
 
 
 class UserData(unittest.TestCase):
     def setUp(self):
-        self.settings = hetzner_cloud_init.run_settings(TASK_DEFINITION, LAUNCH, run_id=RUN_ID, up_at=1700)
+        self.settings = hetzner_cloud_init.run_settings(TASK_DEFINITION, LAUNCH, run_id=RUN_ID, up_at=1700, billed_since=1650)
         self.text = hetzner_cloud_init.user_data(self.settings, CERTIFICATES)
         self.document = json.loads(self.text.split("\n", 1)[1])
         self.files = {item["path"]: item for item in self.document["write_files"]}
