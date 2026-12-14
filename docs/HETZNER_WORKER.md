@@ -2,7 +2,7 @@
 
 `worker_backend = "hetzner"` runs the dev worker on an on-demand Hetzner Cloud server per run instead of an ECS Fargate task. It is a per-project choice (the default `ecs` has none of this), for a worker that runs long: 30 hours a week and more, where Fargate of the same size costs several times as much. The worker is the same (image, entry point, environment, secrets, session); what changes is where it runs, how it gets AWS credentials, and how its server comes and goes. How the worker itself works: [DEV_WORKER.md](DEV_WORKER.md); setting a project up: [SETUP.md](SETUP.md), "Optional: the worker on Hetzner"; the live-check stack of this repository: [terraform/hetzner-test/README.md](../terraform/hetzner-test/README.md).
 
-![The worker on Hetzner](images/hetzner-worker.png)
+![The worker on Hetzner: who talks to whom](images/hetzner-worker.png)
 
 Source: [images/hetzner-worker.html](images/hetzner-worker.html) (rendered with Playwright, 2× scale).
 

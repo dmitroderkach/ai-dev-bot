@@ -10,7 +10,7 @@
         color: #e6e6e6;
       }
       .wrap {
-        width: 1320px;
+        width: 1480px;
         padding: 28px 32px;
       }
       h1 {
@@ -20,220 +20,369 @@
       .sub {
         color: #9aa4ad;
         font-size: 17px;
-        margin-bottom: 20px;
+        margin-bottom: 14px;
       }
-      .cols {
-        display: flex;
-        gap: 16px;
-        align-items: stretch;
+      .stage {
+        position: relative;
+        width: 1480px;
+        height: 1090px;
+      }
+      .panel,
+      .box,
+      .label {
+        position: absolute;
+        box-sizing: border-box;
       }
       .panel {
-        flex: 1;
         border: 2px dashed #3a4652;
         border-radius: 14px;
-        padding: 12px;
       }
-      .panel.aws {
-        border-color: #b07a1e;
-      }
-      .panel.hetzner {
-        border-color: #c94444;
-      }
-      .ptitle {
+      .panel .ptitle {
+        position: absolute;
+        left: 14px;
+        top: 8px;
         font-weight: 700;
-        font-size: 16px;
+        font-size: 15px;
         color: #9aa4ad;
-        margin-bottom: 8px;
+      }
+      .aws {
+        border-color: #d4a72c;
+      }
+      .hetzner {
+        border-color: #c94444;
       }
       .box {
         border-radius: 12px;
-        padding: 10px 12px;
+        padding: 8px 11px;
         background: #1a222b;
         border: 2px solid #2c3742;
-        margin-bottom: 8px;
       }
       .box h3 {
-        margin: 0 0 4px;
-        font-size: 17px;
+        margin: 0 0 3px;
+        font-size: 15px;
       }
       .box p {
-        margin: 3px 0;
-        font-size: 14px;
+        margin: 2px 0;
+        font-size: 12.5px;
         line-height: 1.35;
         color: #c9d1d9;
       }
-      .arrow {
-        color: #9aa4ad;
-        font-size: 14px;
-        margin: 4px 0 8px 14px;
-      }
-      .gate {
-        border-color: #d4a72c;
+      .server {
+        border-color: #6b7480;
+        background: #141b22;
       }
       .secret {
         border-color: #c94444;
       }
-      .host {
-        border-color: #6b7480;
+      .cred {
+        border-color: #d4a72c;
       }
-      .sidecar {
+      .proxy {
         border-color: #5a9a3a;
         background: #18261c;
       }
-      .worker {
+      .svc {
         border-color: #3a8ac4;
       }
-      .service {
-        border-color: #3a8ac4;
+      .client {
+        border-color: #6b7480;
       }
-      .inner {
-        display: flex;
-        gap: 8px;
-        margin-top: 8px;
-      }
-      .inner .box {
-        flex: 1;
-        margin-bottom: 0;
+      .blocked {
+        border-color: #c94444;
+        border-style: dashed;
       }
       .k {
         display: inline-block;
         background: #2a3540;
         border-radius: 6px;
-        padding: 1px 7px;
-        font-size: 13px;
+        padding: 0 6px;
+        font-size: 12px;
         color: #ffd38a;
       }
-      .no {
-        color: #ff8a8a;
+      .label {
+        font-size: 11.5px;
+        line-height: 1.3;
+        color: #c9d1d9;
       }
-      .ok {
-        color: #7ad67a;
+      .label.c {
+        color: #ffd38a;
       }
-      .timeline {
-        display: flex;
-        gap: 8px;
-        margin-top: 14px;
+      .label.no {
+        color: #ff9a9a;
       }
-      .timeline .box {
-        flex: 1;
-        margin-bottom: 0;
+      svg {
+        position: absolute;
+        left: 0;
+        top: 0;
       }
       .foot {
-        margin-top: 14px;
+        margin-top: 10px;
         color: #9aa4ad;
         font-size: 15px;
         line-height: 1.45;
+      }
+      .foot .c {
+        color: #ffd38a;
       }
     </style>
   </head>
   <body>
     <div class="wrap">
-      <h1>The worker on Hetzner (worker_backend = "hetzner")</h1>
+      <h1>The worker on Hetzner: who talks to whom</h1>
       <div class="sub">
-        A server per run, created and deleted by dev-bot; AWS through IAM Roles Anywhere with the
-        project's own CA. Everything else stays in AWS.
+        One server per run, created, powered and deleted by dev-bot only. AWS through IAM Roles
+        Anywhere with the project's own CA; everything else stays in AWS. Arrows point from the
+        caller.
       </div>
-      <div class="cols">
-        <div class="panel aws">
-          <div class="ptitle">AWS (unchanged: the fast lane, the gate, the state)</div>
-          <div class="box">
-            <h3>💬 Telegram → dev-bot (Lambda)</h3>
-            <p>
-              Routing, /up, /down, hand-overs. Starts a run: claims it (a conditional write of
-              <span class="k">hetzner/run.json</span>), issues two certificates, renders the
-              cloud-init, creates the server. Its minute tick deletes servers that are off, past
-              their billed hour's backstop, without a heartbeat or not the current run's.
-            </p>
-          </div>
-          <div class="box secret">
-            <h3>🔐 Secrets Manager: &lt;project&gt;-hetzner</h3>
-            <p>
-              <span class="k">hcloud_token</span> <span class="k">ca_private_key</span>: read by
-              dev-bot only
-            </p>
-          </div>
-          <div class="box gate">
-            <h3>🪪 IAM Roles Anywhere</h3>
-            <p>
-              Trust anchor = the owner's CA certificate. Profile with two roles under gate-boundary:
-              <span class="k">dev-worker-host</span> (CN &lt;prefix&gt;-host-*) and
-              <span class="k">dev-worker-hetzner</span> (CN &lt;prefix&gt;-worker-*). One-hour
-              sessions; a CRL of ended runs' certificates.
-            </p>
-          </div>
-          <div class="box service">
-            <h3>☁️ S3 · SQS · Secrets Manager · ECR · CloudWatch</h3>
-            <p>
-              The state bucket, the worker queue, the worker's secrets, its image, its log group
-              <span class="k">/ecs/&lt;prefix&gt;-dev-worker</span> (streams hetzner/&lt;run&gt;/…).
-            </p>
-          </div>
-          <div class="box">
-            <h3>⚡ Fast lane · 🛡️ the gate</h3>
-            <p>Lambda and CodeBuild as on ECS: nothing of them moves.</p>
-          </div>
+      <div class="stage">
+        <!-- panels -->
+        <div class="panel aws" style="left: 420px; top: 230px; width: 290px; height: 760px">
+          <div class="ptitle">AWS</div>
         </div>
-        <div class="panel hetzner">
-          <div class="ptitle">Hetzner Cloud: one server per run (CPX42, nbg1 → fsn1 → hel1)</div>
-          <div class="arrow">← Hetzner API (create, shutdown, delete) from dev-bot only</div>
-          <div class="box host">
-            <h3>🖥️ the server · docker-ce image · firewall with no inbound rule</h3>
-            <p>
-              cloud-init <b>bootcmd</b>, before anything else: 169.254.169.254 dropped for
-              containers and every non-root host process (the user data holds the run's keys). Then
-              the bootstrap: the checks, the signing helper, the image pulled from ECR.
-            </p>
-            <p>
-              Host certificate (root only): pulls the image, reads the worker's secrets, ships the
-              logs (Docker awslogs, credential_process).
-            </p>
-            <div class="inner">
-              <div class="box sidecar">
-                <h3>🔁 credentials sidecar</h3>
-                <p>
-                  aws_signing_helper serve with the <b>worker certificate</b>, as nobody, read-only,
-                  bridge network. IMDSv2 on 127.0.0.1:9911.
-                </p>
-              </div>
-              <div class="box worker">
-                <h3>🛠 worker container</h3>
-                <p>
-                  The ECS task's image and entry point, on the sidecar's network namespace (<span
-                    style="white-space: nowrap"
-                    >never --network host</span
-                  >). Gets sessions of the worker role; never sees a key.
-                </p>
-              </div>
-            </div>
-          </div>
-          <div class="arrow">→ STS sessions (1 h, renewed) → the AWS services on the left</div>
-          <div class="timeline">
-            <div class="box">
-              <h3>▶ run</h3>
-              <p>Ready ~2 min after the create (bootstrap ~40 s, pull ~30 s, restore).</p>
-            </div>
-            <div class="box sidecar">
-              <h3>💤 parked</h3>
-              <p>
-                Idle stop or /down: saved, then the server stays to <b>edge − 6 min</b>; a message
-                wakes the worker there.
-              </p>
-            </div>
-            <div class="box secret">
-              <h3>🗑️ deleted</h3>
-              <p>
-                Off at the park's end, deleted by the tick; dev-bot's backstop at
-                <b>edge − 3 min</b>. Edge = created + whole hours.
-              </p>
-            </div>
-          </div>
+        <div class="panel hetzner" style="left: 860px; top: 20px; width: 600px; height: 970px">
+          <div class="ptitle" style="left: 300px">Hetzner Cloud</div>
+        </div>
+
+        <!-- left column -->
+        <div class="box client" style="left: 30px; top: 40px; width: 210px; height: 66px">
+          <h3>💬 Telegram · the owner</h3>
+          <p>messages, /up, /down, ✅</p>
+        </div>
+        <div class="box cred" style="left: 30px; top: 250px; width: 250px; height: 690px">
+          <h3>🤖 dev-bot · Lambda</h3>
+          <p>The only one that creates, powers on, shuts down, resets and deletes servers.</p>
+          <p>
+            Starts a run: claims it (a conditional write of the run record), issues the run's two
+            certificates with the CA key, renders the cloud-init, creates the server.
+          </p>
+          <p>
+            Routes the owner's messages: into the worker's queue (also to a parked or held server,
+            which it wakes), or to the fast lane.
+          </p>
+          <p>
+            Minute tick, from one snapshot of the servers, the run and the worker's record: recovery
+            on the same server, the backstop 3 min before the billed hour ends, the revocation of an
+            ended run's certificates.
+          </p>
+        </div>
+        <div class="box client" style="left: 30px; top: 990px; width: 250px; height: 70px">
+          <h3>⚡ fast lane · Lambda</h3>
+          <p>Answers in seconds; hands long work over.</p>
+        </div>
+
+        <!-- AWS services -->
+        <div class="box secret" style="left: 440px; top: 270px; width: 250px; height: 60px">
+          <h3>🔐 &lt;project&gt;-hetzner</h3>
+          <p><span class="k">hcloud_token</span> <span class="k">ca_private_key</span></p>
+        </div>
+        <div class="box svc" style="left: 440px; top: 350px; width: 250px; height: 56px">
+          <h3>📦 ECR</h3>
+          <p>the worker image (as on ECS)</p>
+        </div>
+        <div class="box secret" style="left: 440px; top: 425px; width: 250px; height: 56px">
+          <h3>🔐 Secrets Manager</h3>
+          <p>the task definition's secrets</p>
+        </div>
+        <div class="box svc" style="left: 440px; top: 498px; width: 250px; height: 78px">
+          <h3>📜 CloudWatch Logs</h3>
+          <p>/ecs/&lt;prefix&gt;-dev-worker</p>
+          <p>streams hetzner/&lt;run&gt;/…</p>
+        </div>
+        <div class="box cred" style="left: 440px; top: 585px; width: 250px; height: 110px">
+          <h3>🪪 IAM Roles Anywhere · STS</h3>
+          <p>
+            Trust anchor = the owner's CA certificate. Roles dev-worker-host and dev-worker-hetzner
+            (gate boundary). A CRL of ended runs.
+          </p>
+        </div>
+        <div class="box svc" style="left: 440px; top: 740px; width: 250px; height: 90px">
+          <h3>🗄️ S3</h3>
+          <p>state bucket: the session, the worker's progress record</p>
+          <p>ops bucket: hetzner/run.json</p>
+        </div>
+        <div class="box svc" style="left: 440px; top: 870px; width: 250px; height: 90px">
+          <h3>📨 SQS · the worker's queue</h3>
+          <p>FIFO: the owner's messages, hand-overs, wake, down</p>
+        </div>
+
+        <!-- Hetzner -->
+        <div class="box client" style="left: 880px; top: 60px; width: 270px; height: 66px">
+          <h3>☁️ Hetzner Cloud API</h3>
+          <p>servers, power actions, status, created</p>
+        </div>
+        <div class="box blocked" style="left: 1170px; top: 60px; width: 270px; height: 90px">
+          <h3>🚫 metadata 169.254.169.254</h3>
+          <p>
+            holds the user data (the run's keys): reachable only by root on the host, blocked at
+            every boot
+          </p>
+        </div>
+        <div class="box server" style="left: 880px; top: 200px; width: 560px; height: 770px">
+          <h3>🖥️ the server · one per run · CPX42 · firewall: no inbound rule</h3>
+        </div>
+        <div class="box cred" style="left: 900px; top: 250px; width: 520px; height: 380px">
+          <h3>⚙️ host · root</h3>
+          <p>
+            cloud-init bootcmd at every boot, before anything else: the metadata service dropped for
+            containers and non-root processes.
+          </p>
+          <p>
+            The bootstrap (a systemd unit, every boot): the checks, the pinned aws_signing_helper,
+            the image pulled, the two containers started.
+          </p>
+          <p>
+            Host certificate (root only): pulls the image, reads the worker's secrets, ships the
+            containers' logs (Docker awslogs, credential_process).
+          </p>
+          <p>
+            Parked after the worker's own stop: watches the queue's count and starts the worker
+            again on a message; powers off 6 min before the billed hour ends.
+          </p>
+        </div>
+        <div class="box proxy" style="left: 900px; top: 650px; width: 520px; height: 60px">
+          <h3>🔁 credentials sidecar · user nobody · bridge network</h3>
+          <p>aws_signing_helper serve with the worker certificate (read-only)</p>
+        </div>
+        <div class="box client" style="left: 900px; top: 750px; width: 520px; height: 200px">
+          <h3>🛠️ worker container</h3>
+          <p>
+            The ECS task's image, entry point, environment and secrets; on the sidecar's network
+            namespace (never the host network).
+          </p>
+          <p>
+            Gets sessions of the worker role from the sidecar; never sees a key or a certificate.
+          </p>
+          <p>
+            The same worker as on ECS: Claude Code, the session restored from S3 at every start.
+          </p>
+        </div>
+        <div class="box client" style="left: 880px; top: 1020px; width: 560px; height: 56px">
+          <h3>🌐 api.anthropic.com · GitHub · the web</h3>
+          <p>as from the ECS task</p>
+        </div>
+
+        <!-- arrows -->
+        <svg width="1480" height="1090" viewBox="0 0 1480 1090">
+          <defs>
+            <marker
+              id="a"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M0,0 L10,5 L0,10 z" fill="#9aa4ad" />
+            </marker>
+            <marker
+              id="c"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M0,0 L10,5 L0,10 z" fill="#d4a72c" />
+            </marker>
+          </defs>
+          <g fill="none" stroke="#9aa4ad" stroke-width="2">
+            <!-- Telegram <-> dev-bot -->
+            <path d="M135,106 L135,250" marker-start="url(#a)" marker-end="url(#a)" />
+            <!-- dev-bot <-> fast lane -->
+            <path d="M155,940 L155,990" marker-start="url(#a)" marker-end="url(#a)" />
+            <!-- dev-bot -> Hetzner API -->
+            <path d="M260,250 L260,93 L880,93" marker-end="url(#a)" />
+            <!-- Hetzner API -> server -->
+            <path d="M1015,126 L1015,200" marker-end="url(#a)" />
+            <!-- dev-bot -> services -->
+            <path d="M280,300 L440,300" marker-end="url(#a)" />
+            <path d="M280,640 L440,640" marker-end="url(#a)" />
+            <path d="M280,805 L440,805" marker-end="url(#a)" />
+            <path d="M280,935 L440,935" marker-end="url(#a)" />
+            <!-- host -> services -->
+            <path d="M900,378 L690,378" marker-end="url(#a)" />
+            <path d="M900,453 L690,453" marker-end="url(#a)" />
+            <path d="M900,532 L690,532" marker-end="url(#a)" />
+            <!-- worker -> services -->
+            <path d="M900,770 L690,770" marker-end="url(#a)" />
+            <path d="M900,895 L690,895" marker-end="url(#a)" />
+            <!-- worker -> internet -->
+            <path d="M1160,950 L1160,1020" marker-end="url(#a)" />
+          </g>
+          <g fill="none" stroke="#d4a72c" stroke-width="2">
+            <!-- metadata -> host (root only) -->
+            <path d="M1400,150 L1400,250" marker-end="url(#c)" />
+            <!-- host, sidecar -> Roles Anywhere -->
+            <path d="M900,605 L690,605" marker-end="url(#c)" />
+            <path d="M900,675 L690,675" marker-end="url(#c)" />
+            <!-- worker -> sidecar -->
+            <path d="M1160,750 L1160,710" marker-end="url(#c)" />
+          </g>
+        </svg>
+
+        <!-- arrow labels -->
+        <div class="label" style="left: 143px; top: 120px; width: 112px">
+          HTTPS webhook ↓<br />Bot API ↑
+        </div>
+        <div class="label" style="left: 165px; top: 950px; width: 120px">
+          routes messages ↓<br />hand_over ↑
+        </div>
+        <div class="label" style="left: 300px; top: 52px; width: 560px">
+          HTTPS with the hcloud token: create (the user data: cloud-init with the run's two
+          certificates and keys) · poweron · shutdown · reset · delete · list (status, created)
+        </div>
+        <div class="label" style="left: 1025px; top: 140px; width: 140px">
+          boots, powers the server
+        </div>
+        <div class="label c" style="left: 1180px; top: 158px; width: 210px; text-align: right">
+          user data at the first boot (root only)
+        </div>
+        <div class="label" style="left: 288px; top: 262px; width: 126px">
+          GetSecretValue: the token, the CA key
+        </div>
+        <div class="label c" style="left: 288px; top: 580px; width: 126px">
+          GetTrustAnchor · ImportCrl / UpdateCrl (revoked serials)
+        </div>
+        <div class="label" style="left: 288px; top: 748px; width: 126px">
+          the run record (conditional writes) · reads the progress
+        </div>
+        <div class="label" style="left: 288px; top: 892px; width: 126px">
+          messages · hand-overs · wake · down
+        </div>
+        <div class="label" style="left: 714px; top: 350px; width: 140px">
+          docker pull (the image)
+        </div>
+        <div class="label" style="left: 714px; top: 424px; width: 140px">
+          GetSecretValue: the worker's secrets
+        </div>
+        <div class="label" style="left: 714px; top: 503px; width: 140px">awslogs: PutLogEvents</div>
+        <div class="label c" style="left: 714px; top: 576px; width: 140px">
+          CreateSession: host cert → 1 h
+        </div>
+        <div class="label c" style="left: 714px; top: 646px; width: 140px">
+          CreateSession: worker cert → 1 h, renewed
+        </div>
+        <div class="label" style="left: 714px; top: 727px; width: 140px">
+          session save / restore · progress (heartbeat 5 min)
+        </div>
+        <div class="label" style="left: 714px; top: 852px; width: 140px">
+          ReceiveMessage (the host, parked: the count only)
+        </div>
+        <div class="label c" style="left: 1170px; top: 716px; width: 250px">
+          IMDSv2 on 127.0.0.1:9911 → credentials
+        </div>
+        <div class="label" style="left: 1170px; top: 995px; width: 260px">
+          HTTPS out (no inbound rule)
         </div>
       </div>
       <div class="foot">
-        Hetzner bills every started hour and a stopped server like a running one: only the deletion
-        ends the bill, so a stopped worker keeps its server for the hour already paid and dev-bot
-        deletes it before the next one starts. A run lasts at most hetzner_max_run_hours (72 h); its
-        certificates expire an hour after that.
+        <span class="c">Gold</span>: certificates and credentials. The CA key never leaves dev-bot
+        and its secret; each run gets its own host and worker certificates (valid to the run's
+        maximum plus an hour), revoked when the run ends. Hetzner bills every started hour, a
+        stopped server like a running one: dev-bot deletes a server of the current run only 3
+        minutes before its billed hour ends (or when it is gone already).
       </div>
     </div>
   </body>
