@@ -194,6 +194,7 @@ EN = {
     "alarm.process.worker": "the worker",
     "alarm.process.fast-lane": "the fast lane",
     "alarm.lambda.dev-bot": "dev-bot (the Telegram webhook, the gate's buttons, the schedule) fails or runs out of time",
+    "alarm.lambda.dev-bot.hetzner": "dev-bot (the Telegram webhook, the gate's buttons, the schedule, the worker's Hetzner servers) fails or runs out of time, also when the Hetzner API fails (e.g. 503)",
     "alarm.lambda.dev-ops": "dev-ops (the worker's gate requests) fails or runs out of time",
     "alarm.lambda.fast-lane": "the fast lane fails or runs out of time",
     # ------------------------------------------------------------------ dev-bot: candidate mode (candidate.tf)
@@ -618,6 +619,7 @@ UK = {
     "alarm.process.worker": "робочий воркер",
     "alarm.process.fast-lane": "швидка лінія",
     "alarm.lambda.dev-bot": "dev-bot (вебхук Telegram, кнопки гейта, розклад) падає або не вкладається в час",
+    "alarm.lambda.dev-bot.hetzner": "dev-bot (вебхук Telegram, кнопки гейта, розклад, сервери воркера в Hetzner) падає або не вкладається в час, зокрема коли збоїть Hetzner API (наприклад, 503)",
     "alarm.lambda.dev-ops": "dev-ops (запити гейта від воркера) падає або не вкладається в час",
     "alarm.lambda.fast-lane": "швидка лінія падає або не вкладається в час",
     # ------------------------------------------------------------------ dev-bot: candidate mode (candidate.tf)
@@ -1033,6 +1035,7 @@ PL = {
     "alarm.process.worker": "worker",
     "alarm.process.fast-lane": "szybka ścieżka",
     "alarm.lambda.dev-bot": "dev-bot (webhook Telegrama, przyciski bramki, harmonogram) pada lub nie mieści się w czasie",
+    "alarm.lambda.dev-bot.hetzner": "dev-bot (webhook Telegrama, przyciski bramki, harmonogram, serwery workera w Hetznerze) pada lub nie mieści się w czasie, także gdy zawodzi API Hetznera (np. 503)",
     "alarm.lambda.dev-ops": "dev-ops (prośby workera do bramki) pada lub nie mieści się w czasie",
     "alarm.lambda.fast-lane": "szybka ścieżka pada lub nie mieści się w czasie",
     # ------------------------------------------------------------------ dev-bot: candidate mode (candidate.tf)

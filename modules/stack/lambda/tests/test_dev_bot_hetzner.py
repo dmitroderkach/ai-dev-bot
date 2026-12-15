@@ -1316,6 +1316,20 @@ class HeldOffScenarios(unittest.TestCase):
         scenario(self, hold)
 
 
+class AlarmWords(unittest.TestCase):
+    """dev-bot's alarm names the Hetzner API too with this backend (the owner, 2026-12-15: a run of 503s raised it)."""
+
+    def test_the_dev_bot_alarm_mentions_the_hetzner_api(self):
+        bot = load_dev_bot()[0]
+        bot.ALARM_NAME_PREFIX = "p-prod-"
+        for language, part in (("en", "Hetzner API fails (e.g. 503)"), ("uk", "збоїть Hetzner API (наприклад, 503)")):
+            bot.language = mock.MagicMock(return_value=language)
+            self.assertIn(part, bot.alarm_words({}, "p-prod-dev-bot-lambda-errors"))
+        # The other alarms keep their words
+        bot.language = mock.MagicMock(return_value="en")
+        self.assertNotIn("Hetzner", bot.alarm_words({}, "p-prod-dev-ops-lambda-errors"))
+
+
 class EcsUnchanged(unittest.TestCase):
     def test_without_the_backend_dev_bot_imports_none_of_it(self):
         clients = {}

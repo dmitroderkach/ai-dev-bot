@@ -45,7 +45,8 @@ locals {
   lambda_error_alarms = var.alarms_enabled ? {
     "dev-bot" = {
       function = aws_lambda_function.dev_bot.function_name
-      words    = "dev-bot (the Telegram webhook, the gate's buttons, the schedule) fails or runs out of time"
+      # With the Hetzner backend dev-bot also drives the servers through the Hetzner API: its failures (a 503) count
+      words = var.worker_backend == "hetzner" ? "dev-bot (the Telegram webhook, the gate's buttons, the schedule, the worker's Hetzner servers) fails or runs out of time, also when the Hetzner API fails (e.g. 503)" : "dev-bot (the Telegram webhook, the gate's buttons, the schedule) fails or runs out of time"
     }
     "dev-ops" = {
       function = aws_lambda_function.dev_ops.function_name

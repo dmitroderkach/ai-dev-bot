@@ -135,6 +135,13 @@ class AlarmLines(unittest.TestCase):
                 "🚨 Аларм: швидка лінія: щонайменше 5 збоїв зовнішніх викликів за 10 хв (спрацював)",
             ),
             (
+                # Without the Hetzner backend: no Hetzner in the words
+                "p-prod-dev-bot-lambda-errors",
+                {"Period": 600, "Threshold": 1.0},
+                "🚨 Alarm: dev-bot (the Telegram webhook, the gate's buttons, the schedule) fails or runs out of time (triggered)",
+                "🚨 Аларм: dev-bot (вебхук Telegram, кнопки гейта, розклад) падає або не вкладається в час (спрацював)",
+            ),
+            (
                 "p-prod-dev-ops-lambda-errors",
                 {"Period": 600, "Threshold": 1.0},
                 "🚨 Alarm: dev-ops (the worker's gate requests) fails or runs out of time (triggered)",

@@ -2445,6 +2445,9 @@ def alarm_words(alarm, name):
     of the alarm itself); any other alarm of the project: its own description."""
     suffix = name[len(ALARM_NAME_PREFIX) :]
     if suffix in ALARM_LAMBDA_ERRORS:
+        if HETZNER and suffix == "dev-bot-lambda-errors":
+            # With the Hetzner backend dev-bot's errors include the Hetzner API's (the owner reads which one it may be)
+            return msg("alarm.lambda.dev-bot.hetzner")
         return msg(ALARM_LAMBDA_ERRORS[suffix])
     threshold, period = alarm.get("Threshold"), alarm_period_seconds(alarm)
     if suffix in ALARM_PROCESS_ERRORS and isinstance(threshold, (int, float)) and period:
