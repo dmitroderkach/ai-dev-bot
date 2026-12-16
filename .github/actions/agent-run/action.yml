@@ -112,7 +112,7 @@ runs:
         AGENT_STATE_BUCKET: ${{ inputs.state-bucket }}
         AGENT_ISOLATION_TEST: ${{ inputs.isolation-test }}
         # The Claude Code the agent runs (the weekly update bumps this pin: claude-code-update.yml)
-        AGENT_CLAUDE_CODE: '@anthropic-ai/claude-code@2.1.337'
+        AGENT_CLAUDE_CODE: '@anthropic-ai/claude-code@2.1.347'
         GITHUB_TOKEN: ${{ inputs.github-token }}
         MODE: ${{ inputs.mode }}
       run: bash "$GITHUB_ACTION_PATH/../../../scripts/oncall/agent-run.sh" "$MODE"
