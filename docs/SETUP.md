@@ -151,7 +151,7 @@ Nothing else of the template: the agent run, its isolation, the prompt's rules, 
 
 ## 8. The template repository itself (before it has its own stack)
 
-Until the template has its own bot, stack and Apps, its weekly Claude Code update (`claude-code-update.yml`, GitHub's weekly schedule; no `AWS_CI_ROLE_ARN` variable) runs with repository **secrets** instead:
+Until the template has its own bot, stack and Apps, its Claude Code update (`claude-code-update.yml`; no `AWS_CI_ROLE_ARN` variable) runs by hand (Actions → Run workflow; the workflow has no GitHub schedule: the stack's scheduler is its weekly trigger) with repository **secrets** instead:
 
 | Secret                                   | Value                                                                                                                                                                                                                                                  |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -159,7 +159,7 @@ Until the template has its own bot, stack and Apps, its weekly Claude Code updat
 | `UPDATE_PR_TOKEN`                        | opens the update PR so that its checks run (a PR opened with `GITHUB_TOKEN` starts none): a fine-grained PAT for this repository only (Contents, Pull requests, Workflows: read and write), or the template's automation App token once it has a stack |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional: where the report goes (in English: without a stack there are no chat settings to read); without them the run log is the report                                                                                                               |
 
-The owner merges the PR and then **publishes a release** (docs/TEMPLATE_UPDATES.md): only a published release reaches the projects. GitHub disables a public repository's schedule after 60 days without activity; re-enable it in the Actions tab, or let the template's own stack dispatch the job later.
+The owner merges the PR and then **publishes a release** (docs/TEMPLATE_UPDATES.md): only a published release reaches the projects. Once the template has its stack, the stack's scheduler dispatches the job weekly.
 
 ## 9. Rulesets (last)
 
