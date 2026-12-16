@@ -44,6 +44,8 @@ import urllib.request
 import boto3
 import jwt
 
+import github_checks
+
 from gate_common import StateConflict, StateStore, TelegramApi, owner_reason
 from gate_messages import SETTINGS_KEY, settings_language, t, template_steps
 from template_pins import (
@@ -773,16 +775,16 @@ def _invoke_dev_ops(event):
 
 
 def _check_runs(project, sha, app_token):
-    """The check runs of a commit, read as dev-ops reads them (github_read_token, anonymous without it); with the App
-    token when that is refused (a private repository)."""
-    path = f"/repos/{project}/commits/{sha}/check-runs?per_page=100"
+    """The check runs of a commit, read as dev-ops reads them (github_read_token, anonymous without it; where the
+    check-runs API is closed to it, a private repository, the jobs of the commit's workflow runs: github_checks); with
+    the App token when the read token is refused altogether."""
     read_token = (_oncall().get("github_read_token") or "").strip() or None
     try:
-        return (_github(path, read_token) or {}).get("check_runs", [])
+        return github_checks.commit_checks(lambda path: _github(path, read_token), project, sha)[0]
     except GitHubError as error:
         if error.status not in (401, 403, 404):
             raise
-        return (_github(path, app_token) or {}).get("check_runs", [])
+        return github_checks.commit_checks(lambda path: _github(path, app_token), project, sha)[0]
 
 
 class DevOpsRefused(Exception):

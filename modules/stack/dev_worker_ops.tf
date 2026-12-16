@@ -537,6 +537,16 @@ locals {
     TELEGRAM_BOT_TOKEN = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_bot_token"
     TELEGRAM_CHAT_ID   = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_chat_id"
   }
+  # The builds that clone the project repository (it may be private: docs/SETUP.md, step 1) read with the fine-grained
+  # github_read_token of the on-call secret (Contents: read on the project's repository), read by the build itself (not
+  # the buildspec's secrets-manager map, which fails the build when a project's secret has no such key): empty when it
+  # has none. The command shows in the log, its value never
+  read_token_load = "GITHUB_READ_TOKEN=\"$(aws secretsmanager get-secret-value --secret-id '${data.aws_secretsmanager_secret.oncall.arn}' --query SecretString --output text 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get(\"github_read_token\") or \"\")' 2>/dev/null)\" || GITHUB_READ_TOKEN=''"
+  # project_clone <git clone arguments…> <directory>: with the read token as an HTTP header (GIT_CONFIG_* in git's own
+  # environment: never in the URL, .git/config, the command line or the log), anonymously when there is none or the
+  # clone with it fails (a public repository changes nothing); the token is unset after it, so nothing the build runs
+  # later (the project's terraform, its build scripts) sees it. The public template's checkout stays anonymous
+  project_clone = "project_clone() { local dir=\"$${@: -1}\"; if [ -n \"$${GITHUB_READ_TOKEN:-}\" ] && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"Authorization: Basic $(printf 'x-access-token:%s' \"$GITHUB_READ_TOKEN\" | base64 | tr -d '\\n')\" git clone --quiet \"$@\"; then echo 'cloned with the read token'; else rm -rf \"$dir\"; git clone --quiet \"$@\"; fi; local status=$?; unset GITHUB_READ_TOKEN; return $status; }"
 }
 
 output "dev_worker_gate_addresses" {
@@ -1008,6 +1018,7 @@ data "archive_file" "gate_bundle" {
       "gate_messages.py"  = "lambda/gate_messages.py"
       "template_apply.py" = "gate/template_apply.py"
       "template_pins.py"  = "lambda/template_pins.py"
+      "github_checks.py"  = "lambda/github_checks.py"
       "published.py"      = "gate/published.py"
     }
     content {
@@ -1184,6 +1195,12 @@ data "archive_file" "dev_ops" {
     content  = file("${path.module}/lambda/template_pins.py")
     filename = "template_pins.py"
   }
+
+  # The checks of a commit, also where the check-runs API is closed (a private repository)
+  source {
+    content  = file("${path.module}/lambda/github_checks.py")
+    filename = "github_checks.py"
+  }
 }
 
 resource "aws_lambda_function" "dev_ops" {
@@ -1322,7 +1339,9 @@ resource "aws_codebuild_project" "tf_plan" {
         }
         build = {
           commands = concat(local.gate_scripts, [
-            "git clone --quiet --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
+            local.read_token_load,
+            local.project_clone,
+            "project_clone --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
             "[[ \"$COMMIT\" =~ ^[0-9a-f]{40}$ ]] && [ \"$(git -C /tmp/repo rev-parse HEAD)\" = \"$COMMIT\" ] || { echo \"main is $(git -C /tmp/repo rev-parse HEAD), not the commit dev-ops saw green ($COMMIT): not planning it\"; false; }",
             "bash /tmp/gate/plan.sh",
           ])
@@ -1663,7 +1682,9 @@ resource "aws_codebuild_project" "image_publish" {
         build = {
           commands = [
             "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[0-9a-f]{40}$ ]]",
-            "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
+            local.read_token_load,
+            local.project_clone,
+            "project_clone ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever published
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
             var.template_repository == "" ? "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO; fi && bash \"scripts/build-$IMAGE-image.sh\" latest" : "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO && ${local.template_checkout} && cd /tmp/template; fi && bash \"scripts/build-$IMAGE-image.sh\" latest",
@@ -1798,7 +1819,9 @@ resource "aws_codebuild_project" "telegram_setup" {
         build = {
           commands = [
             "[[ \"$REF\" =~ ^[0-9a-f]{40}$ ]]",
-            "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
+            local.read_token_load,
+            local.project_clone,
+            "project_clone ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever run with the bot's secrets
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
             # Run the committed bundle of the CLI (scripts/dev-worker/release/setup-telegram.mjs: every dependency
@@ -1945,6 +1968,10 @@ resource "aws_codebuild_project" "github_gate" {
             # The script and its phrases come from the gate bundle (this file's apply, the owner's), never from the
             # repository
             local.gate_bundle_fetch,
+            # GITHUB_READ_TOKEN: the commit's workflow runs where the App may not read its check runs (a private
+            # repository; codebuild/github_gate.py read_checks)
+            local.read_token_load,
+            "export GITHUB_READ_TOKEN",
             "python3 /tmp/gate/github_gate.py > /tmp/gate.log 2>&1; status=$?; cat /tmp/gate.log; exit $status",
           ]
         }
@@ -2016,7 +2043,7 @@ resource "aws_iam_role_policy" "template_apply" {
         Resource = "${aws_cloudwatch_log_group.dev_ops[local.template_apply_project].arn}:*"
       },
       {
-        # The bot token and the chat (the one message), github_read_token (GitHub reads: the rate limit only). Never
+        # The bot token and the chat (the one message), github_read_token (GitHub reads and the clone: read-only). Never
         # the gate App's key: github-gate merges
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"

@@ -55,6 +55,12 @@ data "archive_file" "oncall_schedule" {
     content  = file("${path.module}/lambda/template_pins.py")
     filename = "template_pins.py"
   }
+
+  # The checks of a commit, also where the check-runs API is closed (a private repository)
+  source {
+    content  = file("${path.module}/lambda/github_checks.py")
+    filename = "github_checks.py"
+  }
 }
 
 resource "aws_lambda_function" "oncall_schedule" {

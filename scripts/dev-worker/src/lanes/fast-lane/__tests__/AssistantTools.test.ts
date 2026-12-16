@@ -101,6 +101,22 @@ describe('AssistantTools, GitHubTools and ScheduleTools', () => {
     expect(fixture.githubCalls.every((path) => path.startsWith(`${REPOS}/`))).toBe(true);
   });
 
+  it('a private repository: the check runs closed to the token, the workflow jobs stand in', async () => {
+    const forbidden = Object.assign(new Error('HTTP 403'), { status: 403 });
+    build(STATE, (path) => {
+      if (path.startsWith(`${REPOS}/pulls/`)) return pr(5, 'example-owner', 'desc');
+      if (path.includes('/check-runs')) throw forbidden;
+      if (path.includes('/actions/runs?head_sha='))
+        return {
+          workflow_runs: [{ id: 9, name: 'CI', path: '.github/workflows/ci.yml', event: 'push' }],
+        };
+      if (path.includes('/actions/runs/9/jobs'))
+        return { jobs: [{ name: 'lint', status: 'completed', conclusion: 'success' }] };
+      return {};
+    });
+    expect(await github.pullRequest({ number: 5 })).toMatch(/checks: lint: completed\/success/);
+  });
+
   it('schedules tasks in the owner time zone, lists and cancels them', async () => {
     const added = await schedule.scheduleAdd({ when: '2099-12-21 10:00', text: 'Remind me' });
     expect(added).toMatch(/^Scheduled \d{8}T\d{6}-\d+/);

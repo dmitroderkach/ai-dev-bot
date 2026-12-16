@@ -31,10 +31,14 @@ import time
 import urllib.error
 import urllib.request
 
+import github_checks
 from gate_messages import environment_language, t
 
 API = "https://api.github.com"
 REPO = os.environ["GITHUB_REPO"]
+# The fine-grained read-only token (github_read_token of the on-call secret; the buildspec's environment): the
+# commit's workflow runs where the App may not read its check runs (a private repository). Never the App's key
+READ_TOKEN = os.environ.get("GITHUB_READ_TOKEN", "").strip()
 CHECK_OK = {"success", "neutral", "skipped"}
 # The module input ci_checks_required: only "false" lets a PR head without any check run be merged
 CI_CHECKS_REQUIRED = os.environ.get("CI_CHECKS_REQUIRED", "true") != "false"
@@ -111,12 +115,44 @@ CHECKS_READS = 4
 CHECKS_READ_PAUSE_SECONDS = 5
 
 
+class ReadError(Exception):
+    def __init__(self, status):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+
+def reader(token):
+    """A GitHub GET (github_checks' `get`) with `token`: the JSON, or ReadError with the status."""
+
+    def get(path):
+        status, body = call("GET", path, token)
+        if status != 200:
+            raise ReadError(status)
+        return body
+
+    return get
+
+
+def read_checks(token, sha):
+    """(status, runs): the check runs with the App's token; where that API is closed to it (a private repository: the
+    App has no Checks permission) the jobs of the commit's workflow runs (github_checks), with the App's token or else
+    the fine-grained github_read_token (Actions: read), never anonymously."""
+    try:
+        return 200, github_checks.commit_checks(reader(token), REPO, sha)[0]
+    except ReadError as error:
+        if error.status not in github_checks.CLOSED_STATUSES or not READ_TOKEN:
+            return error.status, []
+    try:
+        return 200, github_checks.actions_checks(reader(READ_TOKEN), REPO, sha)
+    except ReadError as error:
+        return error.status, []
+
+
 def check_runs(token, sha):
     """(status, runs) of the commit's check runs: read again while GitHub answers an error or (when checks are
     required) an empty list; the last answer's status and runs."""
     for attempt in range(1, CHECKS_READS + 1):
-        status, body = call("GET", f"/repos/{REPO}/commits/{sha}/check-runs?per_page=100", token)
-        runs = body.get("check_runs", []) if status == 200 else []
+        status, runs = read_checks(token, sha)
         if status == 200 and (runs or not CI_CHECKS_REQUIRED):
             return status, runs
         print(f"check runs of {sha[:7]}: HTTP {status}, {len(runs)} runs (read {attempt} of {CHECKS_READS})")
