@@ -20,6 +20,7 @@ import { PROGRESS_HEARTBEAT_MS } from '../../utils/state/ProgressRecord';
 import { BackgroundTasks } from './background/BackgroundTasks';
 import { ClaudeSessionRunner } from './session/ClaudeSessionRunner';
 import { GitHubBroker } from './isolation/GitHubBroker';
+import { ServerHold } from './session/ServerHold';
 import { IsolationRunner } from './isolation/IsolationRunner';
 import { MessageDelivery, type QueuedMessage } from './session/MessageDelivery';
 import { InterruptedTask } from './turns/InterruptedTask';
@@ -60,6 +61,8 @@ export class WorkerLane {
   private readonly limitsCheckMs: number;
   private readonly periodicSaveMs: number;
   private readonly upAt: number;
+  /** When this process started (unix seconds): a /down sent before it was meant for an earlier one. */
+  private readonly startedAt = Math.floor(Date.now() / MS_PER_SECOND);
 
   constructor(
     @inject(WorkerState) private readonly state: WorkerState,
@@ -87,6 +90,7 @@ export class WorkerLane {
     @inject(FailureReporter) private readonly failures: FailureReporter,
     @inject(TelegramOutage) private readonly outage: TelegramOutage,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
+    @inject(ServerHold) private readonly hold: ServerHold,
     @inject(Config) config: Config,
     @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
@@ -265,6 +269,13 @@ export class WorkerLane {
       const receivedAt = Date.now();
       for (const message of messages) {
         if (state.stopReason) break;
+        // dev-bot on Hetzner: a wake of a parked server (this start is the wake), a /down of this process (one sent
+        // before it started was meant for an earlier one, which has stopped)
+        if (message.wake) continue;
+        if (message.down) {
+          if ((message.date ?? 0) >= this.startedAt) state.requestStop('down');
+          continue;
+        }
         // Sent before this /up (left in the queue by a previous run): not meant for this session
         if ((message.date ?? 0) < this.upAt) {
           // A watchdog message of the previous run is not the owner's: skipped silently
@@ -339,7 +350,7 @@ export class WorkerLane {
     if (idle && Date.now() - state.lastActivity >= this.idleMs) state.requestStop('idle');
   }
 
-  /** SIGTERM from ECS (`/down`, StopTask). */
+  /** SIGTERM from ECS (`/down`, StopTask) or from the server's shutdown (Hetzner: the maximum run, a power-off). */
   public onSigterm(): void {
     this.logger.info('SIGTERM');
     this.state.requestStop('sigterm');
@@ -382,6 +393,9 @@ export class WorkerLane {
       { reason: 'limit continuation at the stop', service: 'S3', operation: 'putObject' },
       () => this.interrupted.scheduleAtStop()
     );
+    // A stop that leaves the server (all but SIGTERM: the server going away) keeps it to its billed hour on Hetzner
+    const held = reason === 'sigterm' ? null : this.hold.until(Date.now());
+    state.serverUntil = held === null ? null : new Date(held).toISOString();
     // The last progress record of this run: the fast lane knows the worker is gone (it routes and answers by it)
     state.workerState = 'stopped';
     state.turn = null;
@@ -396,10 +410,23 @@ export class WorkerLane {
         ? this.i18n.t('worker.fallingAsleepInterrupted', { text: shuttingDown })
         : shuttingDown,
       crash: shuttingDown,
+      down: interrupted
+        ? this.i18n.t('worker.fallingAsleepInterrupted', { text: shuttingDown })
+        : shuttingDown,
     }[reason ?? 'sigterm'];
+    const serverNote =
+      held === null
+        ? ''
+        : this.i18n.t('worker.serverStays', {
+            time: new Date(held).toLocaleTimeString(this.i18n.locale, {
+              timeZone: this.settings.ownerTimeZone(),
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          });
     await this.bestEffort.run(
       { reason: 'stop notice', service: 'Telegram', operation: 'sendMessage' },
-      () => this.chat.say(text)
+      () => this.chat.say(text + serverNote)
     );
     // Answers kept through a Telegram outage go out once it answers (the stop notice above): not cut by the exit
     await within(WORKER.STOP_WRITE_WAIT_MS, this.outage.settled());

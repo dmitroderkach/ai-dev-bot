@@ -74,6 +74,7 @@ export class WorkerActivity {
       worker: state.workerState as WorkerProcessState,
       awaitingAnswer: Boolean(this.interactions.getTextTarget()),
       agents: state.runningAgents().map(([, agent]) => agent),
+      serverUntil: state.serverUntil,
     });
   }
 

@@ -17,7 +17,13 @@ image_version() {
     || true
 }
 
-# Sourced (modules/stack/lambda/tests/test_image_version.py): the function above only
+# The SOCI tools pinned below (static Linux x86-64 builds) run on this host: not on a Mac (the owner's first image,
+# docs/SETUP.md step 5), where the image goes up without a SOCI index
+soci_host() {
+  [[ "$(uname -s)" == "Linux" ]] && [[ "$(uname -m)" == "x86_64" || "$(uname -m)" == "amd64" ]]
+}
+
+# Sourced (modules/stack/lambda/tests/test_image_version.py): the functions above only
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
 
 AWS_REGION="${AWS_REGION:-eu-central-1}"
@@ -60,7 +66,16 @@ build_and_push() {
   local version
   version="$(image_version "${context}")"
   echo "Version: ${version:-unknown}"
-  if docker buildx version >/dev/null 2>&1; then
+  if docker buildx version >/dev/null 2>&1 && ! soci_host; then
+    # The soci and crane builds pinned above run on linux/amd64 only (a Mac cannot execute them): the image goes up
+    # as a plain image, both tags, no SOCI index. It runs the same; on Fargate it is pulled whole before the start
+    # (a slower first start), on Hetzner nothing changes. The gate's image-publish (CodeBuild, linux/amd64) adds the
+    # index with the next publish.
+    echo "Note: no SOCI index: this host is $(uname -s)/$(uname -m), the SOCI tools run on Linux x86-64 only"
+    docker buildx build --platform linux/amd64 --provenance=false \
+      --build-arg "DEV_WORKER_VERSION=${version}" \
+      -t "${IMAGE_REF}" -t "${IMAGE_REF}-lambda" --push -f "${dockerfile}" "${context}"
+  elif docker buildx version >/dev/null 2>&1; then
     local work
     work="$(mktemp -d)"
     install_soci_tools "${work}"

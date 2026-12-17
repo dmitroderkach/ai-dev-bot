@@ -159,6 +159,8 @@ export const worker: SectionOf<typeof en> = {
   'worker.fallingAsleep': '😴 Робочий воркер засинає: {context}',
   'worker.fallingAsleepIdle': '{text} ({minutes} хв без активності)',
   'worker.fallingAsleepInterrupted': '{text}. Поточну задачу перервано',
+  'worker.serverStays':
+    '. Його сервер лишається до {time} (годину вже оплачено): повідомлення до того часу розбудить його за секунди',
   'worker.noPlans': '📋 Збережених планів немає (вони зʼявляються в режимі plan: /mode plan)',
   'worker.plansHeader': '📋 <b>Плани</b> (s3: {prefix})\n\n{lines}',
   'worker.planGone': 'ℹ️ Цього плану вже немає в списку: /plans',

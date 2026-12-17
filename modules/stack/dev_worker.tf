@@ -198,9 +198,15 @@ resource "aws_iam_role_policy_attachment" "dev_worker_task_read" {
 }
 
 resource "aws_iam_role_policy" "dev_worker_task" {
-  name = "${local.name_prefix}-dev-worker-task-policy"
-  role = aws_iam_role.dev_worker_task.id
-  policy = jsonencode({
+  name   = "${local.name_prefix}-dev-worker-task-policy"
+  role   = aws_iam_role.dev_worker_task.id
+  policy = local.dev_worker_task_policy
+}
+
+# The worker's rights, on ECS (the task role above) and on a Hetzner server (hetzner_worker.tf: the role its credentials
+# sidecar takes through IAM Roles Anywhere): one policy document for both
+locals {
+  dev_worker_task_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
@@ -415,6 +421,7 @@ resource "aws_iam_role_policy" "dev_bot" {
         Action   = "ecr:DescribeImages"
         Resource = repository.arn
       }],
+      local.hetzner_dev_bot_statements,
       [
         {
           Effect   = "Allow"
@@ -543,6 +550,15 @@ data "archive_file" "dev_bot" {
     content  = file("${path.module}/lambda/gate_messages.py")
     filename = "gate_messages.py"
   }
+
+  # The worker on Hetzner (hetzner_worker.tf): the backend, the server's cloud-init and its bootstrap; only there
+  dynamic "source" {
+    for_each = local.hetzner ? ["hetzner_worker.py", "hetzner_cloud_init.py", "hetzner_host.py"] : []
+    content {
+      content  = file("${path.module}/lambda/${source.value}")
+      filename = source.value
+    }
+  }
 }
 
 resource "aws_lambda_function" "dev_bot" {
@@ -594,6 +610,12 @@ resource "aws_lambda_function" "dev_bot" {
         CANDIDATE_IMAGE_TAG           = local.candidate_image_tag
         CANDIDATE_RECORD_KEY          = local.candidate_record_key
         IMAGE_CANDIDATE_PROJECT       = aws_codebuild_project.image_candidate[0].name
+      } : {},
+      # The worker on Hetzner (hetzner_worker.tf): unset, dev-bot runs ECS tasks
+      local.hetzner ? {
+        WORKER_BACKEND     = "hetzner"
+        HETZNER_SECRET_ARN = one(data.aws_secretsmanager_secret.hetzner[*].arn)
+        HETZNER_SETTINGS   = local.hetzner_settings
       } : {}
     )
   }

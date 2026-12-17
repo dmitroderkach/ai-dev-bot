@@ -40,6 +40,7 @@ buildspec, local.gate_scripts); CODEBUILD_BUILD_ID, CODEBUILD_BUILD_ARN. The phr
 this script in the gate bundle.
 """
 
+import base64
 import json
 import os
 import re
@@ -51,6 +52,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import github_checks
 from gate_messages import environment_language, local_apply_commands, t, template_step_why
 from template_pins import (
     PUBLISHED_KEYS,
@@ -116,7 +118,8 @@ class GitHubError(Exception):
 
 
 class GitHub:
-    """GitHub REST reads (`github_read_token` of the on-call secret: the rate limit only; anonymous without it)."""
+    """GitHub REST reads (`github_read_token` of the on-call secret: read-only, also the project's repository when it is
+    private; anonymous without it)."""
 
     def __init__(self, token=None):
         self.token = token
@@ -138,8 +141,8 @@ class Shell:
     """The build's commands (git, terraform, the gate's scripts, the aws CLI): (exit code, output), the output also
     printed to the build's log unless `quiet`."""
 
-    def run(self, args, cwd=None, quiet=False):
-        result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    def run(self, args, cwd=None, quiet=False, env=None):
+        result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         if not quiet and result.stdout:
             print(result.stdout, end="" if result.stdout.endswith("\n") else "\n", flush=True)
         return result.returncode, result.stdout or ""
@@ -342,14 +345,27 @@ def boundary_changes(plan, module_address):
     return found
 
 
+def clone_auth_env(token):
+    """git's environment for one command with `token` as the Authorization header of https://github.com/ (GIT_CONFIG_*:
+    nothing in the URL, the repository's config or the command line)."""
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+    }
+
+
 class Workspace:
     """A checkout of the project repository at one commit with its root configuration initialised: the module checked
     to be on its repository's main (gate/module-on-main.sh) and, for the merge commit, to be exactly the template at
     the approved tag, before anything of it runs (lambda/build-layer.sh, the plan)."""
 
-    def __init__(self, shell, repo, directory, terraform_dir, module_dir, module_name):
+    def __init__(self, shell, repo, directory, terraform_dir, module_dir, module_name, read_token=None):
         self.shell = shell
         self.repo = repo
+        # github_read_token: the project repository may be private (docs/SETUP.md, step 1)
+        self.read_token = read_token
         self.directory = directory
         self.root = os.path.join(directory, terraform_dir)
         self.module_dir = module_dir
@@ -361,8 +377,22 @@ class Workspace:
             raise Stop("template.cause.step", step=step, tail=tail(output))
         return output
 
+    def clone(self):
+        """The project repository into the workspace: with the read token as an HTTP header in git's own environment
+        (never in the URL, .git/config, the command line or the log), anonymously when there is none or the clone with it
+        fails (a public repository changes nothing)."""
+        args = ["git", "clone", "--quiet", f"https://github.com/{self.repo}.git", self.directory]
+        if self.read_token:
+            code, _output = self.shell.run(args, env={**os.environ, **clone_auth_env(self.read_token)}, quiet=True)
+            if code == 0:
+                print("cloned with the read token")
+                return
+            print("the clone with the read token failed: anonymously")
+            self.shell.run(["rm", "-rf", self.directory], quiet=True)
+        self._must(args, None, "git clone")
+
     def prepare(self, sha, template=None, version=None, tag_sha=None):
-        self._must(["git", "clone", "--quiet", f"https://github.com/{self.repo}.git", self.directory], None, "git clone")
+        self.clone()
         self._must(
             ["git", "-C", self.directory, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", sha],
             None,
@@ -531,9 +561,9 @@ class TemplateApply:
     def failed_checks(self):
         """None when the PR head's checks pass the gate's rule (github-gate's: every run completed as success / neutral
         / skipped; none at all passes only with ci_checks_required off), else the names of the runs that do not."""
-        runs = (self.github.get(f"/repos/{self.repo}/commits/{self.sha}/check-runs?per_page=100") or {}).get(
-            "check_runs", []
-        )
+        # Where the check-runs API is closed to the read token (a private repository): the jobs of the head's
+        # workflow runs (github_checks, from the gate bundle)
+        runs = github_checks.commit_checks(self.github.get, self.repo, self.sha)[0]
         if not runs:
             return None if self.env.get("CI_CHECKS_REQUIRED", "true") == "false" else []
         bad = [r.get("name", "?") for r in runs if r.get("status") != "completed" or r.get("conclusion") not in CHECK_OK]
@@ -724,13 +754,14 @@ def main():
     shell = Shell()
     secret = oncall_secret(shell, env["ONCALL_SECRET_ARN"])
     chat = Chat(secret["telegram_bot_token"], secret["telegram_chat_id"])
-    github = GitHub((secret.get("github_read_token") or "").strip() or None)
+    read_token = (secret.get("github_read_token") or "").strip() or None
+    github = GitHub(read_token)
     module_name = (env.get("MODULE_ADDRESS") or "").removeprefix("module.")
 
     def workspace(name):
         return Workspace(
             shell, env.get("GITHUB_REPO", ""), f"/tmp/{name}", env.get("TERRAFORM_DIR") or "terraform",
-            env.get("MODULE_DIR") or ".", module_name,
+            env.get("MODULE_DIR") or ".", module_name, read_token=read_token,
         )
 
     records = Records(shell, env.get("OPS_BUCKET", ""))

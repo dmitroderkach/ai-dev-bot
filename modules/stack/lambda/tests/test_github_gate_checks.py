@@ -52,6 +52,9 @@ class Merge(unittest.TestCase):
                     status, runs = answers.pop(0)
                     return status, {"check_runs": runs}
                 return runs_status, {"check_runs": check_runs}
+            if "/actions/" in path:
+                # The Actions API answers the App as the check runs do (no read token in these tests)
+                return runs_status, {"workflow_runs": [], "jobs": []}
             if method == "PUT":
                 return 200, {"merged": True, "sha": "b" * 40}
             return 200, pr

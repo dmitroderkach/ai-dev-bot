@@ -55,6 +55,7 @@ Details: [the workflow overview and the safety model](docs/AI_DEV_WORKFLOW.md), 
 - [SETUP.md](docs/SETUP.md): the owner's checklist for a new project.
 - [AI_DEV_WORKFLOW.md](docs/AI_DEV_WORKFLOW.md): the overview and the safety model.
 - [DEV_WORKER.md](docs/DEV_WORKER.md): the worker, the fast lane and the gate in detail.
+- [HETZNER_WORKER.md](docs/HETZNER_WORKER.md): the optional worker on a Hetzner Cloud server (`worker_backend = "hetzner"`): IAM Roles Anywhere, the metadata block, the parked server and its billed hour, the costs.
 - [ONCALL.md](docs/ONCALL.md): agent runs in a project (the on-call: the template's actions `agent-run` and `chat-language`, the reusable workflows around them, and the contract) and the Claude Code update job.
 - [TEMPLATE_UPDATES.md](docs/TEMPLATE_UPDATES.md): how a new template version reaches the projects (publish a release; a subscribed project gets one request in the chat and its ✅ does the rest).
 - [ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md): why it is built this way.

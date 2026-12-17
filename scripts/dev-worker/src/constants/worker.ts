@@ -11,6 +11,13 @@ export const WORKER = {
   LIMITS_CHECK_MS: 10_000,
   /** The worker stops after this long without activity (IDLE_TIMEOUT_SECONDS overrides it). */
   IDLE_TIMEOUT_SECONDS: 600,
+  /**
+   * A server billed by the started hour (the Hetzner backend, BILLED_SINCE): a stopped worker's server is kept, asleep,
+   * until this long before the end of the hour already billed (modules/stack/lambda/hetzner_host.py PARK_LEAD_SECONDS,
+   * the same constant; docs/DEV_WORKER.md, "Parked on its server").
+   */
+  BILLING_HOUR_SECONDS: 3600,
+  PARK_LEAD_SECONDS: 360,
   /** A Claude session that ends unexpectedly is restarted (resumed) at most this many times per run. */
   MAX_SESSION_RESTARTS: 3,
   /** The progress record is written this long after a change (debounced; PROGRESS_DEBOUNCE_MS overrides it in the integration tests). */

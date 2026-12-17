@@ -35,6 +35,8 @@ export interface LaneFigures {
   handoverAt?: string;
   /** Candidate mode (modules/stack/candidate.tf): the worker's candidate image tag, or true for the candidate fast lane. */
   candidate?: string | boolean;
+  /** The worker on Hetzner, asleep: its server stays until then (ISO; ProgressRecord.serverUntil). */
+  serverUntil?: string;
   /** The worker's section: the version of the image it runs (IMAGE_VERSION_ENV), written by the worker itself. */
   version?: string;
   updatedAt?: string;
@@ -180,7 +182,11 @@ export function workerView(
       state,
       task: state === 'busy' ? (taskLabel(progress?.purpose) ?? live.task ?? null) : null,
     };
-  return { ...live, ...stored, state, since, ctx: live.ctx };
+  // Asleep on a server kept to its billed hour (Hetzner): until when, while that is still ahead
+  const serverUntil = progress?.serverUntil;
+  const held =
+    state === 'stopped' && serverUntil && Date.parse(serverUntil) > now ? { serverUntil } : {};
+  return { ...live, ...stored, state, since, ctx: live.ctx, ...held };
 }
 
 /** The worker states in which the worker process itself runs (and writes its own section). */
@@ -308,7 +314,9 @@ export function renderStatus(
     running: i18n.t('status.running'),
     starting: i18n.t('status.starting', { time: since }),
     stopping: i18n.t('status.stopping'),
-    stopped: i18n.t('status.stopped', { time: since }),
+    stopped: worker.serverUntil
+      ? i18n.t('status.stoppedServer', { time: since, until: time(worker.serverUntil) })
+      : i18n.t('status.stopped', { time: since }),
   };
   const workerState = states[String(worker.state)] ?? i18n.t('status.unknown');
   const voice = shared.voice;

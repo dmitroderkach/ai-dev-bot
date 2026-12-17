@@ -99,11 +99,14 @@ locals {
   )
   # The gate's roles by exact name (<prefix>-<name>-role), grouped by the one service each is passed to (template-apply's
   # policy). Every one of them but tf-apply's is under gate-boundary; tf-apply keeps the project's boundary
-  gate_role_names = {
+  # The worker on Hetzner (hetzner_worker.tf): its host's and its own role, passed to the Roles Anywhere profile only
+  gate_role_names = merge({
     "codebuild.amazonaws.com" = ["tf-plan", "tf-apply", "image-build", "image-publish", "image-candidate", "telegram-setup", "github-gate", "template-apply"]
     "lambda.amazonaws.com"    = ["dev-bot", "dev-ops-lambda"]
     "ecs-tasks.amazonaws.com" = ["dev-worker-task", "dev-worker-execution"]
-  }
+    }, local.hetzner ? {
+    "rolesanywhere.amazonaws.com" = ["dev-worker-host", "dev-worker-hetzner"]
+  } : {})
   gate_role_arns = {
     for service, names in local.gate_role_names : service => [for name in names : "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-${name}-role"]
   }
@@ -208,16 +211,17 @@ locals {
     {
       # Reads only: every CodeBuild project of this project (part of the gate, a new one too), the ops bucket, the
       # worker's secret (its webhook secret would let anyone fake the owner's ✅; the GitHub token is the worker's) and
-      # the gate App's (it may merge into main and tag releases)
+      # the gate App's (it may merge into main and tag releases); on Hetzner the Hetzner secret (the API token and the
+      # CA's key: whoever reads it creates servers and certificates the worker's roles trust), which only dev-bot reads
       Effect    = "Deny"
       NotAction = local.gate_read_actions
-      Resource = [
+      Resource = concat([
         "arn:aws:codebuild:*:*:project/${local.project_glob}",
         "arn:aws:s3:::${local.dev_ops_bucket_name}",
         "arn:aws:s3:::${local.dev_ops_bucket_name}/*",
         data.aws_secretsmanager_secret.dev_worker.arn,
         data.aws_secretsmanager_secret.gate_github_app.arn,
-      ]
+      ], data.aws_secretsmanager_secret.hetzner[*].arn)
     },
     local.alarm_actions_deny,
   ]
@@ -276,6 +280,10 @@ locals {
         Resource  = "arn:aws:lambda:*:*:event-source-mapping:*"
         Condition = { ArnLikeIfExists = { "lambda:FunctionArn" = "arn:aws:lambda:*:*:function:${local.project_glob}" } }
       },
+    ],
+    # EC2 by the Project tag; on Hetzner (hetzner_worker.tf) Roles Anywhere too: its ARNs carry no name, so its trust
+    # anchor, profile and CRL are the project's by the tag (template-apply applies them, dev-bot keeps the CRL)
+    [for statement in [
       {
         Effect    = "Allow"
         Action    = "ec2:*"
@@ -288,6 +296,23 @@ locals {
         Resource  = "*"
         Condition = { StringEquals = { "aws:RequestTag/Project" = var.project_name } }
       },
+    ] : statement if !local.hetzner],
+    [for statement in [
+      {
+        Effect    = "Allow"
+        Action    = ["ec2:*", "rolesanywhere:*"]
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:ResourceTag/Project" = var.project_name } }
+      },
+      {
+        Effect = "Allow"
+        # Roles Anywhere: what carries the tag in its request (a create, an import, tagging)
+        Action    = ["ec2:Create*", "ec2:RunInstances", "ec2:AllocateAddress", "rolesanywhere:*"]
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:RequestTag/Project" = var.project_name } }
+      },
+    ] : statement if local.hetzner],
+    [
       {
         Effect    = "Allow"
         Action    = "ec2:CreateTags"
@@ -338,15 +363,49 @@ locals {
         Condition = { StringNotEquals = { "iam:PermissionsBoundary" = local.boundary_arns } }
       },
       {
-        # This one only on the gate's own role names (any account: shorter, CreateRole is this account's anyway)
+        # This one only on the gate's own role names (any account: shorter, CreateRole is this account's anyway). Not the
+        # Hetzner roles (hetzner_worker.tf): they come with worker_backend = "hetzner", which changes this boundary, so
+        # the owner's local apply creates them (and IAM's 6144 characters leave no room for their names)
         Effect      = "Deny"
         Action      = "iam:CreateRole"
-        NotResource = [for arn in local.gate_bounded_role_arns : replace(arn, ":${local.account_id}:", ":*:")]
+        NotResource = [for arn in local.gate_bounded_role_arns : replace(arn, ":${local.account_id}:", ":*:") if !contains(flatten(values(local.hetzner_role_arns)), arn)]
         Condition   = { StringEquals = { "iam:PermissionsBoundary" = local.gate_boundary_arn } }
       },
       local.alarm_actions_deny,
     ],
   )
+
+  # Roles Anywhere on this project's resources (by the Project tag: their ARNs are ids), for gate-boundary and
+  # project_apply; only with worker_backend = "hetzner". The project's boundary allows none of it: tf-apply never
+  # changes who may get the worker's credentials
+  hetzner_rolesanywhere_statements = [for statement in [
+    {
+      Effect    = "Allow"
+      Action    = "rolesanywhere:*"
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:ResourceTag/Project" = var.project_name } }
+    },
+    {
+      # What carries the tag in its request (a create, an import, tagging)
+      Effect    = "Allow"
+      Action    = "rolesanywhere:*"
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:RequestTag/Project" = var.project_name } }
+    },
+  ] : statement if local.hetzner]
+  hetzner_role_arns = { for service, arns in local.gate_role_arns : service => arns if service == "rolesanywhere.amazonaws.com" }
+
+  # The worker on Hetzner (hetzner_worker.tf), gate addresses too (dev_worker_gate_addresses): who may get the worker's
+  # and its host's credentials
+  hetzner_gate_addresses = local.hetzner ? [
+    "aws_rolesanywhere_trust_anchor.hetzner",
+    "aws_rolesanywhere_profile.hetzner",
+    "aws_iam_role.dev_worker_host",
+    "aws_iam_role_policy.dev_worker_host",
+    "aws_iam_role.dev_worker_hetzner",
+    "aws_iam_role_policy.dev_worker_hetzner",
+    "aws_iam_role_policy_attachment.dev_worker_hetzner_read",
+  ] : []
 
   # Resources a gated apply never touches (IAM denies it): tf-plan offers no ✅ for a plan that changes one of them
   gate_addresses = [
@@ -478,11 +537,21 @@ locals {
     TELEGRAM_BOT_TOKEN = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_bot_token"
     TELEGRAM_CHAT_ID   = "${data.aws_secretsmanager_secret.oncall.arn}:telegram_chat_id"
   }
+  # The builds that clone the project repository (it may be private: docs/SETUP.md, step 1) read with the fine-grained
+  # github_read_token of the on-call secret (Contents: read on the project's repository), read by the build itself (not
+  # the buildspec's secrets-manager map, which fails the build when a project's secret has no such key): empty when it
+  # has none. The command shows in the log, its value never
+  read_token_load = "GITHUB_READ_TOKEN=\"$(aws secretsmanager get-secret-value --secret-id '${data.aws_secretsmanager_secret.oncall.arn}' --query SecretString --output text 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get(\"github_read_token\") or \"\")' 2>/dev/null)\" || GITHUB_READ_TOKEN=''"
+  # project_clone <git clone arguments…> <directory>: with the read token as an HTTP header (GIT_CONFIG_* in git's own
+  # environment: never in the URL, .git/config, the command line or the log), anonymously when there is none or the
+  # clone with it fails (a public repository changes nothing); the token is unset after it, so nothing the build runs
+  # later (the project's terraform, its build scripts) sees it. The public template's checkout stays anonymous
+  project_clone = "project_clone() { local dir=\"$${@: -1}\"; if [ -n \"$${GITHUB_READ_TOKEN:-}\" ] && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"Authorization: Basic $(printf 'x-access-token:%s' \"$GITHUB_READ_TOKEN\" | base64 | tr -d '\\n')\" git clone --quiet \"$@\"; then echo 'cloned with the read token'; else rm -rf \"$dir\"; git clone --quiet \"$@\"; fi; local status=$?; unset GITHUB_READ_TOKEN; return $status; }"
 }
 
 output "dev_worker_gate_addresses" {
   description = "Resources of the dev worker's gate (dev_worker_ops.tf), as addresses of the root plan: applied by the owner locally, never through tf-apply. The root configuration re-exports this output under the same name (gate/report.py reads it from the plan)."
-  value       = [for address in local.gate_addresses : "${local.address_prefix}${address}"]
+  value       = [for address in concat(local.gate_addresses, local.hetzner_gate_addresses) : "${local.address_prefix}${address}"]
 }
 
 output "dev_worker_permissions_boundary" {
@@ -583,7 +652,13 @@ resource "aws_iam_policy" "project_read" {
   description = "Reads of a terraform plan of the ${var.project_name} stack (dev worker, tf-plan, tf-apply)."
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    # The worker on Hetzner (hetzner_worker.tf): its trust anchor and profile, read by a plan's refresh
+    Statement = concat(local.hetzner ? [{
+      Sid      = "RolesAnywhereRead"
+      Effect   = "Allow"
+      Action   = ["rolesanywhere:Get*", "rolesanywhere:ListTagsForResource"]
+      Resource = "*"
+      }] : [], [
       {
         # Metadata only (no data of other projects: no Lambda configurations, objects, items or log events)
         Sid    = "Describe"
@@ -682,7 +757,7 @@ resource "aws_iam_policy" "project_read" {
         Resource  = "*"
         Condition = { StringNotEquals = { "aws:ResourceTag/Project" = var.project_name } }
       },
-    ]
+    ])
   })
 }
 
@@ -693,7 +768,9 @@ resource "aws_iam_policy" "project_apply" {
   description = "Changes of a gated terraform apply of the ${var.project_name} stack (tf-apply)."
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    # The worker on Hetzner (hetzner_worker.tf): its trust anchor and profile by the Project tag. Effective only for
+    # template-apply (under gate-boundary, which allows them); the project's boundary of tf-apply allows none of it
+    Statement = concat(local.hetzner_rolesanywhere_statements, [
       {
         Sid    = "ProjectLambdas"
         Effect = "Allow"
@@ -863,7 +940,7 @@ resource "aws_iam_policy" "project_apply" {
         Resource  = local.project_topic_arns
         Condition = { StringEquals = { "sns:Protocol" = "lambda" }, StringLike = { "sns:Endpoint" = "arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${local.name_prefix}-*" } }
       },
-    ]
+    ])
   })
 }
 
@@ -941,6 +1018,7 @@ data "archive_file" "gate_bundle" {
       "gate_messages.py"  = "lambda/gate_messages.py"
       "template_apply.py" = "gate/template_apply.py"
       "template_pins.py"  = "lambda/template_pins.py"
+      "github_checks.py"  = "lambda/github_checks.py"
       "published.py"      = "gate/published.py"
     }
     content {
@@ -1117,6 +1195,12 @@ data "archive_file" "dev_ops" {
     content  = file("${path.module}/lambda/template_pins.py")
     filename = "template_pins.py"
   }
+
+  # The checks of a commit, also where the check-runs API is closed (a private repository)
+  source {
+    content  = file("${path.module}/lambda/github_checks.py")
+    filename = "github_checks.py"
+  }
 }
 
 resource "aws_lambda_function" "dev_ops" {
@@ -1255,7 +1339,9 @@ resource "aws_codebuild_project" "tf_plan" {
         }
         build = {
           commands = concat(local.gate_scripts, [
-            "git clone --quiet --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
+            local.read_token_load,
+            local.project_clone,
+            "project_clone --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
             "[[ \"$COMMIT\" =~ ^[0-9a-f]{40}$ ]] && [ \"$(git -C /tmp/repo rev-parse HEAD)\" = \"$COMMIT\" ] || { echo \"main is $(git -C /tmp/repo rev-parse HEAD), not the commit dev-ops saw green ($COMMIT): not planning it\"; false; }",
             "bash /tmp/gate/plan.sh",
           ])
@@ -1596,7 +1682,9 @@ resource "aws_codebuild_project" "image_publish" {
         build = {
           commands = [
             "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[0-9a-f]{40}$ ]]",
-            "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
+            local.read_token_load,
+            local.project_clone,
+            "project_clone ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever published
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
             var.template_repository == "" ? "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO; fi && bash \"scripts/build-$IMAGE-image.sh\" latest" : "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO && ${local.template_checkout} && cd /tmp/template; fi && bash \"scripts/build-$IMAGE-image.sh\" latest",
@@ -1731,7 +1819,9 @@ resource "aws_codebuild_project" "telegram_setup" {
         build = {
           commands = [
             "[[ \"$REF\" =~ ^[0-9a-f]{40}$ ]]",
-            "git clone --quiet ${local.dev_ops_repo_url} /tmp/repo",
+            local.read_token_load,
+            local.project_clone,
+            "project_clone ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever run with the bot's secrets
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
             # Run the committed bundle of the CLI (scripts/dev-worker/release/setup-telegram.mjs: every dependency
@@ -1878,6 +1968,10 @@ resource "aws_codebuild_project" "github_gate" {
             # The script and its phrases come from the gate bundle (this file's apply, the owner's), never from the
             # repository
             local.gate_bundle_fetch,
+            # GITHUB_READ_TOKEN: the commit's workflow runs where the App may not read its check runs (a private
+            # repository; codebuild/github_gate.py read_checks)
+            local.read_token_load,
+            "export GITHUB_READ_TOKEN",
             "python3 /tmp/gate/github_gate.py > /tmp/gate.log 2>&1; status=$?; cat /tmp/gate.log; exit $status",
           ]
         }
@@ -1929,7 +2023,7 @@ resource "aws_iam_role_policy" "template_apply" {
   role  = aws_iam_role.template_apply[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         # The gate bundle (local.gate_bundle_fetch); project_apply allows the rest of the ops bucket (its gate bundle
         # object is one of the resources it applies)
@@ -1949,7 +2043,7 @@ resource "aws_iam_role_policy" "template_apply" {
         Resource = "${aws_cloudwatch_log_group.dev_ops[local.template_apply_project].arn}:*"
       },
       {
-        # The bot token and the chat (the one message), github_read_token (GitHub reads: the rate limit only). Never
+        # The bot token and the chat (the one message), github_read_token (GitHub reads and the clone: read-only). Never
         # the gate App's key: github-gate merges
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
@@ -2008,6 +2102,14 @@ resource "aws_iam_role_policy" "template_apply" {
         Resource  = local.gate_role_arns["ecs-tasks.amazonaws.com"]
         Condition = { StringNotEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
       },
+      ], local.hetzner ? [{
+        # The worker on Hetzner (hetzner_worker.tf): its host's and its own role only to the Roles Anywhere profile
+        Sid       = "WorkerRolesToRolesAnywhere"
+        Effect    = "Deny"
+        Action    = "iam:PassRole"
+        Resource  = local.gate_role_arns["rolesanywhere.amazonaws.com"]
+        Condition = { StringNotEquals = { "iam:PassedToService" = "rolesanywhere.amazonaws.com" } }
+      }] : [], [
       {
         # A boundary is never removed
         Sid      = "BoundaryNotRemoved"
@@ -2041,7 +2143,7 @@ resource "aws_iam_role_policy" "template_apply" {
         Action   = ["cloudformation:CreateResource", "cloudformation:UpdateResource", "cloudformation:DeleteResource", "cloudformation:GetResourceRequestStatus"]
         Resource = "*"
       },
-    ]
+    ])
   })
 }
 

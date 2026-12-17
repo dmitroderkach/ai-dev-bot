@@ -35,7 +35,12 @@ def block(text, header):
 def statements(policy_block):
     """The IAM statements of a jsonencode'd policy block, as source text (one per `{ … }` of the Statement list, or of
     every list of a `concat(…)`). A Statement that is a local (`Statement = local.x`: the gate's boundary) is that
-    local's expression in the module's sources."""
+    local's expression in the module's sources, and so is a whole policy that is a local (`policy = local.x`: the
+    worker's policy, shared by its ECS and its Hetzner role)."""
+    whole = re.search(r"\n\s+policy\s*=\s*local\.(\w+)\s*\n", policy_block)
+    if whole and "Statement" not in policy_block:
+        text = "\n".join(all_tf().values())
+        policy_block = text[re.search(rf"\n\s+{whole.group(1)}\s*=\s*", text).end() :]
     body = policy_block[policy_block.index("Statement") :]
     named = re.match(r"Statement\s*=\s*local\.(\w+)\s*\n", body)
     if named:

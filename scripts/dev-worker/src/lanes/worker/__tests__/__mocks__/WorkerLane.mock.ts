@@ -17,6 +17,7 @@ import { GitHubBroker } from '../../isolation/GitHubBroker';
 import { IsolationRunner } from '../../isolation/IsolationRunner';
 import { MessageDelivery } from '../../session/MessageDelivery';
 import { RateLimits } from '../../turns/RateLimits';
+import { ServerHold } from '../../session/ServerHold';
 import { InterruptedTask } from '../../turns/InterruptedTask';
 import { TurnTracker } from '../../turns/TurnTracker';
 import { SessionPersistence } from '../../session/SessionPersistence';
@@ -46,8 +47,14 @@ export interface WorkerLaneMocks {
   persistence: MockProxy<SessionPersistence>;
 }
 
-/** Bind WorkerLane with every dependency mocked (no plan limit, no pending voice) and return the ones tests drive. */
-export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
+/**
+ * Bind WorkerLane with every dependency mocked (no plan limit, no pending voice) and return the ones tests drive.
+ * `env`: more of the worker's environment (BILLED_SINCE: a server billed by the hour, ServerHold).
+ */
+export function bindWorkerLaneMocks(
+  container: Container,
+  env: Record<string, string> = {}
+): WorkerLaneMocks {
   const mocks: WorkerLaneMocks = {
     state: new WorkerState(),
     limits: mock<RateLimits>(),
@@ -69,7 +76,8 @@ export function bindWorkerLaneMocks(container: Container): WorkerLaneMocks {
   container.bind(PendingWork).toInstance(mocks.pendingVoices);
   container
     .bind(Config)
-    .toInstance(new Config({ IDLE_TIMEOUT_SECONDS: String(TEST_IDLE_SECONDS) }));
+    .toInstance(new Config({ IDLE_TIMEOUT_SECONDS: String(TEST_IDLE_SECONDS), ...env }));
+  container.bind(ServerHold).toSelf();
   container.bind(WorkerPaths).toInstance(mock<WorkerPaths>());
   container.bind(Chat).toInstance(mocks.chat);
   container.bind(QueueClient).toInstance(mocks.queue);

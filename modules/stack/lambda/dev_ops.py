@@ -54,6 +54,8 @@ import uuid
 
 import boto3
 
+import github_checks
+
 from gate_common import StateStore, TelegramApi
 from gate_messages import LANGUAGE_ENV, SETTINGS_KEY, settings_language, t, template_steps
 from template_pins import (
@@ -88,10 +90,11 @@ CANDIDATES_REPO_URL = os.environ.get("CANDIDATES_REPO_URL", "")
 CANDIDATES_REPO = os.environ.get("CANDIDATES_REPO", "")
 # The worker's state bucket: only its settings file is read here (the chat language); empty: English
 STATE_BUCKET = os.environ.get("STATE_BUCKET", "")
-# GitHub API reads: `github_read_token` of the on-call secret, a fine-grained token of the owner with "Public
-# repositories (read-only)" access and no permissions, for the API's rate limit only (anonymous calls share 60 an hour
-# with every Lambda on the same public IP). It can read nothing that is not public and write nothing; the gate App's
-# key stays github-gate's alone. Without the key the calls stay anonymous.
+# GitHub API reads: `github_read_token` of the on-call secret, a fine-grained token of the owner, read-only: "Public
+# repositories (read-only)" for a public project (the API's rate limit: anonymous calls share 60 an hour with every
+# Lambda on the same public IP), the project's repository with Contents, Pull requests, Actions, Metadata: read for a
+# private one (docs/SETUP.md, step 3; no Checks permission exists for it: github_checks). It writes nothing; the gate
+# App's key stays github-gate's alone. Without the key the calls stay anonymous.
 
 # Each with its catalogue entry ops.image.<image>: what publishing it changes
 IMAGES = ("runner", "dev-worker")
@@ -224,10 +227,18 @@ CI_CHECKS_REQUIRED = os.environ.get("CI_CHECKS_REQUIRED", "true") != "false"
 REQUEST_WORKFLOWS = {".github/workflows/dev-worker-publish.yml"}
 
 
+def repo_get(path):
+    """github() for a path from the root of this repository (/repos/<owner>/<name>/…: github_checks' paths)."""
+    return github(path[len(f"/repos/{GITHUB_REPO}") :])
+
+
 def check_runs(sha):
     """The check runs of a commit that check it: all but those of the workflow runs of other events and of the request
-    workflow (check runs of other apps all count)."""
-    runs = github(f"/commits/{sha}/check-runs?per_page=100").get("check_runs", [])
+    workflow (check runs of other apps all count). Where the check-runs API is closed (a private repository read with
+    the fine-grained github_read_token) the jobs of its workflow runs (github_checks), with the same runs left out."""
+    runs, source = github_checks.commit_checks(repo_get, GITHUB_REPO, sha)
+    if source == "actions":
+        return runs
     workflow_runs = github(f"/actions/runs?head_sha={sha}&per_page=100").get("workflow_runs", [])
     ignored = {
         w["check_suite_id"]

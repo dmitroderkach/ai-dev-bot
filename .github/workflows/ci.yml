@@ -106,8 +106,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      # cryptography: dev-bot's Hetzner backend issues the run's certificates (lambda/hetzner_worker.py; in the layer)
       - name: Lambda dependencies of the tests
-        run: python3 -m pip install --quiet boto3 PyJWT tzdata
+        run: python3 -m pip install --quiet boto3 PyJWT tzdata cryptography
       - name: Compile
         run: python3 -m py_compile modules/stack/lambda/*.py modules/stack/codebuild/*.py modules/stack/gate/*.py
       - name: Unit tests (AWS clients stubbed)
@@ -144,6 +145,11 @@ jobs:
         run: terraform fmt -check -recursive
       - name: Validate the example project (no backend, no AWS)
         working-directory: examples/project
+        run: |
+          terraform init -backend=false -input=false -no-color
+          terraform validate -no-color
+      - name: Validate the Hetzner test stack (no backend, no AWS)
+        working-directory: terraform/hetzner-test
         run: |
           terraform init -backend=false -input=false -no-color
           terraform validate -no-color

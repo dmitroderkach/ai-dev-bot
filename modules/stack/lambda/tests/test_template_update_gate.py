@@ -370,11 +370,14 @@ class Terraform(unittest.TestCase):
             sorted([
                 "dev_bot", "dev_ops_lambda", "dev_worker_execution", "dev_worker_task", "github_gate", "image_build",
                 "image_candidate", "image_publish", "telegram_setup", "template_apply", "tf_plan",
+                # The worker on Hetzner (hetzner_worker.tf): its host's and its own role
+                "dev_worker_host", "dev_worker_hetzner",
             ]),
         )
         self.assertEqual(bounded["tf_apply"], "project_boundary")
         # The gate's boundary names the same roles (by their names: <prefix>-<name>-role)
-        names = block(source("dev_worker_ops.tf"), "gate_role_names = {")
+        ops = source("dev_worker_ops.tf")
+        names = ops[ops.index("gate_role_names = ") : ops.index("gate_role_arns = ")]
         for role in gate:
             self.assertIn(f'"{role.replace("_", "-")}"', names)
 

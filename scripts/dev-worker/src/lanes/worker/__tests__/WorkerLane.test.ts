@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockProxy } from 'vitest-mock-extended';
+import { WORKER } from '../../../constants/worker';
 import { HttpError } from '../../../errors/HttpError';
 import { TelegramApiError } from '../../../errors/TelegramApiError';
 import { createTestContainer, useRealTimers } from '../../../test-utils';
 import { WorkerLane } from '../WorkerLane';
+import { WorkerSettings } from '../settings/WorkerSettings';
 import type { TurnState } from '../session/WorkerState';
 import {
   bindWorkerLaneMocks,
@@ -18,6 +21,8 @@ const BACKGROUND_TASK = { type: 'bash', description: 'watch', since: 0 };
 const TURN: TurnState = { progress: null, started: NOW, steps: 0, lastEdit: 0 };
 const BAD_GATEWAY = 502;
 const ATTEMPTS = 3;
+/** The server billed by the hour: up 20 minutes at NOW; the hh:mm of an ISO time (UTC). */
+const HETZNER = { MINUTES_UP: 20, MINUTE_S: 60, HH_MM_START: 11, HH_MM_END: 16 } as const;
 
 /** The worker's idle stop: IDLE_TIMEOUT_SECONDS without work, or, under Claude's plan limit, without the owner. */
 describe('WorkerLane idle stop', () => {
@@ -215,5 +220,93 @@ describe('WorkerLane message boundary', () => {
       expect.objectContaining({ what: 'failure.handleMessage', service: 'Worker' })
     );
     expect(mocks.failures.critical).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The worker on a server billed by the started hour (Hetzner, BILLED_SINCE): dev-bot's /down and wake come through the
+ * queue; a stop that leaves the server keeps it to its billed hour and says until when.
+ */
+describe('WorkerLane on a server billed by the hour', () => {
+  const NOW_S = Math.floor(NOW / MS_PER_SECOND);
+  const BILLED_SINCE_S = NOW_S - HETZNER.MINUTES_UP * HETZNER.MINUTE_S;
+  const HELD_UNTIL = new Date(
+    (BILLED_SINCE_S + WORKER.BILLING_HOUR_SECONDS - WORKER.PARK_LEAD_SECONDS) * MS_PER_SECOND
+  );
+  const HH_MM = HELD_UNTIL.toISOString().slice(HETZNER.HH_MM_START, HETZNER.HH_MM_END);
+  let mocks: WorkerLaneMocks;
+  let lane: WorkerLane;
+
+  const queued = (...bodies: object[]) => {
+    mocks.queue.receive.mockImplementationOnce(async () =>
+      bodies.map((body, index) => ({ body: JSON.stringify(body), receiptHandle: `r${index}` }))
+    );
+    mocks.queue.receive.mockImplementation(async () => {
+      mocks.state.requestStop('idle');
+      return [];
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    const container = createTestContainer();
+    mocks = bindWorkerLaneMocks(container, { BILLED_SINCE: String(BILLED_SINCE_S) });
+    container.get<MockProxy<WorkerSettings>>(WorkerSettings).ownerTimeZone.mockReturnValue('UTC');
+    lane = container.get(WorkerLane);
+    mocks.bestEffort.run.mockImplementation((_call, action) => action());
+    vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useRealTimers();
+  });
+
+  it('a wake is taken off the queue and does nothing', async () => {
+    queued({ wake: true, date: NOW_S });
+
+    await lane['loop']();
+
+    expect(mocks.queue.delete).toHaveBeenCalledTimes(1);
+    expect(mocks.commands.handle).not.toHaveBeenCalled();
+    expect(mocks.state.stopReason).toBe('idle');
+  });
+
+  it("dev-bot's /down stops this process; one sent before it started was an earlier one's", async () => {
+    queued({ down: true, date: NOW_S - HETZNER.MINUTE_S });
+    await lane['loop']();
+    expect(mocks.state.stopReason).toBe('idle');
+
+    mocks.state.stopReason = null;
+    queued({ down: true, date: NOW_S }, { text: 'later', date: NOW });
+    await lane['loop']();
+    expect(mocks.state.stopReason).toBe('down');
+    expect(mocks.commands.handle).not.toHaveBeenCalled();
+  });
+
+  it.each(['down', 'idle'] as const)(
+    'a %s stop keeps the server to its billed hour and says until when',
+    async (reason) => {
+      mocks.state.requestStop(reason);
+
+      const stopped = lane.stop();
+      await vi.runAllTimersAsync();
+      await stopped;
+
+      expect(mocks.state.serverUntil).toBe(HELD_UNTIL.toISOString());
+      expect(mocks.chat.say.mock.calls.at(-1)?.[0]).toContain(HH_MM);
+      expect(process.exit).toHaveBeenCalledWith(0);
+    }
+  );
+
+  it('SIGTERM (the server going away) keeps nothing', async () => {
+    mocks.state.requestStop('sigterm');
+
+    const stopped = lane.stop();
+    await vi.runAllTimersAsync();
+    await stopped;
+
+    expect(mocks.state.serverUntil).toBeNull();
+    expect(mocks.chat.say.mock.calls.at(-1)?.[0]).not.toContain(HH_MM);
   });
 });

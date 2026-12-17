@@ -2,6 +2,7 @@ import { inject, injectable } from '../../../di/decorators';
 import { ONCALL } from '../../../constants/oncall';
 import { OwnerTimeZone } from '../../../services/chat/OwnerTimeZone';
 import { projectConfig } from '../../../utils/Project';
+import { commitChecks } from '../../../utils/github/CommitChecks';
 import { clipCounted } from '../../../utils/telegram/TextClip';
 import {
   dataNote,
@@ -101,10 +102,14 @@ export class GitHubTools {
     const id = Number(number);
     if (!Number.isInteger(id) || id <= 0) return 'Invalid pull request number.';
     const pr = await this.github.getJson<PullRequest>(`repos/${this.repo}/pulls/${id}`);
-    const checks = await this.github.getJson<{
-      check_runs?: { name: string; status: string; conclusion?: string | null }[];
-    }>(`repos/${this.repo}/commits/${pr.head.sha}/check-runs?per_page=${CHECKS_PER_PAGE}`);
-    const runs = (checks.check_runs ?? [])
+    // A private repository: the token reads no check runs, its workflow jobs stand in (CommitChecks)
+    const checks = await commitChecks(
+      (path) => this.github.getJson(path),
+      this.repo,
+      pr.head.sha,
+      CHECKS_PER_PAGE
+    );
+    const runs = checks
       .map((run) => `${run.name}: ${run.status}${run.conclusion ? `/${run.conclusion}` : ''}`)
       .join(', ');
     const trusted = trustedGithubUser(pr.user);

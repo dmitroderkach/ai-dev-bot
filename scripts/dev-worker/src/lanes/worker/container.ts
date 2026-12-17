@@ -12,6 +12,7 @@ import { BackgroundTasks } from './background/BackgroundTasks';
 import { ClaudeInput } from './session/ClaudeInput';
 import { ClaudeSessionRunner } from './session/ClaudeSessionRunner';
 import { GitHubBroker } from './isolation/GitHubBroker';
+import { ServerHold } from './session/ServerHold';
 import { IsolationRunner } from './isolation/IsolationRunner';
 import { MessageDelivery } from './session/MessageDelivery';
 import { OncallNotes } from './chat/OncallNotes';
@@ -59,6 +60,7 @@ export function createWorkerContainer(env: Environment): Container {
   container.bind(Chat).toInstance(container.get(WorkerChat));
   container.bind(VoiceService).toInstance(container.get(WorkerVoiceService));
   for (const service of [
+    ServerHold,
     ClaudeInput,
     WorkerActivity,
     RateLimits,

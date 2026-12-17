@@ -6,7 +6,7 @@ The owner's checklist, in order. Names below use `<project>` = `project_name` an
 
 - An AWS account (or one shared with other projects: everything is named `<project>-*` and the gate is confined to that), the AWS CLI v2 with administrator credentials **on the owner's machine only** (the first apply and every gate change are applied from there).
 - On that machine: Terraform ≥ 1.5, Docker with buildx (the first image build), Node 22 or newer, Python 3 with pip (`build-layer.sh` downloads the Lambda layer's pinned wheels), `jq`, `git`.
-- The project repository on GitHub, **public**: the gate's builds clone it (and the template) over anonymous HTTPS, and dev-ops reads its PRs and check runs with a public-only token (`github_read_token`, step 3). A project needs no copy of the template's scripts: the gate builds the worker image and sets the bot up from the template at the pinned version (`template_repository`, step 4), and the on-call calls the template's agent run by its tag; the project copies only its on-call caller workflow, its instructions and its checks (step 7a). A repository created from this template ("Use this template") carries the template's own files too; they are not used by the project.
+- The project repository on GitHub, **public or private**. Public: the gate's builds clone it over anonymous HTTPS, and dev-ops, the scheduler and the fast lane read it with a public-only token (`github_read_token`, step 3). Private: the same token, given read access to the repository (step 3), clones it and reads its PRs, files and workflow runs. A fine-grained token cannot read check runs (GitHub has no Checks permission for it), so on a private repository the green-checks rule reads the commit's workflow jobs instead (GitHub Actions only: check runs of other apps are not seen; [DEV_WORKER.md](DEV_WORKER.md), "Requests only after green checks"). A private repository needs a paid GitHub plan for the rulesets the gate relies on (step 9: rulesets are available in public repositories with GitHub Free, in private ones with GitHub Pro, Team or Enterprise Cloud). On GitHub Free a private project still runs, but without the rulesets nothing stops the worker's App (Contents and Workflows: read and write) from pushing to `main`, merging its own PRs or creating version tags: unreviewed code, workflows included, could reach `main`, where the CI role reads the on-call secret. Its GitHub-hosted Actions runs draw from the plan's included usage and are billed beyond it. The template itself stays public (the gate checks it out anonymously). A project needs no copy of the template's scripts: the gate builds the worker image and sets the bot up from the template at the pinned version (`template_repository`, step 4), and the on-call calls the template's agent run by its tag; the project copies only its on-call caller workflow, its instructions and its checks (step 7a). A repository created from this template ("Use this template") carries the template's own files too; they are not used by the project.
 - A Claude subscription: `claude setup-token` gives the long-lived token the worker, the fast lane and the on-call use.
 - A Telegram bot (BotFather) and the owner's chat id with it: send the bot any message, then `curl -s "https://api.telegram.org/bot<token>/getUpdates" | jq '.result[].message.chat.id'` (before step 6: with a webhook set, `getUpdates` refuses).
 - Optional, for voice: a Google Cloud project (step 3, "Voice: Google Cloud").
@@ -23,7 +23,7 @@ Three Apps per project (GitHub → Settings → Developer settings → GitHub Ap
 
 The worker and the fast lane take GitHub text (PR titles and bodies, workflow runs) as the project's own only from the repository owner and these Apps, by exact login. By default the logins are `<project>-dev-worker[bot]`, `<project>-automation[bot]` and `<project>-gate[bot]`; when your Apps have other names, list the real logins in the module input `trusted_github_logins`, so no name that nobody registered is trusted.
 
-The worker's App is deliberately not used for scheduled jobs (its key stays with the worker alone), and the gate App stays merge / tag only. `github_read_token` (step 3) is not an App and gives no repository access: it is only a public read-only token for the fast lane's GitHub reads (code search needs it) and against rate limits.
+The worker's App is deliberately not used for scheduled jobs (its key stays with the worker alone), and the gate App stays merge / tag only. `github_read_token` (step 3) is not an App and writes nothing: a read-only token for the GitHub reads of dev-ops, the scheduler and the fast lane (code search needs it) and against rate limits, and for a private project the read access the gate's clones and reads need.
 
 ## 3. Secrets (Secrets Manager, filled by hand before the first apply)
 
@@ -45,7 +45,7 @@ aws secretsmanager create-secret --name <project>-dev-worker --secret-string "$(
 
 (without voice: `--arg g ""` in place of `--rawfile g tts-worker.json`; the same pattern for `<project>-oncall` and `<project>-gate-github-app`; `aws secretsmanager create-secret --name <project>-github-app-private-key --secret-string file://automation-app.pem` for the plain one).
 
-`github_read_token`: a fine-grained token with "Public repositories (read-only)" access and no permissions, for the GitHub API reads of the dev-ops Lambda, the scheduler and the fast lane. Without it they are anonymous: the fast lane's `search_code` fails (GitHub's code search refuses anonymous calls with 401), and the other reads share 60 an hour per IP with every Lambda on that IP and get 429. It can neither write nor read anything private. It is never a substitute for the gate App's key, which stays with github-gate.
+`github_read_token`: a fine-grained token of the owner, read-only, for the GitHub reads of the dev-ops Lambda, the scheduler, the fast lane and the gate's builds. **A public project**: "Public repositories (read-only)" access and no permissions; it can read nothing private. **A private project**: "Only select repositories" with the project repository, and the repository permissions Contents, Pull requests, Actions and Metadata: read (nothing else, no write); it can then read the project's code, PRs and workflow runs, so a leak (a prompt injection through the fast lane, which holds it) could expose the private code: the fast lane's guards stay ([DEV_WORKER.md](DEV_WORKER.md), "Credentials and isolation"). It cannot read check runs (fine-grained tokens have no Checks permission): the gate reads workflow jobs in their place. Without it the reads are anonymous (a private project then fails them): the fast lane's `search_code` fails (GitHub's code search refuses anonymous calls with 401), and the other reads share 60 an hour per IP with every Lambda on that IP and get 429. It is never a substitute for the gate App's key, which stays with github-gate.
 
 ### Voice: Google Cloud (optional)
 
@@ -95,10 +95,22 @@ What it gives: voice messages transcribed by Gemini 3.5 Flash on Vertex AI (`gem
 From the project repository's root:
 
 1. `terraform -chdir=terraform init`, then `bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh` (the Lambda layer is not in git), then `terraform -chdir=terraform apply -target=module.stack.aws_ecr_repository.dev_worker`.
-2. In a checkout of this repository at the same tag: `AWS_REGION=<region> ECR_REPO=<prefix>-dev-worker scripts/build-dev-worker-image.sh latest` builds and pushes `:latest` and `latest-lambda` (the fast lane's function needs that tag before it is created).
+2. In a checkout of this repository at the same tag: `AWS_REGION=<region> ECR_REPO=<prefix>-dev-worker scripts/build-dev-worker-image.sh latest` builds and pushes `:latest` and `latest-lambda` (the fast lane's function needs that tag before it is created). On a Mac (any host but Linux x86-64) it pushes them without the SOCI index and says so (its tools are Linux x86-64 builds): Fargate pulls that first image whole (a slower start); the gate's image-publish adds the index with the next publish.
 3. `terraform -chdir=terraform apply`: the whole stack, including the gate, the alarms and the OIDC provider / CI role.
 
 Later changes go through the gate (`dev-ops plan` → ✅ Apply). A plan that touches the gate (tf-plan's report says so and offers no button: `dev_worker_ops.tf`, the gate's roles, Lambdas and CodeBuild projects, the two permissions boundaries, the CI role) is applied by the owner the same way: `git checkout main && git pull`, `terraform -chdir=terraform init`, `bash terraform/.terraform/modules/stack/modules/stack/lambda/build-layer.sh`, `terraform -chdir=terraform plan -out=tfplan`, `terraform -chdir=terraform apply tfplan`.
+
+### Optional: the worker on Hetzner
+
+`worker_backend = "hetzner"` runs the worker on an on-demand Hetzner Cloud server per run instead of a Fargate task ([HETZNER_WORKER.md](HETZNER_WORKER.md); [DEV_WORKER.md](DEV_WORKER.md), "Backends"): for a worker that runs long, where Fargate of 8 vCPU / 16 GB costs several times a CPX42. Chosen per project; the default `ecs` needs none of this. Before the apply that sets it (a gate change: the owner's local apply):
+
+1. **A Hetzner Cloud project** of its own (its API token can create and delete any server of the project) → Security → API tokens → Read & Write.
+2. **The project's own CA** (no AWS Private CA): `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=<project> dev worker CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout ca.key -out terraform/hetzner-ca.crt`. The certificate is public: the module input `hetzner_ca_certificate = file("${path.module}/hetzner-ca.crt")`. The key never goes to Terraform.
+3. **The secret `<project>-hetzner`** (`hetzner_secret_name`), read by dev-bot only: `aws secretsmanager create-secret --name <project>-hetzner --secret-string "$(jq -n --arg token "<API token>" --rawfile key ca.key '{hcloud_token: $token, ca_private_key: $key}')"`, then `shred -u ca.key`.
+4. **Inputs** (defaults in parentheses): `worker_backend = "hetzner"`, `hetzner_ca_certificate`, `hetzner_server_type` (`cpx42`), `hetzner_locations` (`["nbg1", "fsn1", "hel1"]`), `hetzner_max_run_hours` (72, at most 168: a run is shut down and its server deleted at that age, the next message starts a new one). The worker's image, environment and secrets stay those of its ECS task definition (the same steps 3 and 5).
+5. The apply (step 5's last command). Afterwards: in the Hetzner console a server `<prefix>-<run id>` appears with the first `/up` and goes after the run; the worker's log group has the streams `hetzner/<run id>/…`.
+
+`terraform/hetzner-test/README.md` is the same setup for a throwaway stack of the template's own repository.
 
 ## 6. Telegram
 
@@ -139,7 +151,7 @@ Nothing else of the template: the agent run, its isolation, the prompt's rules, 
 
 ## 8. The template repository itself (before it has its own stack)
 
-Until the template has its own bot, stack and Apps, its weekly Claude Code update (`claude-code-update.yml`, GitHub's weekly schedule; no `AWS_CI_ROLE_ARN` variable) runs with repository **secrets** instead:
+Until the template has its own bot, stack and Apps, its Claude Code update (`claude-code-update.yml`; no `AWS_CI_ROLE_ARN` variable) runs by hand (Actions → Run workflow; the workflow has no GitHub schedule: the stack's scheduler is its weekly trigger) with repository **secrets** instead:
 
 | Secret                                   | Value                                                                                                                                                                                                                                                  |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -147,7 +159,7 @@ Until the template has its own bot, stack and Apps, its weekly Claude Code updat
 | `UPDATE_PR_TOKEN`                        | opens the update PR so that its checks run (a PR opened with `GITHUB_TOKEN` starts none): a fine-grained PAT for this repository only (Contents, Pull requests, Workflows: read and write), or the template's automation App token once it has a stack |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional: where the report goes (in English: without a stack there are no chat settings to read); without them the run log is the report                                                                                                               |
 
-The owner merges the PR and then **publishes a release** (docs/TEMPLATE_UPDATES.md): only a published release reaches the projects. GitHub disables a public repository's schedule after 60 days without activity; re-enable it in the Actions tab, or let the template's own stack dispatch the job later.
+The owner merges the PR and then **publishes a release** (docs/TEMPLATE_UPDATES.md): only a published release reaches the projects. Once the template has its stack, the stack's scheduler dispatches the job weekly.
 
 ## 9. Rulesets (last)
 

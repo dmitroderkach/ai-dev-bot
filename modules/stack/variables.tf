@@ -193,6 +193,64 @@ variable "dev_worker_state_noncurrent_days" {
   }
 }
 
+# ------------------------------------------------------------------------------------------------ worker backend
+
+variable "worker_backend" {
+  description = "Where the dev worker runs (docs/DEV_WORKER.md, \"Backends\"): `ecs` (an on-demand Fargate task, the default) or `hetzner` (an on-demand Hetzner Cloud server that dev-bot creates per run and deletes after it, with AWS access through IAM Roles Anywhere: hetzner_worker.tf). A per-project choice, not a fallback. `hetzner` adds the Roles Anywhere trust anchor and profile, two gate roles and their rights in both permissions boundaries: a gate change, applied locally; it needs hetzner_ca_certificate and the secret hetzner_secret_name."
+  type        = string
+  default     = "ecs"
+
+  validation {
+    condition     = contains(["ecs", "hetzner"], var.worker_backend)
+    error_message = "worker_backend is \"ecs\" or \"hetzner\"."
+  }
+}
+
+variable "hetzner_ca_certificate" {
+  description = "worker_backend = \"hetzner\": the PEM certificate of the project's own CA (docs/SETUP.md, \"Optional: the worker on Hetzner\"), the trust anchor of IAM Roles Anywhere. Public; its private key never reaches Terraform: it is only in the secret hetzner_secret_name, which dev-bot alone reads."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.hetzner_ca_certificate == "" || can(regex("^-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\\s]+-----END CERTIFICATE-----\\s*$", var.hetzner_ca_certificate))
+    error_message = "hetzner_ca_certificate is one PEM certificate (-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----)."
+  }
+}
+
+variable "hetzner_secret_name" {
+  description = "worker_backend = \"hetzner\": the Secrets Manager secret (JSON: hcloud_token, the Hetzner Cloud project's API token, read & write; ca_certificate, the same PEM as hetzner_ca_certificate; ca_private_key, the CA's PEM key), read by dev-bot only. Empty: `<project_name>-hetzner`."
+  type        = string
+  default     = ""
+}
+
+variable "hetzner_server_type" {
+  description = "worker_backend = \"hetzner\": the Hetzner Cloud server type of the worker (cpx42: 8 shared AMD vCPUs, 16 GB, ≈ €0.10 an hour). x86 only: the worker image is amd64."
+  type        = string
+  default     = "cpx42"
+}
+
+variable "hetzner_locations" {
+  description = "worker_backend = \"hetzner\": Hetzner Cloud locations to create the worker's server in, in order: the next one is tried when a location has no capacity for the server type."
+  type        = list(string)
+  default     = ["nbg1", "fsn1", "hel1"]
+
+  validation {
+    condition     = length(var.hetzner_locations) > 0 && alltrue([for location in var.hetzner_locations : can(regex("^[a-z]+[0-9]+$", location))])
+    error_message = "hetzner_locations: at least one Hetzner location name (e.g. nbg1)."
+  }
+}
+
+variable "hetzner_max_run_hours" {
+  description = "worker_backend = \"hetzner\": the longest a worker server lives. Its certificates (IAM Roles Anywhere) are valid this long plus a margin and are not renewed; the AWS sessions they give (an hour each) are renewed all along. dev-bot shuts a run down at the last billed-hour edge within this age (the worker saves its session) and deletes the server there; the next message starts a new run that continues the session. 1 to 168 hours."
+  type        = number
+  default     = 72
+
+  validation {
+    condition     = var.hetzner_max_run_hours >= 1 && var.hetzner_max_run_hours <= 168 && floor(var.hetzner_max_run_hours) == var.hetzner_max_run_hours
+    error_message = "hetzner_max_run_hours is a whole number of hours from 1 to 168."
+  }
+}
+
 variable "dev_worker_git_user_name" {
   description = "Git author name of the worker's commits."
   type        = string

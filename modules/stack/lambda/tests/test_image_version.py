@@ -87,5 +87,31 @@ class ImageVersion(unittest.TestCase):
         self.assertEqual(self.version(plain), "")
 
 
+@unittest.skipUnless(shutil.which("bash"), "bash needed")
+class SociHost(unittest.TestCase):
+    """The SOCI tools run on Linux x86-64 only: elsewhere (a Mac) the script pushes a plain image."""
+
+    def soci_host(self, system, machine):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        fake = os.path.join(tmp, "uname")
+        with open(fake, "w") as handle:
+            handle.write(f'#!/bin/sh\n[ "$1" = -m ] && echo {machine} || echo {system}\n')
+        os.chmod(fake, 0o755)
+        result = subprocess.run(
+            ["bash", "-c", 'source "$1" && soci_host', "bash", SCRIPT],
+            env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"},
+            capture_output=True,
+            check=False,
+        )
+        return result.returncode == 0
+
+    def test_only_linux_x86_64(self):
+        self.assertTrue(self.soci_host("Linux", "x86_64"))
+        self.assertFalse(self.soci_host("Darwin", "arm64"))
+        self.assertFalse(self.soci_host("Darwin", "x86_64"))
+        self.assertFalse(self.soci_host("Linux", "aarch64"))
+
+
 if __name__ == "__main__":
     unittest.main()
