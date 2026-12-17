@@ -338,8 +338,15 @@ class Buildspecs(unittest.TestCase):
         for name in ("tf_plan", "image_publish", "telegram_setup"):
             with self.subTest(build=name):
                 project = self.project(name)
-                self.assertIn("local.read_token_load,\n            local.project_clone,", project)
+                # One command: CodeBuild keeps variables between commands, not shell functions
+                self.assertIn('"${local.read_token_load}; ${local.project_clone}; project_clone ', project)
+                self.assertNotIn("local.project_clone,", project)
                 self.assertNotIn('"git clone --quiet ${local.dev_ops_repo_url}', project)
+
+    def test_the_gate_reads_the_token_in_its_own_command(self):
+        project = self.project("github_gate")
+        self.assertIn('"${local.read_token_load}; export GITHUB_READ_TOKEN; python3 /tmp/gate/github_gate.py', project)
+        self.assertNotIn('"export GITHUB_READ_TOKEN",', project)
 
     def test_image_build_stays_anonymous_without_the_on_call_secret(self):
         project = self.project("image_build")
