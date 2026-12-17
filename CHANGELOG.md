@@ -4,7 +4,7 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
-## [1.1.0] - unreleased
+## [1.1.0] - 2026-12-17
 
 **Gate change**: the scheduler, dev-ops, dev-bot and template-apply change (`template_pins.py`, `dev_ops.py`, `dev_bot.py`, `gate/template_apply.py`), the permissions boundaries do not (they do only for a project that switches to `worker_backend = "hetzner"`, below). A project on template updates gets it with the update's one ✅ (template-apply applies it); the template's own stack applies it locally.
 
@@ -210,7 +210,8 @@ From an independent security review of this release (gate changes, in the local 
 - Template updates (`docs/TEMPLATE_UPDATES.md`): publishing a release of the template notifies the subscribed projects. The reusable workflow `template-update.yml` and `scripts/template-update/` open one PR in a project that moves its template pins to the newest published release (drafts, pre-releases and bare tags are ignored; gate changes are flagged); module inputs `template_update_enabled` (default false), `template_update_schedule` (default hourly), `template_update_workflow`; `template_repository` / `template_source_file` make the gate build the worker image and run telegram-setup from the template at the pinned version.
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
-[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.4...v0.1.5
