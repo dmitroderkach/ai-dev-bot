@@ -1339,9 +1339,10 @@ resource "aws_codebuild_project" "tf_plan" {
         }
         build = {
           commands = concat(local.gate_scripts, [
-            local.read_token_load,
-            local.project_clone,
-            "project_clone --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
+            # One command: CodeBuild runs each command of a phase in a new script, which keeps variables but not
+            # shell functions (project_clone of a command of its own is "command not found"); the token lives only
+            # in this command's shell, so nothing after it sees it
+            "${local.read_token_load}; ${local.project_clone}; project_clone --depth 1 --branch main ${local.dev_ops_repo_url} /tmp/repo",
             "[[ \"$COMMIT\" =~ ^[0-9a-f]{40}$ ]] && [ \"$(git -C /tmp/repo rev-parse HEAD)\" = \"$COMMIT\" ] || { echo \"main is $(git -C /tmp/repo rev-parse HEAD), not the commit dev-ops saw green ($COMMIT): not planning it\"; false; }",
             "bash /tmp/gate/plan.sh",
           ])
@@ -1682,9 +1683,10 @@ resource "aws_codebuild_project" "image_publish" {
         build = {
           commands = [
             "[[ \"$IMAGE\" == runner || \"$IMAGE\" == dev-worker ]] && [[ \"$REF\" =~ ^[0-9a-f]{40}$ ]]",
-            local.read_token_load,
-            local.project_clone,
-            "project_clone ${local.dev_ops_repo_url} /tmp/repo",
+            # One command: CodeBuild runs each command of a phase in a new script, which keeps variables but not
+            # shell functions (project_clone of a command of its own is "command not found"); the token lives only
+            # in this command's shell, so nothing after it sees it
+            "${local.read_token_load}; ${local.project_clone}; project_clone ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever published
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
             var.template_repository == "" ? "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO; fi && bash \"scripts/build-$IMAGE-image.sh\" latest" : "cd /tmp/repo && if [ \"$IMAGE\" = runner ]; then export ECR_REPO=$RUNNER_REPO; else export ECR_REPO=$DEV_WORKER_REPO && ${local.template_checkout} && cd /tmp/template; fi && bash \"scripts/build-$IMAGE-image.sh\" latest",
@@ -1819,9 +1821,10 @@ resource "aws_codebuild_project" "telegram_setup" {
         build = {
           commands = [
             "[[ \"$REF\" =~ ^[0-9a-f]{40}$ ]]",
-            local.read_token_load,
-            local.project_clone,
-            "project_clone ${local.dev_ops_repo_url} /tmp/repo",
+            # One command: CodeBuild runs each command of a phase in a new script, which keeps variables but not
+            # shell functions (project_clone of a command of its own is "command not found"); the token lives only
+            # in this command's shell, so nothing after it sees it
+            "${local.read_token_load}; ${local.project_clone}; project_clone ${local.dev_ops_repo_url} /tmp/repo",
             # Only a commit of main is ever run with the bot's secrets
             "cd /tmp/repo && git merge-base --is-ancestor \"$REF\" origin/main && git checkout --quiet --detach \"$REF\"",
             # Run the committed bundle of the CLI (scripts/dev-worker/release/setup-telegram.mjs: every dependency
@@ -1969,10 +1972,8 @@ resource "aws_codebuild_project" "github_gate" {
             # repository
             local.gate_bundle_fetch,
             # GITHUB_READ_TOKEN: the commit's workflow runs where the App may not read its check runs (a private
-            # repository; codebuild/github_gate.py read_checks)
-            local.read_token_load,
-            "export GITHUB_READ_TOKEN",
-            "python3 /tmp/gate/github_gate.py > /tmp/gate.log 2>&1; status=$?; cat /tmp/gate.log; exit $status",
+            # repository; codebuild/github_gate.py read_checks), read in the gate's own command
+            "${local.read_token_load}; export GITHUB_READ_TOKEN; python3 /tmp/gate/github_gate.py > /tmp/gate.log 2>&1; status=$?; cat /tmp/gate.log; exit $status",
           ]
         }
         post_build = {
