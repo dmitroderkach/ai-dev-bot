@@ -10,7 +10,13 @@ import { AnthropicTokenProxy } from '../../../../services/AnthropicTokenProxy';
 import { createTestContainer } from '../../../../test-utils';
 import { FastLaneSecrets } from '../FastLaneSecrets';
 import { FastLaneState } from '../FastLaneState';
-import { IsolatedSessions, WEB_TOOLS, webCanUseTool, webQueryOptions } from '../IsolatedSessions';
+import {
+  ANALYSIS_LIMITS,
+  IsolatedSessions,
+  WEB_TOOLS,
+  webCanUseTool,
+  webQueryOptions,
+} from '../IsolatedSessions';
 
 const PLACEHOLDER = 'sk-ant-oat01-proxy-x';
 const SECRET = 'sk-ant-oat01-real-secret';
@@ -80,5 +86,51 @@ describe('IsolatedSessions', () => {
       ])
     );
     await expect(sessions.research('q')).rejects.toThrow(/unexpected Bash/);
+  });
+
+  describe('the analyst', () => {
+    const until = () => ({ endAt: Date.now() + ANALYSIS_LIMITS.TIMEOUT_MS });
+    const NO_TOOLS = { type: 'system', subtype: 'init', tools: [] };
+
+    it('has no tools, and a tool in its list fails the self-check', async () => {
+      sdk.query.mockReturnValue(stream([NO_TOOLS, { type: 'result', result: 'fine' }]));
+      expect(await sessions.ask('p', until())).toEqual({ text: 'fine', outcome: 'answered' });
+      expect(sdk.query.mock.calls[0][0].options).toMatchObject({ tools: [], mcpServers: {} });
+      sdk.query.mockReturnValue(stream([{ ...NO_TOOLS, tools: ['Bash'] }]));
+      await expect(sessions.ask('p', until())).rejects.toThrow(/unexpected Bash/);
+    });
+
+    it('an error result is no answer; too little time or an aborted analysis starts no session', async () => {
+      sdk.query.mockReturnValue(
+        stream([NO_TOOLS, { type: 'result', is_error: true, result: 'limit reached' }])
+      );
+      expect((await sessions.ask('p', until())).outcome).toBe('failed');
+      sdk.query.mockClear();
+      expect((await sessions.ask('p', { endAt: Date.now() })).outcome).toBe('not started');
+      const signal = AbortSignal.abort();
+      expect((await sessions.ask('p', { ...until(), signal })).outcome).toBe('not started');
+      expect(sdk.query).not.toHaveBeenCalled();
+    });
+
+    it('runs a few at once, the rest after them', async () => {
+      let running = 0;
+      let most = 0;
+      sdk.query.mockImplementation(
+        () =>
+          (async function* () {
+            most = Math.max(most, ++running);
+            yield NO_TOOLS;
+            await Promise.resolve();
+            running--;
+            yield { type: 'result', result: 'fine' };
+          })() as unknown as Query
+      );
+      const calls = Array.from({ length: 3 * ANALYSIS_LIMITS.CONCURRENCY }, () =>
+        sessions.ask('p', until())
+      );
+      const answers = await Promise.all(calls);
+      expect(answers.every(({ outcome }) => outcome === 'answered')).toBe(true);
+      expect(most).toBe(ANALYSIS_LIMITS.CONCURRENCY);
+    });
   });
 });

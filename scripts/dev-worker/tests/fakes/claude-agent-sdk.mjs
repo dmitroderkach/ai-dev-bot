@@ -26,6 +26,9 @@ import { join } from 'node:path';
 import { record } from './record.mjs';
 
 const DEFAULT_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Task', 'AskUserQuestion'];
+/** A longer prompt (a part of a large text for the analyst) is recorded by its start and its length. */
+const PROMPT_RECORDED_MAX = 4000;
+const PROMPT_RECORDED_START = 600;
 const DEFAULT_CONTEXT = {
   percentage: 12.5,
   totalTokens: 25000,
@@ -288,7 +291,13 @@ export function query({ prompt, options = {} }) {
     for await (const message of messages) {
       if (closed) break;
       const text = promptText(message);
-      record('claude-prompt', { text });
+      const more = text.length - PROMPT_RECORDED_MAX;
+      record('claude-prompt', {
+        text:
+          more > 0
+            ? `${text.slice(0, PROMPT_RECORDED_START)}… (${text.length} characters in all)`
+            : text,
+      });
       if (!started) {
         started = true;
         push({

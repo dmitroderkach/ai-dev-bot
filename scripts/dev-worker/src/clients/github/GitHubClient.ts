@@ -32,9 +32,9 @@ export class GitHubClient {
     return (await this.request({ path })).json<T>();
   }
 
-  /** GET as text (a job's log). */
-  public async getText(path: string): Promise<string> {
-    return (await this.call('GET', path, {})).body;
+  /** GET as text (a job's log; with GITHUB.RAW_MEDIA_TYPE a file of any size the API serves). */
+  public async getText(path: string, accept?: string): Promise<string> {
+    return (await this.call('GET', path, { accept })).body;
   }
 
   /** GET as bytes (an artifact archive). */

@@ -3,27 +3,30 @@
  * model's input, the project's log groups and time windows, job log sections, and which GitHub text is the project's
  * own (anything else is untrusted data).
  */
-import type { LogEvent } from '../../types/state';
 import { projectConfig } from '../Project';
 
-/** Size limits of what a tool returns to the model (characters). */
+/** Limits of what a tool reads and returns at once (what is over them is said, with how to get it). */
 export const LIMITS = {
   CHAT_LINES: 40,
   CHAT_LINES_MAX: 200,
-  FILE_CHARS: 30000,
+  /** A memory's own page (up to PAGE_CHARS when `limit` asks for more); other texts: TextPages.ts PAGE_CHARS. */
   MEMORY_CHARS: 8000,
-  PLAN_CHARS: 20000,
   LIST_ITEMS: 30,
-  LOG_CHARS: 30000,
-  LOG_EVENTS: 100,
-  LOG_EVENTS_MAX: 500,
+  /** Plans, log groups and other plain names a page. */
+  LIST_NAMES: 100,
+  /** One reading of a log: events, characters before identical lines are joined, and time. */
+  LOG_EVENTS_MAX: 20_000,
+  LOG_READ_CHARS: 2_000_000,
+  LOG_READ_MS: 45_000,
   LOG_WINDOW_MINUTES: 30,
   LOG_WINDOW_MAX_MINUTES: 24 * 60,
-  RUN_LOG_JOBS: 3,
-  RUN_LOG_TAIL_CHARS: 8000,
+  /** Failed jobs read by one run_logs, and how much of each one's end (one analyst call, for the usual one job). */
+  RUN_LOG_JOBS: 20,
+  RUN_LOG_TAIL_CHARS: 110_000,
+  /** A repository file larger than this (bytes) is not read. */
+  FILE_BYTES_MAX: 20 * 1024 * 1024,
 } as const;
 const MINUTE_MS = 60000;
-const SECOND_MS = 1000;
 /** A step's log lines: a second of slack before its start and up to two after its end. */
 const STEP_SLACK_BEFORE_MS = 1000;
 const STEP_SLACK_AFTER_MS = 1999;
@@ -54,12 +57,12 @@ export interface LogWindowInput {
 
 /**
  * The time window of a logs query (ms): `minutes` back from now (default 30), or `start` / `end` (ISO); never longer
- * than 24 h, never in the future. { error } for a malformed time.
+ * than 24 h (`cut`: where the longer window asked for started), never in the future. { error } for a malformed time.
  */
 export function logWindow(
   { minutes, start, end }: LogWindowInput = {},
   now: number = Date.now()
-): { start: number; end: number; error?: undefined } | { error: string } {
+): { start: number; end: number; cut?: number; error?: undefined } | { error: string } {
   const max = LIMITS.LOG_WINDOW_MAX_MINUTES * MINUTE_MS;
   let to = end ? Date.parse(end) : now;
   if (Number.isNaN(to)) return { error: `invalid end "${end}"` };
@@ -69,15 +72,11 @@ export function logWindow(
     from = Date.parse(start);
     if (Number.isNaN(from)) return { error: `invalid start "${start}"` };
   } else {
-    const back = Math.min(
-      Math.max(Number(minutes) || LIMITS.LOG_WINDOW_MINUTES, 1),
-      LIMITS.LOG_WINDOW_MAX_MINUTES
-    );
-    from = to - back * MINUTE_MS;
+    from = to - Math.max(Number(minutes) || LIMITS.LOG_WINDOW_MINUTES, 1) * MINUTE_MS;
   }
-  if (from >= to) return { error: 'the window is empty (start after end)' };
-  if (to - from > max) from = to - max;
-  return { start: from, end: to };
+  // Both ends count: a window of one millisecond is the rest of a log read up to it
+  if (from > to) return { error: 'the window is empty (start after end)' };
+  return to - from > max ? { start: to - max, end: to, cut: from } : { start: from, end: to };
 }
 
 /** "HH:MM:SS" of a timestamp (ms) in the owner's time zone. */
@@ -99,44 +98,6 @@ export function plainJobLog(text: unknown): string {
       .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
       .replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z /gm, '')
   );
-}
-
-const NEWEST_FIRST_SPAN_MS = 5 * MINUTE_MS;
-const NEWEST_MAX_ATTEMPTS = 24;
-const NEWEST_WIDEN_FACTOR = 4;
-
-/**
- * The newest `limit` events of a time window, though CloudWatch returns events oldest first and a busy window holds
- * more than one query returns: `fetchRange(start, end)` -> { events, truncated }. Starts with the last 5 minutes and
- * searches the span backwards: narrower while a query is truncated, wider while it has fewer than `limit` events,
- * until the span is settled; the result is always a complete, not truncated tail of the window.
- */
-export async function newestEvents(
-  fetchRange: (from: number, to: number) => Promise<{ events: LogEvent[]; truncated: boolean }>,
-  { start, end, limit }: { start: number; end: number; limit: number },
-  { firstSpanMs = NEWEST_FIRST_SPAN_MS }: { firstSpanMs?: number } = {}
-): Promise<LogEvent[]> {
-  const full = end - start;
-  let span = Math.min(full, firstSpanMs);
-  let low = 0; // a span known to be complete (not truncated)
-  let high = Infinity; // a span known to be truncated
-  let best: LogEvent[] = [];
-  for (let attempt = 0; attempt < NEWEST_MAX_ATTEMPTS; attempt++) {
-    const from = Math.max(start, end - span);
-    const { events, truncated } = await fetchRange(from, end);
-    if (truncated) {
-      high = span;
-    } else {
-      low = span;
-      best = events;
-      if (events.length >= limit || from <= start) break;
-    }
-    const next =
-      high === Infinity ? Math.min(full, span * NEWEST_WIDEN_FACTOR) : Math.floor((low + high) / 2);
-    if (next === span || high - low <= SECOND_MS) break;
-    span = next;
-  }
-  return [...best].sort((a, b) => a.timestamp - b.timestamp).slice(-limit);
 }
 
 /** A step of a GitHub Actions job. */

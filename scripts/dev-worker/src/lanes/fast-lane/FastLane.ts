@@ -219,6 +219,7 @@ export class FastLane {
     const deadline = context.deadline ?? Date.now() + FAST_LANE.DEFAULT_DEADLINE_MS;
     // A Telegram call never waits for its flood control past this invocation's end
     this.telegramGate.setDeadline(deadline - FAST_LANE.DEADLINE_MARGIN_MS);
+    this.state.deadline = deadline;
     const invoked = Date.now();
     if (event?.action === 'refresh_status') {
       // dev-bot started or saw a stopped worker: redraw the pinned status (both lanes, from S3) and nothing else

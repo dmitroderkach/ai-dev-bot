@@ -7,6 +7,7 @@ import { GitHubClient } from '../../../clients/github/GitHubClient';
 import { GitHubTokenSource } from '../../../clients/github/GitHubTokenSource';
 import { StateStore } from '../../../clients/aws/StateStore';
 import { FAST_LANE } from '../../../constants/fastLane';
+import { GITHUB } from '../../../constants/github';
 import { ONCALL } from '../../../constants/oncall';
 import { BestEffort } from '../../../core/BestEffort';
 import { Config } from '../../../core/Config';
@@ -77,6 +78,11 @@ export class FastLaneGitHub {
   /** A job's log: GitHub answers with a redirect to the log file (followed; the token is not sent there). */
   public async getText(path: string): Promise<string> {
     return this.github.getText(path);
+  }
+
+  /** A file's text through the raw media type: also over 1 MB, where the JSON answer has no content. */
+  public async getRaw(path: string): Promise<string> {
+    return this.github.getText(path, GITHUB.RAW_MEDIA_TYPE);
   }
 
   /** A run's `oncall` artifact (a zip; GitHub redirects to the file) -> its report.txt, or null. */

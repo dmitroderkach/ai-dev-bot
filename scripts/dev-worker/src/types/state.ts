@@ -42,13 +42,18 @@ export interface LogEvent {
   message: string;
 }
 
-/** A bounded CloudWatch Logs query. */
+/** A bounded CloudWatch Logs query (`start` and `end` inclusive, ms since the epoch). */
 export interface LogFilter {
   group: string;
   start: number;
   end: number;
   pattern?: string;
+  /** At most this many events … */
   limit: number;
+  /** … and about this many characters (checked after each page). */
+  chars: number;
+  /** Ask for no further page after this moment (ms since the epoch). */
+  until: number;
 }
 
 /** The answer of a log query: events oldest first, and whether the range had more. */

@@ -21,6 +21,8 @@ export const FAST_LANE = {
   IDLE_SECONDS: 10,
   /** Stop this long before the Lambda's deadline (save the session, answer the invocation). */
   DEADLINE_MARGIN_MS: 90_000,
+  /** A tool ends this long before that, so the model can still answer with what it got. */
+  ANSWER_RESERVE_MS: 30_000,
   /** The deadline of an invocation without one (a local run). */
   DEFAULT_DEADLINE_MS: 900_000,
   RECEIVE_WAIT_SECONDS: 5,
@@ -34,7 +36,6 @@ export const FAST_LANE = {
   SESSION_END_WAIT_MS: 10_000,
   /** A file the owner sent is opened by view_attachment up to this size. */
   ATTACHMENT_MAX_BYTES: 10 * 1024 * 1024,
-  ATTACHMENT_TEXT_CHARS: 30000,
   /** On-call reports read by the analyst (the rest of the on-call settings: constants/oncall.ts). */
   ONCALL_REPORT_MAX_BYTES: 4 * 1024 * 1024,
 } as const;

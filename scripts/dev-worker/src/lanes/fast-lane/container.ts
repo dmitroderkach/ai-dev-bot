@@ -31,6 +31,7 @@ import { FastLaneWorkerLink } from './commands/FastLaneWorkerLink';
 import { GitHubTools } from './tools/GitHubTools';
 import { ScheduleTools } from './tools/ScheduleTools';
 import { HandOverService } from './tools/HandOverService';
+import { Analyst } from './session/Analyst';
 import { IsolatedSessions } from './session/IsolatedSessions';
 import { LimitGate } from './session/LimitGate';
 
@@ -70,6 +71,7 @@ export function createFastLaneContainer(env: Environment, secrets: FastLaneSecre
     GitHubTools,
     ScheduleTools,
     HandOverService,
+    Analyst,
     IsolatedSessions,
     LimitGate,
   ]) {

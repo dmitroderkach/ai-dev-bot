@@ -1,3 +1,4 @@
+import { FAST_LANE } from '../../../constants/fastLane';
 import { injectable } from '../../../di/decorators';
 import type { IncomingMessage } from '../../../types/chat';
 import type { ContextUsage } from '../../../types/settings';
@@ -74,11 +75,23 @@ export class FastLaneState {
   /** Why the session failed its isolation self-check (no session is used until a new one starts). */
   public isolationFailed: string | null = null;
 
+  /** When the invocation ends at the latest (ms since the epoch); null: not known (no invocation, a test). */
+  public deadline: number | null = null;
+
   /** The chat log time up to which the worker's exchanges are known to the fast lane's session. */
   public workerSeenAt: string | null = null;
   /** When this invocation last wrote the busy marker (null: not marked). */
   public busyMarkedAt: number | null = null;
   public lastOncallCheck = 0;
+
+  /**
+   * How long a tool may still work in this invocation (ms): up to where the invocation stops taking its turn on
+   * (DEADLINE_MARGIN_MS before its end), less the time the model needs for its answer.
+   */
+  public toolTimeLeft(now: number = Date.now()): number {
+    if (this.deadline === null) return Infinity;
+    return this.deadline - FAST_LANE.DEADLINE_MARGIN_MS - FAST_LANE.ANSWER_RESERVE_MS - now;
+  }
 
   /** A new owner turn: nothing handed over yet. */
   public newTurn(messages: number): void {

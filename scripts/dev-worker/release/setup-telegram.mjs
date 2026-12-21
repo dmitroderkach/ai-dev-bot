@@ -44605,12 +44605,10 @@ var AWS = {
   TRANSCRIBE_TIMEOUT_MS: 18e4,
   /** Language identification (`IdentifyLanguage`) takes at least this many `LanguageOptions`. */
   TRANSCRIBE_LANGUAGE_OPTIONS_MIN: 2,
-  /** CloudWatch Logs filter: events asked for per wanted event, and the bounds of one query. */
-  LOGS_FETCH_FACTOR: 3,
-  LOGS_MIN_EVENTS: 300,
-  LOGS_MAX_EVENTS: 1500,
-  /** A sparse filter returns empty pages with a next token: at most this many pages per query. */
-  LOGS_MAX_PAGES: 50
+  /** CloudWatch Logs filter: events per page (the API's maximum; a page also holds at most 1 MB). */
+  LOGS_PAGE_EVENTS: 1e4,
+  /** A sparse filter returns empty pages with a next token: at most this many pages per query (its time bound is first). */
+  LOGS_MAX_PAGES: 500
 };
 
 // src/errors/AppError.ts
@@ -48150,6 +48148,8 @@ var FAST_LANE = {
   IDLE_SECONDS: 10,
   /** Stop this long before the Lambda's deadline (save the session, answer the invocation). */
   DEADLINE_MARGIN_MS: 9e4,
+  /** A tool ends this long before that, so the model can still answer with what it got. */
+  ANSWER_RESERVE_MS: 3e4,
   /** The deadline of an invocation without one (a local run). */
   DEFAULT_DEADLINE_MS: 9e5,
   RECEIVE_WAIT_SECONDS: 5,
@@ -48163,7 +48163,6 @@ var FAST_LANE = {
   SESSION_END_WAIT_MS: 1e4,
   /** A file the owner sent is opened by view_attachment up to this size. */
   ATTACHMENT_MAX_BYTES: 10 * 1024 * 1024,
-  ATTACHMENT_TEXT_CHARS: 3e4,
   /** On-call reports read by the analyst (the rest of the on-call settings: constants/oncall.ts). */
   ONCALL_REPORT_MAX_BYTES: 4 * 1024 * 1024
 };
