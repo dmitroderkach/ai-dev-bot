@@ -12,10 +12,12 @@ import { AppRuntimeError } from '../../errors/AppRuntimeError';
 import { Translator } from '../../i18n/Translator';
 import type { SpeechUsage } from '../../types/progress';
 import {
+  budgetFigureStale,
   budgetLevel,
   budgetStates,
   latestBudgetState,
   mergeSpeechUsage,
+  quietAfterPull,
   SPEECH_BUDGET_NAME,
   type ReceivedMessage,
 } from '../../utils/voice/SpeechBudget';
@@ -31,8 +33,8 @@ export const BUDGET_PULL_MS = 15 * 60 * 1000;
 const BUDGET_PULL_ROUNDS = 10;
 const BUDGET_PULL_MESSAGES = 100;
 const BUDGET_PULL_TIMEOUT_MS = 10_000;
-/** No figure from Google for this long while Gemini speech is in use: say so (the topic or the role may be missing). */
-const BUDGET_STALE_MS = 48 * 60 * 60 * 1000;
+/** The record notes a pull that found nothing new this often (an S3 write), not on every pull. */
+const QUIET_SAVE_MS = 60 * 60 * 1000;
 const HOUR_MS = 3_600_000;
 const ERROR_SHOWN_MAX = 300;
 
@@ -101,12 +103,14 @@ export class GeminiSpeechBudget {
     const usage = await this.store.getJson<SpeechUsage & { month?: string }>(SPEECH_USAGE_KEY);
     if (usage === null) return null;
     // The earlier estimate (`month`, `seconds`) is not Google's figure: ignored, replaced by the first pull
-    return usage?.period ? usage : { waitingSince: usage?.waitingSince ?? null };
+    if (usage.period) return usage;
+    const { waitingSince = null, staleNoted, quiet } = usage;
+    return { waitingSince, ...(staleNoted ? { staleNoted } : {}), ...(quiet ? { quiet } : {}) };
   }
 
   /** Save the budget state, merged with what the other lane may have saved meanwhile (conditional write). */
-  private async saveSpeechUsage(usage: SpeechUsage): Promise<void> {
-    this.onUsageChanged();
+  private async saveSpeechUsage(usage: SpeechUsage, figureChanged = true): Promise<void> {
+    if (figureChanged) this.onUsageChanged();
     await this.bestEffort.run(
       { reason: 'speech budget record', service: 'S3', operation: 'updateObject' },
       () =>
@@ -148,9 +152,12 @@ export class GeminiSpeechBudget {
       const level = budgetLevel(usage);
       const warn = level === 'warn' && usage.warned !== usage.period;
       if (warn) usage = { ...usage, warned: usage.period };
-      const stale = this.budgetStale(usage);
-      if (stale) usage = { ...usage, staleNoted: String(usage.updatedAt ?? usage.waitingSince) };
+      const quiet = quietAfterPull(usage, this.lastBudgetPull);
+      usage = { ...usage, quiet };
+      const stale = this.geminiChosen() && budgetFigureStale(usage, this.lastBudgetPull);
+      if (stale) usage = { ...usage, staleNoted: quiet?.figure };
       if (states.length || warn || stale || !saved) await this.saveSpeechUsage(usage);
+      else if (this.quietToSave(saved, usage)) await this.saveSpeechUsage(usage, false);
       // Acknowledged only once saved, so a failed save gets the figures again next time
       if (received.length) {
         await this.bestEffort.run(
@@ -191,15 +198,10 @@ export class GeminiSpeechBudget {
     return Boolean(model && VOICE_MODELS[model].model);
   }
 
-  /** Gemini speech is in use, but Google's figure is older than BUDGET_STALE_MS (said once per figure). */
-  private budgetStale(usage: SpeechUsage): boolean {
-    if (!this.geminiChosen()) return false;
-    const since = usage.updatedAt ?? usage.waitingSince;
-    return (
-      Boolean(since) &&
-      Date.now() - Date.parse(String(since)) > BUDGET_STALE_MS &&
-      usage.staleNoted !== since
-    );
+  /** The saved record does not know yet since when the pulls find nothing, or its last such pull is QUIET_SAVE_MS old. */
+  private quietToSave(saved: SpeechUsage, usage: SpeechUsage): boolean {
+    if (saved.quiet?.since !== usage.quiet?.since) return true;
+    return this.lastBudgetPull - Date.parse(String(saved.quiet?.lastPullAt)) >= QUIET_SAVE_MS;
   }
 
   private async sayBudgetStale(usage: SpeechUsage): Promise<void> {

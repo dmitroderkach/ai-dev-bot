@@ -70,4 +70,14 @@ export interface SpeechUsage {
   warned?: string;
   exhausted?: string;
   staleNoted?: string;
+  /** Since when the pulls find nothing newer than the figure (utils/voice/SpeechBudget.ts quietAfterPull). */
+  quiet?: BudgetQuiet;
+}
+
+/** The pulls that found no newer budget figure: which figure, since which pull, and the last such pull. */
+export interface BudgetQuiet {
+  /** `updatedAt` of the figure (`waitingSince` when there has been none). */
+  figure: string;
+  since: string;
+  lastPullAt: string;
 }

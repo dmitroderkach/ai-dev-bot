@@ -32,6 +32,11 @@ const OK_USD = 2;
 const HOURS_OLD = 3;
 const HOUR_MS = 3_600_000;
 const STALE_MS = 49 * HOUR_MS;
+const DAY_MS = 24 * HOUR_MS;
+/** The gap of the live case (youtube-pip, 2026-12-20): 3.5 days with the worker asleep and a quiet chat. */
+const SILENCE_MS = 3.5 * DAY_MS;
+const LIVE_FIGURE_AGE_MS = 37 * 60 * 1000;
+const LIVE_SECOND_PULL_MS = 50 * 1000;
 const ACCOUNT: ServiceAccountKey = {
   client_email: 'speech@example.iam.gserviceaccount.com',
   private_key: '',
@@ -126,6 +131,14 @@ describe('GeminiSpeechBudget', () => {
     i18n = container.get(Translator);
   }
 
+  /** The regular pulls over `ms`, one every BUDGET_PULL_MS, the first one now. */
+  async function pullFor(ms: number): Promise<void> {
+    for (let elapsed = 0; elapsed < ms; elapsed += BUDGET_PULL_MS) {
+      await budget.pullSpeechBudget();
+      vi.advanceTimersByTime(BUDGET_PULL_MS);
+    }
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -189,16 +202,30 @@ describe('GeminiSpeechBudget', () => {
     expect(chat.say).not.toHaveBeenCalled();
   });
 
-  it('nothing new and a record saved already: no write', async () => {
+  it('nothing new and a record saved already: written once an hour, the status not refreshed', async () => {
+    const changed = vi.fn();
+    budget.onUsageChanged = changed;
     saved = figure(OK_USD);
+    await pullFor(HOUR_MS - BUDGET_PULL_MS);
+    expect(store.updateJson).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(BUDGET_PULL_MS);
     await budget.pullSpeechBudget();
-    expect(store.updateJson).not.toHaveBeenCalled();
+    expect(store.updateJson).toHaveBeenCalledTimes(2);
+    expect(saved?.quiet?.since).toBe(NOW.toISOString());
+    expect(changed).not.toHaveBeenCalled();
     expect(pubsub.acknowledge).not.toHaveBeenCalled();
   });
 
   it('no figure yet: the wait is recorded from now', async () => {
     await budget.pullSpeechBudget();
-    expect(saved).toEqual({ waitingSince: NOW.toISOString() });
+    expect(saved).toEqual({
+      waitingSince: NOW.toISOString(),
+      quiet: {
+        figure: NOW.toISOString(),
+        since: NOW.toISOString(),
+        lastPullAt: NOW.toISOString(),
+      },
+    });
   });
 
   it('80% spent: warned once a period', async () => {
@@ -215,27 +242,70 @@ describe('GeminiSpeechBudget', () => {
     expect(chat.say).toHaveBeenCalledTimes(1);
   });
 
-  it('a stale figure while Gemini speech is chosen: said once, with the last pull error', async () => {
-    settings.load({ voiceModel: GEMINI_MODEL });
-    saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
-    pubsub.pull.mockRejectedValueOnce(new Error(PULL_FAILURE));
-    await budget.pullSpeechBudget();
-    expect(chat.say).not.toHaveBeenCalled();
+  describe('no figure for 48 h of regular pulls', () => {
+    beforeEach(() => settings.load({ voiceModel: GEMINI_MODEL }));
 
-    await budget.pullSpeechBudget();
-    expect(chat.say).toHaveBeenCalledTimes(1);
-    expect(chat.say.mock.calls[0][0]).toMatch(/48 h/);
-    expect(saved?.staleNoted).toBe(saved?.updatedAt);
+    it('said once, also when one of the pulls failed', async () => {
+      saved = figure(OK_USD);
+      await pullFor(DAY_MS);
+      pubsub.pull.mockRejectedValueOnce(new Error(PULL_FAILURE));
+      await pullFor(DAY_MS);
+      expect(chat.say).not.toHaveBeenCalled();
 
-    await budget.pullSpeechBudget();
-    expect(chat.say).toHaveBeenCalledTimes(1);
-  });
+      await pullFor(HOUR_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+      expect(chat.say.mock.calls[0][0]).toMatch(/48 h/);
+      expect(saved?.staleNoted).toBe(saved?.updatedAt);
 
-  it('a stale figure while Chirp 3 HD speaks: nothing said', async () => {
-    settings.load({ voiceModel: 'chirp3' });
-    saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
-    await budget.pullSpeechBudget();
-    expect(chat.say).not.toHaveBeenCalled();
+      await pullFor(DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('said once when there has never been a figure', async () => {
+      await pullFor(STALE_MS + DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('said with a pull only every few hours (nights without the bot)', async () => {
+      saved = figure(OK_USD);
+      const nightMs = 10 * HOUR_MS;
+      for (let elapsed = 0; elapsed <= STALE_MS; elapsed += nightMs) {
+        await budget.pullSpeechBudget();
+        vi.advanceTimersByTime(nightMs);
+      }
+      await budget.pullSpeechBudget();
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('nobody pulled for days and the first pull is empty: nothing said, the next one brings the figure', async () => {
+      saved = figure(OK_USD);
+      await pullFor(HOUR_MS);
+      vi.advanceTimersByTime(SILENCE_MS);
+      await budget.pullSpeechBudget();
+      expect(chat.say).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(LIVE_SECOND_PULL_MS);
+      const published = new Date(Date.now() - LIVE_FIGURE_AGE_MS).toISOString();
+      pubsub.pull.mockResolvedValueOnce([notification(OK_USD, 'late', published)]);
+      await budget.pullSpeechBudget();
+      expect(chat.say).not.toHaveBeenCalled();
+      expect(saved?.updatedAt).toBe(published);
+      expect(saved?.quiet?.figure).toBe(published);
+    });
+
+    it('a record of an earlier version (no `quiet`) starts the count now', async () => {
+      saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
+      await budget.pullSpeechBudget();
+      expect(chat.say).not.toHaveBeenCalled();
+      expect(saved?.quiet?.since).toBe(NOW.toISOString());
+    });
+
+    it('Chirp 3 HD speaks: nothing said', async () => {
+      settings.load({ voiceModel: 'chirp3' });
+      saved = figure(OK_USD);
+      await pullFor(STALE_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+    });
   });
 
   it('a failed pull is logged and not thrown', async () => {
@@ -263,10 +333,10 @@ describe('GeminiSpeechBudget', () => {
       build({ TTS_BUDGET_SUBSCRIPTION: CUSTOM_SUBSCRIPTION_ID });
       const custom = `projects/speech-project/subscriptions/${CUSTOM_SUBSCRIPTION_ID}`;
       settings.load({ voiceModel: GEMINI_MODEL });
-      saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
+      saved = figure(OK_USD);
       pubsub.pull.mockResolvedValueOnce([notification(OK_USD, 'a1', String(saved.updatedAt))]);
 
-      await budget.pullSpeechBudget();
+      await pullFor(STALE_MS);
 
       expect(pubsub.pull).toHaveBeenCalledWith(custom, expect.any(Number), expect.any(Number));
       expect(pubsub.acknowledge).toHaveBeenCalledWith(custom, ['a1']);

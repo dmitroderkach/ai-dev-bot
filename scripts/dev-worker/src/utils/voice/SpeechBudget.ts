@@ -2,7 +2,7 @@
  * The Gemini speech budget (docs/DEV_WORKER.md, "Voice"): Google's budget notifications pulled from Pub/Sub, the newest
  * figure, the record both lanes save (state/voice-usage.json) and how far the budget is spent.
  */
-import type { SpeechUsage } from '../../types/progress';
+import type { BudgetQuiet, SpeechUsage } from '../../types/progress';
 
 /** Name of the Cloud Billing budget whose Pub/Sub notifications give the Gemini speech spend (docs/DEV_WORKER.md). */
 export const SPEECH_BUDGET_NAME = 'tts-voice-monthly';
@@ -68,9 +68,42 @@ export function latestBudgetState(
   return best;
 }
 
+/** What the record's age is counted from: Google's publish time of the figure, or the wait for the first one. */
+const figureOf = (usage: SpeechUsage): string | null =>
+  usage.updatedAt ?? usage.waitingSince ?? null;
+
+/** Pulls further apart than this do not add up: nobody listened in between (the worker asleep, a quiet chat). */
+const QUIET_GAP_MS = 24 * 60 * 60 * 1000;
+/** No figure from Google over this long of regular pulls: the topic, the subscription or the role may be missing. */
+const BUDGET_STALE_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * The record's `quiet` after a pull: since when regular pulls find nothing newer than the figure. A new figure and a
+ * pull after a long pause start it again. An old figure alone says nothing: without a pull nobody takes the figures,
+ * and the first pull after a pause may come back empty although messages wait (youtube-pip, 2026-12-20: a figure
+ * published 37 minutes before came only with the next pull, 50 s later).
+ */
+export function quietAfterPull(usage: SpeechUsage, now: number): BudgetQuiet | undefined {
+  const figure = figureOf(usage);
+  if (!figure) return undefined;
+  const { quiet } = usage;
+  const at = new Date(now).toISOString();
+  const goesOn =
+    quiet?.figure === figure && now - Date.parse(String(quiet.lastPullAt)) <= QUIET_GAP_MS;
+  return { figure, since: goesOn ? quiet.since : at, lastPullAt: at };
+}
+
+/** The regular pulls have found nothing newer than the figure for BUDGET_STALE_MS, and it was not said for it yet. */
+export function budgetFigureStale(usage: SpeechUsage, now: number): boolean {
+  const { quiet } = usage;
+  if (!quiet || quiet.figure !== figureOf(usage) || usage.staleNoted === quiet.figure) return false;
+  return now - Date.parse(quiet.since) > BUDGET_STALE_MS;
+}
+
 /**
  * The speech budget record after a lane saves `next` while the other may have saved `current` meanwhile: the newest
- * figure with the flags of either (warned / exhausted for that period, staleNoted for that figure).
+ * figure with the flags of either (warned / exhausted for that period, staleNoted for that figure, quiet for that figure
+ * from the lane that pulled last).
  */
 export function mergeSpeechUsage(
   current: SpeechUsage | null | undefined,
@@ -92,8 +125,13 @@ export function mergeSpeechUsage(
   for (const flag of ['warned', 'exhausted'] as const) {
     if (records.some((record) => record[flag] === best.period)) best[flag] = best.period;
   }
-  const since = best.updatedAt ?? best.waitingSince;
-  if (since && records.some((record) => record.staleNoted === since)) best.staleNoted = since;
+  const figure = figureOf(best);
+  if (figure && records.some((record) => record.staleNoted === figure)) best.staleNoted = figure;
+  delete best.quiet;
+  const [quiet] = records
+    .flatMap((record) => (record.quiet?.figure === figure ? [record.quiet] : []))
+    .sort((a, b) => Date.parse(b.lastPullAt) - Date.parse(a.lastPullAt));
+  if (quiet) best.quiet = quiet;
   return best;
 }
 
