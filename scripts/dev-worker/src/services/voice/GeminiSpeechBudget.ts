@@ -147,6 +147,7 @@ export class GeminiSpeechBudget {
       const states = budgetStates(received);
       const saved = await this.speechUsage();
       let usage: SpeechUsage = latestBudgetState(saved?.period ? saved : null, states) ?? {
+        ...saved,
         waitingSince: saved?.waitingSince ?? new Date().toISOString(),
       };
       const level = budgetLevel(usage);
