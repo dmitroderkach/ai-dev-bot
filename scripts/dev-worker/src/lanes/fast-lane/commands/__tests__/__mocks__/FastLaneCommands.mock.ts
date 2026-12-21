@@ -173,6 +173,7 @@ export function bindCommandsFixture(
   });
   fixture.session.applyFastLane.mockImplementation(async (value) => {
     fixture.applied.push(value);
+    return true;
   });
   fixture.session.ownContext.mockResolvedValue(own);
   container.bind(Chat).toInstance(fixture.chat);

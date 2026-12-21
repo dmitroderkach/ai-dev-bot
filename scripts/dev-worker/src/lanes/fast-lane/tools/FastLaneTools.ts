@@ -322,7 +322,7 @@ export class FastLaneTools {
       ),
       tool(
         'read_file',
-        `A file (or directory listing) of the repository, main or another ref. ${DOCUMENT_TEXT} At a ref other than main the isolated analyst reads it (or the part asked for) and answers \`question\` about it.`,
+        `A file (or directory listing) of the repository, main or another ref. ${DOCUMENT_TEXT} Main's text comes to you as it is, without an analyst: find the answer in it yourself (\`section\`, \`offset\`). \`question\` is only for a ref other than main: the isolated analyst reads that text (or the part asked for) and answers it.`,
         {
           path: z.string(),
           ref: z.string().optional(),

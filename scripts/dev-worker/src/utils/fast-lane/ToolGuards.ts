@@ -90,6 +90,19 @@ export function logTime(ms: number, timeZone = 'Europe/Warsaw'): string {
   });
 }
 
+/**
+ * How the times of one window are written: "HH:MM:SS" within a day, "YYYY-MM-DD HH:MM:SS" when it crosses midnight (a
+ * day's window would otherwise read "00:51:00-00:51:00", and its events could be of either day).
+ */
+export function windowTime(
+  { start, end }: { start: number; end: number },
+  timeZone: string
+): (ms: number) => string {
+  const day = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone });
+  if (day(start) === day(end)) return (ms) => logTime(ms, timeZone);
+  return (ms) => `${day(ms)} ${logTime(ms, timeZone)}`;
+}
+
 /** Terminal colours and GitHub's per-line timestamps out of a job log. */
 export function plainJobLog(text: unknown): string {
   return (

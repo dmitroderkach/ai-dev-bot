@@ -23,6 +23,7 @@ import { TypingKeeper } from '../../../services/chat/TypingKeeper';
 import { VoiceReplies } from '../../../services/voice/VoiceReplies';
 import { VoiceTriggers } from '../../../services/voice/VoiceTriggers';
 import { TTS_MAX_CHARS, VoiceService } from '../../../services/VoiceService';
+import { ownerReason } from '../../../utils/OwnerErrorText';
 import { packageFile } from '../../../utils/PackageFile';
 import type { AskQuestion, IncomingMessage, PermissionAnswer } from '../../../types/chat';
 import type { TelegramMessage } from '../../../types/telegram';
@@ -276,7 +277,13 @@ export class FastLaneSession {
       settingSources: [],
       canUseTool: ask,
       permissionMode: 'default',
-      systemPrompt: withChatLanguage(this.prompt, this.i18n.current),
+      // Never recorded: by default Claude Code keeps the prompt and the tools a session started with, so a resumed one
+      // (days old) would not know what a new version of the image changed in them
+      systemPrompt: {
+        type: 'custom',
+        prompt: withChatLanguage(this.prompt, this.i18n.current),
+        snapshot: false,
+      },
       env: environment,
       stderr: (data: string) =>
         this.logger.info(`claude: ${String(data).trim().slice(0, LOG_LINE_MAX)}`),
@@ -554,7 +561,8 @@ export class FastLaneSession {
   /**
    * A new model / effort / auto-compact window of the fast lane (its /model, /effort, /autocompact): the live session
    * takes model and effort for the next answer. The window is sent too, but Claude Code takes it only at session
-   * start: it applies from the fast lane's next session.
+   * start: it applies from the fast lane's next session. False (nothing changed, the owner told) when the live session
+   * refused the model: it would go on answering with the old one while the settings named the new.
    */
   public async applyFastLane({
     model,
@@ -564,20 +572,35 @@ export class FastLaneSession {
     model: string;
     effort: string | null;
     autoCompactWindow?: number | null;
-  }): Promise<void> {
+  }): Promise<boolean> {
+    if (!(await this.switchModel(model))) return false;
     this.state.settings = { ...this.state.settings, model, effort, autoCompactWindow };
     void this.pinned.update();
     const session = this.session;
-    if (!session) return;
-    await this.bestEffort.run(
-      { reason: 'model of the live session', service: 'Claude', operation: 'setModel' },
-      () => session.setModel(model)
-    );
+    if (!session) return true;
     await this.bestEffort.run(
       { reason: 'effort of the live session', service: 'Claude', operation: 'applyFlagSettings' },
       () => session.applyFlagSettings({ effortLevel: effort ?? null } as never)
     );
     await this.applyAutoCompact(autoCompactWindow);
+    return true;
+  }
+
+  /** The live session answers with `model` from now on; true without one too (the next session starts with it). */
+  private async switchModel(model: string): Promise<boolean> {
+    if (!this.session || !this.sessionAlive) return true;
+    try {
+      await this.session.setModel(model);
+      return true;
+    } catch (error) {
+      this.logger.warn(`model ${model} refused by the live session`, { error });
+      // Its model did not change (an effort change), or the session ended meanwhile: nothing to refuse
+      if (model === this.state.settings.model || !this.sessionAlive) return true;
+      await this.chat.say(
+        this.i18n.t('settings.modelRefused', { model, reason: ownerReason(this.i18n, error) })
+      );
+      return false;
+    }
   }
 
   /** Send a changed auto-compact window to the live session (best effort; see applyFastLane). */

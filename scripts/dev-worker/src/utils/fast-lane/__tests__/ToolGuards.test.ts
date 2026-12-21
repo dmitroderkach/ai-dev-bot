@@ -10,6 +10,7 @@ import {
   stepSection,
   trustedGithubUser,
   trustedRef,
+  windowTime,
 } from '../ToolGuards';
 
 const NOW = Date.parse('2026-11-16T20:30:00Z');
@@ -70,6 +71,21 @@ describe('ToolGuards', () => {
   it('logTime: the owner time zone', () => {
     expect(logTime(Date.parse('2026-11-16T19:52:30Z'), 'Europe/Warsaw')).toBe('20:52:30');
     expect(logTime(Date.parse('2026-07-01T19:52:30Z'), 'Europe/Warsaw')).toBe('21:52:30');
+  });
+
+  it('windowTime: with the date once the window crosses midnight in the owner time zone', () => {
+    const at = (iso: string) => Date.parse(iso);
+    const within = windowTime(
+      { start: at('2026-12-21T10:00:00Z'), end: at('2026-12-21T22:59:59Z') },
+      'Europe/Warsaw'
+    );
+    expect(within(at('2026-12-21T19:52:30Z'))).toBe('20:52:30');
+    const day = windowTime(
+      { start: at('2026-12-20T23:51:00Z'), end: at('2026-12-21T23:51:00Z') },
+      'Europe/Warsaw'
+    );
+    expect(day(at('2026-12-20T23:51:00Z'))).toBe('2026-12-21 00:51:00');
+    expect(day(at('2026-12-21T23:51:00Z'))).toBe('2026-12-22 00:51:00');
   });
 
   it('plainJobLog: no terminal colours or per-line timestamps', () => {

@@ -157,6 +157,13 @@ describe('ClaudeSessionRunner', () => {
       });
     });
 
+    it('a resumed session gets the prompt and the tools of this version, not the recorded ones', async () => {
+      state.meta = { sessionId: SAVED_SESSION };
+      runs.push({ messages: [], stop: true });
+      await runner.keepSession();
+      expect(options().systemPrompt).toMatchObject({ preset: 'claude_code', snapshot: false });
+    });
+
     it('through the token proxy when it runs: its URL and the placeholder, never the token', async () => {
       Object.assign(proxy, { started: true, url: PROXY_URL, placeholder: PLACEHOLDER });
       runs.push({ messages: [], stop: true });

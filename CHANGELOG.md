@@ -19,8 +19,10 @@ No gate change and no Terraform change: the worker image and the fast lane that 
 
 ### Fixed
 
+- **A new version reaches a running conversation** (both lanes): Claude Code records a session's system prompt and tool definitions at its start and sends the record on every resume, so a session days old kept working by the prompt and the tools of an old version until it was compacted. A resumed session now gets those of the running version.
 - **Voice replies to messages sent in a row** (both lanes): a voice message sent while Claude still answered the previous one got a text answer only. Whether an answer is spoken now goes with the messages it covers, which Claude Code names in its result.
 - **Messages on the edge of a turn**: the fast lane no longer takes a queued message for answered with the turn before it, and a message sent while the worker's session restarts, or just as its turn ends, is no longer lost.
+- **A model the running session refuses**: the fast lane saved it and confirmed it while its session went on with the old one (`opus-3` saved, then every next choice "confirmed" and `opus-3` still answering). Now the previous model stays, in the settings too, and the chat says why.
 - **Percents never exceed 100** in the pinned status, `/context`, the limit warnings and the compaction line: Claude reports use past a plan limit as it is (1.02), shown now as `100%❗`. A plan window that has reset no longer shows its old percent.
 - **False "no figure from Google for 48 h" of the speech budget**: the 48 h count regular pulls that find nothing newer than the figure, not the figure's age, and start again after more than 24 h without a pull; so a sleeping worker with a quiet chat, or one empty pull, raises nothing. A budget that never had a figure is told once, not at every pull.
 

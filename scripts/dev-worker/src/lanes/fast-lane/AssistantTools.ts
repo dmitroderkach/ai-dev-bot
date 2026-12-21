@@ -24,8 +24,8 @@ import {
   dataNote,
   LIMITS,
   logGroupPrefixes,
-  logTime,
   logWindow,
+  windowTime,
   safeLogGroup,
   safeName,
   withIndexLine,
@@ -293,7 +293,7 @@ export class AssistantTools {
     const newestOnly =
       events.length === wanted && (tail.events.length > events.length || !tail.complete);
     const zone = this.zone.get();
-    const time = (ms: number) => logTime(ms, zone);
+    const time = windowTime(window, zone);
     const head = `${events.length} event(s), ${time(window.start)}-${time(window.end)} ${zone}${filter ? `, filter ${JSON.stringify(filter)}` : ''}`;
     const note = [`${head}.`, ...this.logGaps(window, tail, newestOnly ? events[0] : null)].join(
       ' '

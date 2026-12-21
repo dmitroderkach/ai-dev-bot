@@ -152,6 +152,10 @@ export class ClaudeSessionRunner {
           type: 'preset',
           preset: 'claude_code',
           append: `${withChatLanguage(this.systemPrompt, this.i18n.current)}${this.plans.promptNote()}`,
+          // Never recorded: by default a resumed session keeps the prompt and the tools it started with (until a
+          // compaction), whatever a new image, the chat language or the saved plans changed in them. Within a session
+          // the prompt stays the same, so its cache holds
+          snapshot: false,
         },
         // user: the English-only hook (~/.claude/settings.json); project: CLAUDE.md and the repository settings
         settingSources: ['user', 'project', 'local'],

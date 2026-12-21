@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { HttpError } from '../../../../errors/HttpError';
 import { TelegramApiError } from '../../../../errors/TelegramApiError';
@@ -57,6 +57,53 @@ describe('FastLaneSession', () => {
     mocks = bindSessionMocks(container);
     session = container.get(FastLaneSession);
     translator = container.get(Translator);
+  });
+
+  it('a resumed session gets the prompt and the tools of this version, not the recorded ones', () => {
+    const { systemPrompt } = session.queryOptions({
+      environment: {},
+      resumeId: 'saved-session',
+      model: 'sonnet',
+      effort: null,
+    });
+    expect(systemPrompt).toMatchObject({ type: 'custom', snapshot: false });
+  });
+
+  describe('a new model', () => {
+    const OLD_MODEL = 'sonnet';
+    const NEW_MODEL = 'claude-opus-5-5';
+    const settingsWith = (model: string) => ({ model, effort: null });
+    let setModel: Mock<(model?: string) => Promise<void>>;
+
+    beforeEach(() => {
+      mocks.state.settings = { ...mocks.state.settings, model: OLD_MODEL };
+      setModel = vi.fn<(model?: string) => Promise<void>>().mockResolvedValue(undefined);
+      session['session'] = Object.assign(liveSession([], []), {
+        setModel,
+        applyFlagSettings: async () => undefined,
+      });
+      session['sessionAlive'] = true;
+    });
+
+    it('goes to the live session, then into the settings', async () => {
+      expect(await session.applyFastLane(settingsWith(NEW_MODEL))).toBe(true);
+      expect(setModel).toHaveBeenCalledWith(NEW_MODEL);
+      expect(mocks.state.settings.model).toBe(NEW_MODEL);
+    });
+
+    it('the live session refused: said, and the settings keep the model that answers', async () => {
+      setModel.mockRejectedValue(new Error(`Model '${NEW_MODEL}' not found`));
+      expect(await session.applyFastLane(settingsWith(NEW_MODEL))).toBe(false);
+      expect(mocks.state.settings.model).toBe(OLD_MODEL);
+      expect(mocks.chat.say).toHaveBeenCalledWith(expect.stringContaining(NEW_MODEL));
+    });
+
+    it('an ended session is not asked: the next one starts with it', async () => {
+      session['sessionAlive'] = false;
+      expect(await session.applyFastLane(settingsWith(NEW_MODEL))).toBe(true);
+      expect(setModel).not.toHaveBeenCalled();
+      expect(mocks.state.settings.model).toBe(NEW_MODEL);
+    });
   });
 
   it('has nothing to compact without a live session', async () => {
