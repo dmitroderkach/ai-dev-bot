@@ -8,6 +8,7 @@ import { Config } from '../../../core/Config';
 import type { Logger } from '../../../core/Logger';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import { GOOGLE } from '../../../constants/google';
+import { GoogleApiError } from '../../../errors/GoogleApiError';
 import { Translator } from '../../../i18n/Translator';
 import {
   createMockLogger,
@@ -56,6 +57,15 @@ const INVALID_SUBSCRIPTION_IDS = [
 ];
 const GEMINI_MODEL = 'flash';
 const PULL_FAILURE = 'pubsub down';
+const FORBIDDEN = 403;
+/** The service account lost its role on the subscription. */
+const REFUSED = new GoogleApiError(
+  'Google pull 403: User not authorized to perform this action.',
+  'pull',
+  1,
+  undefined,
+  FORBIDDEN
+);
 
 /** A budget notification as Pub/Sub delivers it. */
 function notification(usd: number, ackId: string, publishTime = NOW.toISOString()): PubSubMessage {
@@ -308,10 +318,74 @@ describe('GeminiSpeechBudget', () => {
     });
   });
 
-  it('a failed pull is logged and not thrown', async () => {
-    pubsub.pull.mockRejectedValue(new Error(PULL_FAILURE));
-    await expect(budget.pullSpeechBudget()).resolves.toBeUndefined();
-    expect(budget['lastBudgetError']).toBe(PULL_FAILURE);
+  describe('failing pulls', () => {
+    beforeEach(() => {
+      settings.load({ voiceModel: GEMINI_MODEL });
+      saved = figure(OK_USD);
+    });
+
+    it('a refused one is logged, not thrown, and said once when the next is refused too', async () => {
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await expect(budget.pullSpeechBudget()).resolves.toBeUndefined();
+      expect(logger.warn).toHaveBeenCalledWith('budget pull failed', { error: REFUSED });
+      expect(chat.say).not.toHaveBeenCalled();
+      // The figure stays: the limit goes on by it
+      expect(saved).toMatchObject({ usd: OK_USD, period: PERIOD });
+
+      vi.advanceTimersByTime(BUDGET_PULL_MS);
+      await pullFor(DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+      const [line] = chat.say.mock.calls[0];
+      expect(line).toContain(GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT);
+      expect(line).toContain(i18n.t('chat.reasonAccessDenied'));
+      expect(line).not.toContain(REFUSED.message);
+    });
+
+    it('said again for a new failure after a pull that worked', async () => {
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(HOUR_MS);
+      pubsub.pull.mockResolvedValue([]);
+      await budget.pullSpeechBudget();
+      expect(saved?.pullError).toBeUndefined();
+
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(HOUR_MS);
+      expect(chat.say).toHaveBeenCalledTimes(2);
+    });
+
+    it('a network error is said only after 48 h of failing pulls', async () => {
+      pubsub.pull.mockRejectedValue(new Error(PULL_FAILURE));
+      await pullFor(2 * DAY_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+      await pullFor(HOUR_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('the other lane said it already: not said twice', async () => {
+      const since = new Date(NOW.getTime() - HOUR_MS).toISOString();
+      saved = figure(OK_USD, { pullError: { since, noted: true } });
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(HOUR_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+    });
+
+    it('not said while Chirp 3 HD speaks, nor when the record cannot be written', async () => {
+      pubsub.pull.mockRejectedValue(REFUSED);
+      settings.load({ voiceModel: 'chirp3' });
+      await pullFor(HOUR_MS);
+      settings.load({ voiceModel: GEMINI_MODEL });
+      store.updateJson.mockResolvedValue(undefined as never);
+      await pullFor(HOUR_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+    });
+
+    it('never a figure so far: said without one', async () => {
+      saved = null;
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+      expect(chat.say.mock.calls[0][0]).not.toContain('$');
+    });
   });
 
   describe('the subscription (TTS_BUDGET_SUBSCRIPTION)', () => {

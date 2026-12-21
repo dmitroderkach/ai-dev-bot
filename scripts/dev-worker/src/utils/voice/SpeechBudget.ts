@@ -2,7 +2,7 @@
  * The Gemini speech budget (docs/DEV_WORKER.md, "Voice"): Google's budget notifications pulled from Pub/Sub, the newest
  * figure, the record both lanes save (state/voice-usage.json) and how far the budget is spent.
  */
-import type { BudgetQuiet, SpeechUsage } from '../../types/progress';
+import type { BudgetPullError, BudgetQuiet, SpeechUsage } from '../../types/progress';
 
 /** Name of the Cloud Billing budget whose Pub/Sub notifications give the Gemini speech spend (docs/DEV_WORKER.md). */
 export const SPEECH_BUDGET_NAME = 'tts-voice-monthly';
@@ -100,10 +100,32 @@ export function budgetFigureStale(usage: SpeechUsage, now: number): boolean {
   return now - Date.parse(quiet.since) > BUDGET_STALE_MS;
 }
 
+/** A refused pull (a missing role, subscription or key) is told once a later pull is refused too. */
+const REFUSED_CONFIRM_MS = 10 * 60 * 1000;
+/** Google's 4xx that pass by themselves. */
+const PASSING_STATUSES = [408, 429];
+
+/**
+ * The record's `pullError` after a failed pull (`status`: Google's HTTP status, undefined without an answer): `noted`
+ * once the owner is to be told. A refusal does not pass by itself: told at the next refused pull. A network error or a
+ * 5xx passes: told only after BUDGET_STALE_MS of failing pulls, as a missing figure is.
+ */
+export function pullErrorAfter(
+  previous: BudgetPullError | undefined,
+  status: number | undefined,
+  now: number
+): BudgetPullError {
+  const since = previous?.since ?? new Date(now).toISOString();
+  const refused =
+    status !== undefined && status >= 400 && status < 500 && !PASSING_STATUSES.includes(status);
+  const due = now - Date.parse(since) >= (refused ? REFUSED_CONFIRM_MS : BUDGET_STALE_MS);
+  return { since, ...(previous?.noted || due ? { noted: true } : {}) };
+}
+
 /**
  * The speech budget record after a lane saves `next` while the other may have saved `current` meanwhile: the newest
  * figure with the flags of either (warned / exhausted for that period, staleNoted for that figure, quiet for that figure
- * from the lane that pulled last).
+ * from the lane that pulled last); `pullError` as `next` has it.
  */
 export function mergeSpeechUsage(
   current: SpeechUsage | null | undefined,
@@ -119,7 +141,12 @@ export function mergeSpeechUsage(
       .map((record) => record.waitingSince)
       .filter(Boolean)
       .sort()[0];
-    return { ...(current ?? {}), ...next, ...(since ? { waitingSince: since } : {}) };
+    return {
+      ...(current ?? {}),
+      ...next,
+      pullError: next.pullError,
+      ...(since ? { waitingSince: since } : {}),
+    };
   }
   const best: SpeechUsage = { ...latestBudgetState(null, figures) };
   for (const flag of ['warned', 'exhausted'] as const) {
@@ -128,6 +155,8 @@ export function mergeSpeechUsage(
   const figure = figureOf(best);
   if (figure && records.some((record) => record.staleNoted === figure)) best.staleNoted = figure;
   delete best.quiet;
+  delete best.pullError;
+  if (next.pullError) best.pullError = next.pullError;
   const [quiet] = records
     .flatMap((record) => (record.quiet?.figure === figure ? [record.quiet] : []))
     .sort((a, b) => Date.parse(b.lastPullAt) - Date.parse(a.lastPullAt));

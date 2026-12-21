@@ -7,7 +7,9 @@ export const voice = {
   'voice.unclear': '[inaudible]',
   'voice.budgetWarning': '🟡 Gemini speech: Google reports {spent} of {budget} spent this month.',
   'voice.budgetStale':
-    '🟡 Google has not sent the {budgetName} budget figure for over 48 h{last}: check that the budget is connected to the tts-budget topic, the {subscription} subscription and the Pub/Sub Subscriber role of the service account.{error}',
+    '🟡 Google has not sent the {budgetName} budget figure for over 48 h{last}: check that the budget is connected to the tts-budget topic, the {subscription} subscription and the Pub/Sub Subscriber role of the service account.',
+  'voice.budgetPullFailed':
+    '🟡 I cannot read the {budgetName} budget figure from Google{last}: {reason}. Check the {subscription} subscription, the Pub/Sub Subscriber role and the key of the service account. Until then the Gemini speech limit does not see new spending.',
   'voice.budgetStaleLast': ' (last: {spent}, {time})',
   'voice.geminiOff': 'Gemini speech is off (TTS_MONTHLY_BUDGET_USD = 0)',
   'voice.usageNone': 'Gemini: Google has not sent the {budgetName} budget figure yet',

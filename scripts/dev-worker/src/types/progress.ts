@@ -72,6 +72,14 @@ export interface SpeechUsage {
   staleNoted?: string;
   /** Since when the pulls find nothing newer than the figure (utils/voice/SpeechBudget.ts quietAfterPull). */
   quiet?: BudgetQuiet;
+  /** The pulls fail (utils/voice/SpeechBudget.ts pullErrorAfter); gone with the first pull that works. */
+  pullError?: BudgetPullError;
+}
+
+/** Failing pulls of the budget figure: since when, and whether the owner was told. */
+export interface BudgetPullError {
+  since: string;
+  noted?: boolean;
 }
 
 /** The pulls that found no newer budget figure: which figure, since which pull, and the last such pull. */
