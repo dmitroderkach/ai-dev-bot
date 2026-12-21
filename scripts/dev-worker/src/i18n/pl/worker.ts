@@ -11,7 +11,7 @@ export const worker: SectionOf<typeof en> = {
   'worker.limitPlan': 'plan',
   'worker.resetUnknown': 'czas resetu nieznany',
   'worker.resetsAt': 'reset {when} (za {until})',
-  'worker.limitWarning': '🟡 Wykorzystano {percent}% limitu Claude ({limit}), {reset}',
+  'worker.limitWarning': '🟡 Wykorzystano {percent} limitu Claude ({limit}), {reset}',
   'worker.limitReached':
     '⛔ Limit Claude wyczerpany{limit}, {reset}. Napisz po tym czasie; komendy bota (/context, /background, /mode …) działają już teraz.',
   'worker.limitSleep':

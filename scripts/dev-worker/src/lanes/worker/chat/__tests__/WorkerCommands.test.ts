@@ -19,7 +19,7 @@ import { formatWindow } from '../../../../utils/Settings';
 import { callbackData } from '../../../../utils/telegram/TelegramFormat';
 import type { TurnState } from '../../session/WorkerState';
 import type { QueuedMessage } from '../../session/MessageDelivery';
-import type { PlanWindowState } from '../../turns/RateLimits';
+import type { PlanWindow } from '../../../../utils/state/StatusView';
 import { WorkerCommands } from '../WorkerCommands';
 import { bindWorkerCommandsMocks, type WorkerCommandsMocks } from './__mocks__/WorkerCommands.mock';
 
@@ -53,8 +53,8 @@ const CONTEXT: ContextUsageWithModel = {
   autoCompactThreshold: 900_000,
   model: MODEL,
 };
-const FIVE_HOUR: PlanWindowState = { utilization: 0.12, resetsAt: FIVE_HOUR_RESET_S };
-const WEEK: PlanWindowState = { utilization: 0.14, resetsAt: WEEK_RESET_S };
+const FIVE_HOUR: PlanWindow = { utilization: 0.12, resetsAt: FIVE_HOUR_RESET_S };
+const WEEK: PlanWindow = { utilization: 0.14, resetsAt: WEEK_RESET_S };
 const SCHEDULED_ID = '20261202T160000-7';
 const EARLY: ScheduledRecord = { id: 'early', text: 'Early task', dueAt: '2026-12-03T08:00:00Z' };
 const LATE: ScheduledRecord = { id: 'late', text: 'Late task', dueAt: '2026-12-04T08:00:00Z' };

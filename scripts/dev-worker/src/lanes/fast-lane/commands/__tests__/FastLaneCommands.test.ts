@@ -501,7 +501,13 @@ describe('FastLaneCommands', () => {
       [STATE_KEYS.STATUS]: {
         worker: { ctx: 41.6, updatedAt: '2026-11-16T18:10:00Z' },
         fastLane: { ctx: 7, updatedAt: '2026-11-16T18:11:00Z' },
-        shared: { windows: { five_hour: { utilization: 0.12, resetsAt: 1794859200 } } },
+        shared: {
+          windows: {
+            five_hour: { utilization: 1.02, resetsAt: Math.floor((Date.now() + HOUR_MS) / 1000) },
+            // Reset since: the last known use is not the new window's
+            seven_day: { utilization: 0.9, resetsAt: 1 },
+          },
+        },
       },
     });
     await commands.handleCommand('/background');
@@ -515,14 +521,14 @@ describe('FastLaneCommands', () => {
     expect(fixture.sent).toHaveLength(sentBefore);
     await commands.handleCommand('/context');
     const context = String(last().text);
-    expect(context).toMatch(/5 h 12%/);
+    expect(context).toMatch(/5 h 100%❗ ↻/);
     expect(context).toMatch(/week \?/);
     expect(context).toMatch(/Worker: ctx 42% \(at 18:10 UTC\)/);
     expect(context).toMatch(/Fast lane: ctx 7%/);
     i18n.setLanguage('uk');
     await commands.handleCommand('/context');
     expect(String(last().text)).toMatch(
-      /^📊 5 год 12% ↻.* · тиждень \?\n🛠 Робочий воркер: ctx 42% \(на 18:10 UTC\)\n⚡ Лямбда: ctx 7%/
+      /^📊 5 год 100%❗ ↻.* · тиждень \?\n🛠 Робочий воркер: ctx 42% \(на 18:10 UTC\)\n⚡ Лямбда: ctx 7%/
     );
 
     build({

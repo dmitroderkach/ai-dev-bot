@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { createTranslator } from '../../../test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTranslator, useRealTimers } from '../../../test-utils';
 import type { ProgressRecord } from '../../../types/progress';
 import {
+  currentWindows,
   mergeStatus,
   rateWindows,
   renderStatus,
@@ -13,12 +14,40 @@ import {
 
 const i18n = createTranslator();
 
-const NOW = Date.parse('2026-11-16T22:00:00Z');
+const NOW = Date.parse('2026-11-16T17:00:00Z');
+const NOW_SECONDS = NOW / 1000;
 const LONG_TASK = 'x'.repeat(60);
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const TEN_SECONDS_MS = 10_000;
 
 describe('StatusView', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+
+  afterEach(useRealTimers);
+
+  it('a window over its limit: 100% with the mark, never more', () => {
+    const windows = {
+      five_hour: { utilization: 1.02, resetsAt: NOW_SECONDS + 60 },
+      seven_day: { utilization: 0.4, resetsAt: null },
+    };
+    const text = renderStatus(i18n, { fastLane: { ctx: 103 }, shared: { windows } });
+    expect(text.split('\n')[0]).toContain('ctx 100%❗ · 5h 100%❗ · wk 40%');
+    expect(text).not.toMatch(/10[1-9]%/);
+  });
+
+  it('a window whose reset has passed: neither its percent nor its reset is shown', () => {
+    const windows = {
+      five_hour: { utilization: 1.02, resetsAt: NOW_SECONDS },
+      seven_day: { utilization: 0.4, resetsAt: NOW_SECONDS + 1 },
+    };
+    expect(currentWindows(windows)).toEqual({ seven_day: windows.seven_day });
+    const text = renderStatus(i18n, { shared: { windows } });
+    expect(text).toContain('5h ? · wk 40%');
+    expect(text).toContain('5 h ↻?');
+  });
+
   it('taskLabel: the task of a busy worker without the notes, clipped', () => {
     expect(
       taskLabel(

@@ -45,7 +45,7 @@ export const commands = {
   'commands.asleepBackgroundHeader':
     '🧵 The worker is asleep; unfinished background tasks of the previous run ({count}), it offers to restore them at start:',
   // /context
-  'commands.ctxAt': 'ctx {percent}% (at {time} UTC)',
+  'commands.ctxAt': 'ctx {percent} (at {time} UTC)',
   'commands.ctxWindow': ' · window {window}',
   'commands.ctxThreshold': ', compaction from ~{threshold}',
   'commands.fiveHours': '5 h',
