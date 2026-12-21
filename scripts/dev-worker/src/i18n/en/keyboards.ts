@@ -26,7 +26,7 @@ export const keyboards = {
   'keyboards.permissionSubagent': '<i>subagent {agent}</i>',
   'keyboards.permissionHint': '<i>Or write what to do instead (this denies the action).</i>',
   'keyboards.modelHeader': 'Model',
-  'keyboards.modelHint': '<i>Or as text: /model &lt;name&gt;</i>',
+  'keyboards.modelHint': '<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>',
   'keyboards.showFor': '{emoji} Show for: {lane}',
   'keyboards.compactFastLane': 'Fast lane',
   'keyboards.scheduledNone':

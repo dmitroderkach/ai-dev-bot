@@ -285,16 +285,8 @@ export class FastLaneSession {
     } as Options;
   }
 
-  /** Start the session (resumed from S3 when its transcript is there); fails closed on the environment self-check. */
-  public async start(): Promise<void> {
-    mkdirSync(this.workDir, { recursive: true });
-    const restoreStart = Date.now();
-    const resumeId = await this.restore();
-    this.logger.info('fast-lane-session-restore', {
-      timing: 'fast-lane-session-restore',
-      ms: Date.now() - restoreStart,
-      resumed: Boolean(resumeId),
-    });
+  /** Claude Code's environment, built from scratch; throws when it fails its self-check (fail closed). */
+  private environment(): Record<string, string> {
     const environment = childEnv({
       home: this.home,
       proxyUrl: this.proxy.url,
@@ -310,6 +302,26 @@ export class FastLaneSession {
         'isolationCheck',
         1
       );
+    return environment;
+  }
+
+  /** How Claude Code runs here, for a session of its own next to the lane's (a model check). */
+  public claudeProcess(): Options {
+    mkdirSync(this.workDir, { recursive: true });
+    return { cwd: this.workDir, env: this.environment() };
+  }
+
+  /** Start the session (resumed from S3 when its transcript is there); fails closed on the environment self-check. */
+  public async start(): Promise<void> {
+    mkdirSync(this.workDir, { recursive: true });
+    const restoreStart = Date.now();
+    const resumeId = await this.restore();
+    this.logger.info('fast-lane-session-restore', {
+      timing: 'fast-lane-session-restore',
+      ms: Date.now() - restoreStart,
+      resumed: Boolean(resumeId),
+    });
+    const environment = this.environment();
     this.pidsBeforeStart = this.processes.list();
     this.sessionPids = [];
     this.sessionAlive = true;

@@ -42,6 +42,7 @@ import { SavedPlans } from './SavedPlans';
 import { ToolPermissions } from '../turns/ToolPermissions';
 import { WorkerActivity } from '../WorkerActivity';
 import { WorkerSettings } from '../settings/WorkerSettings';
+import { ClaudeSessionRunner } from '../session/ClaudeSessionRunner';
 import { WorkerState } from '../session/WorkerState';
 import { WorkerTimeZone } from '../settings/WorkerTimeZone';
 import { SimulatedLimit } from '../session/SimulatedLimit';
@@ -76,6 +77,7 @@ export class WorkerCommands {
     @inject(WorkerState) private readonly state: WorkerState,
     @inject(Chat) private readonly chat: Chat,
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
+    @inject(ClaudeSessionRunner) private readonly session: ClaudeSessionRunner,
     @inject(SettingsCommands) private readonly settingsCommands: SettingsCommands,
     @inject(CompactCommand) private readonly compactSwitch: CompactCommand,
     @inject(LanguageCommand) private readonly language: LanguageCommand,
@@ -119,6 +121,7 @@ export class WorkerCommands {
         this.i18n.t(
           'autoCompactWindow' in patch ? 'worker.fastLaneNextSession' : 'worker.fastLaneNextAnswer'
         ),
+      claudeProcess: () => this.session.claudeProcess(),
       windowInForce: (lane) => this.settings.windowInForce(lane),
     };
     this.language.persist = async (language) => {

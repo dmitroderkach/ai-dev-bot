@@ -12,6 +12,7 @@ import { FastLaneSession } from '../../../session/FastLaneSession';
 import { FastLaneState } from '../../../session/FastLaneState';
 import { LimitGate } from '../../../session/LimitGate';
 import { ClaudeLimitText } from '../../../../../services/chat/ClaudeLimitText';
+import { ClaudeModelCheck } from '../../../../../services/ClaudeModelCheck';
 import { ClaudeTokenIdentity } from '../../../../../services/limits/ClaudeTokenIdentity';
 import { LimitCancelButton } from '../../../../../services/limits/LimitCancelButton';
 import { LimitContinuationStore } from '../../../../../services/limits/LimitContinuationStore';
@@ -65,6 +66,8 @@ export interface CommandsFixture {
   handOver: MockProxy<HandOverService>;
   session: MockProxy<FastLaneSession>;
   voice: MockProxy<VoiceCommand>;
+  /** The check of a typed model id (accepted unless a test says so). */
+  models: MockProxy<ClaudeModelCheck>;
   geocoding: MockProxy<GeocodingClient>;
   pinned: MockProxy<PinnedStatus>;
   /** The owner chat's command menu (set on a /language change). */
@@ -150,6 +153,7 @@ export function bindCommandsFixture(
     handOver: mock<HandOverService>(),
     session: mock<FastLaneSession>(),
     voice: mock<VoiceCommand>(),
+    models: mock<ClaudeModelCheck>(),
     geocoding: mock<GeocodingClient>(),
     pinned: mock<PinnedStatus>(),
     menu: mock<ChatMenu>(),
@@ -175,6 +179,8 @@ export function bindCommandsFixture(
   container.bind(ScheduledTaskStore).toSelf();
   container.bind(SeriesConfirmations).toSelf();
   container.bind(VoiceCommand).toInstance(fixture.voice);
+  fixture.models.check.mockResolvedValue('accepted');
+  container.bind(ClaudeModelCheck).toInstance(fixture.models);
   container.bind(SettingsCommands).toSelf();
   container.bind(CompactCommand).toSelf();
   container.bind(LanguageCommand).toSelf();

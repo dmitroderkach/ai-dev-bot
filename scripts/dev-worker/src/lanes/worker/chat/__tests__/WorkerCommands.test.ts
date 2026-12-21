@@ -24,6 +24,8 @@ import { WorkerCommands } from '../WorkerCommands';
 import { bindWorkerCommandsMocks, type WorkerCommandsMocks } from './__mocks__/WorkerCommands.mock';
 
 /** Usage as the SDK's getContextUsage returns it (the model name included). */
+/** How the worker starts Claude Code (a typed model id is checked with it). */
+const CLAUDE_PROCESS = { cwd: '/repo', env: {} };
 type ContextUsageWithModel = ContextUsage & { model: string };
 
 const NOW = SERIES_NOW;
@@ -100,6 +102,8 @@ describe('WorkerCommands', () => {
       expect(host.lane).toBe('w');
       expect(await host.readMeta()).toEqual({ model: MODEL });
       expect(await host.windowInForce('w')).toBe(window);
+      mocks.session.claudeProcess.mockReturnValue(CLAUDE_PROCESS);
+      expect(host.claudeProcess()).toBe(CLAUDE_PROCESS);
       expect(mocks.settings.windowInForce).toHaveBeenCalledWith('w');
     });
 

@@ -1,0 +1,135 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🛠 Worker: model claude-opus-5-5 (the worker applies it at its next start)"
+    },
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧💤🚀 claude-opus-5-5 · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · claude-opus-5-5 · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "⚠️ Could not select model claude-nosuch-1: Claude does not know it, or your plan does not have it.\n🛠 Worker: model claude-opus-5-5 stays"
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 Model (Worker): <b>claude-opus-5-5</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["Haiku", "f|model:0:w"]],
+        [["Sonnet", "f|model:1:w"]],
+        [["Opus", "f|model:2:w"]],
+        [["Fable", "f|model:3:w"]],
+        [["⚡ Show for: Fast lane (Lambda)", "f|model:show:f"]]
+      ]
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "haiku",
+        "tools": [],
+        "mcpServers": [],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-control",
+      "call": "setModel",
+      "model": "claude-opus-5-5"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    },
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "haiku",
+        "tools": [],
+        "mcpServers": [],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-control",
+      "call": "setModel",
+      "model": "claude-nosuch-1"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/model worker opus-5-5\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/model worker claude-nosuch-1\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/model worker\"}\n",
+    "state/settings.json": {
+      "worker": {
+        "model": "claude-opus-5-5"
+      }
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1002
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>"
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put state/chat-log.jsonl",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 3,
+      "wake": true
+    }
+  ]
+}

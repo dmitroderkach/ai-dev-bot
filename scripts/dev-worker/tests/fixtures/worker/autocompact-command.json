@@ -15,7 +15,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Auto-compact (Worker): <b>1M (from the next session: 1M)</b>\nIn force now: window 1M, compaction from ~900K\n<i>The new value applies from the worker's next start</i>\n<i>Or as text: /autocompact auto | 400k | 600k | 1m (from 100k to 1m)</i>",
+      "text": "🛠 Auto-compact (Worker): <b>1M (from the next session: 1M)</b>\nIn force now: window 1M, compaction from ~900K\n<i>The new value applies from the worker's next start</i>\n<i>Or as text: /autocompact [worker | lambda] auto | 400k | 600k | 1m (from 100k to 1m)</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
@@ -29,7 +29,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "🛠 Auto-compact (Worker): <b>1M (from the next session: 400K)</b>\nIn force now: window 1M, compaction from ~900K\n<i>The new value applies from the worker's next start</i>\n<i>Or as text: /autocompact auto | 400k | 600k | 1m (from 100k to 1m)</i>",
+      "text": "🛠 Auto-compact (Worker): <b>1M (from the next session: 400K)</b>\nIn force now: window 1M, compaction from ~900K\n<i>The new value applies from the worker's next start</i>\n<i>Or as text: /autocompact [worker | lambda] auto | 400k | 600k | 1m (from 100k to 1m)</i>",
       "parse_mode": "HTML",
       "buttons": [
         [

@@ -30,7 +30,7 @@ export const keyboards: SectionOf<typeof en> = {
   'keyboards.permissionHint':
     '<i>Albo napisz tekstem, co zrobić zamiast tego (to odrzuci akcję).</i>',
   'keyboards.modelHeader': 'Model',
-  'keyboards.modelHint': '<i>Albo tekstem: /model &lt;nazwa&gt;</i>',
+  'keyboards.modelHint': '<i>Albo tekstem: /model [worker | lambda] &lt;nazwa&gt;</i>',
   'keyboards.showFor': '{emoji} Pokaż dla: {lane}',
   'keyboards.compactFastLane': 'Lambda',
   'keyboards.scheduledNone':

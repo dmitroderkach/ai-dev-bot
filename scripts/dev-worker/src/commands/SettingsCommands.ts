@@ -1,3 +1,4 @@
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { inject, injectable } from '../di/decorators';
 import { StateStore } from '../clients/aws/StateStore';
 import { EFFORT_LEVELS, LANES, MODES, type LaneCode } from '../constants/chat';
@@ -7,6 +8,7 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import type { PlainTextKey } from '../i18n/catalogues';
 import { Translator } from '../i18n/Translator';
 import { Chat } from '../services/chat/Chat';
+import { ClaudeModelCheck } from '../services/ClaudeModelCheck';
 import type { InlineKeyboard } from '../types/telegram';
 import type { ContextWindow, MetaFile, ResolvedSettings, SettingsFile } from '../types/settings';
 import {
@@ -29,7 +31,8 @@ import {
   parseAutoCompactWindow,
   resolveSettings,
   settingsUpdate,
-  validModel,
+  splitLane,
+  typedModel,
 } from '../utils/Settings';
 import { callbackData, escapeHtml, type ParsedCallback } from '../utils/telegram/TelegramFormat';
 
@@ -42,7 +45,7 @@ const ERROR_SHOWN_MAX = 200;
 
 /** What the hosting lane does for these commands. */
 export interface SettingsHost {
-  /** The lane `/model <name>` / `/effort <level>` set, shown first. */
+  /** The lane `/model <name>` / `/effort <level>` set when they name none, shown first. */
   lane: LaneCode;
   /** The worker's meta.json (the old settings, a fallback). */
   readMeta(): Promise<MetaFile | null>;
@@ -50,6 +53,8 @@ export interface SettingsHost {
   applyLive(lane: LaneCode, patch: Record<string, unknown>): Promise<boolean>;
   /** The other lane is told about a change of its lane; returns a line for the owner. */
   notifyOther(lane: LaneCode, patch: Record<string, unknown>): Promise<string>;
+  /** How this lane starts Claude Code (a typed model id is checked with it before it is saved). */
+  claudeProcess(): Options;
   /** The lane's auto-compact window in force now, for /autocompact. */
   windowInForce(lane: LaneCode): Promise<ContextWindow | null>;
 }
@@ -65,6 +70,7 @@ interface View {
  * `/model`, `/effort`, `/autocompact` and `/mode` for both lanes: the same buttons in the fast lane and in the worker,
  * with a lane switch (⚡ Fast lane / 🛠 Worker). A change is written to the lane's section of `state/settings.json`; the
  * host applies a change of its own lane to its live session and tells the other lane about a change of its lane.
+ * Typed, they may name the lane first (`/model worker claude-opus-5-5`); without one they set the lane that answers.
  * `/mode` is the worker's only: the fast lane always just reads. The host sets `host` before the first command.
  */
 @injectable()
@@ -75,12 +81,14 @@ export class SettingsCommands {
     readMeta: async () => null,
     applyLive: async () => true,
     notifyOther: async () => '',
+    claudeProcess: () => ({}),
     windowInForce: async () => null,
   };
 
   constructor(
     @inject(Chat) private readonly chat: Chat,
     @inject(StateStore) private readonly store: StateStore,
+    @inject(ClaudeModelCheck) private readonly models: ClaudeModelCheck,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
@@ -219,24 +227,37 @@ export class SettingsCommands {
     );
   }
 
-  private async modelCommand(argument: string): Promise<void> {
-    const lane = this.host.lane;
+  private async modelCommand(argument: string, lane: LaneCode): Promise<void> {
     if (!argument) {
       const { html, keyboard } = await this.modelView(lane);
       await this.chat.sayHtml(html, keyboard);
       return;
     }
-    const model = validModel(argument);
+    const model = typedModel(argument);
     if (!model) {
       await this.chat.say(this.i18n.t('settings.modelUsage'));
       return;
     }
+    // The buttons' aliases always work; any other id only Claude knows
+    const verdict = MODEL_CHOICES.some((choice) => choice.value === model)
+      ? 'accepted'
+      : await this.models.check(model, this.host.claudeProcess());
+    if (verdict === 'refused') {
+      await this.chat.say(
+        this.i18n.t('settings.modelUnknown', {
+          ...this.laneName(lane),
+          model,
+          current: String((await this.laneSettings(lane)).model),
+        })
+      );
+      return;
+    }
     const { ok, note } = await this.change(lane, { model });
-    if (ok) await this.confirm(lane, { model }, note);
+    const unchecked = verdict === 'unchecked' ? this.i18n.t('settings.modelNotChecked') : '';
+    if (ok) await this.confirm(lane, { model }, [note, unchecked].filter(Boolean).join('; '));
   }
 
-  private async effortCommand(argument: string): Promise<void> {
-    const lane = this.host.lane;
+  private async effortCommand(argument: string, lane: LaneCode): Promise<void> {
     const level = argument.toLowerCase();
     if (!level) {
       const { html, keyboard } = await this.effortView(lane);
@@ -244,7 +265,7 @@ export class SettingsCommands {
       return;
     }
     if (level !== 'default' && !EFFORT_LEVELS.includes(level)) {
-      await this.chat.say('ℹ️ /effort low | medium | high | xhigh | max | default');
+      await this.chat.say(this.i18n.t('settings.effortUsage'));
       return;
     }
     const patch = { effort: level === 'default' ? null : level };
@@ -252,8 +273,7 @@ export class SettingsCommands {
     if (ok) await this.confirm(lane, patch, note);
   }
 
-  private async autoCompactCommand(argument: string): Promise<void> {
-    const lane = this.host.lane;
+  private async autoCompactCommand(argument: string, lane: LaneCode): Promise<void> {
     if (!argument) {
       const { html, keyboard } = await this.autoCompactView(lane);
       await this.chat.sayHtml(html, keyboard);
@@ -297,16 +317,20 @@ export class SettingsCommands {
     if (ok) await this.confirm('w', { mode }, note);
   }
 
-  /** `/model`, `/effort`, `/autocompact`, `/mode` [argument]; false for any other command. */
+  /** `/model`, `/effort`, `/autocompact` [lane] [argument], `/mode` [argument]; false for any other command. */
   public async handleCommand(name: string, argument = ''): Promise<boolean> {
-    const handlers: Record<string, (argument: string) => Promise<void>> = {
-      model: (a) => this.modelCommand(a),
-      effort: (a) => this.effortCommand(a),
-      autocompact: (a) => this.autoCompactCommand(a),
-      mode: (a) => this.modeCommand(a),
+    const perLane: Record<string, (argument: string, lane: LaneCode) => Promise<void>> = {
+      model: (a, lane) => this.modelCommand(a, lane),
+      effort: (a, lane) => this.effortCommand(a, lane),
+      autocompact: (a, lane) => this.autoCompactCommand(a, lane),
     };
-    if (!handlers[name]) return false;
-    await handlers[name](String(argument ?? '').trim());
+    if (perLane[name]) {
+      const { lane, rest } = splitLane(argument);
+      await perLane[name](rest, lane ?? this.host.lane);
+      return true;
+    }
+    if (name !== 'mode') return false;
+    await this.modeCommand(argument.trim());
     return true;
   }
 

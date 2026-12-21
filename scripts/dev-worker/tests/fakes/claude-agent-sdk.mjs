@@ -18,6 +18,8 @@
  * { "result", "isError" } the turn's result (default: the last text). A message without a matching
  * turn gets the reply "golden ok". Every prompt, option set, permission decision and control call is recorded.
  *
+ * setModel() refuses the ids of `unknownModels`, as Claude Code does.
+ *
  * As Claude Code does (seen on 2.1.354), a result names the messages its turn read (`user_message_uuids`: the uuids the
  * consumer gave them); a turn Claude Code starts by itself names none.
  *
@@ -361,6 +363,8 @@ export function query({ prompt, options = {} }) {
     },
     async setModel(model) {
       record('claude-control', { call: 'setModel', model });
+      // As Claude Code does with an id the API does not know
+      if (plan.unknownModels?.includes(model)) throw new Error(`Model '${model}' not found`);
     },
     async setPermissionMode(mode) {
       record('claude-control', { call: 'setPermissionMode', mode });
