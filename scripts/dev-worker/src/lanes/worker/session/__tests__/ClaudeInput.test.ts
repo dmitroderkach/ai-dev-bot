@@ -49,4 +49,26 @@ describe('ClaudeInput', () => {
     expect((await next).value).toMatchObject({ message: { content: SECOND } });
     expect(input['wake']).toBeNull();
   });
+
+  it('every message has a uuid of its own (its answer names it); unread: the ones no session has read', async () => {
+    const first = input.send(FIRST);
+    const second = input.send(SECOND);
+    expect(first).not.toBe(second);
+    expect(input.unread()).toEqual([first, second]);
+
+    expect((await input.messages().next()).value).toMatchObject({ uuid: first });
+    expect(input.unread()).toEqual([second]);
+  });
+
+  it('a message sent between two sessions goes to the next one, not to the one that ended', async () => {
+    const ended = input.messages();
+    const lastRead = ended.next();
+    await Promise.resolve();
+
+    input.detach();
+    input.send(FIRST);
+
+    expect((await lastRead).done).toBe(true);
+    expect((await input.messages().next()).value).toMatchObject({ message: { content: FIRST } });
+  });
 });

@@ -11,7 +11,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model &lt;назва&gt;</i>",
+      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model [воркер | лямбда] &lt;назва&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["Haiku", "f|model:0:f"]],
@@ -23,7 +23,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "⚡ Effort (Лямбда (швидка смуга)): <b>low</b> · модель sonnet\n<i>Або текстом: /effort low | medium | high | xhigh | max | default</i>",
+      "text": "⚡ Effort (Лямбда (швидка смуга)): <b>low</b> · модель sonnet\n<i>Або текстом: /effort [воркер | лямбда] low | medium | high | xhigh | max | default</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
@@ -103,7 +103,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>haiku</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model &lt;назва&gt;</i>",
+      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>haiku</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model [воркер | лямбда] &lt;назва&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["✓ Haiku", "f|model:0:f"]],
@@ -169,7 +169,12 @@
       "statusMessageId": 1001
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     }
   },
   "s3Written": [

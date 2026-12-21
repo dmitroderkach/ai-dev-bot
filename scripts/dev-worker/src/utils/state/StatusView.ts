@@ -7,6 +7,7 @@
 import { languageFlag } from '../../i18n/languages';
 import type { Translator } from '../../i18n/Translator';
 import type { ProgressRecord } from '../../types/progress';
+import { percentText, shareText } from '../Percent';
 import { workerLiveness } from './ProgressRecord';
 import { autoCompactState } from '../Settings';
 
@@ -82,6 +83,18 @@ export function rateWindows(info: RateLimitInfo = {}): Record<string, PlanWindow
       out[name] = { utilization: window.utilization, resetsAt: window.resetsAt ?? null };
   }
   return out;
+}
+
+/** The windows still running: once a window's reset has passed, its figure says nothing about the new one. */
+export function currentWindows(
+  windows: Record<string, PlanWindow>,
+  now = Date.now()
+): Record<string, PlanWindow> {
+  return Object.fromEntries(
+    Object.entries(windows).filter(
+      ([, { resetsAt }]) => typeof resetsAt !== 'number' || resetsAt * 1000 > now
+    )
+  );
 }
 
 /**
@@ -236,9 +249,6 @@ export function versionsLine(
   return `🧩 ${line.charAt(0).toLocaleUpperCase(i18n.locale)}${line.slice(1)}`;
 }
 
-const pct = (value: unknown): string =>
-  typeof value === 'number' ? `${Math.round(value * 100)}%` : '?';
-
 /** How the status text is rendered. */
 export interface StatusRenderOptions {
   timeZone?: string;
@@ -274,7 +284,7 @@ export function renderStatus(
   const worker = record?.worker ?? {};
   const fast = record?.fastLane ?? {};
   const shared = record?.shared ?? {};
-  const windows = shared.windows ?? {};
+  const windows = currentWindows(shared.windows ?? {});
   const reset = (name: string, withDay: boolean) => {
     const resetsAt = windows[name]?.resetsAt;
     return resetsAt ? time(new Date(resetsAt * 1000).toISOString(), withDay) : '?';
@@ -288,7 +298,7 @@ export function renderStatus(
   };
   const stateEmoji = emojis[String(worker.state)] ?? '❔';
   const mode = modes[String(worker.mode)];
-  const ctx = (value: unknown) => (typeof value === 'number' ? ` · ctx ${Math.round(value)}%` : '');
+  const ctx = (value: unknown) => (typeof value === 'number' ? ` · ctx ${percentText(value)}` : '');
   // Candidate mode: a worker running the candidate image (its tag), the candidate fast lane answering. Only a live
   // worker counts: a stopped one keeps its last section until the next worker writes its own
   const workerCandidate =
@@ -302,10 +312,10 @@ export function renderStatus(
     candidate +
     // The pinned bar shows only this line: both lanes' context is here, not only in the lines below
     `${stateEmoji}${mode?.emoji ?? ''} ${worker.model ?? '?'}${ctx(worker.ctx)} · ⚡${fast.model ?? '?'}` +
-    `${typeof fast.ctx === 'number' ? ` ctx ${Math.round(fast.ctx)}%` : ''} · ` +
+    `${typeof fast.ctx === 'number' ? ` ctx ${percentText(fast.ctx)}` : ''} · ` +
     i18n.t('status.summaryLimits', {
-      five: pct(windows.five_hour?.utilization),
-      week: pct(windows.seven_day?.utilization),
+      five: shareText(windows.five_hour?.utilization),
+      week: shareText(windows.seven_day?.utilization),
     }) +
     `${shared.speech ? ` · 🔊${shared.speech}` : ''}`;
   const since = time(worker.since ?? worker.updatedAt);

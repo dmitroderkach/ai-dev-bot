@@ -6,12 +6,12 @@
       "disable_notification": true
     },
     {
-      "method": "pinChatMessage",
-      "disable_notification": true
-    },
-    {
       "method": "sendMessage",
       "text": "⚠️ The fast lane is unavailable: passing the message to the worker"
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
     },
     {
       "method": "editMessageText",
@@ -146,7 +146,12 @@
       "statusMessageId": 1001
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     }
   },
   "s3Written": [

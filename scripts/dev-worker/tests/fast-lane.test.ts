@@ -401,6 +401,20 @@ describe.concurrent('integration: fast lane', () => {
   );
 
   it(
+    '/model worker <id>: checked by a session of its own, saved for the worker; an id Claude does not know is not',
+    () =>
+      run('model-worker', {
+        claude: { unknownModels: ['claude-nosuch-1'] },
+        messages: [
+          message('/model worker opus-5-5'),
+          message('/model worker claude-nosuch-1'),
+          message('/model worker'),
+        ],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
     'commands: /status, /model with a button, /effort, /mode, /voice, /scheduled, /plans, /context, /background, /agents',
     () => run('commands', SCENARIO_COMMANDS),
     SCENARIO_TIMEOUT_MS

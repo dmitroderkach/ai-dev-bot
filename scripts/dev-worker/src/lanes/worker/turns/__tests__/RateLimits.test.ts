@@ -28,6 +28,10 @@ const PERCENT = 100;
 const BELOW_WARNING = 0.5;
 const FIRST_STEP = 0.85;
 const SECOND_STEP = 0.92;
+const OVER_LIMIT = 1.02;
+/** A window longer than setTimeout can wait (~24 days). */
+const MONTH_DAYS = 30;
+const MONTH_RESET = NOW_SECONDS + MONTH_DAYS * 24 * 3600;
 const SILENT = { silent: true };
 /** IDLE_TIMEOUT_SECONDS of the tests: 5 minutes. */
 const IDLE_SECONDS = 300;
@@ -80,7 +84,7 @@ describe('RateLimits', () => {
   const resetText = (when: string, until: string) => i18n.t('worker.resetsAt', { when, until });
   const warning = (utilization: number, limit: string, resetsAt: number | null) =>
     i18n.t('worker.limitWarning', {
-      percent: Math.round(utilization * PERCENT),
+      percent: `${Math.round(utilization * PERCENT)}%`,
       limit,
       reset: text.resetText(resetsAt),
     });
@@ -129,6 +133,41 @@ describe('RateLimits', () => {
         warning(SECOND_STEP, i18n.t(FIVE_HOUR), RESET),
         SILENT
       );
+    });
+
+    it('used past the limit: the warning says 100% with the mark, at the same steps', () => {
+      limits.onRateLimit({
+        status: 'allowed_warning',
+        unifiedWindows: { five_hour: { utilization: OVER_LIMIT, resetsAt: RESET } },
+      });
+      expect(chat.say).toHaveBeenCalledExactlyOnceWith(
+        i18n.t('worker.limitWarning', {
+          percent: '100%❗',
+          limit: i18n.t(FIVE_HOUR),
+          reset: text.resetText(RESET),
+        }),
+        SILENT
+      );
+    });
+
+    it("the pinned status is redrawn at each window's reset (the old percent is not the new window's)", () => {
+      limits.onRateLimit({
+        unifiedWindows: {
+          five_hour: { utilization: BELOW_WARNING, resetsAt: RESET },
+          seven_day: { utilization: BELOW_WARNING, resetsAt: MONTH_RESET },
+        },
+      });
+      pinned.scheduleUpdate.mockClear();
+
+      vi.advanceTimersByTime((RESET - NOW_SECONDS) * MS_PER_SECOND - 1);
+      expect(pinned.scheduleUpdate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(pinned.scheduleUpdate).toHaveBeenCalledTimes(1);
+
+      // The far one: checked once a day until its reset, then nothing is left to wait for
+      vi.advanceTimersByTime((MONTH_RESET - RESET) * MS_PER_SECOND);
+      expect(pinned.scheduleUpdate.mock.calls.length).toBeLessThanOrEqual(MONTH_DAYS + 1);
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it('a new window period warns again', () => {
@@ -351,7 +390,7 @@ describe('RateLimits', () => {
     it('the windows of the last event, once there are any', async () => {
       limits.onRateLimit({ rateLimitType: 'five_hour', utilization: BELOW_WARNING });
 
-      expect(await limits.planWindows()).toBe(limits.windows);
+      expect(await limits.planWindows()).toEqual(limits.windows);
       expect(
         session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET
       ).not.toHaveBeenCalled();
@@ -370,6 +409,20 @@ describe('RateLimits', () => {
         five_hour: { utilization: FIRST_STEP, resetsAt: RESET },
         seven_day: { utilization: BELOW_WARNING, resetsAt: null },
       });
+    });
+
+    it('reset since the last event: the old figures are gone, the usage data is asked again', async () => {
+      limits.onRateLimit({
+        rateLimitType: 'five_hour',
+        utilization: OVER_LIMIT,
+        resetsAt: SOON_RESET,
+      });
+      vi.setSystemTime(SOON_RESET * MS_PER_SECOND);
+      session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET.mockResolvedValue({
+        rate_limits: { five_hour: { utilization: 1, resets_at: new Date(0).toISOString() } },
+      } as never);
+
+      expect(await limits.planWindows()).toEqual({});
     });
 
     it('no usage data (no session, or no profile scope): none', async () => {

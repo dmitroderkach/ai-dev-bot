@@ -11,7 +11,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "⚡ Model (Fast lane (Lambda)): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
+      "text": "⚡ Model (Fast lane (Lambda)): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["Haiku", "f|model:0:f"]],
@@ -23,7 +23,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "⚡ Effort (Fast lane (Lambda)): <b>low</b> · model sonnet\n<i>Or as text: /effort low | medium | high | xhigh | max | default</i>",
+      "text": "⚡ Effort (Fast lane (Lambda)): <b>low</b> · model sonnet\n<i>Or as text: /effort [worker | lambda] low | medium | high | xhigh | max | default</i>",
       "parse_mode": "HTML",
       "buttons": [
         [
@@ -103,7 +103,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "⚡ Model (Fast lane (Lambda)): <b>haiku</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
+      "text": "⚡ Model (Fast lane (Lambda)): <b>haiku</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["✓ Haiku", "f|model:0:f"]],
@@ -166,7 +166,12 @@
       "statusMessageId": 1001
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     }
   },
   "s3Written": [

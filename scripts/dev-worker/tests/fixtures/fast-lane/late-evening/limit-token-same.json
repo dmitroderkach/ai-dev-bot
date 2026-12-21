@@ -80,7 +80,12 @@
       "statusMessageId": 1002
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     }
   },
   "s3Written": [

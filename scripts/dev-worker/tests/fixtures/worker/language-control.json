@@ -97,8 +97,8 @@
       "mode": "bypass",
       "timeZone": "Europe/Warsaw",
       "language": "uk",
-      "oncallHandled": [],
-      "savedAt": "<time>"
+      "savedAt": "<time>",
+      "oncallHandled": []
     },
     "state/progress.json": {
       "updatedAt": "<time>",
@@ -152,7 +152,12 @@
       "statusMessageId": 1001
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     },
     "state/workspace.tar.gz": ""
   },

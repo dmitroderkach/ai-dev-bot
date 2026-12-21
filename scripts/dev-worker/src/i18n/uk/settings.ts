@@ -18,6 +18,9 @@ export const settings: SectionOf<typeof en> = {
   'settings.voiceModelLite38': 'природно й швидше, для щоденних відповідей',
   'settings.laneFastLane': 'Лямбда (швидка смуга)',
   'settings.laneWorker': 'Робочий воркер',
+  // The words that name a lane before a value (/model воркер …), separated by spaces; every language's are understood
+  'settings.laneWordsFastLane': 'лямбда лямбди лямбду',
+  'settings.laneWordsWorker': 'воркер воркера',
   'settings.modelAboutHaiku': 'найшвидша, для коротких відповідей',
   'settings.modelAboutSonnet': 'швидка й розумна (дефолт Лямбди)',
   'settings.modelAboutOpus': 'найсильніша (дефолт воркера)',
@@ -45,19 +48,25 @@ export const settings: SectionOf<typeof en> = {
     '⚡ Лямбда: завжди лише читає (режимів не має).\n🛠 Режим робочого воркера:\n\n',
   'settings.modelHeader': '{emoji} Модель ({lane})',
   'settings.effortView':
-    '{emoji} Effort ({lane}): <b>{effort}</b> · модель {model}\n<i>Або текстом: /effort low | medium | high | xhigh | max | default</i>',
+    '{emoji} Effort ({lane}): <b>{effort}</b> · модель {model}\n<i>Або текстом: /effort [воркер | лямбда] low | medium | high | xhigh | max | default</i>',
   'settings.autoCompactHeader': '{emoji} Автокомпакт ({lane}): <b>{state}</b>',
   'settings.autoCompactInForce': 'Діє зараз: вікно {window}',
   'settings.autoCompactThreshold': ', стиснення з ~{threshold}',
   'settings.autoCompactNewValue': '<i>Нове значення застосується {when}</i>',
   'settings.autoCompactHint':
-    '<i>Або текстом: /autocompact auto | 400k | 600k | 1m (від 100k до 1m)</i>',
+    '<i>Або текстом: /autocompact [воркер | лямбда] auto | 400k | 600k | 1m (від 100k до 1m)</i>',
   'settings.autoCompactButtonAuto': 'Авто',
   'settings.appliesWhen': 'застосується {when}',
   'settings.notSaved': '⚠️ Налаштування не збереглося: {error}',
-  'settings.modelUsage': 'ℹ️ /model <назва>, наприклад /model haiku',
+  'settings.modelUsage':
+    'ℹ️ /model [воркер | лямбда] <назва>, наприклад /model haiku або /model воркер claude-opus-5-5',
+  'settings.modelUnknown':
+    '⚠️ Модель {model} не вдалося вибрати: Claude її не знає або її немає у твоєму плані.\n{emoji} {lane}: лишається модель {current}',
+  'settings.modelNotChecked': 'модель не перевірено: Claude не відповів на перевірку',
+  'settings.effortUsage':
+    'ℹ️ /effort [воркер | лямбда] low | medium | high | xhigh | max | default',
   'settings.autoCompactUsage':
-    'ℹ️ /autocompact auto | 400k | 600k | 1m (вікно від 100k до 1m токенів)',
+    'ℹ️ /autocompact [воркер | лямбда] auto | 400k | 600k | 1m (вікно від 100k до 1m токенів)',
   'settings.modeRefused': '⚠️ Режим {mode} недоступний: {reason}',
   'settings.modeSwitchedByClaude':
     '{emoji} Claude перейшов у режим {mode} (було: {previous}) · /mode',

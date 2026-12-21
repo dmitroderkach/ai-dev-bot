@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { chatLanguageNote } from '../../../../constants/i18n';
 import { Translator } from '../../../../i18n/Translator';
+import { VoiceTriggers } from '../../../../services/voice/VoiceTriggers';
 import { voiceNote } from '../../../../services/VoiceService';
 import { createTestContainer } from '../../../../test-utils';
 import type { AgentState, AgentView } from '../WorkerState';
@@ -53,6 +54,7 @@ describe('MessageDelivery', () => {
   let delivery: MessageDelivery;
   let session: MockProxy<Query>;
   let i18n: Translator;
+  let triggers: VoiceTriggers;
 
   function build(env: Record<string, string> = {}): void {
     const container = createTestContainer();
@@ -63,6 +65,7 @@ describe('MessageDelivery', () => {
     mocks.incoming.buildPrompt.mockResolvedValue(TEXT);
     delivery = container.get(MessageDelivery);
     i18n = container.get(Translator);
+    triggers = container.get(VoiceTriggers);
   }
 
   beforeEach(() => {
@@ -77,6 +80,7 @@ describe('MessageDelivery', () => {
 
   /** The messages sent into Claude's input. */
   const sent = () => mocks.input['queue'];
+  const lastUuid = () => String(sent().at(-1)?.uuid);
   const lastSent = () => String(sent().at(-1)?.message.content);
   const message = (extra: Partial<QueuedMessage> = {}): QueuedMessage => ({ text: TEXT, ...extra });
 
@@ -196,12 +200,12 @@ describe('MessageDelivery', () => {
       expect(mocks.state.lastPrompt).toBe(lastSent());
     });
 
-    it('a voice message with a voice reply wanted: the voice note for Claude, the trigger kept', async () => {
+    it('a voice message with a voice reply wanted: the voice note for Claude, the trigger kept with the message', async () => {
       build({ GOOGLE_TTS_API_KEY: TEST_TTS_KEY });
       mocks.voice.voiceMode.mockReturnValue('auto');
       await delivery.deliver(message({ attachments: [VOICE_MESSAGE] }));
       expect(lastSent()).toContain(voiceNote(i18n.profile.englishName));
-      expect(mocks.state.voiceTrigger).toBe('voice');
+      expect(triggers.take([lastUuid()])).toBe('voice');
       expect(mocks.chatLog.append).toHaveBeenCalledWith('owner', TEXT, { kind: 'voice' });
     });
   });
@@ -236,7 +240,7 @@ describe('MessageDelivery', () => {
       );
       expect(mocks.chatLog.append).toHaveBeenCalledWith('owner', 'first', { kind: 'text' });
       expect(mocks.chatLog.append).toHaveBeenCalledWith('owner', 'second', { kind: 'voice' });
-      expect(mocks.state.voiceTrigger).toBe('voice');
+      expect(triggers.take([lastUuid()])).toBe('voice');
     });
 
     it('no task interrupted (only refused messages): the messages to answer, no note to continue; none: no turn', async () => {
@@ -288,20 +292,22 @@ describe('MessageDelivery', () => {
     });
 
     it('idle: the prompt again as a new turn, once', async () => {
-      mocks.state.retryPrompts.set(RETRY_ID, PROMPT);
+      mocks.state.retryPrompts.set(RETRY_ID, { text: PROMPT, trigger: 'voice' });
       await delivery.onRetryButton(MESSAGE_ID, RETRY_ID);
       expect(lastSent()).toBe(PROMPT);
+      // The answer to the retried voice message is spoken as the first one would have been
+      expect(triggers.take([lastUuid()])).toBe('voice');
       expect(mocks.state.retryPrompts.has(RETRY_ID)).toBe(false);
       expect(mocks.state.turn).not.toBeNull();
     });
 
     it('during a turn: read at its next step; under the plan limit: the limit message', async () => {
-      mocks.state.retryPrompts.set(RETRY_ID, PROMPT);
+      mocks.state.retryPrompts.set(RETRY_ID, { text: PROMPT, trigger: 'voice' });
       mocks.state.turn = { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
       await delivery.onRetryButton(MESSAGE_ID, RETRY_ID);
       expect(sent().at(-1)).toMatchObject({ priority: 'next' });
 
-      mocks.state.retryPrompts.set(RETRY_ID, PROMPT);
+      mocks.state.retryPrompts.set(RETRY_ID, { text: PROMPT, trigger: 'voice' });
       mocks.limits.limitInForce.mockReturnValue(true);
       mocks.limits.limitMessage.mockReturnValue(LIMIT_TEXT);
       await delivery.onRetryButton(MESSAGE_ID, RETRY_ID);

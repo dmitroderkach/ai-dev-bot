@@ -1,9 +1,24 @@
 /**
- * What the worker reads from Claude Code's messages: a Claude API failure Claude Code gave up on, in plain words, and
- * the auto mode classifier's refusal in a tool result.
+ * What the lanes read from Claude Code's messages: which sent messages a result answers, a Claude API failure Claude Code
+ * gave up on, in plain words, and the auto mode classifier's refusal in a tool result.
  */
 import type { Translator } from '../../i18n/Translator';
 import { projectConfig } from '../Project';
+
+/** The part of the SDK's `result` that names the messages its turn read, by the uuids they were sent with. */
+export interface AnsweringResult {
+  user_message_uuid?: string;
+  user_message_uuids?: string[];
+}
+
+/**
+ * The sent messages a turn's result answers: the one that started it and every message Claude Code let it read on the way
+ * (a queued one it did not read gets a turn of its own). None: a turn Claude Code started itself (a background task
+ * ended), or a result written outside any turn.
+ */
+export function answeredMessages(result: AnsweringResult): string[] {
+  return result.user_message_uuids ?? (result.user_message_uuid ? [result.user_message_uuid] : []);
+}
 
 /**
  * A Claude API failure Claude Code gave up on (after its own retries), in plain words (the chat language): { text,

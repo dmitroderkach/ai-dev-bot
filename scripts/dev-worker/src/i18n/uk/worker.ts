@@ -11,7 +11,7 @@ export const worker: SectionOf<typeof en> = {
   'worker.limitPlan': 'плану',
   'worker.resetUnknown': 'час скидання невідомий',
   'worker.resetsAt': 'скинеться {when} (через {until})',
-  'worker.limitWarning': '🟡 Використано {percent}% ліміту Claude ({limit}), {reset}',
+  'worker.limitWarning': '🟡 Використано {percent} ліміту Claude ({limit}), {reset}',
   'worker.limitReached':
     '⛔ Ліміт Claude вичерпано{limit}, {reset}. Напиши після цього; команди бота (/context, /background, /mode …) працюють і зараз.',
   'worker.limitSleep':

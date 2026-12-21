@@ -11,7 +11,7 @@
  * Control messages: a setting the fast lane changes while the worker runs reaches it as `{ control: { … } }` in its
  * queue (validControl), which the worker applies to the live session without a model turn.
  */
-import { DEFAULT_MODE, EFFORT_LEVELS, MODES } from '../constants/chat';
+import { DEFAULT_MODE, EFFORT_LEVELS, MODES, type LaneCode } from '../constants/chat';
 import { DEFAULT_LANGUAGE, LANGUAGES } from '../constants/i18n';
 import { catalogueOf, type PlainTextKey } from '../i18n/catalogues';
 import { languageName, validLanguage } from '../i18n/languages';
@@ -213,6 +213,30 @@ export function modelChoices(i18n: Translator): ModelChoice[] {
 export function validModel(name: unknown): string | null {
   const value = String(name ?? '').trim();
   return /^[a-z0-9][a-z0-9.\-[\]]{1,63}$/i.test(value) ? value : null;
+}
+
+/** A model id without its "claude-" ("opus-5-5"): a family of the buttons and a version. */
+const SHORT_MODEL_RE = new RegExp(`^(?:${MODEL_CHOICES.map((c) => c.value).join('|')})-\\d`);
+
+/** The model the owner typed after /model: validModel in lower case (as every id is), a short id made a full one. */
+export function typedModel(text: string): string | null {
+  const name = validModel(text.toLowerCase());
+  return name && SHORT_MODEL_RE.test(name) ? `claude-${name}` : name;
+}
+
+/** The words that name a lane before a setting's value, as every chat language writes them. */
+const LANE_WORDS: Record<LaneCode, PlainTextKey> = {
+  f: 'settings.laneWordsFastLane',
+  w: 'settings.laneWordsWorker',
+};
+
+/** "worker claude-opus-5-5" → the lane named first (null: none named) and the rest. */
+export function splitLane(argument: string): { lane: LaneCode | null; rest: string } {
+  const [first = '', ...rest] = argument.trim().split(/\s+/);
+  const lane = (Object.keys(LANE_WORDS) as LaneCode[]).find((code) =>
+    wordsOf(LANE_WORDS[code]).some((words) => words.split(' ').includes(first.toLowerCase()))
+  );
+  return lane ? { lane, rest: rest.join(' ') } : { lane: null, rest: argument.trim() };
 }
 
 function pick<T>(section: Record<string, unknown> | undefined | null, key: string, fallback: T): T {

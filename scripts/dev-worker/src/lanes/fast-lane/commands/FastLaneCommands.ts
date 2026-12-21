@@ -100,6 +100,7 @@ export class FastLaneCommands {
         }
         return this.i18n.t('commands.workerAtNextStart');
       },
+      claudeProcess: () => this.session.claudeProcess(),
       windowInForce: (lane) => this.windowInForce(lane),
     };
     this.compact.compactLane = (lane, instructions) =>

@@ -41,7 +41,7 @@ export const commands: SectionOf<typeof en> = {
   'commands.asleepNoBackground': '🧵 Робочий воркер спить, фонових задач немає',
   'commands.asleepBackgroundHeader':
     '🧵 Робочий воркер спить; незавершені фонові задачі попереднього запуску ({count}), запропонує відновити при старті:',
-  'commands.ctxAt': 'ctx {percent}% (на {time} UTC)',
+  'commands.ctxAt': 'ctx {percent} (на {time} UTC)',
   'commands.ctxWindow': ' · вікно {window}',
   'commands.ctxThreshold': ', стиснення з ~{threshold}',
   'commands.fiveHours': '5 год',

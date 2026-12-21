@@ -13,13 +13,13 @@ import {
 import { keepPending } from '../../../utils/claude/CompactText';
 import { workerLiveness } from '../../../utils/state/ProgressRecord';
 import { controlText, formatWindow, validControl } from '../../../utils/Settings';
-import type { StatusRecord } from '../../../utils/state/StatusView';
+import { percentText, shareText } from '../../../utils/Percent';
+import { currentWindows, type StatusRecord } from '../../../utils/state/StatusView';
 import { escapeHtml } from '../../../utils/telegram/TelegramFormat';
 import { FastLaneWorkerLink } from './FastLaneWorkerLink';
 
 const BACKGROUND_RECORDS_MAX = 20;
 const MS_PER_SECOND = 1000;
-const PERCENT = 100;
 
 /**
  * The fast lane's commands about the worker, answered from its records (state/progress.json, state/status.json, the
@@ -94,7 +94,7 @@ export class FastLaneWorkerCommands {
   /** `/context`: Claude's plan windows and each lane's context, as both lanes last saw them (state/status.json). */
   public async reportContext(): Promise<void> {
     const status = (await this.link.read<StatusRecord>(STATE_KEYS.STATUS)) ?? {};
-    const windows = status.shared?.windows ?? {};
+    const windows = currentWindows(status.shared?.windows ?? {});
     const { timeZone } = (await this.link.settings()).shared;
     const time = (unix: number | null | undefined, withDay: boolean) =>
       unix
@@ -107,14 +107,14 @@ export class FastLaneWorkerCommands {
         : '?';
     const window = (name: string, label: string, withDay: boolean) =>
       windows[name]
-        ? `${label} ${Math.round(windows[name].utilization * PERCENT)}% ↻${time(windows[name].resetsAt, withDay)}`
+        ? `${label} ${shareText(windows[name].utilization)} ↻${time(windows[name].resetsAt, withDay)}`
         : `${label} ?`;
     const ctx = (lane: 'worker' | 'fastLane') => {
       const figures = status[lane] ?? {};
       const used =
         typeof figures.ctx === 'number'
           ? this.i18n.t('commands.ctxAt', {
-              percent: Math.round(figures.ctx),
+              percent: percentText(figures.ctx),
               time: String(figures.updatedAt ?? '').slice(11, 16),
             })
           : 'ctx ?';

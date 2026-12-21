@@ -530,7 +530,7 @@ describe('TurnTracker', () => {
           inline_keyboard: [[{ text: i18n.t('worker.retryButton'), callback_data: 'retry:r1' }]],
         },
       });
-      expect(mocks.state.retryPrompts.get(RETRY_ID)).toBe(PROMPT);
+      expect(mocks.state.retryPrompts.get(RETRY_ID)).toEqual({ text: PROMPT, trigger: null });
     });
 
     it('a failure with no answer: why it is incomplete', async () => {
@@ -589,7 +589,6 @@ describe('TurnTracker', () => {
       mocks.voice.splitVoiceBlock.mockReturnValue({ text: ANSWER, spoken: SPOKEN });
       await turns.finishTurn({ subtype: 'success', result: ANSWER });
       expect(mocks.voiceReplies.enqueue).toHaveBeenCalledWith(SPOKEN, SENT_MESSAGE_ID);
-      expect(mocks.state.voiceTrigger).toBeNull();
     });
 
     it('no <voice> block: the speakable text of the answer', async () => {

@@ -17,6 +17,7 @@ import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
 import { TaintGate } from '../../../../../services/TaintGate';
 import { TypingKeeper } from '../../../../../services/chat/TypingKeeper';
 import { VoiceReplies } from '../../../../../services/voice/VoiceReplies';
+import { VoiceTriggers } from '../../../../../services/voice/VoiceTriggers';
 import { VoiceService } from '../../../../../services/VoiceService';
 import { BusyMarker } from '../../BusyMarker';
 import { ClaudeProcesses } from '../../ClaudeProcesses';
@@ -27,6 +28,9 @@ import { FastLaneTools } from '../../../tools/FastLaneTools';
 import { HandOverService } from '../../../tools/HandOverService';
 import { LimitGate } from '../../LimitGate';
 
+/** The Google TTS key of the tests (a voice reply is made only with one). */
+const TEST_TTS_KEY = 'tts-key';
+
 /** The mocks of FastLaneSession's dependencies (the lane's state is a real one). */
 export interface SessionMocks {
   chat: MockProxy<Chat>;
@@ -34,6 +38,7 @@ export interface SessionMocks {
   typing: MockProxy<TypingKeeper>;
   taint: MockProxy<TaintGate>;
   voice: MockProxy<VoiceService>;
+  voiceReplies: MockProxy<VoiceReplies>;
   /** Telegram outages: the answers kept (FinalAnswers is the real one on it). */
   outage: MockProxy<TelegramOutage>;
   failures: MockProxy<FailureReporter>;
@@ -52,6 +57,7 @@ export function bindSessionMocks(container: Container): SessionMocks {
     typing: mock<TypingKeeper>(),
     taint: mock<TaintGate>(),
     voice: mock<VoiceService>(),
+    voiceReplies: mock<VoiceReplies>(),
     outage: mock<TelegramOutage>(),
     failures: mock<FailureReporter>(),
     state: new FastLaneState(),
@@ -60,12 +66,14 @@ export function bindSessionMocks(container: Container): SessionMocks {
   container.bind(ClaudeSdk).toInstance(mock<ClaudeSdk>());
   container.bind(FastLaneTools).toInstance(mock<FastLaneTools>());
   container.bind(AnthropicTokenProxy).toInstance(mock<AnthropicTokenProxy>());
-  container.bind(FastLaneSecrets).toInstance(new FastLaneSecrets('claude', 'bot', '1', null, null));
+  container
+    .bind(FastLaneSecrets)
+    .toInstance(new FastLaneSecrets('claude', 'bot', '1', null, TEST_TTS_KEY));
   container.bind(FastLaneState).toInstance(mocks.state);
   container.bind(Interactions).toInstance(mock<Interactions>());
   container.bind(Chat).toInstance(mocks.chat);
   container.bind(VoiceService).toInstance(mocks.voice);
-  container.bind(VoiceReplies).toInstance(mock<VoiceReplies>());
+  container.bind(VoiceReplies).toInstance(mocks.voiceReplies);
   container.bind(ChatLog).toInstance(mock<ChatLog>());
   // The limit's line is rendered for real: the tests read it in the chat language and the owner's zone
   container.bind(OwnerTimeZone).toSelf();
@@ -84,6 +92,7 @@ export function bindSessionMocks(container: Container): SessionMocks {
   container.bind(BestEffort).toInstance(bestEffort);
   container.bind(Config).toInstance(new Config({}));
   mocks.limitGate.onRefusedTurn.mockResolvedValue(null);
+  container.bind(VoiceTriggers).toSelf();
   container.bind(FastLaneSession).toSelf();
   return mocks;
 }

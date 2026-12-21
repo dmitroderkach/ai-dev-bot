@@ -15,7 +15,7 @@
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Model (Worker): <b>opus</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
+      "text": "🛠 Model (Worker): <b>opus</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["Haiku", "model:0:w"]],
@@ -27,7 +27,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "🛠 Model (Worker): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
+      "text": "🛠 Model (Worker): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
         [["Haiku", "model:0:w"]],
@@ -153,7 +153,12 @@
       "statusMessageId": 1001
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     },
     "state/workspace.tar.gz": ""
   },

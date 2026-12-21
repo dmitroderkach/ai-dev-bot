@@ -4,6 +4,26 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [1.2.0] - unreleased
+
+No gate change and no Terraform change: the worker image and the fast lane that runs from it.
+
+### Added
+
+- **The lane by name in `/model`, `/effort` and `/autocompact`**: `/model worker claude-opus-5-5`, `/model lambda sonnet` (the lane's name in any chat language; without one the command sets the lane that answers, as before). Short ids work (`opus-5-5`). A typed model id is checked with Claude before it is saved: an unknown one is refused in plain words and the previous model stays; when the check cannot run, the id is saved and the answer says it was not checked. Before, a typed id reached only the fast lane, and an unknown one was saved too.
+- **Failing pulls of the Gemini speech budget are told in the chat**: one silent `🟡` per failure, for a refusal (a missing role or subscription, a dead key) once the next pull is refused as well, for a network error or a 5xx after 48 h of failing pulls. Before, only the log had them.
+
+### Changed
+
+- **The fast lane reads large data** (docs/DEV_WORKER.md, "Large data"): no read tool cuts its result silently any more. Files, plans, memories, attachments and pull requests come by pages (`offset`, `limit`), Markdown also by `section` with a table of contents, files over 1 MB included; lists have a next page. `logs` reads the whole time window instead of the newest 500 events, `run_logs` reaches every failed job and its whole log, `oncall_reports` older reports. Logs and other untrusted text too long for one reading are read by the isolated analyst in up to 8 parts and merged (4 minutes at most); the answer says what was not read and how to ask for it.
+
+### Fixed
+
+- **Voice replies to messages sent in a row** (both lanes): a voice message sent while Claude still answered the previous one got a text answer only. Whether an answer is spoken now goes with the messages it covers, which Claude Code names in its result.
+- **Messages on the edge of a turn**: the fast lane no longer takes a queued message for answered with the turn before it, and a message sent while the worker's session restarts, or just as its turn ends, is no longer lost.
+- **Percents never exceed 100** in the pinned status, `/context`, the limit warnings and the compaction line: Claude reports use past a plan limit as it is (1.02), shown now as `100%❗`. A plan window that has reset no longer shows its old percent.
+- **False "no figure from Google for 48 h" of the speech budget**: the 48 h count regular pulls that find nothing newer than the figure, not the figure's age, and start again after more than 24 h without a pull; so a sleeping worker with a quiet chat, or one empty pull, raises nothing. A budget that never had a figure is told once, not at every pull.
+
 ## [1.1.0] - 2026-12-17
 
 **Gate change**: the scheduler, dev-ops, dev-bot and template-apply change (`template_pins.py`, `dev_ops.py`, `dev_bot.py`, `gate/template_apply.py`), the permissions boundaries do not (they do only for a project that switches to `worker_backend = "hetzner"`, below). A project on template updates gets it with the update's one ✅ (template-apply applies it); the template's own stack applies it locally.

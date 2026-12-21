@@ -8,7 +8,7 @@ export const worker = {
   'worker.limitPlan': 'plan',
   'worker.resetUnknown': 'reset time unknown',
   'worker.resetsAt': 'resets {when} (in {until})',
-  'worker.limitWarning': '🟡 Used {percent}% of the Claude limit ({limit}), {reset}',
+  'worker.limitWarning': '🟡 Used {percent} of the Claude limit ({limit}), {reset}',
   'worker.limitReached':
     '⛔ Claude limit reached{limit}, {reset}. Write after that; the bot commands (/context, /background, /mode …) work now too.',
   'worker.limitSleep':
