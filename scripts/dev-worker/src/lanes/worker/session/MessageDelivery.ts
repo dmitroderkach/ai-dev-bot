@@ -10,7 +10,8 @@ import { ChatLog } from '../../../services/chat/ChatLog';
 import { IncomingAssembler } from '../../../services/chat/IncomingAssembler';
 import { Interactions } from '../../../services/chat/Interactions';
 import { voiceNote, VoiceService } from '../../../services/VoiceService';
-import { voiceReplyWanted } from '../../../utils/voice/VoiceMode';
+import { VoiceTriggers } from '../../../services/voice/VoiceTriggers';
+import { triggerOf, voiceReplyWanted, type VoiceTrigger } from '../../../utils/voice/VoiceMode';
 import type { IncomingMessage } from '../../../types/chat';
 import { AgentsView } from '../background/AgentsView';
 import { ClaudeInput } from './ClaudeInput';
@@ -43,14 +44,6 @@ const CONTINUE_BACKGROUND_NOTE =
 /** Starts the turn of the owner's messages a plan limit refused (no task was interrupted). */
 const REFUSED_MESSAGES_NOTE =
   "[The plan limit has reset. The owner's messages below were sent while it lasted (oldest first) and none has been answered yet: answer them now.]";
-
-/** A voice message, or a hand-over of one (the fast lane transcribed it and marks it `spoken`). */
-function spokenMessage(message: IncomingMessage): boolean {
-  return (
-    (message.attachments ?? []).some((a) => a.kind === 'voice') ||
-    (message.handover === true && message.spoken === true)
-  );
-}
 
 /** A message of the worker's queue (dev-bot or the fast lane wrote it). */
 export interface QueuedMessage extends IncomingMessage {
@@ -86,6 +79,7 @@ export class MessageDelivery {
     @inject(IncomingAssembler) private readonly incoming: IncomingAssembler,
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(VoiceService) private readonly voice: VoiceService,
+    @inject(VoiceTriggers) private readonly triggers: VoiceTriggers,
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(OncallNotes) private readonly oncall: OncallNotes,
     @inject(ChatLog) private readonly chatLog: ChatLog,
@@ -143,9 +137,9 @@ export class MessageDelivery {
       );
     }
     state.turnPurpose = text;
-    const spokenByOwner = spokenMessage(message);
-    void this.chatLog.append('owner', text, { kind: spokenByOwner ? 'voice' : 'text' });
-    await this.send(await this.withNotes(text, spokenByOwner), message, receivedAt);
+    const trigger = triggerOf([message]);
+    void this.chatLog.append('owner', text, { kind: trigger });
+    await this.send(await this.withNotes(text, trigger), trigger, message, receivedAt);
   }
 
   /**
@@ -160,14 +154,12 @@ export class MessageDelivery {
   ): Promise<void> {
     await this.settings.syncBeforeTurn();
     const messages: string[] = [];
-    let spoken = false;
+    const delivered: QueuedMessage[] = [];
     for (const message of queue) {
       const text = await this.incoming.buildPrompt(message, this.statusLine());
       if (!text) continue;
-      spoken ||= spokenMessage(message);
-      void this.chatLog.append('owner', text, {
-        kind: spokenMessage(message) ? 'voice' : 'text',
-      });
+      delivered.push(message);
+      void this.chatLog.append('owner', text, { kind: triggerOf([message]) });
       messages.push(text);
     }
     if (!interrupted && !messages.length) {
@@ -186,7 +178,8 @@ export class MessageDelivery {
           )
         : CONTINUE_NOTE;
     this.state.turnPurpose = text;
-    await this.send(await this.withNotes(text, spoken), {}, Date.now());
+    const trigger = triggerOf(delivered);
+    await this.send(await this.withNotes(text, trigger), trigger, {}, Date.now());
   }
 
   /** The status line of a message being prepared (a voice message's transcription): sent once, then edited. */
@@ -202,7 +195,7 @@ export class MessageDelivery {
    * The owner's text with what Claude is told along: the chat language, the worker's notes, the fast lane's exchanges
    * since the previous turn, unseen on-call reports, the voice reply note.
    */
-  private async withNotes(owner: string, spokenByOwner: boolean): Promise<string> {
+  private async withNotes(owner: string, trigger: VoiceTrigger): Promise<string> {
     const { state } = this;
     // The chat language on every message (not in the chat log): Claude follows /language, not the language the owner
     // writes in or earlier turns of a resumed session used
@@ -225,9 +218,7 @@ export class MessageDelivery {
       () => this.oncall.note()
     );
     if (oncall) text = `${oncall}\n\n${text}`;
-    // A voice message wins over a text one in the same answer
-    if (state.voiceTrigger !== 'voice') state.voiceTrigger = spokenByOwner ? 'voice' : 'text';
-    if (this.voiceKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
+    if (this.voiceKey && voiceReplyWanted(this.voice.voiceMode(), trigger)) {
       text = `${text}\n\n${voiceNote(this.i18n.profile.englishName)}`;
     }
     return text;
@@ -235,38 +226,46 @@ export class MessageDelivery {
 
   /**
    * The owner's prepared text into the session: a new turn of the owner's; while Claude only takes note of a worker
-   * note, that turn; while Claude works, read at its next step, with the running commands moved to the background.
+   * note, that turn; while Claude works, read at its next step, with the running commands moved to the background. What
+   * the answer is for (`trigger`) goes with the message, at the moment it is sent.
    */
-  private async send(text: string, message: QueuedMessage, receivedAt: number): Promise<void> {
+  private async send(
+    text: string,
+    trigger: VoiceTrigger,
+    message: QueuedMessage,
+    receivedAt: number
+  ): Promise<void> {
     const { state } = this;
-    if (state.turn?.quiet && state.session) {
+    // Blocking commands in the foreground go to the background (Ctrl+B), so the turn reaches its next step at once
+    let moved = false;
+    if (state.turn && !state.turn.quiet && state.session && state.foregroundToolIds.size) {
+      const session = state.session;
+      moved =
+        (await this.bestEffort.run(
+          {
+            reason: 'running commands to the background',
+            service: 'Claude',
+            operation: 'backgroundTasks',
+          },
+          async () => Boolean(await session.backgroundTasks())
+        )) ?? false;
+    }
+    // Read after the wait: the turn may have ended meanwhile, and the message then starts its own
+    const { turn } = state;
+    if (turn?.quiet && state.session) {
       // Claude is only taking note of a worker note: this message joins that turn, which from now on answers it
       state.lastPrompt = text;
       state.deliveredMidTurn = true;
       this.logTiming(message, receivedAt, 'turn');
-      this.input.send(text, 'next');
+      this.triggers.sent(this.input.send(text, 'next'), trigger);
       this.turns.claimQuietTurn();
-    } else if (state.turn && state.session) {
-      // Blocking commands in the foreground go to the background (Ctrl+B), so the turn reaches its next step at once
-      let moved = false;
-      if (state.foregroundToolIds.size) {
-        const session = state.session;
-        moved =
-          (await this.bestEffort.run(
-            {
-              reason: 'running commands to the background',
-              service: 'Claude',
-              operation: 'backgroundTasks',
-            },
-            async () => Boolean(await session.backgroundTasks())
-          )) ?? false;
-      }
+    } else if (turn && state.session) {
       state.deliveredMidTurn = true;
       // The turn serves the owner's task from now on (a plan limit that refuses it continues it)
-      state.turn.owner = true;
+      turn.owner = true;
       // 'next': read at the turn's next step without cutting off what the model is writing now
       this.logTiming(message, receivedAt, 'mid-turn');
-      this.input.send(
+      const uuid = this.input.send(
         `[New message from the owner while you were working.${
           moved
             ? ' Your running commands were moved to the background and keep running; you get a notification when they finish.'
@@ -274,13 +273,14 @@ export class MessageDelivery {
         } Read this first and then decide what to do with the previous task.]\n\n${text}`,
         'next'
       );
+      this.triggers.sent(uuid, trigger);
       await this.chat.say(
         this.i18n.t(moved ? 'worker.deliveredMovedToBackground' : 'worker.delivered')
       );
     } else {
       state.lastPrompt = text;
       this.logTiming(message, receivedAt, 'turn');
-      this.input.send(text);
+      this.triggers.sent(this.input.send(text), trigger);
       this.turns.ensureTurn({ owner: true });
     }
   }
@@ -300,7 +300,7 @@ export class MessageDelivery {
     if (state.turn) {
       // A turn cut off by it ends like one cut off by an owner message: not an error to report
       state.deliveredMidTurn = true;
-      this.input.send(note, 'next');
+      this.triggers.sent(this.input.send(note, 'next'), null);
       return;
     }
     this.input.send(`${note}\n\n${QUIET_NOTE}`);
@@ -328,10 +328,10 @@ export class MessageDelivery {
       return;
     }
     if (state.turn) {
-      this.input.send(prompt, 'next');
+      this.triggers.sent(this.input.send(prompt.text, 'next'), prompt.trigger);
     } else {
-      state.lastPrompt = prompt;
-      this.input.send(prompt);
+      state.lastPrompt = prompt.text;
+      this.triggers.sent(this.input.send(prompt.text), prompt.trigger);
       this.turns.ensureTurn({ owner: true });
     }
   }

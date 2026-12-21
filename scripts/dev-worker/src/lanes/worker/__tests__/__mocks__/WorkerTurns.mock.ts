@@ -11,6 +11,7 @@ import { IncomingAssembler } from '../../../../services/chat/IncomingAssembler';
 import { Interactions } from '../../../../services/chat/Interactions';
 import { PinnedStatus } from '../../../../services/chat/PinnedStatus';
 import { VoiceReplies } from '../../../../services/voice/VoiceReplies';
+import { VoiceTriggers } from '../../../../services/voice/VoiceTriggers';
 import { VoiceService } from '../../../../services/VoiceService';
 import { AgentsView } from '../../background/AgentsView';
 import { ClaudeInput } from '../../session/ClaudeInput';
@@ -73,6 +74,7 @@ export function bindWorkerTurnMocks(container: Container): WorkerTurnMocks {
     FinalAnswers,
   ])
     container.bind(token).toInstance(mock());
+  container.bind(VoiceTriggers).toSelf();
   container.bind(TurnTracker).toSelf();
   container.bind(MessageDelivery).toSelf();
   return mocks;

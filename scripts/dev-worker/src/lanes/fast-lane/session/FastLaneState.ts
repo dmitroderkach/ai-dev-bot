@@ -28,8 +28,16 @@ export interface QueuedPrompt {
   message: IncomingMessage;
 }
 
-export const NO_HANDOVERS: TurnHandovers = {
-  messages: 0,
+/** A message of the owner sent to Claude and not answered yet, with the uuid it was sent under. */
+export interface SentMessage {
+  uuid: string;
+  message: IncomingMessage;
+}
+
+/** The hand-overs of the turn in progress (how many messages it answers is known only at its end). */
+type HandoversSoFar = Omit<TurnHandovers, 'messages'>;
+
+const NO_HANDOVERS: HandoversSoFar = {
   handedOver: 0,
   failed: false,
   gateAsked: false,
@@ -37,7 +45,7 @@ export const NO_HANDOVERS: TurnHandovers = {
 
 /**
  * The fast lane's state within a sandbox (Lambda keeps the process between invocations of one sandbox): its settings,
- * the pinned message's id, the turn in progress (its messages, hand-overs, timing, voice trigger, a compaction), and
+ * the pinned message's id, the turn in progress (its messages, hand-overs, timing, a compaction), and
  * the cursors of the notes. Shared by the lane's services; reset where an invocation ends.
  */
 @injectable()
@@ -61,11 +69,12 @@ export class FastLaneState {
   public settingWrites: Promise<unknown> = Promise.resolve();
 
   public turnActive = false;
-  /** The owner's messages of the turn in progress (handed over as they came if the session fails). */
-  public turnMessages: IncomingMessage[] = [];
-  /** The kind of the owner's message the answer is for ('voice' / 'text'), null without one. */
-  public voiceTrigger: string | null = null;
-  public turnHandovers: TurnHandovers = { ...NO_HANDOVERS };
+  /**
+   * The owner's messages sent to Claude that no answer covers yet: the turn in progress and the ones queued behind it
+   * (handed over as they came if the session fails).
+   */
+  public turnMessages: SentMessage[] = [];
+  public turnHandovers: HandoversSoFar = { ...NO_HANDOVERS };
   /** Context usage before this lane's own `/compact` in progress: its result is reported instead of an answer. */
   public compacting: { before: ContextUsage | null } | null = null;
   /** Owner messages that came during this lane's own compaction: one new turn once it is done. */
@@ -81,7 +90,19 @@ export class FastLaneState {
   public lastOncallCheck = 0;
 
   /** A new owner turn: nothing handed over yet. */
-  public newTurn(messages: number): void {
-    this.turnHandovers = { ...NO_HANDOVERS, messages };
+  public newTurn(): void {
+    this.turnHandovers = { ...NO_HANDOVERS };
+  }
+
+  /** The owner's messages an answer covers (their uuids), taken off the ones still waiting for one. */
+  public takeAnswered(uuids: readonly string[]): IncomingMessage[] {
+    const answered = this.turnMessages.filter((item) => uuids.includes(item.uuid));
+    this.turnMessages = this.turnMessages.filter((item) => !uuids.includes(item.uuid));
+    return answered.map((item) => item.message);
+  }
+
+  /** Every message still waiting for an answer: none is coming (the session failed, the invocation ended). */
+  public takeUnanswered(): IncomingMessage[] {
+    return this.turnMessages.splice(0).map((item) => item.message);
   }
 }

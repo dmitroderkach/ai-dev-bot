@@ -25,6 +25,7 @@ import { SimulatedLimitState } from '../services/limits/SimulatedLimitState';
 import { ScheduledTaskStore } from '../services/schedule/ScheduledTaskStore';
 import { VoiceReplies } from '../services/voice/VoiceReplies';
 import { VoiceSettings } from '../services/voice/VoiceSettings';
+import { VoiceTriggers } from '../services/voice/VoiceTriggers';
 import type { Container } from './container';
 
 /**
@@ -56,6 +57,7 @@ export function bindSharedChatServices(container: Container): void {
     SimulatedLimitState,
     VoiceReplies,
     VoiceSettings,
+    VoiceTriggers,
     CompactCommand,
     LanguageCommand,
     SettingsCommands,

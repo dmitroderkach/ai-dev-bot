@@ -7,6 +7,7 @@ import { Config } from '../../../../core/Config';
 import { FailureReporter } from '../../../../core/FailureReporter';
 import { Translator } from '../../../../i18n/Translator';
 import { AnthropicTokenProxy } from '../../../../services/AnthropicTokenProxy';
+import { VoiceTriggers } from '../../../../services/voice/VoiceTriggers';
 import { ClaudeTokenIdentity } from '../../../../services/limits/ClaudeTokenIdentity';
 import { Chat } from '../../../../services/chat/Chat';
 import { Interactions } from '../../../../services/chat/Interactions';
@@ -111,6 +112,7 @@ describe('ClaudeSessionRunner', () => {
     container.bind(WorkerState).toInstance(state);
     container.bind(ClaudeSdk).toInstance(sdk);
     container.bind(ClaudeInput).toSelf();
+    container.bind(VoiceTriggers).toSelf();
     container.bind(AnthropicTokenProxy).toInstance(proxy);
     container.bind(ClaudeTokenIdentity).toSelf();
     container.bind(WorkerSettings).toInstance(settings);
@@ -181,6 +183,28 @@ describe('ClaudeSessionRunner', () => {
       expect(interactions.abortAll).toHaveBeenCalled();
       expect(activity.publishActivity).toHaveBeenCalledWith(false);
       expect(options(1)).toMatchObject({ resume: SESSION_ID });
+    });
+
+    it('an unexpected end: the voice of a message it had read ends with it, an unread one keeps its own', async () => {
+      const input = container.get<ClaudeInput>(ClaudeInput);
+      const triggers = container.get<VoiceTriggers>(VoiceTriggers);
+      const read = input.send('read by the lost session');
+      triggers.sent(read, 'voice');
+      sdk.query.mockImplementationOnce(
+        ({ prompt }) =>
+          (async function* (): AsyncGenerator<StreamMessage> {
+            await (prompt as AsyncGenerator).next();
+            yield { type: 'system', subtype: 'init', session_id: SESSION_ID };
+            triggers.sent(input.send('unread'), 'voice');
+            throw new Error(CRASH);
+          })() as never
+      );
+      runs.push({ messages: [], stop: true });
+
+      await runner.keepSession();
+
+      expect(triggers.take([read])).toBeNull();
+      expect(triggers.take(input.unread())).toBe('voice');
     });
 
     it('the saved session is gone: a new one, said', async () => {

@@ -11,6 +11,7 @@ import { AnthropicTokenProxy } from '../../../services/AnthropicTokenProxy';
 import { Chat } from '../../../services/chat/Chat';
 import { Interactions } from '../../../services/chat/Interactions';
 import { ClaudeTokenIdentity } from '../../../services/limits/ClaudeTokenIdentity';
+import { VoiceTriggers } from '../../../services/voice/VoiceTriggers';
 import { claudeEnv, claudeUser, spawnClaudeCode } from '../../../utils/Isolation';
 import { packageFile } from '../../../utils/PackageFile';
 import { renderPrompt, withChatLanguage } from '../../../utils/Project';
@@ -70,6 +71,7 @@ export class ClaudeSessionRunner {
     @inject(WorkerPaths) private readonly paths: WorkerPaths,
     @inject(ClaudeSdk) private readonly sdk: ClaudeSdk,
     @inject(ClaudeInput) private readonly input: ClaudeInput,
+    @inject(VoiceTriggers) private readonly triggers: VoiceTriggers,
     @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
     @inject(ClaudeTokenIdentity) private readonly tokenIdentity: ClaudeTokenIdentity,
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
@@ -289,6 +291,9 @@ export class ClaudeSessionRunner {
         if (state.stopReason) return;
         this.logger.error('session ended', { error });
         state.turn = null;
+        // A message sent from now on waits for the resumed session; one the lost session had read gets no answer
+        this.input.detach();
+        this.triggers.keepOnly(this.input.unread());
         // Its background tasks ended with the Claude Code process: offer them for restoring in the new one
         this.background.onSessionLost();
         this.interactions.abortAll();

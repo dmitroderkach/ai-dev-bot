@@ -1,6 +1,7 @@
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { injectable } from '../../../di/decorators';
 import type { BackgroundRecord } from '../../../utils/background/BackgroundRecords';
+import type { VoiceTrigger } from '../../../utils/voice/VoiceMode';
 
 /** meta.json of the worker: the session, the settings it mirrors and the on-call runs it has seen. */
 export interface WorkerMeta {
@@ -84,6 +85,12 @@ export interface ToolCall {
   input: Record<string, unknown>;
 }
 
+/** The owner's prompt a `🔁 Retry` button sends again, and what its answer is for. */
+export interface RetryPrompt {
+  text: string;
+  trigger: VoiceTrigger | null;
+}
+
 /** Why the worker is stopping. */
 /** `down`: dev-bot's /down on Hetzner (a queue message): the worker stops, its server stays to its billed hour. */
 export type StopReason = 'sigterm' | 'idle' | 'crash' | 'down';
@@ -138,8 +145,6 @@ export class WorkerState {
   public readonly selfModeTools = new Set<string>();
   /** Context usage before a `/compact` in progress: its result is reported instead of an answer. */
   public compacting: { before: unknown } | null = null;
-  /** What the answer being worked on is for: 'voice' / 'text' (a message of the owner) or null. */
-  public voiceTrigger: 'voice' | 'text' | null = null;
   /** Notes for Claude added to the next message delivered to it (e.g. a new time zone). */
   public readonly notesForClaude: string[] = [];
   /** The chat language changed in the running session: told to Claude at once, or with the next owner message. */
@@ -147,7 +152,7 @@ export class WorkerState {
   /** The last owner message sent to Claude as a new turn (what `🔁 Retry` sends again). */
   public lastPrompt: string | null = null;
   /** Retry buttons: id → the prompt to send again (once). */
-  public readonly retryPrompts = new Map<string, string>();
+  public readonly retryPrompts = new Map<string, RetryPrompt>();
   /** When the last answer went out (the watchdog compares it). */
   public lastAnswerAt = new Date().toISOString();
   /** Last real activity (message, button, turn step): the idle timer counts from it. */
