@@ -8,6 +8,7 @@ import { Config } from '../../../core/Config';
 import type { Logger } from '../../../core/Logger';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import { GOOGLE } from '../../../constants/google';
+import { GoogleApiError } from '../../../errors/GoogleApiError';
 import { Translator } from '../../../i18n/Translator';
 import {
   createMockLogger,
@@ -32,6 +33,11 @@ const OK_USD = 2;
 const HOURS_OLD = 3;
 const HOUR_MS = 3_600_000;
 const STALE_MS = 49 * HOUR_MS;
+const DAY_MS = 24 * HOUR_MS;
+/** The gap of the live case (youtube-pip, 2026-12-20): 3.5 days with the worker asleep and a quiet chat. */
+const SILENCE_MS = 3.5 * DAY_MS;
+const LIVE_FIGURE_AGE_MS = 37 * 60 * 1000;
+const LIVE_SECOND_PULL_MS = 50 * 1000;
 const ACCOUNT: ServiceAccountKey = {
   client_email: 'speech@example.iam.gserviceaccount.com',
   private_key: '',
@@ -51,6 +57,15 @@ const INVALID_SUBSCRIPTION_IDS = [
 ];
 const GEMINI_MODEL = 'flash';
 const PULL_FAILURE = 'pubsub down';
+const FORBIDDEN = 403;
+/** The service account lost its role on the subscription. */
+const REFUSED = new GoogleApiError(
+  'Google pull 403: User not authorized to perform this action.',
+  'pull',
+  1,
+  undefined,
+  FORBIDDEN
+);
 
 /** A budget notification as Pub/Sub delivers it. */
 function notification(usd: number, ackId: string, publishTime = NOW.toISOString()): PubSubMessage {
@@ -126,6 +141,14 @@ describe('GeminiSpeechBudget', () => {
     i18n = container.get(Translator);
   }
 
+  /** The regular pulls over `ms`, one every BUDGET_PULL_MS, the first one now. */
+  async function pullFor(ms: number): Promise<void> {
+    for (let elapsed = 0; elapsed < ms; elapsed += BUDGET_PULL_MS) {
+      await budget.pullSpeechBudget();
+      vi.advanceTimersByTime(BUDGET_PULL_MS);
+    }
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -189,16 +212,30 @@ describe('GeminiSpeechBudget', () => {
     expect(chat.say).not.toHaveBeenCalled();
   });
 
-  it('nothing new and a record saved already: no write', async () => {
+  it('nothing new and a record saved already: written once an hour, the status not refreshed', async () => {
+    const changed = vi.fn();
+    budget.onUsageChanged = changed;
     saved = figure(OK_USD);
+    await pullFor(HOUR_MS - BUDGET_PULL_MS);
+    expect(store.updateJson).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(BUDGET_PULL_MS);
     await budget.pullSpeechBudget();
-    expect(store.updateJson).not.toHaveBeenCalled();
+    expect(store.updateJson).toHaveBeenCalledTimes(2);
+    expect(saved?.quiet?.since).toBe(NOW.toISOString());
+    expect(changed).not.toHaveBeenCalled();
     expect(pubsub.acknowledge).not.toHaveBeenCalled();
   });
 
   it('no figure yet: the wait is recorded from now', async () => {
     await budget.pullSpeechBudget();
-    expect(saved).toEqual({ waitingSince: NOW.toISOString() });
+    expect(saved).toEqual({
+      waitingSince: NOW.toISOString(),
+      quiet: {
+        figure: NOW.toISOString(),
+        since: NOW.toISOString(),
+        lastPullAt: NOW.toISOString(),
+      },
+    });
   });
 
   it('80% spent: warned once a period', async () => {
@@ -215,33 +252,140 @@ describe('GeminiSpeechBudget', () => {
     expect(chat.say).toHaveBeenCalledTimes(1);
   });
 
-  it('a stale figure while Gemini speech is chosen: said once, with the last pull error', async () => {
-    settings.load({ voiceModel: GEMINI_MODEL });
-    saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
-    pubsub.pull.mockRejectedValueOnce(new Error(PULL_FAILURE));
-    await budget.pullSpeechBudget();
-    expect(chat.say).not.toHaveBeenCalled();
+  describe('no figure for 48 h of regular pulls', () => {
+    beforeEach(() => settings.load({ voiceModel: GEMINI_MODEL }));
 
-    await budget.pullSpeechBudget();
-    expect(chat.say).toHaveBeenCalledTimes(1);
-    expect(chat.say.mock.calls[0][0]).toMatch(/48 h/);
-    expect(saved?.staleNoted).toBe(saved?.updatedAt);
+    it('said once, also when one of the pulls failed', async () => {
+      saved = figure(OK_USD);
+      await pullFor(DAY_MS);
+      pubsub.pull.mockRejectedValueOnce(new Error(PULL_FAILURE));
+      await pullFor(DAY_MS);
+      expect(chat.say).not.toHaveBeenCalled();
 
-    await budget.pullSpeechBudget();
-    expect(chat.say).toHaveBeenCalledTimes(1);
+      await pullFor(HOUR_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+      expect(chat.say.mock.calls[0][0]).toMatch(/48 h/);
+      expect(saved?.staleNoted).toBe(saved?.updatedAt);
+
+      await pullFor(DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('said once when there has never been a figure', async () => {
+      await pullFor(STALE_MS + DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('said with a pull only every few hours (nights without the bot)', async () => {
+      saved = figure(OK_USD);
+      const nightMs = 10 * HOUR_MS;
+      for (let elapsed = 0; elapsed <= STALE_MS; elapsed += nightMs) {
+        await budget.pullSpeechBudget();
+        vi.advanceTimersByTime(nightMs);
+      }
+      await budget.pullSpeechBudget();
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('nobody pulled for days and the first pull is empty: nothing said, the next one brings the figure', async () => {
+      saved = figure(OK_USD);
+      await pullFor(HOUR_MS);
+      vi.advanceTimersByTime(SILENCE_MS);
+      await budget.pullSpeechBudget();
+      expect(chat.say).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(LIVE_SECOND_PULL_MS);
+      const published = new Date(Date.now() - LIVE_FIGURE_AGE_MS).toISOString();
+      pubsub.pull.mockResolvedValueOnce([notification(OK_USD, 'late', published)]);
+      await budget.pullSpeechBudget();
+      expect(chat.say).not.toHaveBeenCalled();
+      expect(saved?.updatedAt).toBe(published);
+      expect(saved?.quiet?.figure).toBe(published);
+    });
+
+    it('a record of an earlier version (no `quiet`) starts the count now', async () => {
+      saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
+      await budget.pullSpeechBudget();
+      expect(chat.say).not.toHaveBeenCalled();
+      expect(saved?.quiet?.since).toBe(NOW.toISOString());
+    });
+
+    it('Chirp 3 HD speaks: nothing said', async () => {
+      settings.load({ voiceModel: 'chirp3' });
+      saved = figure(OK_USD);
+      await pullFor(STALE_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+    });
   });
 
-  it('a stale figure while Chirp 3 HD speaks: nothing said', async () => {
-    settings.load({ voiceModel: 'chirp3' });
-    saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
-    await budget.pullSpeechBudget();
-    expect(chat.say).not.toHaveBeenCalled();
-  });
+  describe('failing pulls', () => {
+    beforeEach(() => {
+      settings.load({ voiceModel: GEMINI_MODEL });
+      saved = figure(OK_USD);
+    });
 
-  it('a failed pull is logged and not thrown', async () => {
-    pubsub.pull.mockRejectedValue(new Error(PULL_FAILURE));
-    await expect(budget.pullSpeechBudget()).resolves.toBeUndefined();
-    expect(budget['lastBudgetError']).toBe(PULL_FAILURE);
+    it('a refused one is logged, not thrown, and said once when the next is refused too', async () => {
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await expect(budget.pullSpeechBudget()).resolves.toBeUndefined();
+      expect(logger.warn).toHaveBeenCalledWith('budget pull failed', { error: REFUSED });
+      expect(chat.say).not.toHaveBeenCalled();
+      // The figure stays: the limit goes on by it
+      expect(saved).toMatchObject({ usd: OK_USD, period: PERIOD });
+
+      vi.advanceTimersByTime(BUDGET_PULL_MS);
+      await pullFor(DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+      const [line] = chat.say.mock.calls[0];
+      expect(line).toContain(GOOGLE.BUDGET_SUBSCRIPTION_DEFAULT);
+      expect(line).toContain(i18n.t('chat.reasonAccessDenied'));
+      expect(line).not.toContain(REFUSED.message);
+    });
+
+    it('said again for a new failure after a pull that worked', async () => {
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(HOUR_MS);
+      pubsub.pull.mockResolvedValue([]);
+      await budget.pullSpeechBudget();
+      expect(saved?.pullError).toBeUndefined();
+
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(HOUR_MS);
+      expect(chat.say).toHaveBeenCalledTimes(2);
+    });
+
+    it('a network error is said only after 48 h of failing pulls', async () => {
+      pubsub.pull.mockRejectedValue(new Error(PULL_FAILURE));
+      await pullFor(2 * DAY_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+      await pullFor(HOUR_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('the other lane said it already: not said twice', async () => {
+      const since = new Date(NOW.getTime() - HOUR_MS).toISOString();
+      saved = figure(OK_USD, { pullError: { since, noted: true } });
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(HOUR_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+    });
+
+    it('not said while Chirp 3 HD speaks, nor when the record cannot be written', async () => {
+      pubsub.pull.mockRejectedValue(REFUSED);
+      settings.load({ voiceModel: 'chirp3' });
+      await pullFor(HOUR_MS);
+      settings.load({ voiceModel: GEMINI_MODEL });
+      store.updateJson.mockResolvedValue(undefined as never);
+      await pullFor(HOUR_MS);
+      expect(chat.say).not.toHaveBeenCalled();
+    });
+
+    it('never a figure so far: said without one', async () => {
+      saved = null;
+      pubsub.pull.mockRejectedValue(REFUSED);
+      await pullFor(DAY_MS);
+      expect(chat.say).toHaveBeenCalledTimes(1);
+      expect(chat.say.mock.calls[0][0]).not.toContain('$');
+    });
   });
 
   describe('the subscription (TTS_BUDGET_SUBSCRIPTION)', () => {
@@ -263,10 +407,10 @@ describe('GeminiSpeechBudget', () => {
       build({ TTS_BUDGET_SUBSCRIPTION: CUSTOM_SUBSCRIPTION_ID });
       const custom = `projects/speech-project/subscriptions/${CUSTOM_SUBSCRIPTION_ID}`;
       settings.load({ voiceModel: GEMINI_MODEL });
-      saved = figure(OK_USD, { updatedAt: new Date(NOW.getTime() - STALE_MS).toISOString() });
+      saved = figure(OK_USD);
       pubsub.pull.mockResolvedValueOnce([notification(OK_USD, 'a1', String(saved.updatedAt))]);
 
-      await budget.pullSpeechBudget();
+      await pullFor(STALE_MS);
 
       expect(pubsub.pull).toHaveBeenCalledWith(custom, expect.any(Number), expect.any(Number));
       expect(pubsub.acknowledge).toHaveBeenCalledWith(custom, ['a1']);
