@@ -17,7 +17,6 @@ const MINUTE_MS = 60_000;
 const MEMORY = 'memory/p/';
 const REPOS = `repos/${EXAMPLE_REPO}`;
 const FAST_LANE_GROUP = '/aws/lambda/example-project-prod-fast-lane';
-const WORKER_GROUP = '/ecs/example-project-prod-dev-worker';
 const RUN_ID = '123456789';
 const STATE: Record<string, string> = {
   'state/chat-log.jsonl': '{"role":"owner","text":"a"}\n{"role":"worker","text":"b"}\n',
