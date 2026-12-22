@@ -14,6 +14,7 @@ import { SeriesConfirmations } from '../../../../services/schedule/SeriesConfirm
 import { TaintGate } from '../../../../services/TaintGate';
 import { MemoryS3 } from '../../../../test-utils/MemoryS3';
 import { AssistantTools } from '../../AssistantTools';
+import { FastLaneState } from '../../session/FastLaneState';
 import { FastLaneGitHub } from '../../tools/FastLaneGitHub';
 import { GitHubTools } from '../../tools/GitHubTools';
 import { HandOverService } from '../../tools/HandOverService';
@@ -32,6 +33,7 @@ export interface ToolsFixture {
   taint: MockProxy<TaintGate>;
   chat: MockProxy<Chat>;
   zone: OwnerTimeZone;
+  state: FastLaneState;
 }
 
 /**
@@ -58,6 +60,7 @@ export function bindToolsFixture(
     taint: mock<TaintGate>(),
     chat: mock<Chat>(),
     zone: new OwnerTimeZone(createTranslator()),
+    state: new FastLaneState(),
   };
   fixture.github.getJson.mockImplementation(async (path: string) => {
     githubCalls.push(path);
@@ -66,6 +69,10 @@ export function bindToolsFixture(
   fixture.github.getText.mockImplementation(async (path: string) => {
     githubCalls.push(path);
     return answer(path) as never;
+  });
+  fixture.github.getRaw.mockImplementation(async (path: string) => {
+    githubCalls.push(`raw ${path}`);
+    return answer(`raw ${path}`) as never;
   });
   fixture.taint.tainted.mockReturnValue(false);
   container.bind(Config).toInstance(new Config({ STATE_BUCKET: 'bucket' }));
@@ -80,6 +87,7 @@ export function bindToolsFixture(
   container.bind(CloudWatchLogsClient).toInstance(fixture.logs);
   container.bind(HandOverService).toInstance(fixture.handOver);
   container.bind(TaintGate).toInstance(fixture.taint);
+  container.bind(FastLaneState).toInstance(fixture.state);
   container.bind(OwnerTimeZone).toInstance(fixture.zone);
   container.bind(AssistantTools).toSelf();
   container.bind(GitHubTools).toSelf();

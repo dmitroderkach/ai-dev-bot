@@ -15,6 +15,7 @@ import { LimitCancelButton } from '../../../../../services/limits/LimitCancelBut
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
 import { AgentsView } from '../../../background/AgentsView';
 import { BackgroundTasks } from '../../../background/BackgroundTasks';
+import { ClaudeSessionRunner } from '../../../session/ClaudeSessionRunner';
 import { MessageDelivery } from '../../../session/MessageDelivery';
 import { RateLimits } from '../../../turns/RateLimits';
 import { SavedPlans } from '../../SavedPlans';
@@ -32,6 +33,7 @@ export interface WorkerCommandsMocks {
   zone: OwnerTimeZone;
   chat: MockProxy<Chat>;
   settings: MockProxy<WorkerSettings>;
+  session: MockProxy<ClaudeSessionRunner>;
   settingsCommands: MockProxy<SettingsCommands>;
   compact: MockProxy<CompactCommand>;
   language: MockProxy<LanguageCommand>;
@@ -64,6 +66,7 @@ export function bindWorkerCommandsMocks(
     zone: new OwnerTimeZone(container.get(Translator)),
     chat: mock<Chat>(),
     settings: mock<WorkerSettings>(),
+    session: mock<ClaudeSessionRunner>(),
     settingsCommands: mock<SettingsCommands>(),
     compact: mock<CompactCommand>(),
     language: mock<LanguageCommand>(),
@@ -86,6 +89,7 @@ export function bindWorkerCommandsMocks(
   };
   mocks.bestEffort.run.mockImplementation((_call, action) => action());
   container.bind(WorkerState).toInstance(mocks.state);
+  container.bind(ClaudeSessionRunner).toInstance(mocks.session);
   container.bind(OwnerTimeZone).toInstance(mocks.zone);
   container.bind(Chat).toInstance(mocks.chat);
   container.bind(WorkerSettings).toInstance(mocks.settings);

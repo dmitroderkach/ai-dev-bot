@@ -28,8 +28,9 @@ export const keyboards: SectionOf<typeof en> = {
   'keyboards.permissionTitle': 'Claude хоче використати {tool}',
   'keyboards.permissionSubagent': '<i>субагент {agent}</i>',
   'keyboards.permissionHint': '<i>Або напиши текстом, що зробити натомість (це відхилить дію).</i>',
-  'keyboards.modelHeader': 'Модель',
-  'keyboards.modelHint': '<i>Або текстом: /model &lt;назва&gt;</i>',
+  'keyboards.modelPrevious': '🕓 Попередні версії',
+  'keyboards.modelBack': '⬅️ Назад',
+  'keyboards.modelHint': '<i>Або текстом: /model [воркер | лямбда] &lt;назва&gt;</i>',
   'keyboards.showFor': '{emoji} Показати для: {lane}',
   'keyboards.compactFastLane': 'Лямбда',
   'keyboards.scheduledNone':

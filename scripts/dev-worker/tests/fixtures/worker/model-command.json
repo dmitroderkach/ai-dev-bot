@@ -15,25 +15,27 @@
     },
     {
       "method": "sendMessage",
-      "text": "🛠 Model (Worker): <b>opus</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
+      "text": "🛠 Model (Worker): <b>opus (claude-opus-9-1)</b>\n\n<b>Haiku</b> <code>haiku</code> (claude-haiku-9-1)\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code> (claude-sonnet-9-1)\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code> (claude-opus-9-1)\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code> (claude-fable-9-1)\nthe newest model\n\n<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
-        [["Haiku", "model:0:w"]],
-        [["Sonnet", "model:1:w"]],
-        [["✓ Opus", "model:2:w"]],
-        [["Fable", "model:3:w"]],
+        [["Haiku (9.1)", "model:0:w"]],
+        [["Sonnet (9.1)", "model:1:w"]],
+        [["✓ Opus (9.1)", "model:2:w"]],
+        [["Fable (9.1)", "model:3:w"]],
+        [["🕓 Previous versions", "model:previous:w"]],
         [["⚡ Show for: Fast lane (Lambda)", "model:show:f"]]
       ]
     },
     {
       "method": "editMessageText",
-      "text": "🛠 Model (Worker): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code>\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code>\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code>\nthe newest model\n\n<i>Or as text: /model &lt;name&gt;</i>",
+      "text": "🛠 Model (Worker): <b>sonnet (claude-sonnet-9-1)</b>\n\n<b>Haiku</b> <code>haiku</code> (claude-haiku-9-1)\nthe fastest, for short answers\n<b>Sonnet</b> <code>sonnet</code> (claude-sonnet-9-1)\nfast and smart (the fast lane default)\n<b>Opus</b> <code>opus</code> (claude-opus-9-1)\nthe most capable (the worker default)\n<b>Fable</b> <code>fable</code> (claude-fable-9-1)\nthe newest model\n\n<i>Or as text: /model [worker | lambda] &lt;name&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
-        [["Haiku", "model:0:w"]],
-        [["✓ Sonnet", "model:1:w"]],
-        [["Opus", "model:2:w"]],
-        [["Fable", "model:3:w"]],
+        [["Haiku (9.1)", "model:0:w"]],
+        [["✓ Sonnet (9.1)", "model:1:w"]],
+        [["Opus (9.1)", "model:2:w"]],
+        [["Fable (9.1)", "model:3:w"]],
+        [["🕓 Previous versions", "model:previous:w"]],
         [["⚡ Show for: Fast lane (Lambda)", "model:show:f"]]
       ]
     },
@@ -43,7 +45,7 @@
     },
     {
       "method": "editMessageText",
-      "text": "🇬🇧💤🚀 sonnet · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · sonnet · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+      "text": "🇬🇧💤🚀 sonnet 9.1 · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · sonnet (claude-sonnet-9-1) · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     }
   ],
   "claude": [
@@ -59,6 +61,19 @@
         "settingSources": ["user", "project", "local"],
         "forwardSubagentText": true
       }
+    },
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "haiku",
+        "tools": [],
+        "mcpServers": [],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
     },
     {
       "kind": "claude-control",
@@ -138,6 +153,10 @@
         "ctxWindow": null,
         "ctxWindowSource": null,
         "ctxThreshold": null,
+        "runningModel": {
+          "set": "sonnet",
+          "id": "claude-sonnet-9-1"
+        },
         "updatedAt": "<time>"
       },
       "shared": {
@@ -153,7 +172,12 @@
       "statusMessageId": 1001
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     },
     "state/workspace.tar.gz": ""
   },

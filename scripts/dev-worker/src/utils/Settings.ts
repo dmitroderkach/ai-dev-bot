@@ -11,7 +11,7 @@
  * Control messages: a setting the fast lane changes while the worker runs reaches it as `{ control: { … } }` in its
  * queue (validControl), which the worker applies to the live session without a model turn.
  */
-import { DEFAULT_MODE, EFFORT_LEVELS, MODES } from '../constants/chat';
+import { DEFAULT_MODE, EFFORT_LEVELS, MODES, type LaneCode } from '../constants/chat';
 import { DEFAULT_LANGUAGE, LANGUAGES } from '../constants/i18n';
 import { catalogueOf, type PlainTextKey } from '../i18n/catalogues';
 import { languageName, validLanguage } from '../i18n/languages';
@@ -200,6 +200,32 @@ export const MODEL_CHOICES: (ModelChoice & { about: PlainTextKey })[] = [
   { value: 'fable', displayName: 'Fable', about: 'settings.modelAboutFable' },
 ];
 
+/**
+ * The versions behind `/model`'s "Previous versions", newest first per family. Claude Code lists only what its aliases
+ * stand for now, so they are kept here, the newest ones too: a version leaves the aliases with a later Claude Code. Add a
+ * family's new version when it comes out. Each is checked with Claude when it is chosen (the plan may not have it).
+ */
+export const MODEL_VERSIONS: Record<string, readonly string[]> = {
+  opus: [
+    'claude-opus-5-6',
+    'claude-opus-5-5',
+    'claude-opus-5',
+    'claude-opus-4-8',
+    'claude-opus-4-7',
+    'claude-opus-4-6',
+  ],
+  sonnet: ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6'],
+  haiku: ['claude-haiku-5-5', 'claude-haiku-4-5'],
+  fable: ['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5'],
+};
+
+/** Per family, the versions its alias does not stand for now (`resolved`: the aliases' models, as far as known). */
+export function previousVersions(resolved: Record<string, string>): string[][] {
+  return Object.entries(MODEL_VERSIONS)
+    .map(([alias, versions]) => versions.filter((version) => version !== resolved[alias]))
+    .filter((versions) => versions.length > 0);
+}
+
 /** MODEL_CHOICES with their descriptions in the chat language. */
 export function modelChoices(i18n: Translator): ModelChoice[] {
   return MODEL_CHOICES.map(({ value, displayName, about }) => ({
@@ -213,6 +239,30 @@ export function modelChoices(i18n: Translator): ModelChoice[] {
 export function validModel(name: unknown): string | null {
   const value = String(name ?? '').trim();
   return /^[a-z0-9][a-z0-9.\-[\]]{1,63}$/i.test(value) ? value : null;
+}
+
+/** A model id without its "claude-" ("opus-5-5"): a family of the buttons and a version. */
+const SHORT_MODEL_RE = new RegExp(`^(?:${MODEL_CHOICES.map((c) => c.value).join('|')})-\\d`);
+
+/** The model the owner typed after /model: validModel in lower case (as every id is), a short id made a full one. */
+export function typedModel(text: string): string | null {
+  const name = validModel(text.toLowerCase());
+  return name && SHORT_MODEL_RE.test(name) ? `claude-${name}` : name;
+}
+
+/** The words that name a lane before a setting's value, as every chat language writes them. */
+const LANE_WORDS: Record<LaneCode, PlainTextKey> = {
+  f: 'settings.laneWordsFastLane',
+  w: 'settings.laneWordsWorker',
+};
+
+/** "worker claude-opus-5-5" → the lane named first (null: none named) and the rest. */
+export function splitLane(argument: string): { lane: LaneCode | null; rest: string } {
+  const [first = '', ...rest] = argument.trim().split(/\s+/);
+  const lane = (Object.keys(LANE_WORDS) as LaneCode[]).find((code) =>
+    wordsOf(LANE_WORDS[code]).some((words) => words.split(' ').includes(first.toLowerCase()))
+  );
+  return lane ? { lane, rest: rest.join(' ') } : { lane: null, rest: argument.trim() };
 }
 
 function pick<T>(section: Record<string, unknown> | undefined | null, key: string, fallback: T): T {

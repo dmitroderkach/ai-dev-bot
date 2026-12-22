@@ -125,6 +125,52 @@ const SCENARIO_VOICE: WorkerScenario = {
   },
 };
 
+/** The file a scripted turn waits for before it answers (the owner's second message is queued by then). */
+const ANSWER_RELEASE = 'release-answer';
+const VOICE_ANSWER_ONE = 'The release is ready.';
+const VOICE_ANSWER_TWO = 'The checks are green too.';
+const voiceMessage = (file: string) =>
+  message('', {
+    attachments: [{ kind: 'voice', file_id: file, mime_type: 'audio/ogg', duration: 3 }],
+  });
+const spokenAnswer = (text: string) => ({ text: `${text}\n\n<voice>${text}</voice>` });
+const voicesSent = (events: IntegrationEvent[]): number =>
+  events.filter((e) => e.kind === 'telegram' && e.method === 'sendVoice').length;
+
+/**
+ * A voice message, then `second` while Claude still works on the first: `steps` are the first turn's steps once both
+ * are delivered, `voices` how many voice replies the owner gets, the last answer is VOICE_ANSWER_TWO.
+ */
+const voiceThenMessage = (
+  steps: Record<string, unknown>[],
+  second: Record<string, unknown>,
+  voices: number
+): WorkerScenario => ({
+  google: { transcript: 'How is the release?' },
+  files: { 'voice-1': 'OggS-golden-voice-1', 'voice-2': 'OggS-golden-voice-2' },
+  claude: {
+    turns: [
+      { match: 'How is the release', steps: [{ waitFor: ANSWER_RELEASE }, ...steps] },
+      { match: 'New message from the owner', steps: [spokenAnswer(VOICE_ANSWER_TWO)] },
+    ],
+  },
+  drive: async (world, worker) => {
+    world.enqueueWorker(voiceMessage('voice-1'));
+    await world.waitFor(
+      'the first prompt',
+      (events) => events.some((e) => e.kind === 'claude-prompt'),
+      { process: worker }
+    );
+    world.enqueueWorker(second);
+    await world.waitForTelegram('sendMessage', /Passed on at once/, { process: worker });
+    world.writeJson(ANSWER_RELEASE, {});
+    await world.waitForTelegram('sendMessage', new RegExp(VOICE_ANSWER_TWO), { process: worker });
+    await world.waitFor('the voice replies', (events) => voicesSent(events) >= voices, {
+      process: worker,
+    });
+  },
+});
+
 const SCENARIO_QUESTION: WorkerScenario = {
   claude: {
     turns: [
@@ -591,6 +637,40 @@ describe.concurrent('integration: worker', () => {
   );
 
   it(
+    'two voice messages, the second during the first’s turn: two answers, each with its voice reply',
+    () =>
+      run(
+        'voice-two-answers',
+        voiceThenMessage([spokenAnswer(VOICE_ANSWER_ONE)], voiceMessage('voice-2'), 2)
+      ),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'two voice messages answered in one answer: one voice reply',
+    () =>
+      run(
+        'voice-one-answer',
+        voiceThenMessage(
+          [{ readNext: true }, spokenAnswer(VOICE_ANSWER_TWO)],
+          voiceMessage('voice-2'),
+          1
+        )
+      ),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a text message during a voice message’s turn: only the voice message’s answer is spoken',
+    () =>
+      run(
+        'voice-then-text',
+        voiceThenMessage([spokenAnswer(VOICE_ANSWER_ONE)], message('And the checks?'), 1)
+      ),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
     'a question with buttons: the pressed option goes back to Claude',
     () => run('question', SCENARIO_QUESTION),
     SCENARIO_TIMEOUT_MS
@@ -659,6 +739,8 @@ describe.concurrent('integration: worker', () => {
     '/model: the buttons, a choice applied to the live session',
     () =>
       run('model-command', {
+        // The pinned status follows the model the session says it runs on
+        claude: { namesModel: true },
         drive: async (world, worker) => {
           world.enqueueWorker(message('/model'));
           await world.waitAndPress(/sonnet/i, 'worker', { process: worker });
@@ -1376,6 +1458,8 @@ describe.concurrent('integration: worker', () => {
     "/agents on a subagent with a long history: its brief and its last messages in one message; under Telegram's flood control the next /agents and the switch back are still answered",
     () =>
       run('agents-view-history', {
+        // A press switches the view: its line in the chat and the redraw of the list are sent side by side
+        record: { sideBySide: [[/Now in the chat: 🤖/, /"editMessageText".*<b>🤖 Review the PR/]] },
         claude: {
           turns: [
             {

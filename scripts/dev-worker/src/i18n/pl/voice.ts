@@ -10,7 +10,9 @@ export const voice: SectionOf<typeof en> = {
   'voice.unclear': '[niewyraźnie]',
   'voice.budgetWarning': '🟡 Głos Gemini: według Google w tym miesiącu wydano {spent} z {budget}.',
   'voice.budgetStale':
-    '🟡 Google nie przysyła kwoty budżetu {budgetName} od ponad 48 godz.{last}: sprawdź, czy budżet jest podłączony do tematu tts-budget, subskrypcję {subscription} i rolę Pub/Sub Subscriber dla konta usługi.{error}',
+    '🟡 Google nie przysyła kwoty budżetu {budgetName} od ponad 48 godz.{last}: sprawdź, czy budżet jest podłączony do tematu tts-budget, subskrypcję {subscription} i rolę Pub/Sub Subscriber dla konta usługi.',
+  'voice.budgetPullFailed':
+    '🟡 Nie mogę odczytać kwoty budżetu {budgetName} z Google{last}: {reason}. Sprawdź subskrypcję {subscription}, rolę Pub/Sub Subscriber i klucz konta usługi. Do tego czasu limit głosu Gemini nie widzi nowych wydatków.',
   'voice.budgetStaleLast': ' (ostatnia: {spent}, {time})',
   'voice.geminiOff': 'Głos Gemini wyłączony (TTS_MONTHLY_BUDGET_USD = 0)',
   'voice.usageNone': 'Gemini: Google jeszcze nie przysłał kwoty budżetu {budgetName}',

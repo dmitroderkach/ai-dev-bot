@@ -3,6 +3,7 @@ import type { LaneCode } from '../../constants/chat';
 import type { Translator } from '../../i18n/Translator';
 import type { ContextUsage } from '../../types/settings';
 import { ownerReason } from '../OwnerErrorText';
+import { percentText } from '../Percent';
 
 /** Questions whose instructions are kept (the oldest are dropped). */
 const PENDING_MAX = 20;
@@ -40,7 +41,7 @@ export function compactResultText(
   lane: LaneCode = 'w'
 ): string {
   const usage = (c: ContextUsage | null | undefined) =>
-    c ? `${Math.round(c.percentage)}% (${Math.round(Number(c.totalTokens) / THOUSAND)}k)` : '?';
+    c ? `${percentText(c.percentage)} (${Math.round(Number(c.totalTokens) / THOUSAND)}k)` : '?';
   const prefix = lane === 'f' ? i18n.t('settings.compactPrefixFastLane') : '';
   if (result?.subtype !== 'success' || result?.is_error) {
     return i18n.t('settings.compactFailed', {

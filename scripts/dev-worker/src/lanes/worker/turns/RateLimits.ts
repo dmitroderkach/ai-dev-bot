@@ -16,15 +16,12 @@ import {
   type ClaudeLimit,
   type RateLimitInfo,
 } from '../../../utils/claude/ClaudeLimits';
+import { shareText } from '../../../utils/Percent';
+import { currentWindows, type PlanWindow } from '../../../utils/state/StatusView';
 import { WorkerState } from '../session/WorkerState';
 
-/** A plan window: utilization 0-1 and its reset (unix seconds). */
-export interface PlanWindowState {
-  utilization: number;
-  resetsAt: number | null;
-}
-
 const MS_PER_SECOND = 1000;
+const MS_PER_DAY = 86_400_000;
 const SECONDS_PER_MINUTE = 60;
 const PERCENT = 100;
 
@@ -39,8 +36,8 @@ export class RateLimits {
   private readonly logger: Logger;
   private readonly idleSeconds: number;
   private readonly idleMinutes: number;
-  /** Plan windows from the last `rate_limit_event`: { five_hour, seven_day, … }. */
-  public readonly windows: Record<string, PlanWindowState> = {};
+  /** Plan windows from the last `rate_limit_event`: { five_hour, seven_day, … }; read them through planWindows. */
+  public readonly windows: Record<string, PlanWindow> = {};
   /** The plan limit that refused the last request; null once a request passes again or its reset has passed. */
   private block: ClaudeLimit | null = null;
   /** When the first turn refused by the current limit ended (the idle countdown under the limit starts there). */
@@ -49,6 +46,7 @@ export class RateLimits {
   private announced: string | null = null;
   /** Warnings already sent: `<window>:<resetsAt>:<step>`. */
   private readonly warnings = new Set<string>();
+  private resetTimer: NodeJS.Timeout | undefined;
 
   constructor(
     @inject(WorkerState) private readonly state: WorkerState,
@@ -79,6 +77,28 @@ export class RateLimits {
       .replace(',', '');
   }
 
+  /**
+   * The pinned status again right after the next reset: until a request tells the new window's use, it must not keep
+   * showing the old one's.
+   */
+  private redrawAtReset(): void {
+    clearTimeout(this.resetTimer);
+    const now = Date.now();
+    const resets = Object.values(this.windows)
+      .map((window) => (window.resetsAt ?? 0) * MS_PER_SECOND)
+      .filter((reset) => reset > now);
+    if (!resets.length) return;
+    this.resetTimer = setTimeout(
+      () => {
+        this.pinned.scheduleUpdate();
+        this.redrawAtReset();
+      },
+      // A timer longer than setTimeout takes (~24 days; a monthly window) would fire at once: a day at a time
+      Math.min(...resets, now + MS_PER_DAY) - now
+    );
+    this.resetTimer.unref?.();
+  }
+
   /** Remember the windows of a `rate_limit_event`, whether the plan refused the request, and warn at 80% / 90%. */
   public onRateLimit(info: RateLimitInfo = {}): void {
     this.pinned.scheduleUpdate();
@@ -98,7 +118,7 @@ export class RateLimits {
           () =>
             this.chat.say(
               this.i18n.t('worker.limitWarning', {
-                percent: Math.round(window.utilization! * PERCENT),
+                percent: shareText(window.utilization),
                 limit: this.text.limitName(name),
                 reset: this.text.resetText(window.resetsAt),
               }),
@@ -107,6 +127,7 @@ export class RateLimits {
         );
       }
     }
+    this.redrawAtReset();
     if (info.status === 'rejected') {
       // The exact reset of the event (or of the refused request's synthetic message) replaces one read from the text
       this.block = mergeLimits(
@@ -198,11 +219,12 @@ export class RateLimits {
   }
 
   /**
-   * Plan windows: from the session's last `rate_limit_event`; before the first answer of this run, from the SDK's
-   * /usage data (none when the token has no profile scope).
+   * Plan windows not reset yet: from the session's last `rate_limit_event`; without one (before the first answer of this
+   * run, or once they have reset), from the SDK's /usage data (none when the token has no profile scope).
    */
-  public async planWindows(): Promise<Record<string, PlanWindowState>> {
-    if (this.windows.five_hour || this.windows.seven_day) return this.windows;
+  public async planWindows(): Promise<Record<string, PlanWindow>> {
+    const known = currentWindows(this.windows);
+    if (known.five_hour || known.seven_day) return known;
     const usage = (await this.bestEffort.run(
       { reason: 'plan usage', service: 'Claude', operation: 'usage' },
       async () =>
@@ -211,7 +233,7 @@ export class RateLimits {
         })
     )) as
       { rate_limits?: Record<string, { utilization?: number; resets_at?: string }> } | undefined;
-    const windows: Record<string, PlanWindowState> = {};
+    const windows: Record<string, PlanWindow> = {};
     for (const name of ['five_hour', 'seven_day']) {
       const window = usage?.rate_limits?.[name];
       if (typeof window?.utilization === 'number') {
@@ -222,6 +244,6 @@ export class RateLimits {
       }
     }
     if (!Object.keys(windows).length) this.logger.debug('no plan windows yet');
-    return windows;
+    return currentWindows(windows);
   }
 }

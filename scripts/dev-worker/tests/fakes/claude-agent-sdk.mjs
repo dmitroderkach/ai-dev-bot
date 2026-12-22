@@ -13,8 +13,15 @@
  * a request the plan refused (Claude Code's synthetic message with the reset `resetsIn` seconds from now, then the
  * refused result: the turn's own, or at once with `endTurn`); { "endTurn": true } the turn's result (its last text) at
  * once, the later steps a turn Claude Code starts by itself; { "waitFor": "interrupt" } wait for query.interrupt();
+ * { "waitFor": "<file>" } wait until the scenario writes that file of its directory; { "readNext": true } the turn reads
+ * the next user message at this step (its answer covers both; a message no step reads gets a turn of its own);
  * { "result", "isError" } the turn's result (default: the last text). A message without a matching
  * turn gets the reply "golden ok". Every prompt, option set, permission decision and control call is recorded.
+ *
+ * setModel() refuses the ids of `unknownModels`, as Claude Code does.
+ *
+ * As Claude Code does (seen on 2.1.354), a result names the messages its turn read (`user_message_uuids`: the uuids the
+ * consumer gave them); a turn Claude Code starts by itself names none.
  *
  * interrupt() acts as Claude Code's does on an open-input session: it ends the turn, and unless the session declared
  * `perTaskStopAffordance` (the consumer stops background tasks one by one; the SDK's typings name background agents
@@ -26,6 +33,11 @@ import { join } from 'node:path';
 import { record } from './record.mjs';
 
 const DEFAULT_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Task', 'AskUserQuestion'];
+/** A longer prompt (a part of a large text for the analyst) is recorded by its start and its length. */
+const PROMPT_RECORDED_MAX = 4000;
+const PROMPT_RECORDED_START = 600;
+/** How often a `waitFor` step looks for its file. */
+const RELEASE_POLL_MS = 20;
 const DEFAULT_CONTEXT = {
   percentage: 12.5,
   totalTokens: 25000,
@@ -35,6 +47,10 @@ const DEFAULT_CONTEXT = {
   autocompactSource: 'flag',
   isAutoCompactEnabled: true,
 };
+
+/** The aliases and what they stand for (made-up versions: the fixtures do not follow Anthropic's releases). */
+const ALIASES = ['haiku', 'sonnet', 'opus', 'fable'];
+const resolvedModel = (model) => (ALIASES.includes(model) ? `claude-${model}-9-1` : model);
 
 function script() {
   const file = join(process.env.INTEGRATION_ROOT ?? '/nonexistent', 'claude.json');
@@ -72,7 +88,7 @@ function optionSummary(options = {}) {
 let toolUseCounter = 0;
 
 /** The `result` message of a turn (an interrupted one carries what Claude Code's does). */
-function resultMessage({ result, isError = false, interrupted = false }) {
+function resultMessage({ result, uuids = [], isError = false, interrupted = false }) {
   return {
     type: 'result',
     subtype: interrupted || isError ? 'error_during_execution' : 'success',
@@ -94,6 +110,7 @@ function resultMessage({ result, isError = false, interrupted = false }) {
     },
     modelUsage: {},
     permission_denials: [],
+    ...(uuids.length ? { user_message_uuid: uuids.at(-1), user_message_uuids: [...uuids] } : {}),
   };
 }
 
@@ -122,6 +139,7 @@ export function query({ prompt, options = {} }) {
   let interruptWaiter = null;
   let closed = false;
   let failure = null;
+  let currentModel = options.model;
   record('claude-query', { options: optionSummary(options) });
 
   /** Background tasks running now (the last background_tasks_changed of the script). */
@@ -191,10 +209,12 @@ export function query({ prompt, options = {} }) {
     });
   }
 
-  async function runTurn(text) {
+  async function runTurn(text, uuid) {
     const turn = nextTurn(text);
     // The resets of this turn's plan limits count from its start (one limit, one reset, as Claude Code reports it)
     const startedAt = Math.floor(Date.now() / 1000);
+    // The messages this turn read: its result names them
+    let uuids = uuid ? [uuid] : [];
     let last = '';
     let result;
     let isError = false;
@@ -254,27 +274,38 @@ export function query({ prompt, options = {} }) {
             rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: type },
           },
         });
-        if (endTurn) push(resultMessage({ result: text, isError: true }));
-        else {
+        if (endTurn) {
+          push(resultMessage({ result: text, uuids, isError: true }));
+          uuids = [];
+        } else {
           result = text;
           isError = true;
         }
       } else if (step.endTurn) {
         // The turn ends here with its answer so far; the steps after it are a turn Claude Code starts by itself (e.g. for
         // a background task's notification while the worker is idle)
-        push(resultMessage({ result: last }));
+        push(resultMessage({ result: last, uuids }));
         last = '';
+        uuids = [];
       } else if (step.throw) {
         // The Claude Code process failed: the stream ends with this error
         throw new Error(step.throw);
       } else if (step.waitFor === 'interrupt') {
         if (!interrupted) await new Promise((resolve) => (interruptWaiter = resolve));
+      } else if (step.waitFor) {
+        const file = join(process.env.INTEGRATION_ROOT ?? '/nonexistent', step.waitFor);
+        while (!existsSync(file))
+          await new Promise((resolve) => setTimeout(resolve, RELEASE_POLL_MS));
+      } else if (step.readNext) {
+        const { value: folded } = await prompt.next();
+        if (folded) record('claude-prompt', { text: promptText(folded) });
+        if (folded?.uuid) uuids.push(folded.uuid);
       } else if (step.result !== undefined) {
         result = step.result;
         isError = Boolean(step.isError);
       }
     }
-    push(resultMessage({ result: result ?? last, isError, interrupted }));
+    push(resultMessage({ result: result ?? last, uuids, isError, interrupted }));
   }
 
   // Read the prompt stream in the background: each user message runs one turn, in order
@@ -288,7 +319,13 @@ export function query({ prompt, options = {} }) {
     for await (const message of messages) {
       if (closed) break;
       const text = promptText(message);
-      record('claude-prompt', { text });
+      const more = text.length - PROMPT_RECORDED_MAX;
+      record('claude-prompt', {
+        text:
+          more > 0
+            ? `${text.slice(0, PROMPT_RECORDED_START)}… (${text.length} characters in all)`
+            : text,
+      });
       if (!started) {
         started = true;
         push({
@@ -305,7 +342,7 @@ export function query({ prompt, options = {} }) {
           cwd: options.cwd,
         });
       }
-      await runTurn(text);
+      await runTurn(text, message.uuid);
     }
     closed = true;
     wake?.();
@@ -340,6 +377,9 @@ export function query({ prompt, options = {} }) {
     },
     async setModel(model) {
       record('claude-control', { call: 'setModel', model });
+      // As Claude Code does with an id the API does not know
+      if (plan.unknownModels?.includes(model)) throw new Error(`Model '${model}' not found`);
+      currentModel = model;
     },
     async setPermissionMode(mode) {
       record('claude-control', { call: 'setPermissionMode', mode });
@@ -351,7 +391,19 @@ export function query({ prompt, options = {} }) {
       record('claude-control', { call: 'stopTask', taskId });
     },
     async getContextUsage() {
-      return { ...DEFAULT_CONTEXT, ...(plan.contextUsage ?? {}) };
+      return {
+        ...DEFAULT_CONTEXT,
+        ...(plan.namesModel ? { model: resolvedModel(currentModel) } : {}),
+        ...(plan.contextUsage ?? {}),
+      };
+    },
+    async supportedModels() {
+      return ALIASES.map((value) => ({
+        value,
+        resolvedModel: resolvedModel(value),
+        displayName: value,
+        description: '',
+      }));
     },
     async supportedCommands() {
       return [];

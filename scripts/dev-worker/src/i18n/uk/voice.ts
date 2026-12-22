@@ -11,7 +11,9 @@ export const voice: SectionOf<typeof en> = {
   'voice.budgetWarning':
     '🟡 Gemini-озвучка: за даними Google витрачено {spent} з {budget} цього місяця.',
   'voice.budgetStale':
-    '🟡 Google не надсилає суму бюджету {budgetName} понад 48 год{last}: перевір, що бюджет підключено до топіка tts-budget, підписку {subscription} і роль Pub/Sub Subscriber для сервісного акаунта.{error}',
+    '🟡 Google не надсилає суму бюджету {budgetName} понад 48 год{last}: перевір, що бюджет підключено до топіка tts-budget, підписку {subscription} і роль Pub/Sub Subscriber для сервісного акаунта.',
+  'voice.budgetPullFailed':
+    '🟡 Не можу прочитати суму бюджету {budgetName} від Google{last}: {reason}. Перевір підписку {subscription}, роль Pub/Sub Subscriber і ключ сервісного акаунта. До того часу ліміт Gemini-озвучки не бачить нових витрат.',
   'voice.budgetStaleLast': ' (остання: {spent}, {time})',
   'voice.geminiOff': 'Gemini-озвучку вимкнено (TTS_MONTHLY_BUDGET_USD = 0)',
   'voice.usageNone': 'Gemini: Google ще не надіслав суму бюджету {budgetName}',

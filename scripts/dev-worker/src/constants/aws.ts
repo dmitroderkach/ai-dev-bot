@@ -13,10 +13,8 @@ export const AWS = {
   TRANSCRIBE_TIMEOUT_MS: 180_000,
   /** Language identification (`IdentifyLanguage`) takes at least this many `LanguageOptions`. */
   TRANSCRIBE_LANGUAGE_OPTIONS_MIN: 2,
-  /** CloudWatch Logs filter: events asked for per wanted event, and the bounds of one query. */
-  LOGS_FETCH_FACTOR: 3,
-  LOGS_MIN_EVENTS: 300,
-  LOGS_MAX_EVENTS: 1500,
-  /** A sparse filter returns empty pages with a next token: at most this many pages per query. */
-  LOGS_MAX_PAGES: 50,
+  /** CloudWatch Logs filter: events per page (the API's maximum; a page also holds at most 1 MB). */
+  LOGS_PAGE_EVENTS: 10_000,
+  /** A sparse filter returns empty pages with a next token: at most this many pages per query (its time bound is first). */
+  LOGS_MAX_PAGES: 500,
 } as const;

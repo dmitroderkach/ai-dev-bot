@@ -179,7 +179,12 @@
       "1007": "Реліз готовий, усе зелене."
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     },
     "state/workspace.tar.gz": ""
   },

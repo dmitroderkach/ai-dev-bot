@@ -10,3 +10,4 @@ export * from './series';
 export { createTranslator } from './translator';
 export { registerTestLanguage, TEST_LANGUAGE } from './languages';
 export { must } from './must';
+export { allPages, largeMarkdown } from './large-data';

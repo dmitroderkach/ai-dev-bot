@@ -28,6 +28,7 @@ import {
   unskipSeries,
   updateSeries,
 } from '../../../utils/schedule/SeriesLifecycle';
+import { listPage } from '../../../utils/fast-lane/TextPages';
 import { LIMITS } from '../../../utils/fast-lane/ToolGuards';
 
 /**
@@ -107,21 +108,20 @@ export class ScheduleTools {
     return `Scheduled ${task.id}: ${describeTask(this.i18n, task)}`;
   }
 
-  public async scheduleList(): Promise<string> {
+  /** The owner's tasks and series, LIST_ITEMS a page (`offset`: how many to skip). */
+  public async scheduleList({ offset }: { offset?: number } = {}): Promise<string> {
     const records = await this.scheduled.readAll();
     const zone = await this.ownerZone();
     const shown = records.filter((record) =>
       isSeries(record) ? !draftExpired(record, this.now()) : record.dueAt
     );
     if (!shown.length) return 'No scheduled tasks.';
-    return shown
-      .slice(0, LIMITS.LIST_ITEMS)
-      .map((record) =>
-        isSeries(record)
-          ? describeSeries(this.i18n, record, zone, this.now())
-          : describeTask(this.i18n, record)
-      )
-      .join('\n');
+    const lines = shown.map((record) =>
+      isSeries(record)
+        ? describeSeries(this.i18n, record, zone, this.now())
+        : describeTask(this.i18n, record)
+    );
+    return listPage(lines, { what: 'scheduled tasks', offset, perPage: LIMITS.LIST_ITEMS });
   }
 
   /** Cancel a one-off task or a whole series. */

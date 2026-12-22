@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { TIME_OF_DAY_TAG } from './clock';
 import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
+import { largeMarkdown } from '../src/test-utils/large-data';
 import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
@@ -43,6 +44,10 @@ const TEMPLATE_STACK = { GITHUB_REPO: 'DmitroDerkach/AI-Dev-Bot' };
 const SIMULATED_MINUTES = 10;
 /** The hash of the menu the fast lane set last (fast-lane/chat-menu.json): a placeholder (it follows the menu's texts). */
 const MENU_HASH: [RegExp, string] = [/\b[0-9a-f]{64}\b/g, '<menu-hash>'];
+
+/** The large plan and file of the large-outputs scenario: over one page, and over one call of the analyst. */
+const LARGE_PLAN_CHARS = 60_000;
+const LARGE_FILE_CHARS = 250_000;
 
 interface FastLaneScenario {
   seed?: Record<string, unknown>;
@@ -354,6 +359,57 @@ describe.concurrent('integration: fast lane', () => {
         during: async (world) => {
           await world.waitAndPress(/Ні|No/, 'fast-lane');
         },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'large outputs: a plan by pages; a large file of another ref read by the analyst in parts, a failed one named',
+    () =>
+      run('large-outputs', {
+        seed: { 'plans/large.md': largeMarkdown(LARGE_PLAN_CHARS) },
+        github: {
+          'GET /repos/example-owner/example-project/contents/docs/large.md': {
+            encoding: 'base64',
+            content: Buffer.from(largeMarkdown(LARGE_FILE_CHARS)).toString('base64'),
+          },
+        },
+        claude: {
+          turns: [
+            { match: 'part 1 of 3', steps: [{ text: 'Part one: 100 sections.' }] },
+            { match: 'part 2 of 3', steps: [{ throw: 'the part failed' }] },
+            { match: 'part 3 of 3', steps: [{ text: 'Part three: 50 sections.' }] },
+            { match: 'Merge them', steps: [{ text: '150 sections.' }] },
+            {
+              match: 'read them',
+              steps: [
+                { mcp: 'plan_read', input: { name: 'large.md' } },
+                { mcp: 'plan_read', input: { name: 'large.md', offset: 30_000 } },
+                { mcp: 'plan_read', input: { name: 'large.md', section: '30.2' } },
+                {
+                  mcp: 'read_file',
+                  input: { path: 'docs/large.md', ref: 'feature', question: 'How many sections?' },
+                },
+                { text: 'Both read.' },
+              ],
+            },
+          ],
+        },
+        messages: [message('read them')],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    '/model worker <id>: checked by a session of its own, saved for the worker; an id Claude does not know is not',
+    () =>
+      run('model-worker', {
+        claude: { unknownModels: ['claude-nosuch-1'] },
+        messages: [
+          message('/model worker opus-5-5'),
+          message('/model worker claude-nosuch-1'),
+          message('/model worker'),
+        ],
       }),
     SCENARIO_TIMEOUT_MS
   );

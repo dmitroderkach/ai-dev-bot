@@ -7,6 +7,8 @@
 import { languageFlag } from '../../i18n/languages';
 import type { Translator } from '../../i18n/Translator';
 import type { ProgressRecord } from '../../types/progress';
+import { runningModelId, shortModelName, type RunningModel } from '../claude/ModelNames';
+import { percentText, shareText } from '../Percent';
 import { workerLiveness } from './ProgressRecord';
 import { autoCompactState } from '../Settings';
 
@@ -23,7 +25,10 @@ export interface LaneFigures {
   state?: string;
   since?: string;
   task?: string | null;
+  /** The model set: an alias (`opus`) or a full id. */
   model?: string;
+  /** The one the lane's session really runs on (mergeStatus keeps the last one known). */
+  runningModel?: RunningModel;
   effort?: string | null;
   mode?: string;
   ctx?: number | null;
@@ -84,9 +89,22 @@ export function rateWindows(info: RateLimitInfo = {}): Record<string, PlanWindow
   return out;
 }
 
+/** The windows still running: once a window's reset has passed, its figure says nothing about the new one. */
+export function currentWindows(
+  windows: Record<string, PlanWindow>,
+  now = Date.now()
+): Record<string, PlanWindow> {
+  return Object.fromEntries(
+    Object.entries(windows).filter(
+      ([, { resetsAt }]) => typeof resetsAt !== 'number' || resetsAt * 1000 > now
+    )
+  );
+}
+
 /**
  * The record with one lane's section replaced (`lane`: `worker` | `fastLane`) and the shared figures given merged in
- * (undefined ones keep the last known value; plan windows merge per window).
+ * (undefined ones keep the last known value; plan windows merge per window). A section without `runningModel` (no
+ * session to ask) keeps the last one known.
  */
 export function mergeStatus(
   current: StatusRecord | null | undefined,
@@ -98,7 +116,14 @@ export function mergeStatus(
   }: { lane?: 'worker' | 'fastLane'; figures?: LaneFigures; shared?: SharedFigures; now?: Date }
 ): StatusRecord {
   const record: StatusRecord = { ...(current ?? {}) };
-  if (lane) record[lane] = { ...figures, updatedAt: now.toISOString() };
+  if (lane) {
+    const runningModel = figures?.runningModel ?? current?.[lane]?.runningModel;
+    record[lane] = {
+      ...figures,
+      ...(runningModel ? { runningModel } : {}),
+      updatedAt: now.toISOString(),
+    };
+  }
   const merged: Record<string, unknown> = { ...(record.shared ?? {}) };
   for (const [name, value] of Object.entries(shared)) {
     if (value === undefined) continue;
@@ -236,9 +261,6 @@ export function versionsLine(
   return `🧩 ${line.charAt(0).toLocaleUpperCase(i18n.locale)}${line.slice(1)}`;
 }
 
-const pct = (value: unknown): string =>
-  typeof value === 'number' ? `${Math.round(value * 100)}%` : '?';
-
 /** How the status text is rendered. */
 export interface StatusRenderOptions {
   timeZone?: string;
@@ -274,7 +296,7 @@ export function renderStatus(
   const worker = record?.worker ?? {};
   const fast = record?.fastLane ?? {};
   const shared = record?.shared ?? {};
-  const windows = shared.windows ?? {};
+  const windows = currentWindows(shared.windows ?? {});
   const reset = (name: string, withDay: boolean) => {
     const resetsAt = windows[name]?.resetsAt;
     return resetsAt ? time(new Date(resetsAt * 1000).toISOString(), withDay) : '?';
@@ -288,7 +310,7 @@ export function renderStatus(
   };
   const stateEmoji = emojis[String(worker.state)] ?? '❔';
   const mode = modes[String(worker.mode)];
-  const ctx = (value: unknown) => (typeof value === 'number' ? ` · ctx ${Math.round(value)}%` : '');
+  const ctx = (value: unknown) => (typeof value === 'number' ? ` · ctx ${percentText(value)}` : '');
   // Candidate mode: a worker running the candidate image (its tag), the candidate fast lane answering. Only a live
   // worker counts: a stopped one keeps its last section until the next worker writes its own
   const workerCandidate =
@@ -296,16 +318,26 @@ export function renderStatus(
       ? String(worker.candidate)
       : null;
   const candidate = workerCandidate || fast.candidate ? '🧪' : '';
+  // What an alias stands for depends on the image's Claude Code: a sleeping worker's next start runs the next image
+  const workerLive = LIVE_WORKER_STATES.includes(String(worker.state));
+  const workerModel = runningModelId(
+    worker.runningModel,
+    worker.model,
+    workerLive ? worker.version : (shared.nextWorkerVersion ?? worker.version)
+  );
+  const fastModel = runningModelId(fast.runningModel, fast.model, shared.nextWorkerVersion);
+  const modelText = (set: string | undefined, id: string | null) =>
+    set && id && id !== set ? `${set} (${id})` : (set ?? '?');
   const summary =
     // The chat language first: it follows /language at once (the status is redrawn on a change)
     languageFlag(i18n.current) +
     candidate +
     // The pinned bar shows only this line: both lanes' context is here, not only in the lines below
-    `${stateEmoji}${mode?.emoji ?? ''} ${worker.model ?? '?'}${ctx(worker.ctx)} · ⚡${fast.model ?? '?'}` +
-    `${typeof fast.ctx === 'number' ? ` ctx ${Math.round(fast.ctx)}%` : ''} · ` +
+    `${stateEmoji}${mode?.emoji ?? ''} ${shortModelName(workerModel ?? worker.model ?? '?')}${ctx(worker.ctx)} · ⚡${shortModelName(fastModel ?? fast.model ?? '?')}` +
+    `${typeof fast.ctx === 'number' ? ` ctx ${percentText(fast.ctx)}` : ''} · ` +
     i18n.t('status.summaryLimits', {
-      five: pct(windows.five_hour?.utilization),
-      week: pct(windows.seven_day?.utilization),
+      five: shareText(windows.five_hour?.utilization),
+      week: shareText(windows.seven_day?.utilization),
     }) +
     `${shared.speech ? ` · 🔊${shared.speech}` : ''}`;
   const since = time(worker.since ?? worker.updatedAt);
@@ -341,12 +373,15 @@ export function renderStatus(
     i18n.t('status.workerLine', {
       state: workerState,
       mode: worker.mode ?? '?',
-      model: worker.model ?? '?',
+      model: modelText(worker.model, workerModel),
       effort: worker.effort ?? 'default',
     }) +
       ctx(worker.ctx) +
       (workerCandidate ? ` · 🧪 ${workerCandidate}` : ''),
-    i18n.t('status.fastLaneLine', { model: fast.model ?? '?', effort: fast.effort ?? 'default' }) +
+    i18n.t('status.fastLaneLine', {
+      model: modelText(fast.model, fastModel),
+      effort: fast.effort ?? 'default',
+    }) +
       ctx(fast.ctx) +
       (fast.lastAnswerAt ? i18n.t('status.answerAt', { time: time(fast.lastAnswerAt) }) : '') +
       (fast.candidate ? i18n.t('status.candidate') : ''),

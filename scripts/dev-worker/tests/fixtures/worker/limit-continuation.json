@@ -157,7 +157,12 @@
       "statusMessageId": 1001
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     },
     "state/workspace.tar.gz": "",
     "transcripts/-home-worker-example-project/golden-old-session.jsonl": {

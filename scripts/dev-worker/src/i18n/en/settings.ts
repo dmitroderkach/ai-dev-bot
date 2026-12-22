@@ -15,6 +15,9 @@ export const settings = {
   'settings.voiceModelLite38': 'natural and faster, for everyday replies',
   'settings.laneFastLane': 'Fast lane (Lambda)',
   'settings.laneWorker': 'Worker',
+  // The words that name a lane before a value (/model worker …), separated by spaces; every language's are understood
+  'settings.laneWordsFastLane': 'fast lambda',
+  'settings.laneWordsWorker': 'worker',
   'settings.modelAboutHaiku': 'the fastest, for short answers',
   'settings.modelAboutSonnet': 'fast and smart (the fast lane default)',
   'settings.modelAboutOpus': 'the most capable (the worker default)',
@@ -41,20 +44,28 @@ export const settings = {
   'settings.nextSessionWorker': "from the worker's next start",
   'settings.modeHeader': '⚡ Fast lane: always read-only (it has no modes).\n🛠 Worker mode:\n\n',
   'settings.modelHeader': '{emoji} Model ({lane})',
+  'settings.modelPreviousHint':
+    '<i>Choose a version: it stays until you choose another, also after an update. The aliases (Back) always follow the newest version.</i>',
   'settings.effortView':
-    '{emoji} Effort ({lane}): <b>{effort}</b> · model {model}\n<i>Or as text: /effort low | medium | high | xhigh | max | default</i>',
+    '{emoji} Effort ({lane}): <b>{effort}</b> · model {model}\n<i>Or as text: /effort [worker | lambda] low | medium | high | xhigh | max | default</i>',
   'settings.autoCompactHeader': '{emoji} Auto-compact ({lane}): <b>{state}</b>',
   'settings.autoCompactInForce': 'In force now: window {window}',
   'settings.autoCompactThreshold': ', compaction from ~{threshold}',
   'settings.autoCompactNewValue': '<i>The new value applies {when}</i>',
   'settings.autoCompactHint':
-    '<i>Or as text: /autocompact auto | 400k | 600k | 1m (from 100k to 1m)</i>',
+    '<i>Or as text: /autocompact [worker | lambda] auto | 400k | 600k | 1m (from 100k to 1m)</i>',
   'settings.autoCompactButtonAuto': 'Auto',
   'settings.appliesWhen': 'applies {when}',
   'settings.notSaved': '⚠️ The setting was not saved: {error}',
-  'settings.modelUsage': 'ℹ️ /model <name>, for example /model haiku',
+  'settings.modelUsage':
+    'ℹ️ /model [worker | lambda] <name>, for example /model haiku or /model worker claude-opus-5-5',
+  'settings.modelUnknown':
+    '⚠️ Could not select model {model}: Claude does not know it, or your plan does not have it.\n{emoji} {lane}: model {current} stays',
+  'settings.modelNotChecked': 'the model was not checked: Claude did not answer the check',
+  'settings.effortUsage':
+    'ℹ️ /effort [worker | lambda] low | medium | high | xhigh | max | default',
   'settings.autoCompactUsage':
-    'ℹ️ /autocompact auto | 400k | 600k | 1m (a window from 100k to 1m tokens)',
+    'ℹ️ /autocompact [worker | lambda] auto | 400k | 600k | 1m (a window from 100k to 1m tokens)',
   'settings.modeRefused': '⚠️ Mode {mode} is not available: {reason}',
   'settings.modeSwitchedByClaude':
     '{emoji} Claude switched to {mode} mode (was: {previous}) · /mode',

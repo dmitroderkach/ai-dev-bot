@@ -19,11 +19,13 @@ import { formatWindow } from '../../../../utils/Settings';
 import { callbackData } from '../../../../utils/telegram/TelegramFormat';
 import type { TurnState } from '../../session/WorkerState';
 import type { QueuedMessage } from '../../session/MessageDelivery';
-import type { PlanWindowState } from '../../turns/RateLimits';
+import type { PlanWindow } from '../../../../utils/state/StatusView';
 import { WorkerCommands } from '../WorkerCommands';
 import { bindWorkerCommandsMocks, type WorkerCommandsMocks } from './__mocks__/WorkerCommands.mock';
 
 /** Usage as the SDK's getContextUsage returns it (the model name included). */
+/** How the worker starts Claude Code (a typed model id is checked with it). */
+const CLAUDE_PROCESS = { cwd: '/repo', env: {} };
 type ContextUsageWithModel = ContextUsage & { model: string };
 
 const NOW = SERIES_NOW;
@@ -53,8 +55,8 @@ const CONTEXT: ContextUsageWithModel = {
   autoCompactThreshold: 900_000,
   model: MODEL,
 };
-const FIVE_HOUR: PlanWindowState = { utilization: 0.12, resetsAt: FIVE_HOUR_RESET_S };
-const WEEK: PlanWindowState = { utilization: 0.14, resetsAt: WEEK_RESET_S };
+const FIVE_HOUR: PlanWindow = { utilization: 0.12, resetsAt: FIVE_HOUR_RESET_S };
+const WEEK: PlanWindow = { utilization: 0.14, resetsAt: WEEK_RESET_S };
 const SCHEDULED_ID = '20261202T160000-7';
 const EARLY: ScheduledRecord = { id: 'early', text: 'Early task', dueAt: '2026-12-03T08:00:00Z' };
 const LATE: ScheduledRecord = { id: 'late', text: 'Late task', dueAt: '2026-12-04T08:00:00Z' };
@@ -100,6 +102,8 @@ describe('WorkerCommands', () => {
       expect(host.lane).toBe('w');
       expect(await host.readMeta()).toEqual({ model: MODEL });
       expect(await host.windowInForce('w')).toBe(window);
+      mocks.session.claudeProcess.mockReturnValue(CLAUDE_PROCESS);
+      expect(host.claudeProcess()).toBe(CLAUDE_PROCESS);
       expect(mocks.settings.windowInForce).toHaveBeenCalledWith('w');
     });
 

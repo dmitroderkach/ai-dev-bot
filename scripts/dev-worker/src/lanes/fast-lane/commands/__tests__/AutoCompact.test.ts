@@ -1,3 +1,4 @@
+import { mock } from 'vitest-mock-extended';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { STATE_KEYS } from '../../../../constants/state';
 import { createTestContainer, createTranslator } from '../../../../test-utils';
@@ -20,6 +21,7 @@ import {
 } from '../../../../utils/Settings';
 import { renderStatus } from '../../../../utils/state/StatusView';
 import { parseCallback } from '../../../../utils/telegram/TelegramFormat';
+import { ClaudeModels } from '../../../../services/ClaudeModels';
 import { Chat } from '../../../../services/chat/Chat';
 import { FastLaneCommands } from '../FastLaneCommands';
 import { SettingsCommands } from '../../../../commands/SettingsCommands';
@@ -228,7 +230,7 @@ describe('auto-compact window', () => {
         /⚡ Fast lane.*auto-compact 600K.*applies from the fast lane's next session/
       );
       await commands.handleCommand('/autocompact 5m');
-      expect(fixture.sent.at(-1)?.text).toMatch(/\/autocompact auto \| 400k/);
+      expect(fixture.sent.at(-1)?.text).toMatch(/\/autocompact \[worker \| lambda\] auto \| 400k/);
       expect(fixture.toWorker).toHaveLength(0);
     });
 
@@ -285,6 +287,7 @@ describe('auto-compact window', () => {
     const bucket = bindStateStore(container, {});
     const sent: SentItem[] = [];
     container.bind(Chat).toInstance(recordingChat(sent));
+    container.bind(ClaudeModels).toInstance(mock<ClaudeModels>());
     container.bind(SettingsCommands).toSelf();
     const commands = container.get<SettingsCommands>(SettingsCommands);
     const live: Record<string, unknown>[] = [];
@@ -297,6 +300,7 @@ describe('auto-compact window', () => {
       },
       notifyOther: async (_lane, patch) =>
         'autoCompactWindow' in patch ? 'Лямбда застосує з наступної своєї сесії' : '',
+      claudeProcess: () => ({}),
       windowInForce: async (lane) =>
         lane === 'w' ? contextWindow(usage(ONE_M, 'settings', 967000)) : null,
     };

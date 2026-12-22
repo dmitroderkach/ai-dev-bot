@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubProjectEnv } from '../../../test-utils';
-import type { LogEvent } from '../../../types/state';
 import {
   logTime,
   logWindow,
-  newestEvents,
   plainJobLog,
   safeLogGroup,
   safeName,
@@ -12,13 +10,12 @@ import {
   stepSection,
   trustedGithubUser,
   trustedRef,
+  windowTime,
 } from '../ToolGuards';
 
 const NOW = Date.parse('2026-11-16T20:30:00Z');
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
-const PAGE_EVENTS = 300;
-const WINDOW_EVENTS = 7200;
 
 describe('ToolGuards', () => {
   beforeEach(() => stubProjectEnv());
@@ -44,13 +41,18 @@ describe('ToolGuards', () => {
       expect(safeLogGroup(bad)).toBeNull();
   });
 
-  it('logWindow: default 30 min, 24 h at most, never in the future, malformed times refused', () => {
+  it('logWindow: default 30 min, 24 h at most (the rest named), never in the future, malformed times refused', () => {
     expect(logWindow({}, NOW)).toEqual({ start: NOW - 30 * MINUTE_MS, end: NOW });
     expect(logWindow({ minutes: 5 }, NOW)).toEqual({ start: NOW - 5 * MINUTE_MS, end: NOW });
-    expect(logWindow({ minutes: 100000 }, NOW)).toEqual({ start: NOW - 24 * HOUR_MS, end: NOW });
+    expect(logWindow({ minutes: 100000 }, NOW)).toEqual({
+      start: NOW - 24 * HOUR_MS,
+      end: NOW,
+      cut: NOW - 100000 * MINUTE_MS,
+    });
     expect(logWindow({ start: '2026-11-10T00:00:00Z' }, NOW)).toEqual({
       start: NOW - 24 * HOUR_MS,
       end: NOW,
+      cut: Date.parse('2026-11-10T00:00:00Z'),
     });
     expect(logWindow({ end: '2027-01-01T00:00:00Z', minutes: 10 }, NOW)).toEqual({
       start: NOW - 10 * MINUTE_MS,
@@ -71,38 +73,24 @@ describe('ToolGuards', () => {
     expect(logTime(Date.parse('2026-07-01T19:52:30Z'), 'Europe/Warsaw')).toBe('21:52:30');
   });
 
+  it('windowTime: with the date once the window crosses midnight in the owner time zone', () => {
+    const at = (iso: string) => Date.parse(iso);
+    const within = windowTime(
+      { start: at('2026-12-21T10:00:00Z'), end: at('2026-12-21T22:59:59Z') },
+      'Europe/Warsaw'
+    );
+    expect(within(at('2026-12-21T19:52:30Z'))).toBe('20:52:30');
+    const day = windowTime(
+      { start: at('2026-12-20T23:51:00Z'), end: at('2026-12-21T23:51:00Z') },
+      'Europe/Warsaw'
+    );
+    expect(day(at('2026-12-20T23:51:00Z'))).toBe('2026-12-21 00:51:00');
+    expect(day(at('2026-12-21T23:51:00Z'))).toBe('2026-12-22 00:51:00');
+  });
+
   it('plainJobLog: no terminal colours or per-line timestamps', () => {
     expect(plainJobLog('\x1b[1mx\x1b[0m')).toBe('x');
     expect(plainJobLog('2026-11-16T20:00:00.1234567Z Error: boom')).toBe('Error: boom');
-  });
-
-  it('newestEvents: a truncated query narrows the span, too few widens it; the result is the true newest', async () => {
-    const end = 10_000_000;
-    const all: LogEvent[] = Array.from({ length: WINDOW_EVENTS }, (_, i) => ({
-      timestamp: end - (WINDOW_EVENTS - i) * 1000,
-      message: `e${i}`,
-    }));
-    const queries: [number, number][] = [];
-    const fetchRange = async (from: number, to: number) => {
-      queries.push([from, to]);
-      const inRange = all.filter((event) => event.timestamp >= from && event.timestamp <= to);
-      return { events: inRange.slice(0, PAGE_EVENTS), truncated: inRange.length > PAGE_EVENTS };
-    };
-    const newest = await newestEvents(fetchRange, { start: end - 2 * HOUR_MS, end, limit: 100 });
-    expect(newest).toHaveLength(100);
-    expect(newest.at(-1)?.message).toBe('e7199');
-    expect(newest[0].message).toBe('e7100');
-    expect(queries.length).toBeLessThan(24);
-    const few = await newestEvents(
-      async (from, to) => ({
-        events: all.filter(
-          (e) => e.timestamp >= from && e.timestamp <= to && e.message.endsWith('00')
-        ),
-        truncated: false,
-      }),
-      { start: end - 2 * HOUR_MS, end, limit: 500 }
-    );
-    expect(few.at(-1)?.message).toBe('e7100');
   });
 
   it('stepSection: the failed step lines by its times; null without times', () => {

@@ -7,6 +7,8 @@ import {
   resolveSettings,
   settingsUpdate,
   splitControl,
+  splitLane,
+  typedModel,
   validControl,
 } from '../Settings';
 import { createTranslator } from '../../test-utils';
@@ -15,6 +17,32 @@ const ONE_M = 1000000;
 const LONG_ID = 'x'.repeat(65);
 
 describe('Settings', () => {
+  it.each([
+    ['opus-5-5', 'claude-opus-5-5'],
+    ['Opus-5-5[1m]', 'claude-opus-5-5[1m]'],
+    ['claude-opus-5-5', 'claude-opus-5-5'],
+    ['opus', 'opus'],
+    ['opusplan', 'opusplan'],
+    ['opus 5-5', null],
+    ['', null],
+  ])('typedModel(%s): %s', (typed, model) => {
+    expect(typedModel(typed)).toBe(model);
+  });
+
+  it.each([
+    ['worker claude-opus-5-5', 'w', 'claude-opus-5-5'],
+    ['Воркер opus', 'w', 'opus'],
+    ['workera opus', 'w', 'opus'],
+    ['lambda', 'f', ''],
+    ['fast  sonnet', 'f', 'sonnet'],
+    ['лямбда sonnet', 'f', 'sonnet'],
+    ['lambdę sonnet', 'f', 'sonnet'],
+    [' opus ', null, 'opus'],
+    ['', null, ''],
+  ])('splitLane(%s): the lane %s and "%s"', (argument, lane, rest) => {
+    expect(splitLane(argument)).toEqual({ lane, rest });
+  });
+
   it('resolveSettings: settings.json first, then the old meta.json, then the defaults', () => {
     expect(resolveSettings(null, null)).toEqual({
       fastLane: { model: 'sonnet', effort: 'low', autoCompactWindow: null },

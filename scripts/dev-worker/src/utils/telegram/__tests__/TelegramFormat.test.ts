@@ -223,16 +223,19 @@ test('model and effort keyboards', () => {
     { value: 'opus', displayName: 'Opus', description: 'Most capable' },
     { value: 'sonnet', displayName: 'Sonnet', description: '' },
   ];
-  const rows = modelKeyboard(models, 'sonnet').inline_keyboard;
+  const resolved = { opus: 'claude-opus-5-6' };
+  const rows = modelKeyboard(en, models, 'sonnet', { lane: 'w', resolved }).inline_keyboard;
   assert.deepEqual(
     rows.map((row) => [row[0].text, row[0].callback_data]),
     [
-      ['Opus', 'model:0'],
-      ['✓ Sonnet', 'model:1'],
+      ['Opus (5.6)', 'model:0:w'],
+      ['✓ Sonnet', 'model:1:w'],
+      ['🕓 Previous versions', 'model:previous:w'],
     ]
   );
-  assert.match(modelText(en, models, 'sonnet'), /<b>Opus<\/b> <code>opus<\/code>\nMost capable/);
-  assert.match(modelText(en, models, 'sonnet'), /^Model: <b>sonnet<\/b>/);
+  const text = modelText(en, models, 'sonnet', { header: 'Model', resolved });
+  assert.match(text, /<b>Opus<\/b> <code>opus<\/code> \(claude-opus-5-6\)\nMost capable/);
+  assert.match(text, /^Model: <b>sonnet<\/b>/);
   const effort = effortKeyboard(en, ['low', 'high'], 'high').inline_keyboard;
   assert.deepEqual(
     effort[0].map((b) => [b.text, b.callback_data]),

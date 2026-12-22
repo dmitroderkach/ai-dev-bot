@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { HttpError } from '../../../../errors/HttpError';
 import { TelegramApiError } from '../../../../errors/TelegramApiError';
@@ -29,6 +29,7 @@ const WEEKLY_LINE_EN =
 const ANSWER = 'The build is green.';
 /** The owner's message of a refused turn, and the answers LimitGate gives for it. */
 const OWNER_MESSAGE: IncomingMessage = { text: 'test', date: 1, message_id: 7 };
+const VOICE_MESSAGE: IncomingMessage = { attachments: [{ kind: 'voice', file_id: 'v1' }] };
 const CONTINUATION: RefusalAnswer = {
   text: '⛔ Claude limit reached … ⏯ Your request goes to Claude by itself after the reset',
   keyboard: { inline_keyboard: [[{ text: "✖️ Don't continue", callback_data: 'f|lc:1' }]] },
@@ -56,6 +57,53 @@ describe('FastLaneSession', () => {
     mocks = bindSessionMocks(container);
     session = container.get(FastLaneSession);
     translator = container.get(Translator);
+  });
+
+  it('a resumed session gets the prompt and the tools of this version, not the recorded ones', () => {
+    const { systemPrompt } = session.queryOptions({
+      environment: {},
+      resumeId: 'saved-session',
+      model: 'sonnet',
+      effort: null,
+    });
+    expect(systemPrompt).toMatchObject({ type: 'custom', snapshot: false });
+  });
+
+  describe('a new model', () => {
+    const OLD_MODEL = 'sonnet';
+    const NEW_MODEL = 'claude-opus-5-5';
+    const settingsWith = (model: string) => ({ model, effort: null });
+    let setModel: Mock<(model?: string) => Promise<void>>;
+
+    beforeEach(() => {
+      mocks.state.settings = { ...mocks.state.settings, model: OLD_MODEL };
+      setModel = vi.fn<(model?: string) => Promise<void>>().mockResolvedValue(undefined);
+      session['session'] = Object.assign(liveSession([], []), {
+        setModel,
+        applyFlagSettings: async () => undefined,
+      });
+      session['sessionAlive'] = true;
+    });
+
+    it('goes to the live session, then into the settings', async () => {
+      expect(await session.applyFastLane(settingsWith(NEW_MODEL))).toBe(true);
+      expect(setModel).toHaveBeenCalledWith(NEW_MODEL);
+      expect(mocks.state.settings.model).toBe(NEW_MODEL);
+    });
+
+    it('the live session refused: said, and the settings keep the model that answers', async () => {
+      setModel.mockRejectedValue(new Error(`Model '${NEW_MODEL}' not found`));
+      expect(await session.applyFastLane(settingsWith(NEW_MODEL))).toBe(false);
+      expect(mocks.state.settings.model).toBe(OLD_MODEL);
+      expect(mocks.chat.say).toHaveBeenCalledWith(expect.stringContaining(NEW_MODEL));
+    });
+
+    it('an ended session is not asked: the next one starts with it', async () => {
+      session['sessionAlive'] = false;
+      expect(await session.applyFastLane(settingsWith(NEW_MODEL))).toBe(true);
+      expect(setModel).not.toHaveBeenCalled();
+      expect(mocks.state.settings.model).toBe(NEW_MODEL);
+    });
   });
 
   it('has nothing to compact without a live session', async () => {
@@ -220,7 +268,7 @@ describe('FastLaneSession', () => {
     });
 
     it("the turn's owner messages begin the continuation: the limit line with ✖️ is the one answer", async () => {
-      mocks.state.turnMessages.push(OWNER_MESSAGE);
+      mocks.state.turnMessages.push({ uuid: 'u1', message: OWNER_MESSAGE });
       mocks.limitGate.onRefusedTurn.mockResolvedValue(CONTINUATION);
       mocks.chat.call.mockResolvedValue({ message_id: 1 });
 
@@ -240,7 +288,7 @@ describe('FastLaneSession', () => {
     });
 
     it('one already waits: only "📥 Queued"; nothing to continue: the plain limit line', async () => {
-      mocks.state.turnMessages.push(OWNER_MESSAGE);
+      mocks.state.turnMessages.push({ uuid: 'u1', message: OWNER_MESSAGE });
       mocks.limitGate.onRefusedTurn.mockResolvedValue({ text: QUEUED_LINE });
       expect(
         await answerOf([
@@ -255,6 +303,66 @@ describe('FastLaneSession', () => {
         ])
       ).toBe(FIVE_HOUR_LINE_EN);
       expect(mocks.chat.say).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("the owner's messages and the answers that cover them", () => {
+    beforeEach(() => {
+      mocks.voice.voiceMode.mockReturnValue('auto');
+      mocks.voice.splitVoiceBlock.mockImplementation((text) => ({ text, spoken: text }));
+      mocks.chat.say.mockResolvedValue({ message_id: 1 });
+      mocks.state.turnActive = true;
+    });
+
+    /** The uuid of the n-th prompt sent. */
+    const uuid = (n: number): string => String(session['inputQueue'][n].uuid);
+    /** A turn ends with `text`, having read the prompts `read`. */
+    async function answer(text: string, ...read: number[]): Promise<void> {
+      const result = { type: 'result', subtype: 'success', result: text };
+      session['session'] = liveSession([{ ...result, user_message_uuids: read.map(uuid) }], []);
+      await session['consume']();
+    }
+    const spoken = (): string[] => mocks.voiceReplies.enqueue.mock.calls.map(([text]) => text);
+
+    it('two voice messages answered separately: two voices, the lane busy until the second answer', async () => {
+      session.sendOwner('first', [VOICE_MESSAGE]);
+      session.sendOwner('second', [VOICE_MESSAGE], 'next');
+      await answer('one', 0);
+      expect(mocks.state.turnActive).toBe(true);
+      expect(mocks.state.turnMessages).toHaveLength(1);
+      expect(mocks.typing.start).toHaveBeenCalled();
+      await answer('two', 1);
+      expect(mocks.state.turnActive).toBe(false);
+      expect(spoken()).toEqual(['one', 'two']);
+    });
+
+    it('one answer for both: one voice; a text message after a voice one stays silent', async () => {
+      session.sendOwner('first', [VOICE_MESSAGE]);
+      session.sendOwner('second', [OWNER_MESSAGE], 'next');
+      await answer('both', 0, 1);
+      session.sendOwner('third', [VOICE_MESSAGE]);
+      session.sendOwner('fourth', [OWNER_MESSAGE], 'next');
+      await answer('three', 2);
+      await answer('four', 3);
+      expect(spoken()).toEqual(['both', 'three']);
+    });
+
+    it('a queued message handed over in its own turn: the worker answers it, no "handed over" text', async () => {
+      session.sendOwner('first', [OWNER_MESSAGE]);
+      session.sendOwner('second', [OWNER_MESSAGE], 'next');
+      await answer('one', 0);
+      mocks.state.turnHandovers.handedOver = 1;
+      await answer('handed over', 1);
+      expect(mocks.chat.say).toHaveBeenCalledExactlyOnceWith('one');
+    });
+
+    it('a result that names no message ends every one of them', async () => {
+      session.sendOwner('first', [VOICE_MESSAGE]);
+      session['session'] = liveSession([{ type: 'result', subtype: 'success', result: 'one' }], []);
+      await session['consume']();
+      expect(mocks.state.turnActive).toBe(false);
+      expect(mocks.state.turnMessages).toEqual([]);
+      expect(spoken()).toEqual(['one']);
     });
   });
 

@@ -7,31 +7,43 @@ import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { OwnerTimeZone } from '../../services/chat/OwnerTimeZone';
 import type { ProgressRecord } from '../../types/progress';
+import type { LogEvent } from '../../types/state';
 import { workerAsleepFromRead } from '../../utils/state/ProgressRecord';
 import { projectConfig } from '../../utils/Project';
-import { clipCounted } from '../../utils/telegram/TextClip';
+import { readDocument, type DocumentRequest } from '../../utils/fast-lane/DocumentReader';
+import {
+  logPlace,
+  logText,
+  readLogTail,
+  windowArguments,
+  type LogTail,
+} from '../../utils/fast-lane/LogTail';
+import { listPage, wholeNumber, type PageRequest } from '../../utils/fast-lane/TextPages';
+import { UntrustedText } from '../../utils/fast-lane/UntrustedText';
 import {
   dataNote,
   LIMITS,
   logGroupPrefixes,
-  logTime,
   logWindow,
-  newestEvents,
+  windowTime,
   safeLogGroup,
   safeName,
   withIndexLine,
   WRITE_MAX_CHARS,
 } from '../../utils/fast-lane/ToolGuards';
+import { FastLaneState } from './session/FastLaneState';
 import { HandOverService } from './tools/HandOverService';
 
 const PATTERN_MAX = 200;
+const SECOND_MS = 1000;
 
 /**
  * The fast lane's tools over the project's AWS side (the MCP server of FastLaneTools calls them; the GitHub ones are
  * GitHubTools, the scheduled tasks ScheduleTools): the shared chat log and the worker's progress record, the worker's
  * memory and saved plans, and the project's CloudWatch logs. They run in the Lambda handler, not in the agent: the AWS
  * credentials stay in the handler, the agent only sees the results. The only writes are the worker's memory and plans,
- * directly while the worker sleeps (handed over otherwise). Log text is untrusted data: returned marked as such.
+ * directly while the worker sleeps (handed over otherwise). Long texts and lists come by pages (TextPages.ts). Log text is
+ * untrusted data: returned as UntrustedText, which only the isolated analyst reads.
  */
 @injectable()
 export class AssistantTools {
@@ -43,6 +55,7 @@ export class AssistantTools {
     @inject(CloudWatchLogsClient) private readonly logs: CloudWatchLogsClient,
     @inject(HandOverService) private readonly handOver: HandOverService,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
+    @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(Clock) private readonly clock: Clock,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
@@ -99,32 +112,59 @@ export class AssistantTools {
     return `Written (the worker reads it at its next start).`;
   }
 
-  /** The last N lines of the conversation both lanes write (state/chat-log.jsonl). */
-  public async chatLog({ lines }: { lines?: number } = {}): Promise<string> {
-    const count = Math.min(Math.max(Number(lines) || LIMITS.CHAT_LINES, 1), LIMITS.CHAT_LINES_MAX);
+  /** The last N lines of the conversation both lanes write (state/chat-log.jsonl); `offset`: older ones. */
+  public async chatLog({
+    lines,
+    offset,
+  }: { lines?: number; offset?: number } = {}): Promise<string> {
     const text = (await this.store.get(STATE_KEYS.CHAT_LOG)) ?? '';
-    const tail = text.trim().split('\n').filter(Boolean).slice(-count);
-    return tail.length ? tail.join('\n') : '(the chat log is empty)';
+    const all = text.trim().split('\n').filter(Boolean);
+    if (!all.length) return '(the chat log is empty)';
+    const perPage = wholeNumber(lines, {
+      fallback: LIMITS.CHAT_LINES,
+      min: 1,
+      max: LIMITS.CHAT_LINES_MAX,
+    });
+    return listPage(all, { what: 'chat log lines', offset, perPage, newest: true });
+  }
+
+  /** One of the worker's own texts in the state bucket, by pages (`missing`: the answer when there is none). */
+  private async readText(
+    key: string,
+    request: DocumentRequest,
+    { what, missing, chars }: { what: string; missing: string; chars?: number }
+  ): Promise<string> {
+    const text = await this.store.get(key);
+    return text ? readDocument(text, request, { what, chars }) : missing;
   }
 
   /** What the long-running worker is doing now (state/progress.json), or that it has no record. */
-  public async progress(): Promise<string> {
-    const text = await this.store.get(STATE_KEYS.PROGRESS);
-    return text
-      ? clipCounted(text, LIMITS.FILE_CHARS)
-      : '(no progress record: the worker has not written one)';
+  public progress(request: PageRequest = {}): Promise<string> {
+    return this.readText(STATE_KEYS.PROGRESS, request, {
+      what: 'progress record',
+      missing: '(no progress record: the worker has not written one)',
+    });
   }
 
   /** The memory index (MEMORY.md): one line per memory. */
-  public async memoryIndex(): Promise<string> {
-    return (await this.store.get(`${this.memoryPrefix}MEMORY.md`)) ?? '(no memory index)';
+  public memoryIndex(request: PageRequest = {}): Promise<string> {
+    return this.readText(`${this.memoryPrefix}MEMORY.md`, request, {
+      what: 'MEMORY.md',
+      missing: '(no memory index)',
+    });
   }
 
-  public async memoryRead({ name }: { name?: string }): Promise<string> {
+  public async memoryRead({
+    name,
+    ...request
+  }: { name?: string } & DocumentRequest): Promise<string> {
     const file = safeName(name);
     if (!file) return 'Invalid memory file name.';
-    const text = await this.store.get(`${this.memoryPrefix}${file}`);
-    return text ? clipCounted(text, LIMITS.MEMORY_CHARS) : `No memory file ${file}.`;
+    return this.readText(`${this.memoryPrefix}${file}`, request, {
+      what: file,
+      missing: `No memory file ${file}.`,
+      chars: LIMITS.MEMORY_CHARS,
+    });
   }
 
   /** A memory file and its MEMORY.md line, while the worker sleeps (otherwise handed over to the worker). */
@@ -168,30 +208,38 @@ export class AssistantTools {
     );
   }
 
-  public async plansList(): Promise<string> {
+  public async plansList({ offset }: { offset?: number } = {}): Promise<string> {
     const keys = await this.store.list(STATE_KEYS.PLANS_PREFIX);
     const names = keys.map((key) => key.slice(STATE_KEYS.PLANS_PREFIX.length)).filter(Boolean);
-    return names.length ? names.join('\n') : '(no saved plans)';
+    if (!names.length) return '(no saved plans)';
+    return listPage(names, { what: 'saved plans', offset, perPage: LIMITS.LIST_NAMES });
   }
 
-  public async planRead({ name }: { name?: string }): Promise<string> {
+  public async planRead({
+    name,
+    ...request
+  }: { name?: string } & DocumentRequest): Promise<string> {
     const file = safeName(name);
     if (!file) return 'Invalid plan name.';
-    const text = await this.store.get(`${STATE_KEYS.PLANS_PREFIX}${file}`);
-    return text ? clipCounted(text, LIMITS.PLAN_CHARS) : `No plan ${file}.`;
+    return this.readText(`${STATE_KEYS.PLANS_PREFIX}${file}`, request, {
+      what: file,
+      missing: `No plan ${file}.`,
+    });
   }
 
   /** The project's log groups (Lambdas, ECS tasks, CodeBuild projects). */
-  public async logGroups(): Promise<string> {
+  public async logGroups({ offset }: { offset?: number } = {}): Promise<string> {
     const names = (
       await Promise.all(logGroupPrefixes().map((prefix) => this.logs.groups(prefix)))
     ).flat();
-    return names.length ? names.join('\n') : 'No log groups.';
+    if (!names.length) return 'No log groups.';
+    return listPage(names, { what: 'log groups', offset, perPage: LIMITS.LIST_NAMES });
   }
 
   /**
-   * Events of one project log group in a time window (default the last 30 min), optionally filtered, the newest
-   * `limit` (default 100, at most 500), "HH:MM:SS message" in the owner's time zone.
+   * Events of one project log group in a time window (default the last 30 min), optionally filtered: the whole window up
+   * to the bounds of one reading (LIMITS.LOG_*), its newest part when it holds more, or only the newest `limit`;
+   * "HH:MM:SS message" in the owner's time zone, for the isolated analyst.
    */
   public async logsRead({
     group,
@@ -207,7 +255,7 @@ export class AssistantTools {
     end?: string;
     pattern?: string;
     limit?: number;
-  } = {}): Promise<string> {
+  } = {}): Promise<string | UntrustedText> {
     const name = safeLogGroup(group);
     if (!name)
       return `Not a log group of the project (prefixes: ${logGroupPrefixes().join(', ')}).`;
@@ -216,29 +264,70 @@ export class AssistantTools {
     const filter = String(pattern ?? '').trim();
     if (filter.length > PATTERN_MAX)
       return 'The filter pattern is too long (200 characters at most).';
-    const count = Math.min(Math.max(Number(limit) || LIMITS.LOG_EVENTS, 1), LIMITS.LOG_EVENTS_MAX);
-    // Newest first in effect (newestEvents): CloudWatch's order is oldest first and a query may stop early
-    const newest = await newestEvents(
-      (from, to) =>
+    const wanted = limit
+      ? wholeNumber(limit, { fallback: 1, min: 1, max: LIMITS.LOG_EVENTS_MAX })
+      : undefined;
+    const readMs = Math.min(LIMITS.LOG_READ_MS, this.state.toolTimeLeft(this.now()));
+    const until = this.now() + readMs;
+    const tail = await readLogTail(
+      (slice, room) =>
         this.logs.filter({
           group: name,
-          start: from,
-          end: to,
+          ...slice,
           pattern: filter || undefined,
-          limit: count,
+          limit: room.events,
+          chars: room.chars,
+          until,
         }),
-      { start: window.start, end: window.end, limit: count }
+      window,
+      {
+        events: LIMITS.LOG_EVENTS_MAX,
+        chars: LIMITS.LOG_READ_CHARS,
+        enough: wanted,
+        until,
+      },
+      () => this.now()
     );
+    const events = wanted ? tail.events.slice(-wanted) : tail.events;
+    // The caller wanted no more than the newest, and there are (or may be) older ones
+    const newestOnly =
+      events.length === wanted && (tail.events.length > events.length || !tail.complete);
     const zone = this.zone.get();
-    const lines = newest.map(
-      (event) => `${logTime(event.timestamp, zone)} ${String(event.message ?? '').trimEnd()}`
+    const time = windowTime(window, zone);
+    const head = `${events.length} event(s), ${time(window.start)}-${time(window.end)} ${zone}${filter ? `, filter ${JSON.stringify(filter)}` : ''}`;
+    const note = [`${head}.`, ...this.logGaps(window, tail, newestOnly ? events[0] : null)].join(
+      ' '
     );
-    const head = `${dataNote(`Log ${name}`)}\n${newest.length} event(s), ${logTime(window.start, zone)}-${logTime(window.end, zone)} ${zone}${filter ? `, filter ${JSON.stringify(filter)}` : ''}:`;
-    if (!lines.length) return `${head}\n(no events)`;
-    // The newest lines are the ones that matter: clip from the start
-    let body = lines.join('\n');
-    if (body.length > LIMITS.LOG_CHARS)
-      body = `… (${body.length - LIMITS.LOG_CHARS} earlier characters)\n${body.slice(-LIMITS.LOG_CHARS)}`;
-    return `${head}\n${body}`;
+    if (!events.length) return `Log ${name}: ${note}`;
+    const log = logText(events, time);
+    return new UntrustedText(`log ${name}`, log.text, {
+      newest: true,
+      intro: `${dataNote(`Log ${name}`)}\n${head}:`,
+      note,
+      place: (range) => logPlace(log, range, time),
+    });
+  }
+
+  /** What of the window asked for was not read, and the window to ask for next (times only). */
+  private logGaps(
+    window: { start: number; end: number; cut?: number },
+    tail: LogTail,
+    oldestWanted: LogEvent | null
+  ): string[] {
+    const gaps: string[] = [];
+    // The newest `limit` were asked for: the older ones, from the same moment on (events may share it)
+    if (oldestWanted)
+      gaps.push(
+        `Only the newest events asked for; the older ones: ${windowArguments(window.start, oldestWanted.timestamp)}.`
+      );
+    else if (!tail.complete)
+      gaps.push(
+        `NOT read: the window's older part (one call reads at most ${LIMITS.LOG_EVENTS_MAX} events, ${LIMITS.LOG_READ_CHARS} characters or ${LIMITS.LOG_READ_MS / SECOND_MS} s; a filter pattern or a shorter window reads less). To read it, call the tool again with ${windowArguments(window.start, tail.from - 1)}.`
+      );
+    if (window.cut !== undefined)
+      gaps.push(
+        `NOT read: before the last 24 h of the window (the most one call takes): ${windowArguments(window.cut, window.start)}.`
+      );
+    return gaps;
   }
 }

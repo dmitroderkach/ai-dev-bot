@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 import { HANDOVER_FAILED } from '../../tools/HandOverService';
 import { LANGUAGES } from '../../../../constants/i18n';
 import { LIMIT_CONTINUATION } from '../../../../constants/limits';
 import { STATE_KEYS } from '../../../../constants/state';
 import { Translator } from '../../../../i18n/Translator';
 import { Chat } from '../../../../services/chat/Chat';
+import { ClaudeModels } from '../../../../services/ClaudeModels';
 import { createTestContainer } from '../../../../test-utils';
 import type { InlineKeyboard } from '../../../../types/telegram';
 import { prefixCallbacks } from '../../../../utils/fast-lane/FastLaneCallbacks';
@@ -27,6 +29,7 @@ const RUNNING = { worker: 'running', turnActive: true, updatedAt: new Date().toI
 const STOPPED = { worker: 'stopped', turnActive: false };
 const SETTINGS = STATE_KEYS.SETTINGS;
 const PROGRESS = STATE_KEYS.PROGRESS;
+const MODEL_ID = 'claude-opus-5-5';
 const NOTIFY_OTHER = 'the fast lane applies it from its next answer';
 
 const callbackOf = (markup: InlineKeyboard | undefined, text: string): string | undefined =>
@@ -78,7 +81,10 @@ describe('FastLaneCommands', () => {
       expect(await commands.handleCommand('/model')).toBe(true);
       const model = last();
       expect(model.html).toMatch(/Fast lane/);
-      expect(model.html).toMatch(/<b>sonnet<\/b>/);
+      expect(model.html).toContain('<b>sonnet (claude-sonnet-5-6)</b>');
+      expect(model.html).toContain('<code>opus</code> (claude-opus-5-6)');
+      expect(callbackOf(model.markup, 'Haiku (5.5)')).toBe('model:0:f');
+      expect(callbackOf(model.markup, 'Previous versions')).toBe('model:previous:f');
       expect(callbackOf(model.markup, 'Haiku')).toBe('model:0:f');
       expect(callbackOf(model.markup, '✓')).toBe('model:1:f');
       expect(callbackOf(model.markup, 'Show for')).toBe('model:show:w');
@@ -104,7 +110,7 @@ describe('FastLaneCommands', () => {
         autoCompactWindow: null,
       });
       expect(last().edit).toBe(7);
-      expect(last().html).toMatch(/<b>haiku<\/b>/);
+      expect(last().html).toContain('<b>haiku (claude-haiku-5-5)</b>');
       await commands.handleCommand('/effort default');
       expect(settings().fastLane).toEqual({ model: 'haiku', effort: null });
       expect(fixture.applied.at(-1)).toEqual({
@@ -138,6 +144,130 @@ describe('FastLaneCommands', () => {
       expect(last().text).toMatch(/Worker: mode plan \(passed to the worker/);
     });
 
+    it('/model worker <id>: checked, saved for the worker only; a running one is told, a sleeping one starts with it', async () => {
+      build({ [PROGRESS]: STOPPED, [SETTINGS]: { fastLane: { model: 'sonnet' } } });
+      await commands.handleCommand(`/model worker ${MODEL_ID}`);
+      expect(fixture.models.check).toHaveBeenCalledWith(MODEL_ID, undefined);
+      expect(settings()).toEqual({ fastLane: { model: 'sonnet' }, worker: { model: MODEL_ID } });
+      expect(fixture.applied).toEqual([]);
+      expect(fixture.toWorker).toEqual([]);
+      expect(last().text).toBe(
+        `🛠 Worker: model ${MODEL_ID} (the worker applies it at its next start)`
+      );
+
+      build({ [PROGRESS]: RUNNING });
+      await commands.handleCommand('/model worker opus-5-5');
+      expect(fixture.toWorker).toEqual([
+        { text: `/model ${MODEL_ID}`, control: { model: MODEL_ID } },
+      ]);
+    });
+
+    it('/model <short id> without a lane: the fast lane, the full id; its view shows the id, no button ticked', async () => {
+      build();
+      await commands.handleCommand('/model Opus-5-5');
+      expect(settings()).toEqual({ fastLane: { model: MODEL_ID } });
+      expect(fixture.applied.at(-1)).toMatchObject({ model: MODEL_ID });
+      await commands.handleCommand('/model lambda');
+      expect(last().html).toContain(`⚡ Model (Fast lane (Lambda)): <b>${MODEL_ID}</b>`);
+      expect(callbackOf(last().markup, '✓')).toBeUndefined();
+    });
+
+    it('/model worker, /effort лямбда high, /autocompact воркер 400k: the lane named, in any chat language', async () => {
+      build({ [PROGRESS]: STOPPED });
+      await commands.handleCommand('/model worker');
+      expect(last().html).toContain('🛠 Model (Worker): <b>opus (claude-opus-5-6)</b>');
+      await commands.handleCommand('/effort Лямбда high');
+      await commands.handleCommand('/effort worker max');
+      await commands.handleCommand('/autocompact воркер 400k');
+      expect(settings()).toEqual({
+        fastLane: { effort: 'high' },
+        worker: { effort: 'max', autoCompactWindow: 400000 },
+      });
+      // The aliases of the buttons need no check
+      await commands.handleCommand('/model worker haiku');
+      expect(last().text).toMatch(/model haiku \(claude-haiku-5-5\)/);
+      expect(fixture.models.check).not.toHaveBeenCalled();
+    });
+
+    it('an id Claude refuses: said, nothing saved nor sent; one it could not check: saved, said so', async () => {
+      build({ [PROGRESS]: RUNNING, [SETTINGS]: { worker: { model: 'fable' } } });
+      fixture.models.check.mockResolvedValue('refused');
+      await commands.handleCommand('/model worker claude-nosuch-1');
+      expect(last().text).toBe(
+        '⚠️ Could not select model claude-nosuch-1: Claude does not know it, or your plan does not have it.\n🛠 Worker: model fable stays'
+      );
+      await commands.handleCommand('/model claude-nosuch-1');
+      expect(settings()).toEqual({ worker: { model: 'fable' } });
+      expect(fixture.toWorker).toEqual([]);
+      expect(fixture.applied).toEqual([]);
+
+      fixture.models.check.mockResolvedValue('unchecked');
+      await commands.handleCommand(`/model worker ${MODEL_ID}`);
+      expect(settings().worker).toEqual({ model: MODEL_ID });
+      expect(last().text).toMatch(
+        /; the model was not checked: Claude did not answer the check\)$/
+      );
+    });
+
+    describe('the previous versions', () => {
+      const labels = () =>
+        (last().markup?.inline_keyboard ?? []).map((row) => row.map((b) => b.text));
+
+      it.each(['f', 'w'])(
+        'lane %s: every family without what its alias stands for now',
+        async (lane) => {
+          build({ [PROGRESS]: STOPPED });
+          await press({ kind: 'model', id: 'previous', value: lane }, 5);
+          expect(last().edit).toBe(5);
+          expect(labels()).toEqual([
+            ['Opus 5.5', 'Opus 5', 'Opus 4.8'],
+            ['Opus 4.7', 'Opus 4.6'],
+            ['Sonnet 5.5', 'Sonnet 5', 'Sonnet 4.6'],
+            ['Haiku 4.5'],
+            ['Fable 5.1', 'Fable 5'],
+            ['⬅️ Back'],
+          ]);
+          expect(callbackOf(last().markup, 'Opus 5.5')).toBe(`model:${MODEL_ID}:${lane}`);
+          expect(callbackOf(last().markup, 'Back')).toBe(`model:show:${lane}`);
+          expect(settings()).toBeUndefined();
+          // Every callback fits Telegram's limit with the fast lane prefix
+          expect(() => prefixCallbacks(last().markup!)).not.toThrow();
+        }
+      );
+
+      it('one chosen: checked, saved for the lane, the first view again; it is ticked among the versions', async () => {
+        build({ [PROGRESS]: RUNNING });
+        await press({ kind: 'model', id: MODEL_ID, value: 'w' }, 5);
+        expect(fixture.models.check).toHaveBeenCalledWith(MODEL_ID, undefined);
+        expect(settings()).toEqual({ worker: { model: MODEL_ID } });
+        expect(fixture.toWorker).toEqual([
+          { text: `/model ${MODEL_ID}`, control: { model: MODEL_ID } },
+        ]);
+        expect(last().html).toContain(`🛠 Model (Worker): <b>${MODEL_ID}</b>`);
+        await press({ kind: 'model', id: 'previous', value: 'w' }, 5);
+        expect(labels()[0][0]).toBe('✓ Opus 5.5');
+      });
+
+      it('one the plan does not have: said under the versions, the model stays', async () => {
+        build({ [PROGRESS]: RUNNING });
+        fixture.models.check.mockResolvedValue('refused');
+        await press({ kind: 'model', id: 'claude-opus-4-6', value: 'w' }, 5);
+        expect(last().html).toMatch(/Could not select model claude-opus-4-6.*model opus stays/s);
+        expect(labels()).toContainEqual(['Haiku 4.5']);
+        expect(settings()).toBeUndefined();
+        expect(fixture.toWorker).toEqual([]);
+      });
+
+      it('Claude Code did not name the models: the aliases without a version, every version offered', async () => {
+        fixture.models.resolved.mockResolvedValue({});
+        await commands.handleCommand('/model');
+        expect(last().html).toContain('<b>sonnet</b>');
+        expect(callbackOf(last().markup, '✓ Sonnet')).toBe('model:1:f');
+        await press({ kind: 'model', id: 'previous', value: 'f' }, 5);
+        expect(labels()[0][0]).toBe('Opus 5.6');
+      });
+    });
+
     it('/mode in the fast lane only reads; the buttons are the worker modes', async () => {
       build({ [SETTINGS]: { worker: { mode: 'manual' } } });
       await commands.handleCommand('/mode');
@@ -161,6 +291,9 @@ describe('FastLaneCommands', () => {
       sent = [];
       live = [];
       container.bind(Chat).toInstance(recordingChat(sent));
+      const models = mock<ClaudeModels>();
+      models.resolved.mockResolvedValue({});
+      container.bind(ClaudeModels).toInstance(models);
       container.bind(SettingsCommands).toSelf();
       worker = container.get(SettingsCommands);
       worker.host = {
@@ -171,6 +304,7 @@ describe('FastLaneCommands', () => {
           return !refuse;
         },
         notifyOther: async () => NOTIFY_OTHER,
+        claudeProcess: () => ({}),
         windowInForce: async () => null,
       };
       read = (key) => {
@@ -501,7 +635,13 @@ describe('FastLaneCommands', () => {
       [STATE_KEYS.STATUS]: {
         worker: { ctx: 41.6, updatedAt: '2026-11-16T18:10:00Z' },
         fastLane: { ctx: 7, updatedAt: '2026-11-16T18:11:00Z' },
-        shared: { windows: { five_hour: { utilization: 0.12, resetsAt: 1794859200 } } },
+        shared: {
+          windows: {
+            five_hour: { utilization: 1.02, resetsAt: Math.floor((Date.now() + HOUR_MS) / 1000) },
+            // Reset since: the last known use is not the new window's
+            seven_day: { utilization: 0.9, resetsAt: 1 },
+          },
+        },
       },
     });
     await commands.handleCommand('/background');
@@ -515,14 +655,14 @@ describe('FastLaneCommands', () => {
     expect(fixture.sent).toHaveLength(sentBefore);
     await commands.handleCommand('/context');
     const context = String(last().text);
-    expect(context).toMatch(/5 h 12%/);
+    expect(context).toMatch(/5 h 100%❗ ↻/);
     expect(context).toMatch(/week \?/);
     expect(context).toMatch(/Worker: ctx 42% \(at 18:10 UTC\)/);
     expect(context).toMatch(/Fast lane: ctx 7%/);
     i18n.setLanguage('uk');
     await commands.handleCommand('/context');
     expect(String(last().text)).toMatch(
-      /^📊 5 год 12% ↻.* · тиждень \?\n🛠 Робочий воркер: ctx 42% \(на 18:10 UTC\)\n⚡ Лямбда: ctx 7%/
+      /^📊 5 год 100%❗ ↻.* · тиждень \?\n🛠 Робочий воркер: ctx 42% \(на 18:10 UTC\)\n⚡ Лямбда: ctx 7%/
     );
 
     build({

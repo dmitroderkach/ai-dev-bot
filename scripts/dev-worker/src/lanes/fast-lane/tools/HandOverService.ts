@@ -15,6 +15,7 @@ import { ChatLog } from '../../../services/chat/ChatLog';
 import { PinnedStatus } from '../../../services/chat/PinnedStatus';
 import { TypingKeeper } from '../../../services/chat/TypingKeeper';
 import type { IncomingMessage } from '../../../types/chat';
+import { triggerOf } from '../../../utils/voice/VoiceMode';
 import type { ProgressRecord } from '../../../types/progress';
 import {
   handOverAttachments,
@@ -74,15 +75,16 @@ export class HandOverService {
   }
 
   /**
-   * A task for the worker (dated now: the worker skips older messages): the owner's voice message of this turn makes
+   * A task for the worker (dated now: the worker skips older messages): an owner's voice message not answered yet makes
    * the worker answer by voice too; the owner's screenshots / files of this turn always go along.
    */
   public async handOver(task: string, context?: string): Promise<string> {
+    const owners = this.state.turnMessages.map((item) => item.message);
     const { body, date } = handOverMessage({
       task,
       context,
-      spoken: this.state.voiceTrigger === 'voice',
-      attachments: handOverAttachments(this.state.turnMessages),
+      spoken: triggerOf(owners) === 'voice',
+      attachments: handOverAttachments(owners),
     });
     // The whole task for dev-bot's line in the chat (it shows it in full, folded when long)
     return this.toWorker(body, date, taskText(task));

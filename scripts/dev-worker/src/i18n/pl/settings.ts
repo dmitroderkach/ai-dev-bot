@@ -18,6 +18,9 @@ export const settings: SectionOf<typeof en> = {
   'settings.voiceModelLite38': 'naturalnie i szybciej, na codzienne odpowiedzi',
   'settings.laneFastLane': 'Lambda (szybka ścieżka)',
   'settings.laneWorker': 'Worker',
+  // The words that name a lane before a value (/model worker …), separated by spaces; every language's are understood
+  'settings.laneWordsFastLane': 'lambda lambdy lambdę szybka',
+  'settings.laneWordsWorker': 'worker workera',
   'settings.modelAboutHaiku': 'najszybszy, do krótkich odpowiedzi',
   'settings.modelAboutSonnet': 'szybki i mądry (domyślny dla Lambdy)',
   'settings.modelAboutOpus': 'najmocniejszy (domyślny dla workera)',
@@ -43,20 +46,28 @@ export const settings: SectionOf<typeof en> = {
   'settings.nextSessionWorker': 'od następnego startu workera',
   'settings.modeHeader': '⚡ Lambda: zawsze tylko czyta (nie ma trybów).\n🛠 Tryb workera:\n\n',
   'settings.modelHeader': '{emoji} Model ({lane})',
+  'settings.modelPreviousHint':
+    '<i>Wybierz wersję: zostanie, dopóki nie wybierzesz innej, także po aktualizacji. Aliasy (Wstecz) zawsze biorą najnowszą wersję.</i>',
   'settings.effortView':
-    '{emoji} Effort ({lane}): <b>{effort}</b> · model {model}\n<i>Albo tekstem: /effort low | medium | high | xhigh | max | default</i>',
+    '{emoji} Effort ({lane}): <b>{effort}</b> · model {model}\n<i>Albo tekstem: /effort [worker | lambda] low | medium | high | xhigh | max | default</i>',
   'settings.autoCompactHeader': '{emoji} Autokompakt ({lane}): <b>{state}</b>',
   'settings.autoCompactInForce': 'Obowiązuje teraz: okno {window}',
   'settings.autoCompactThreshold': ', kompresja od ~{threshold}',
   'settings.autoCompactNewValue': '<i>Nowa wartość zadziała {when}</i>',
   'settings.autoCompactHint':
-    '<i>Albo tekstem: /autocompact auto | 400k | 600k | 1m (od 100k do 1m)</i>',
+    '<i>Albo tekstem: /autocompact [worker | lambda] auto | 400k | 600k | 1m (od 100k do 1m)</i>',
   'settings.autoCompactButtonAuto': 'Auto',
   'settings.appliesWhen': 'zadziała {when}',
   'settings.notSaved': '⚠️ Nie zapisano ustawienia: {error}',
-  'settings.modelUsage': 'ℹ️ /model <nazwa>, np. /model haiku',
+  'settings.modelUsage':
+    'ℹ️ /model [worker | lambda] <nazwa>, np. /model haiku albo /model worker claude-opus-5-5',
+  'settings.modelUnknown':
+    '⚠️ Nie udało się wybrać modelu {model}: Claude go nie zna albo nie ma go w twoim planie.\n{emoji} {lane}: zostaje model {current}',
+  'settings.modelNotChecked': 'modelu nie sprawdzono: Claude nie odpowiedział na sprawdzenie',
+  'settings.effortUsage':
+    'ℹ️ /effort [worker | lambda] low | medium | high | xhigh | max | default',
   'settings.autoCompactUsage':
-    'ℹ️ /autocompact auto | 400k | 600k | 1m (okno od 100k do 1m tokenów)',
+    'ℹ️ /autocompact [worker | lambda] auto | 400k | 600k | 1m (okno od 100k do 1m tokenów)',
   'settings.modeRefused': '⚠️ Tryb {mode} jest niedostępny: {reason}',
   'settings.modeSwitchedByClaude':
     '{emoji} Claude przeszedł w tryb {mode} (wcześniej: {previous}) · /mode',

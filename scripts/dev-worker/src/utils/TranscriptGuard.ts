@@ -49,6 +49,20 @@ export function transcriptTimeoutMs(audio: AudioLength = {}): number {
 }
 
 /**
+ * How long Gemini has a transcript to itself before the backups start next to it: over 8 days (55 voice messages,
+ * 2026-12-22) 90% were answered within 3.8 s, the slowest good one after 6.7 s, and 4 hung to their timeout.
+ */
+const HEDGE_BASE_MS = 4000;
+const HEDGE_MS_PER_SECOND = 25;
+const HEDGE_MAX_MS = 15_000;
+
+/** The wait (ms) before the backups of a transcript of this audio start. */
+export function transcriptHedgeMs(audio: AudioLength = {}): number {
+  const length = audioSeconds(audio) ?? Infinity;
+  return Math.min(HEDGE_MAX_MS, HEDGE_BASE_MS + Math.ceil(length * HEDGE_MS_PER_SECOND));
+}
+
+/**
  * English meta-text a transcript of the owner's speech never contains (the model talking about the audio or reasoning
  * about it). Specific phrases only: the owner may speak English in any chat language, so English prose as such is
  * speech (a rule that took 10+ English words in a row for a runaway threw correct English transcripts away).

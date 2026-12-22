@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -20,7 +21,9 @@ import { PinnedStatus } from '../../../services/chat/PinnedStatus';
 import { TaintGate } from '../../../services/TaintGate';
 import { TypingKeeper } from '../../../services/chat/TypingKeeper';
 import { VoiceReplies } from '../../../services/voice/VoiceReplies';
+import { VoiceTriggers } from '../../../services/voice/VoiceTriggers';
 import { TTS_MAX_CHARS, VoiceService } from '../../../services/VoiceService';
+import { ownerReason } from '../../../utils/OwnerErrorText';
 import { packageFile } from '../../../utils/PackageFile';
 import type { AskQuestion, IncomingMessage, PermissionAnswer } from '../../../types/chat';
 import type { TelegramMessage } from '../../../types/telegram';
@@ -32,6 +35,7 @@ import {
   syntheticLimitInfo,
   type ClaudeLimit,
 } from '../../../utils/claude/ClaudeLimits';
+import { answeredMessages, type AnsweringResult } from '../../../utils/claude/ClaudeMessages';
 import { compactResultText, type CompactResult } from '../../../utils/claude/CompactText';
 import { tooBigToResume } from '../../../utils/fast-lane/FastLaneInvocations';
 import { checkChildEnv, checkToolList, childEnv } from '../../../utils/fast-lane/FastLaneIsolation';
@@ -39,13 +43,13 @@ import { shouldSuppressAnswer } from '../../../utils/fast-lane/HandOverMessages'
 import { renderPrompt, withChatLanguage } from '../../../utils/Project';
 import { languageChangedNote, type Language } from '../../../constants/i18n';
 import { Translator } from '../../../i18n/Translator';
-import { voiceReplyWanted } from '../../../utils/voice/VoiceMode';
+import { triggerOf, voiceReplyWanted, type VoiceTrigger } from '../../../utils/voice/VoiceMode';
 import { autoCompactOptions } from '../../../utils/Settings';
 import { rateWindows, type RateLimitInfo } from '../../../utils/state/StatusView';
 import { BusyMarker } from './BusyMarker';
 import { ClaudeProcesses } from './ClaudeProcesses';
 import { FastLaneSecrets } from './FastLaneSecrets';
-import { FastLaneState, NO_HANDOVERS } from './FastLaneState';
+import { FastLaneState } from './FastLaneState';
 import { EXPECTED_TOOLS, FastLaneTools } from '../tools/FastLaneTools';
 import { HandOverService } from '../tools/HandOverService';
 import { LimitGate } from './LimitGate';
@@ -66,6 +70,12 @@ export interface SessionOptionsInput {
     input: Record<string, unknown>,
     options: { signal: AbortSignal }
   ) => Promise<PermissionAnswer>;
+}
+
+/** A turn that ended: the owner's messages its answer covers and what the answer is for. */
+interface EndedTurn {
+  owners: IncomingMessage[];
+  trigger: VoiceTrigger | null;
 }
 
 const PROMPT_FILE = 'fast-lane-prompt.md';
@@ -112,6 +122,7 @@ export class FastLaneSession {
     @inject(Chat) private readonly chat: Chat,
     @inject(VoiceService) private readonly voice: VoiceService,
     @inject(VoiceReplies) private readonly voiceReplies: VoiceReplies,
+    @inject(VoiceTriggers) private readonly triggers: VoiceTriggers,
     @inject(ChatLog) private readonly chatLog: ChatLog,
     @inject(ClaudeLimitText) private readonly limitText: ClaudeLimitText,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -201,15 +212,25 @@ export class FastLaneSession {
     }
   }
 
-  /** A prompt for the session (`priority` 'next': it joins the running turn). */
-  public send(content: string, priority?: string): void {
+  /** A prompt for the session (`priority` 'next': the running turn's next step); returns its uuid. */
+  public send(content: string, priority?: string): string {
+    const uuid = randomUUID();
     this.inputQueue.push({
       type: 'user',
       message: { role: 'user', content },
       parent_tool_use_id: null,
+      uuid,
       ...(priority ? { priority } : {}),
     } as SDKUserMessage);
     this.wakeInput?.();
+    return uuid;
+  }
+
+  /** The owner's messages as one prompt: until an answer covers them, they (and how to answer them) are remembered. */
+  public sendOwner(content: string, messages: IncomingMessage[], priority?: string): void {
+    const uuid = this.send(content, priority);
+    for (const message of messages) this.state.turnMessages.push({ uuid, message });
+    this.triggers.sent(uuid, triggerOf(messages));
   }
 
   // ------------------------------------------------------------------------------------------ start
@@ -256,7 +277,13 @@ export class FastLaneSession {
       settingSources: [],
       canUseTool: ask,
       permissionMode: 'default',
-      systemPrompt: withChatLanguage(this.prompt, this.i18n.current),
+      // Never recorded: by default Claude Code keeps the prompt and the tools a session started with, so a resumed one
+      // (days old) would not know what a new version of the image changed in them
+      systemPrompt: {
+        type: 'custom',
+        prompt: withChatLanguage(this.prompt, this.i18n.current),
+        snapshot: false,
+      },
       env: environment,
       stderr: (data: string) =>
         this.logger.info(`claude: ${String(data).trim().slice(0, LOG_LINE_MAX)}`),
@@ -265,16 +292,8 @@ export class FastLaneSession {
     } as Options;
   }
 
-  /** Start the session (resumed from S3 when its transcript is there); fails closed on the environment self-check. */
-  public async start(): Promise<void> {
-    mkdirSync(this.workDir, { recursive: true });
-    const restoreStart = Date.now();
-    const resumeId = await this.restore();
-    this.logger.info('fast-lane-session-restore', {
-      timing: 'fast-lane-session-restore',
-      ms: Date.now() - restoreStart,
-      resumed: Boolean(resumeId),
-    });
+  /** Claude Code's environment, built from scratch; throws when it fails its self-check (fail closed). */
+  private environment(): Record<string, string> {
     const environment = childEnv({
       home: this.home,
       proxyUrl: this.proxy.url,
@@ -290,6 +309,26 @@ export class FastLaneSession {
         'isolationCheck',
         1
       );
+    return environment;
+  }
+
+  /** How Claude Code runs here, for a session of its own next to the lane's (a model check). */
+  public claudeProcess(): Options {
+    mkdirSync(this.workDir, { recursive: true });
+    return { cwd: this.workDir, env: this.environment() };
+  }
+
+  /** Start the session (resumed from S3 when its transcript is there); fails closed on the environment self-check. */
+  public async start(): Promise<void> {
+    mkdirSync(this.workDir, { recursive: true });
+    const restoreStart = Date.now();
+    const resumeId = await this.restore();
+    this.logger.info('fast-lane-session-restore', {
+      timing: 'fast-lane-session-restore',
+      ms: Date.now() - restoreStart,
+      resumed: Boolean(resumeId),
+    });
+    const environment = this.environment();
     this.pidsBeforeStart = this.processes.list();
     this.sessionPids = [];
     this.sessionAlive = true;
@@ -311,10 +350,10 @@ export class FastLaneSession {
         this.logger.error('session failed', { error });
         this.state.turnActive = false;
         this.state.compacting = null;
-        for (const item of this.state.afterCompact.splice(0))
-          this.state.turnMessages.push(item.message);
+        this.triggers.keepOnly([]);
+        const queued = this.state.afterCompact.splice(0).map((item) => item.message);
         // The messages of the broken turn go to the worker as they came (fail closed), none waits for an answer
-        for (const owner of this.state.turnMessages.splice(0))
+        for (const owner of [...this.state.takeUnanswered(), ...queued])
           await this.handOver.failClosed(owner, `session failed: ${String(error)}`);
       })
       .finally(() => {
@@ -350,7 +389,8 @@ export class FastLaneSession {
           // Fail closed at once: the messages of this turn go to the worker as they came, nothing waits for an answer
           this.state.turnActive = false;
           this.state.turnTiming = null;
-          for (const owner of this.state.turnMessages.splice(0))
+          this.triggers.keepOnly([]);
+          for (const owner of this.state.takeUnanswered())
             await this.handOver.failClosed(
               owner,
               `isolation self-check: ${this.state.isolationFailed}`
@@ -379,8 +419,7 @@ export class FastLaneSession {
           timing.firstTextMs = Date.now() - timing.start;
       }
       if (message.type === 'result') {
-        this.state.turnActive = false;
-        const owners = this.state.turnMessages.splice(0);
+        const turn = this.endTurn(message);
         const failed = Boolean(message.is_error) || message.subtype !== 'success';
         const limited = this.limitLine(
           (typeof message.result === 'string' && message.result) || answer,
@@ -390,8 +429,10 @@ export class FastLaneSession {
         answer = '';
         refused = null;
         if (this.state.compacting) await this.finishCompact(message as CompactResult);
-        else if (limited.refused) await this.finishRefusedTurn(limited.text, owners);
-        else await this.finishTurn(limited.text, Boolean(message.is_error));
+        else if (limited.refused) await this.finishRefusedTurn(limited.text, turn);
+        else await this.finishTurn(limited.text, Boolean(message.is_error), turn);
+        // A message queued behind this turn has its own now
+        if (this.state.turnActive) this.typing.start();
         // The answer (and any hand-over of this turn) is out: the owner's next message may go straight to the worker
         if (!this.state.turnActive) await this.busy.sync(false);
       }
@@ -399,6 +440,20 @@ export class FastLaneSession {
   }
 
   // ------------------------------------------------------------------------------------------ answers
+
+  /**
+   * The turn of a result is over: the owner's messages it answers and what the answer is for. A message sent meanwhile
+   * that Claude Code did not let the turn read gets a turn of its own right after, so the lane stays in a turn. A result
+   * that names no message (written outside a turn) ends them all.
+   */
+  private endTurn(result: AnsweringResult): EndedTurn {
+    const { state } = this;
+    const answered = answeredMessages(result);
+    const uuids = answered.length ? answered : state.turnMessages.map((item) => item.uuid);
+    const owners = state.takeAnswered(uuids);
+    state.turnActive = state.turnMessages.length > 0;
+    return { owners, trigger: this.triggers.take(uuids) };
+  }
 
   /**
    * A turn the plan limit refused answers with the limit's line in the chat language (the window, the reset in the
@@ -426,14 +481,14 @@ export class FastLaneSession {
    * Claude after the reset) and the answer is the limit line with "✖️ Don't continue" (or "📥 Queued" when one was
    * already waiting); with nothing to continue, the plain limit line `line`. One line per refused turn.
    */
-  private async finishRefusedTurn(line: string, owners: IncomingMessage[]): Promise<void> {
-    const answer = await this.limitGate.onRefusedTurn(this.state.claudeLimit, owners);
+  private async finishRefusedTurn(line: string, turn: EndedTurn): Promise<void> {
+    const answer = await this.limitGate.onRefusedTurn(this.state.claudeLimit, turn.owners);
     if (!answer?.keyboard) {
-      await this.finishTurn(answer?.text ?? line, true);
+      await this.finishTurn(answer?.text ?? line, true, turn);
       return;
     }
     const { keyboard } = answer;
-    await this.finishTurn(answer.text, true, (shown) =>
+    await this.finishTurn(answer.text, true, turn, (shown) =>
       this.chat.call<TelegramMessage>('sendMessage', { text: shown, reply_markup: keyboard })
     );
   }
@@ -441,6 +496,7 @@ export class FastLaneSession {
   private async finishTurn(
     answerText: string,
     failed: boolean,
+    { owners, trigger }: EndedTurn,
     send: (shown: string) => Promise<TelegramMessage | null> = (shown) => this.chat.say(shown)
   ): Promise<void> {
     const state = this.state;
@@ -450,11 +506,15 @@ export class FastLaneSession {
     let shown = split.text;
     const { spoken } = split;
     // Every message of the turn went to the worker: its answer is the one the owner gets (no "handed over" duplicate)
-    if (shown && !failed && shouldSuppressAnswer(state.turnHandovers)) {
+    if (
+      shown &&
+      !failed &&
+      shouldSuppressAnswer({ ...state.turnHandovers, messages: owners.length })
+    ) {
       this.logger.info(`answer not sent (every message handed over): ${shown.slice(0, 300)}`);
       shown = '';
     }
-    state.turnHandovers = { ...NO_HANDOVERS };
+    state.newTurn();
     let answerMessageId: number | null = null;
     // Telegram unavailable through the retries: the answer is kept and sent once it answers again (the session goes on)
     if (shown) {
@@ -476,8 +536,6 @@ export class FastLaneSession {
       state.turnTiming = null;
     }
     void this.pinned.update();
-    const trigger = state.voiceTrigger;
-    state.voiceTrigger = null;
     if (
       shown &&
       !failed &&
@@ -503,7 +561,8 @@ export class FastLaneSession {
   /**
    * A new model / effort / auto-compact window of the fast lane (its /model, /effort, /autocompact): the live session
    * takes model and effort for the next answer. The window is sent too, but Claude Code takes it only at session
-   * start: it applies from the fast lane's next session.
+   * start: it applies from the fast lane's next session. False (nothing changed, the owner told) when the live session
+   * refused the model: it would go on answering with the old one while the settings named the new.
    */
   public async applyFastLane({
     model,
@@ -513,20 +572,35 @@ export class FastLaneSession {
     model: string;
     effort: string | null;
     autoCompactWindow?: number | null;
-  }): Promise<void> {
+  }): Promise<boolean> {
+    if (!(await this.switchModel(model))) return false;
     this.state.settings = { ...this.state.settings, model, effort, autoCompactWindow };
     void this.pinned.update();
     const session = this.session;
-    if (!session) return;
-    await this.bestEffort.run(
-      { reason: 'model of the live session', service: 'Claude', operation: 'setModel' },
-      () => session.setModel(model)
-    );
+    if (!session) return true;
     await this.bestEffort.run(
       { reason: 'effort of the live session', service: 'Claude', operation: 'applyFlagSettings' },
       () => session.applyFlagSettings({ effortLevel: effort ?? null } as never)
     );
     await this.applyAutoCompact(autoCompactWindow);
+    return true;
+  }
+
+  /** The live session answers with `model` from now on; true without one too (the next session starts with it). */
+  private async switchModel(model: string): Promise<boolean> {
+    if (!this.session || !this.sessionAlive) return true;
+    try {
+      await this.session.setModel(model);
+      return true;
+    } catch (error) {
+      this.logger.warn(`model ${model} refused by the live session`, { error });
+      // Its model did not change (an effort change), or the session ended meanwhile: nothing to refuse
+      if (model === this.state.settings.model || !this.sessionAlive) return true;
+      await this.chat.say(
+        this.i18n.t('settings.modelRefused', { model, reason: ownerReason(this.i18n, error) })
+      );
+      return false;
+    }
   }
 
   /** Send a changed auto-compact window to the live session (best effort; see applyFastLane). */
@@ -582,10 +656,12 @@ export class FastLaneSession {
     if (queued.length) {
       state.turnActive = true;
       this.taint.newTurn();
-      state.newTurn(queued.length);
-      for (const item of queued) state.turnMessages.push(item.message);
+      state.newTurn();
       this.typing.start();
-      this.send(queued.map((item) => item.prompt).join(NEXT_MESSAGE_JOIN));
+      this.sendOwner(
+        queued.map((item) => item.prompt).join(NEXT_MESSAGE_JOIN),
+        queued.map((item) => item.message)
+      );
     }
   }
 

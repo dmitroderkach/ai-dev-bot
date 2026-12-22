@@ -85,10 +85,9 @@ export class FastLaneCommands {
       readMeta: () => this.link.meta(),
       applyLive: async (_lane, patch) => {
         const current = (await this.link.read<SettingsFile>(SETTINGS_KEY)) ?? {};
-        await this.session.applyFastLane(
+        return this.session.applyFastLane(
           resolveSettings(settingsUpdate('f', patch)(current), null).fastLane
         );
-        return true;
       },
       notifyOther: async (_lane, patch) => {
         // The auto-compact window is no control message (dev-bot's control keys are a gate list): the worker reads it
@@ -100,6 +99,7 @@ export class FastLaneCommands {
         }
         return this.i18n.t('commands.workerAtNextStart');
       },
+      claudeProcess: () => this.session.claudeProcess(),
       windowInForce: (lane) => this.windowInForce(lane),
     };
     this.compact.compactLane = (lane, instructions) =>

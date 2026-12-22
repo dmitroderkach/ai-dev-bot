@@ -32,13 +32,14 @@ import { FAILURES } from '../../constants/failures';
 import { TaintGate } from '../../services/TaintGate';
 import { TypingKeeper } from '../../services/chat/TypingKeeper';
 import { VoiceSettings } from '../../services/voice/VoiceSettings';
+import { VoiceTriggers } from '../../services/voice/VoiceTriggers';
 import { GeminiSpeechBudget } from '../../services/voice/GeminiSpeechBudget';
 import { voiceNote, VoiceService } from '../../services/VoiceService';
 import type { IncomingMessage } from '../../types/chat';
 import type { MetaFile, SettingsFile } from '../../types/settings';
 import type { TelegramMessage } from '../../types/telegram';
 import { stripCallbackPrefix } from '../../utils/fast-lane/FastLaneCallbacks';
-import { voiceReplyWanted } from '../../utils/voice/VoiceMode';
+import { triggerOf, voiceReplyWanted } from '../../utils/voice/VoiceMode';
 import { resolveSettings, SETTINGS_KEY } from '../../utils/Settings';
 import { parseCallback } from '../../utils/telegram/TelegramFormat';
 import { BusyMarker } from './session/BusyMarker';
@@ -112,6 +113,7 @@ export class FastLane {
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(PendingWork) private readonly replies: PendingWork,
+    @inject(VoiceTriggers) private readonly triggers: VoiceTriggers,
     @inject(TypingKeeper) private readonly typing: TypingKeeper,
     @inject(TaintGate) private readonly taint: TaintGate,
     @inject(QueueClient) private readonly queue: QueueClient,
@@ -219,6 +221,7 @@ export class FastLane {
     const deadline = context.deadline ?? Date.now() + FAST_LANE.DEFAULT_DEADLINE_MS;
     // A Telegram call never waits for its flood control past this invocation's end
     this.telegramGate.setDeadline(deadline - FAST_LANE.DEADLINE_MARGIN_MS);
+    this.state.deadline = deadline;
     const invoked = Date.now();
     if (event?.action === 'refresh_status') {
       // dev-bot started or saw a stopped worker: redraw the pinned status (both lanes, from S3) and nothing else
@@ -391,6 +394,9 @@ export class FastLane {
     // A compaction still running at the deadline went with the closed session (never kept: turnActive)
     state.compacting = null;
     state.afterCompact.length = 0;
+    // The messages a closed session had not answered went with it
+    state.takeUnanswered();
+    this.triggers.keepOnly([]);
     rmSync(this.inboxDir, { recursive: true, force: true });
   }
 
@@ -466,7 +472,7 @@ export class FastLane {
     if (!prompt) return;
     // No Read tool here: files the owner sent are opened with view_attachment
     prompt = prompt.replaceAll('with the Read tool', 'with the view_attachment tool');
-    const spoken = (message.attachments ?? []).some((a) => a.kind === 'voice');
+    const trigger = triggerOf([message]);
     // The worker's real state and its exchanges since this lane's previous turn (two-way sync)
     let note: string | null = null;
     try {
@@ -475,7 +481,7 @@ export class FastLane {
       this.logger.warn('worker note failed', { error });
     }
     await this.chatLog.append('owner', prompt, {
-      kind: spoken ? 'voice' : 'text',
+      kind: trigger,
       lane: 'fast-lane',
     });
     // The chat language on every message (not in the chat log): the model follows /language, not the language the owner
@@ -483,8 +489,7 @@ export class FastLane {
     prompt = `${prompt}\n\n${fastLaneLanguageNote(this.i18n.current)}`;
     if (note) prompt = `${note}\n\n${prompt}`;
     const state = this.state;
-    if (state.voiceTrigger !== 'voice') state.voiceTrigger = spoken ? 'voice' : 'text';
-    if (this.secrets.googleKey && voiceReplyWanted(this.voice.voiceMode(), state.voiceTrigger)) {
+    if (this.secrets.googleKey && voiceReplyWanted(this.voice.voiceMode(), trigger)) {
       prompt = `${prompt}\n\n${voiceNote(this.i18n.profile.englishName)}`;
     }
     if (state.isolationFailed) throw new Error(`isolation self-check: ${state.isolationFailed}`);
@@ -499,17 +504,15 @@ export class FastLane {
       state.afterCompact.push({ prompt, message });
       return;
     }
-    state.turnMessages.push(message);
     if (state.turnActive) {
       // Not "read it first": the earlier message still needs its answer (fast-lane-prompt.md, SEVERAL MESSAGES)
-      this.session.send(`${NEXT_MESSAGE_NOTE}\n\n${prompt}`, 'next');
-      state.turnHandovers.messages += 1;
+      this.session.sendOwner(`${NEXT_MESSAGE_NOTE}\n\n${prompt}`, [message], 'next');
     } else {
       state.turnActive = true;
       // A new owner turn: nothing untrusted read in it yet, no hand-over yet
       this.taint.newTurn();
-      state.newTurn(1);
-      this.session.send(prompt);
+      state.newTurn();
+      this.session.sendOwner(prompt, [message]);
     }
   }
 

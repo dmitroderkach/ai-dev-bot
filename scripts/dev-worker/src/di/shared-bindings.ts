@@ -7,6 +7,7 @@ import { VoiceCommand } from '../commands/VoiceCommand';
 import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../services/chat/TelegramChatNotifier';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
+import { ClaudeModels } from '../services/ClaudeModels';
 import { ChatLog } from '../services/chat/ChatLog';
 import { ClaudeLimitText } from '../services/chat/ClaudeLimitText';
 import { FinalAnswers } from '../services/chat/FinalAnswers';
@@ -25,6 +26,7 @@ import { SimulatedLimitState } from '../services/limits/SimulatedLimitState';
 import { ScheduledTaskStore } from '../services/schedule/ScheduledTaskStore';
 import { VoiceReplies } from '../services/voice/VoiceReplies';
 import { VoiceSettings } from '../services/voice/VoiceSettings';
+import { VoiceTriggers } from '../services/voice/VoiceTriggers';
 import type { Container } from './container';
 
 /**
@@ -41,6 +43,7 @@ export function bindSharedChatServices(container: Container): void {
     ChatLog,
     ChatMenu,
     ClaudeLimitText,
+    ClaudeModels,
     FinalAnswers,
     GeminiSpeechBudget,
     IncomingAssembler,
@@ -56,6 +59,7 @@ export function bindSharedChatServices(container: Container): void {
     SimulatedLimitState,
     VoiceReplies,
     VoiceSettings,
+    VoiceTriggers,
     CompactCommand,
     LanguageCommand,
     SettingsCommands,

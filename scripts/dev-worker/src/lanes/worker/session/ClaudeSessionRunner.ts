@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { inject, injectable } from '../../../di/decorators';
 import { ClaudeSdk } from '../../../clients/ClaudeSdk';
 import { BestEffort } from '../../../core/BestEffort';
@@ -11,6 +12,7 @@ import { AnthropicTokenProxy } from '../../../services/AnthropicTokenProxy';
 import { Chat } from '../../../services/chat/Chat';
 import { Interactions } from '../../../services/chat/Interactions';
 import { ClaudeTokenIdentity } from '../../../services/limits/ClaudeTokenIdentity';
+import { VoiceTriggers } from '../../../services/voice/VoiceTriggers';
 import { claudeEnv, claudeUser, spawnClaudeCode } from '../../../utils/Isolation';
 import { packageFile } from '../../../utils/PackageFile';
 import { renderPrompt, withChatLanguage } from '../../../utils/Project';
@@ -70,6 +72,7 @@ export class ClaudeSessionRunner {
     @inject(WorkerPaths) private readonly paths: WorkerPaths,
     @inject(ClaudeSdk) private readonly sdk: ClaudeSdk,
     @inject(ClaudeInput) private readonly input: ClaudeInput,
+    @inject(VoiceTriggers) private readonly triggers: VoiceTriggers,
     @inject(AnthropicTokenProxy) private readonly proxy: AnthropicTokenProxy,
     @inject(ClaudeTokenIdentity) private readonly tokenIdentity: ClaudeTokenIdentity,
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
@@ -110,18 +113,28 @@ export class ClaudeSessionRunner {
       );
   }
 
+  /** How Claude Code runs here: the working copy, its environment and its user. */
+  public claudeProcess(): Options {
+    // Without the worker's secrets (bot, Google, GitHub App key); Claude never needs the Telegram bot
+    const env: Record<string, string> = claudeEnv(this.env, { claude: true });
+    // Claude Code trims its transcript file after a compaction instead of letting it grow for good
+    env.CLAUDE_CODE_TRANSCRIPT_LOCAL_GC = '1';
+    // The placeholder instead of the subscription token: requests go through the worker's proxy
+    if (this.proxy.started) {
+      env.ANTHROPIC_BASE_URL = this.proxy.url;
+      env.CLAUDE_CODE_OAUTH_TOKEN = this.proxy.placeholder;
+    }
+    return {
+      cwd: this.paths.repoDir,
+      env,
+      // Claude Code as Claude's user without the worker's secrets; the SDK's own spawn otherwise
+      ...(claudeUser() ? { spawnClaudeCodeProcess: spawnClaudeCode } : {}),
+    } as Options;
+  }
+
   /** Run the Claude session until it ends; resumes `resumeId` when given. */
   private async runSession(resumeId: string | null): Promise<void> {
     const { state } = this;
-    // Without the worker's secrets (bot, Google, GitHub App key); Claude never needs the Telegram bot
-    const childEnv: Record<string, string> = claudeEnv(this.env, { claude: true });
-    // Claude Code trims its transcript file after a compaction instead of letting it grow for good
-    childEnv.CLAUDE_CODE_TRANSCRIPT_LOCAL_GC = '1';
-    // The placeholder instead of the subscription token: requests go through the worker's proxy
-    if (this.proxy.started) {
-      childEnv.ANTHROPIC_BASE_URL = this.proxy.url;
-      childEnv.CLAUDE_CODE_OAUTH_TOKEN = this.proxy.placeholder;
-    }
     const session = this.sdk.query({
       prompt: this.input.messages(),
       options: {
@@ -129,7 +142,7 @@ export class ClaudeSessionRunner {
         ...(state.meta?.effort ? { effort: state.meta.effort } : {}),
         // The auto-compact window (/autocompact, 1M by default): Claude Code takes it at session start
         ...autoCompactOptions(this.settings.workerAutoCompact()),
-        cwd: this.paths.repoDir,
+        ...this.claudeProcess(),
         ...(resumeId ? { resume: resumeId } : {}),
         // Every mode answers permission prompts through canUseTool: questions and plans reach the chat
         permissionMode: SDK_MODES[this.settings.currentMode()],
@@ -139,6 +152,10 @@ export class ClaudeSessionRunner {
           type: 'preset',
           preset: 'claude_code',
           append: `${withChatLanguage(this.systemPrompt, this.i18n.current)}${this.plans.promptNote()}`,
+          // Never recorded: by default a resumed session keeps the prompt and the tools it started with (until a
+          // compaction), whatever a new image, the chat language or the saved plans changed in them. Within a session
+          // the prompt stays the same, so its cache holds
+          snapshot: false,
         },
         // user: the English-only hook (~/.claude/settings.json); project: CLAUDE.md and the repository settings
         settingSources: ['user', 'project', 'local'],
@@ -147,9 +164,6 @@ export class ClaudeSessionRunner {
         // /background stops a task by itself (stopTask): /stop then interrupts only the turn, and background subagents
         // and workflows keep running (without the declaration Claude Code's interrupt kills them all)
         perTaskStopAffordance: true,
-        env: childEnv,
-        // Claude Code as Claude's user without the worker's secrets; the SDK's own spawn otherwise
-        ...(claudeUser() ? { spawnClaudeCodeProcess: spawnClaudeCode } : {}),
         stderr: (data: string) =>
           this.logger.info(`claude: ${String(data).trim().slice(0, WORKER.STDERR_MAX)}`),
       } as never,
@@ -289,6 +303,9 @@ export class ClaudeSessionRunner {
         if (state.stopReason) return;
         this.logger.error('session ended', { error });
         state.turn = null;
+        // A message sent from now on waits for the resumed session; one the lost session had read gets no answer
+        this.input.detach();
+        this.triggers.keepOnly(this.input.unread());
         // Its background tasks ended with the Claude Code process: offer them for restoring in the new one
         this.background.onSessionLost();
         this.interactions.abortAll();

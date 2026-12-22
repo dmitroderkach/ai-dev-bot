@@ -6,8 +6,13 @@ import { DEFAULT_MODE, LANES, MODES, type LaneCode } from '../../constants/chat'
 import type { Translator } from '../../i18n/Translator';
 import type { ModelChoice } from '../../types/chat';
 import type { InlineButton, InlineKeyboard } from '../../types/telegram';
+import { shortModelName } from '../claude/ModelNames';
 import { buttonText } from '../telegram/Buttons';
 import { callbackData, escapeHtml } from '../telegram/TelegramFormat';
+
+/** The `/model` button that shows the previous versions (its callback id). */
+export const MODEL_PREVIOUS = 'previous';
+const VERSIONS_PER_ROW = 3;
 
 export function modeKeyboard(i18n: Translator, current: string): InlineKeyboard {
   return {
@@ -32,26 +37,84 @@ export function modeText(i18n: Translator, current: string): string {
   ].join('\n');
 }
 
+/** An alias with the model it stands for: `opus (claude-opus-5-6)`; anything else as it is. */
+export function modelWithVersion(model: string, resolved: Record<string, string>): string {
+  const id = resolved[model];
+  return id && id !== model ? `${model} (${id})` : model;
+}
+
+/** A model's version alone: `5.6` of `claude-opus-5-6` (the button has the family already). */
+const versionOf = (id: string): string => shortModelName(id).replace(/^[a-z]+ (?=\d)/, '');
+
+/** What the `/model` view is about. */
+export interface ModelViewOptions {
+  /** The lane the buttons set (the lane switch): in their callback data. */
+  lane: LaneCode;
+  /** The aliases' models, as far as known. */
+  resolved: Record<string, string>;
+}
+
 /**
- * `/model` buttons: one per model (by index: model ids can be long), the current one marked. `lane` (the fast lane's
- * lane switch) goes into the callback data as its value.
+ * `/model` buttons: one per alias (by index) with the version it stands for, the current one marked, and the way to the
+ * previous versions.
  */
 export function modelKeyboard(
+  i18n: Translator,
   models: readonly ModelChoice[],
   current: string,
-  { lane }: { lane?: LaneCode } = {}
+  { lane, resolved }: ModelViewOptions
 ): InlineKeyboard {
   return {
-    inline_keyboard: models.map((model, i) => [
-      {
-        text: buttonText(
-          `${model.value === current ? '✓ ' : ''}${model.displayName || model.value}`
-        ),
-        callback_data: lane
-          ? callbackData('model', String(i), lane)
-          : callbackData('model', String(i)),
-      },
-    ]),
+    inline_keyboard: [
+      ...models.map(({ value, displayName }, i) => [
+        {
+          text: buttonText(
+            `${value === current ? '✓ ' : ''}${displayName || value}${resolved[value] ? ` (${versionOf(resolved[value])})` : ''}`
+          ),
+          callback_data: callbackData('model', String(i), lane),
+        },
+      ]),
+      [
+        {
+          text: buttonText(i18n.t('keyboards.modelPrevious')),
+          callback_data: callbackData('model', MODEL_PREVIOUS, lane),
+        },
+      ],
+    ],
+  };
+}
+
+/** The previous versions' buttons, a family after another, and the way back to the aliases. */
+export function previousModelsKeyboard(
+  i18n: Translator,
+  families: readonly (readonly string[])[],
+  current: string,
+  lane: LaneCode
+): InlineKeyboard {
+  const button = (id: string) => {
+    const name = shortModelName(id);
+    return {
+      text: buttonText(
+        `${id === current ? '✓ ' : ''}${name.charAt(0).toUpperCase()}${name.slice(1)}`
+      ),
+      callback_data: callbackData('model', id, lane),
+    };
+  };
+  const rows = families.flatMap((versions) =>
+    Array.from({ length: Math.ceil(versions.length / VERSIONS_PER_ROW) }, (_, row) =>
+      versions.slice(row * VERSIONS_PER_ROW, (row + 1) * VERSIONS_PER_ROW).map(button)
+    )
+  );
+  return {
+    inline_keyboard: [
+      ...rows,
+      [
+        {
+          text: buttonText(i18n.t('keyboards.modelBack')),
+          callback_data: callbackData('model', 'show', lane),
+        },
+      ],
+    ],
   };
 }
 
@@ -59,14 +122,14 @@ export function modelText(
   i18n: Translator,
   models: readonly ModelChoice[],
   current: string,
-  { header = i18n.t('keyboards.modelHeader') }: { header?: string } = {}
+  { header, resolved }: { header: string; resolved: Record<string, string> }
 ): string {
   return [
-    `${header}: <b>${escapeHtml(current)}</b>`,
+    `${header}: <b>${escapeHtml(modelWithVersion(current, resolved))}</b>`,
     '',
     ...models.map(
-      (model) =>
-        `<b>${escapeHtml(model.displayName || model.value)}</b> <code>${escapeHtml(model.value)}</code>${model.description ? `\n${escapeHtml(model.description)}` : ''}`
+      ({ value, displayName, description }) =>
+        `<b>${escapeHtml(displayName || value)}</b> <code>${escapeHtml(value)}</code>${resolved[value] ? ` (${escapeHtml(resolved[value])})` : ''}${description ? `\n${escapeHtml(description)}` : ''}`
     ),
     '',
     i18n.t('keyboards.modelHint'),

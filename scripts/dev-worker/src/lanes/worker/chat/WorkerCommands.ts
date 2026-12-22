@@ -37,10 +37,12 @@ import { BackgroundTasks } from '../background/BackgroundTasks';
 import { MessageDelivery, type QueuedMessage } from '../session/MessageDelivery';
 import { RateLimits } from '../turns/RateLimits';
 import { untilText } from '../../../utils/claude/ClaudeLimits';
+import { percentText, shareText } from '../../../utils/Percent';
 import { SavedPlans } from './SavedPlans';
 import { ToolPermissions } from '../turns/ToolPermissions';
 import { WorkerActivity } from '../WorkerActivity';
 import { WorkerSettings } from '../settings/WorkerSettings';
+import { ClaudeSessionRunner } from '../session/ClaudeSessionRunner';
 import { WorkerState } from '../session/WorkerState';
 import { WorkerTimeZone } from '../settings/WorkerTimeZone';
 import { SimulatedLimit } from '../session/SimulatedLimit';
@@ -59,9 +61,7 @@ const LANGUAGE_COMMAND = /^\/language(@\w+)?(\s+(.+))?$/i;
 const SIMLIMIT_COMMAND = /^\/simlimit(@\w+)?(\s+(.+))?$/i;
 const ANY_COMMAND = /^\/([a-z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i;
 
-const PERCENT = 100;
 const THOUSAND = 1000;
-const pct = (value: number): string => `${Math.round(value)}%`;
 
 /**
  * Everything the owner sends the worker, routed: a settings change from the fast lane (control), `/stop`, a button
@@ -77,6 +77,7 @@ export class WorkerCommands {
     @inject(WorkerState) private readonly state: WorkerState,
     @inject(Chat) private readonly chat: Chat,
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
+    @inject(ClaudeSessionRunner) private readonly session: ClaudeSessionRunner,
     @inject(SettingsCommands) private readonly settingsCommands: SettingsCommands,
     @inject(CompactCommand) private readonly compactSwitch: CompactCommand,
     @inject(LanguageCommand) private readonly language: LanguageCommand,
@@ -120,6 +121,7 @@ export class WorkerCommands {
         this.i18n.t(
           'autoCompactWindow' in patch ? 'worker.fastLaneNextSession' : 'worker.fastLaneNextAnswer'
         ),
+      claudeProcess: () => this.session.claudeProcess(),
       windowInForce: (lane) => this.settings.windowInForce(lane),
     };
     this.language.persist = async (language) => {
@@ -292,17 +294,17 @@ export class WorkerCommands {
   private async reportContext(): Promise<void> {
     const context = await this.settings.contextUsage();
     const windows = await this.limits.planWindows();
-    const parts = [context ? `ctx ${pct(context.percentage)}` : 'ctx ?'];
+    const parts = [`ctx ${percentText(context?.percentage)}`];
     const five = windows.five_hour;
     parts.push(
       five
-        ? `5h ${pct(five.utilization * PERCENT)}${five.resetsAt ? ` ↻${untilText(five.resetsAt)}` : ''}`
+        ? `5h ${shareText(five.utilization)}${five.resetsAt ? ` ↻${untilText(five.resetsAt)}` : ''}`
         : '5h ?'
     );
     const week = windows.seven_day;
     parts.push(
       week
-        ? `week ${pct(week.utilization * PERCENT)}${week.resetsAt ? ` ↻${this.limits.weekdayTimeText(week.resetsAt)}` : ''}`
+        ? `week ${shareText(week.utilization)}${week.resetsAt ? ` ↻${this.limits.weekdayTimeText(week.resetsAt)}` : ''}`
         : 'week ?'
     );
     const lines = [parts.join(' · ')];

@@ -10,6 +10,7 @@ import { ScheduleTools } from '../ScheduleTools';
 import { FastLaneState } from '../../session/FastLaneState';
 import { GATED_TOOLS, FastLaneTools, type ToolDefinition, type ToolResult } from '../FastLaneTools';
 import { HandOverService } from '../HandOverService';
+import { Analyst } from '../../session/Analyst';
 import { IsolatedSessions } from '../../session/IsolatedSessions';
 
 const REFUSED = 'Not done: the owner did not confirm.';
@@ -43,6 +44,7 @@ describe('FastLaneTools', () => {
     container.bind(ScheduleTools).toInstance(mock<ScheduleTools>());
     container.bind(TaintGate).toInstance(gate);
     container.bind(IsolatedSessions).toInstance(mock<IsolatedSessions>());
+    container.bind(Analyst).toInstance(mock<Analyst>());
     container.bind(HandOverService).toInstance(mock<HandOverService>());
     container.bind(FastLaneState).toInstance(state);
     container.bind(Config).toInstance(new Config({}));

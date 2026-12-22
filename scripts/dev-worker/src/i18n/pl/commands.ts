@@ -42,7 +42,7 @@ export const commands: SectionOf<typeof en> = {
   'commands.asleepNoBackground': '🧵 Worker śpi, zadań w tle nie ma',
   'commands.asleepBackgroundHeader':
     '🧵 Worker śpi; niedokończone zadania w tle z poprzedniego uruchomienia ({count}), zaproponuje ich wznowienie przy starcie:',
-  'commands.ctxAt': 'ctx {percent}% (o {time} UTC)',
+  'commands.ctxAt': 'ctx {percent} (o {time} UTC)',
   'commands.ctxWindow': ' · okno {window}',
   'commands.ctxThreshold': ', kompresja od ~{threshold}',
   'commands.fiveHours': '5 godz.',

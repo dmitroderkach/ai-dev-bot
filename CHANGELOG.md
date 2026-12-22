@@ -4,6 +4,34 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
+No gate change and no Terraform change: the worker image and the fast lane that runs from it (and the agent run action's Claude Code pin). A project takes it with the template update's one ✅, then the image publish.
+
+**Claude**: Claude Agent SDK 0.3.354 with its bundled Claude Code 2.1.354 (the worker and the fast lane), and Claude Code 2.1.354 in the agent run action (the on-call); 1.1.0 had 0.3.347 / 2.1.347. With it the model aliases point at the models Anthropic released on 2026-12-21: `opus` is Claude Opus 5.6 (`claude-opus-5-6`), `sonnet` is Claude Sonnet 5.6 (`claude-sonnet-5-6`); with 1.1.0 they were Opus 5.5 and Sonnet 5.5. The defaults of both lanes are these aliases (the worker `opus`, the fast lane `sonnet`), so a project moves to the 5.6 models with this release unless it set a full model id; `/model worker claude-opus-5-5` keeps the earlier one.
+
+**Speech budget scope**: Gemini 3.8 TTS turned out to be billed as Cloud Text-to-Speech (Billing → Reports, 2026-12-22), not as Vertex AI as 1.1.0 supposed. A `tts-voice-monthly` budget scoped to Cloud Text-to-Speech counts it, so nothing to change; adding Vertex AI to the scope, as 1.1.0 suggested, also counts the Gemini transcription (docs/SETUP.md, step 4).
+
+### Added
+
+- **The lane by name in `/model`, `/effort` and `/autocompact`**: `/model worker claude-opus-5-5`, `/model lambda sonnet` (the lane's name in any chat language; without one the command sets the lane that answers, as before). Short ids work (`opus-5-5`). A typed model id is checked with Claude before it is saved: an unknown one is refused in plain words and the previous model stays; when the check cannot run, the id is saved and the answer says it was not checked. Before, a typed id reached only the fast lane, and an unknown one was saved too.
+- **The model version everywhere**: the pinned status shows what each part really runs on (`opus 5.6`, `opus (claude-opus-5-6)`), not only the alias, and `/model` shows the version next to each alias. `🕓 Previous versions` under `/model`, for the worker and the fast lane, offers the earlier versions of every family as buttons; one chosen is checked with Claude first and stays through updates, while an alias follows the newest.
+- **Failing pulls of the Gemini speech budget are told in the chat**: one silent `🟡` per failure, for a refusal (a missing role or subscription, a dead key) once the next pull is refused as well, for a network error or a 5xx after 48 h of failing pulls. Before, only the log had them.
+
+### Changed
+
+- **The fast lane reads large data** (docs/DEV_WORKER.md, "Large data"): no read tool cuts its result silently any more. Files, plans, memories, attachments and pull requests come by pages (`offset`, `limit`), Markdown also by `section` with a table of contents, files over 1 MB included; lists have a next page. `logs` reads the whole time window instead of the newest 500 events, `run_logs` reaches every failed job and its whole log, `oncall_reports` older reports. Logs and other untrusted text too long for one reading are read by the isolated analyst in up to 8 parts and merged (4 minutes at most); the answer says what was not read and how to ask for it.
+
+### Fixed
+
+- **A voice message no longer waits a minute for its text**: now and then a Gemini transcription request gets no answer, and the message waited for two timeouts and then for AWS Transcribe (55 s). After about 4 s a second request and AWS Transcribe now start next to the first, and the first text is taken.
+- **A new version reaches a running conversation** (both lanes): Claude Code records a session's system prompt and tool definitions at its start and sends the record on every resume, so a session days old kept working by the prompt and the tools of an old version until it was compacted. A resumed session now gets those of the running version.
+- **Voice replies to messages sent in a row** (both lanes): a voice message sent while Claude still answered the previous one got a text answer only. Whether an answer is spoken now goes with the messages it covers, which Claude Code names in its result.
+- **Messages on the edge of a turn**: the fast lane no longer takes a queued message for answered with the turn before it, and a message sent while the worker's session restarts, or just as its turn ends, is no longer lost.
+- **A model the running session refuses**: the fast lane saved it and confirmed it while its session went on with the old one (`opus-3` saved, then every next choice "confirmed" and `opus-3` still answering). Now the previous model stays, in the settings too, and the chat says why.
+- **Percents never exceed 100** in the pinned status, `/context`, the limit warnings and the compaction line: Claude reports use past a plan limit as it is (1.02), shown now as `100%❗`. A plan window that has reset no longer shows its old percent.
+- **False "no figure from Google for 48 h" of the speech budget**: the 48 h count regular pulls that find nothing newer than the figure, not the figure's age, and start again after more than 24 h without a pull; so a sleeping worker with a quiet chat, or one empty pull, raises nothing. A budget that never had a figure is told once, not at every pull.
+
 ## [1.1.0] - 2026-12-17
 
 **Gate change**: the scheduler, dev-ops, dev-bot and template-apply change (`template_pins.py`, `dev_ops.py`, `dev_bot.py`, `gate/template_apply.py`), the permissions boundaries do not (they do only for a project that switches to `worker_backend = "hetzner"`, below). A project on template updates gets it with the update's one ✅ (template-apply applies it); the template's own stack applies it locally.
@@ -211,6 +239,7 @@ From an independent security review of this release (gate changes, in the local 
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
 [Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.5...v0.2.0

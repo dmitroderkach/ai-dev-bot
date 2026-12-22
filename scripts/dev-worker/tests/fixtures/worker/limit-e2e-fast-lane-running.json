@@ -42,10 +42,6 @@
     },
     {
       "method": "sendMessage",
-      "text": "Друге передав воркеру."
-    },
-    {
-      "method": "sendMessage",
       "text": "Відповідь на третє."
     },
     {
@@ -398,7 +394,7 @@
       "turnActive": false,
       "stopping": true
     },
-    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"перше питання\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/scheduled\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/agents\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: show the subagents (/agents)\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"перше питання\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"друге питання\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Відповідь на перше.\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: Do the second request in the repository.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"третє питання\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Друге передав воркеру.\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Відповідь на третє.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"четверте\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.\"}\n",
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"перше питання\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in 0m). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/scheduled\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/agents\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: show the subagents (/agents)\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"перше питання\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"друге питання\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Відповідь на перше.\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: Do the second request in the repository.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"третє питання\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Відповідь на третє.\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"четверте\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"⛔ Claude limit reached (5-hour), resets <weekday> <hh:mm> (in <until>). The bot commands (/context, /background, /mode …) work now too.\\n⏯ Your request goes to Claude by itself after the reset (at <hh:mm>). Your messages until then are queued and go with it.\"}\n",
     "state/meta.json": {
       "sessionId": null,
       "model": "opus",
@@ -475,7 +471,12 @@
       }
     },
     "state/voice-usage.json": {
-      "waitingSince": "<time>"
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
     },
     "state/workspace.tar.gz": ""
   },

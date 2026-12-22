@@ -12,13 +12,18 @@ import { FinalAnswers } from '../../../services/chat/FinalAnswers';
 import { Interactions } from '../../../services/chat/Interactions';
 import { PinnedStatus } from '../../../services/chat/PinnedStatus';
 import { VoiceReplies } from '../../../services/voice/VoiceReplies';
+import { VoiceTriggers } from '../../../services/voice/VoiceTriggers';
 import { TTS_MAX_CHARS, VoiceService } from '../../../services/VoiceService';
 import { compactResultText, type CompactResult } from '../../../utils/claude/CompactText';
 import { ownerReason } from '../../../utils/OwnerErrorText';
 import type { ContextUsage } from '../../../types/settings';
-import { apiErrorKind } from '../../../utils/claude/ClaudeMessages';
+import {
+  answeredMessages,
+  apiErrorKind,
+  type AnsweringResult,
+} from '../../../utils/claude/ClaudeMessages';
 import { LIMIT_TEXT_RE } from '../../../utils/claude/ClaudeLimits';
-import { voiceReplyWanted } from '../../../utils/voice/VoiceMode';
+import { voiceReplyWanted, type VoiceTrigger } from '../../../utils/voice/VoiceMode';
 import { callbackData } from '../../../utils/telegram/TelegramFormat';
 import { AgentsView } from '../background/AgentsView';
 import { InterruptedTask, type ContinuationLine } from './InterruptedTask';
@@ -30,7 +35,7 @@ import { WorkerSettings } from '../settings/WorkerSettings';
 import { WorkerState, type TurnState } from '../session/WorkerState';
 
 /** The end of a turn as the SDK reports it (`result`). */
-export interface TurnResult {
+export interface TurnResult extends AnsweringResult {
   subtype?: string;
   is_error?: boolean;
   result?: unknown;
@@ -61,6 +66,7 @@ export class TurnTracker {
     @inject(SessionPersistence) private readonly persistence: SessionPersistence,
     @inject(VoiceService) private readonly voice: VoiceService,
     @inject(VoiceReplies) private readonly voiceReplies: VoiceReplies,
+    @inject(VoiceTriggers) private readonly triggers: VoiceTriggers,
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(ChatLog) private readonly chatLog: ChatLog,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
@@ -227,6 +233,8 @@ export class TurnTracker {
     state.turn = null;
     state.currentStep = null;
     this.activity.scheduleProgress();
+    // What this answer is for, by the messages the turn read; a message still queued keeps its own for its answer
+    const trigger = this.triggers.take(answeredMessages(result));
     // Wait for "⏳ Working…" to exist, so it is edited to the final status instead of being left behind the answer
     if (!current.progress && current.progressSent) await current.progressSent;
     state.foregroundToolIds.clear();
@@ -235,6 +243,7 @@ export class TurnTracker {
     // A turn cut off by the owner's new message ends with an internal error and no answer: not an error to report
     const superseded = failed && !answer && state.deliveredMidTurn;
     state.deliveredMidTurn = false;
+    if (superseded && !state.stoppedByOwner) this.triggers.passOn(trigger);
     // A turn the owner stopped ends with the SDK's internal error (e.g. "[ede_diagnostic] result_type=user …"):
     // "⏹ The current task is stopped" already said it, so neither the error nor its text is shown (the owner, 2026-12-05)
     const stopped = failed && !answer && state.stoppedByOwner;
@@ -307,7 +316,6 @@ export class TurnTracker {
         `turn stopped by the owner: ${result.subtype} ${(result.errors ?? []).join(' ')}`
       );
       this.answered();
-      state.voiceTrigger = null;
       await this.chat.flushOutbox();
       await this.saveAfterAnswer();
       return;
@@ -315,7 +323,6 @@ export class TurnTracker {
     if (state.compacting) {
       await this.chat.say(await this.compactReport(result));
       this.answered();
-      state.voiceTrigger = null;
       return;
     }
     const voiced = this.voice.splitVoiceBlock(answer);
@@ -324,7 +331,6 @@ export class TurnTracker {
     const spoken = voiced.spoken;
     if (!text && voiced.text && !failed) {
       this.answered();
-      state.voiceTrigger = null;
       await this.chat.flushOutbox();
       await this.saveAfterAnswer();
       return;
@@ -334,7 +340,6 @@ export class TurnTracker {
       state.heldAnswers.push(text);
       await this.chat.say(this.i18n.t('worker.mainAgentAnswered'));
       this.answered();
-      state.voiceTrigger = null;
       await this.chat.flushOutbox();
       await this.saveAfterAnswer();
       return;
@@ -375,7 +380,7 @@ export class TurnTracker {
     // Telegram unavailable through the retries: the answer is kept and sent once it answers again
     if (apiError?.retry && state.lastPrompt) {
       const id = this.interactions.newPendingId();
-      state.retryPrompts.set(id, state.lastPrompt);
+      state.retryPrompts.set(id, { text: state.lastPrompt, trigger });
       await this.answers.deliver(`${label}${message}`, () =>
         this.chat.call('sendMessage', {
           text: `${label}${message}`,
@@ -407,8 +412,7 @@ export class TurnTracker {
     if (message) void this.chatLog.append('worker', message);
     this.pinned.scheduleUpdate();
     this.answered();
-    if (text && !failed) this.replyByVoice(text, spoken, answerMessageId);
-    else state.voiceTrigger = null;
+    if (text && !failed) this.replyByVoice(text, spoken, answerMessageId, trigger);
     await this.chat.flushOutbox();
     try {
       await this.persistence.save();
@@ -443,9 +447,12 @@ export class TurnTracker {
    * After the text answer: the voice message, when the voice mode of this moment wants one, made in the background
    * (the owner's next message never waits for it) and sent as a reply to the text answer.
    */
-  private replyByVoice(text: string, spoken: string | null, replyTo: number | null): void {
-    const trigger = this.state.voiceTrigger;
-    this.state.voiceTrigger = null;
+  private replyByVoice(
+    text: string,
+    spoken: string | null,
+    replyTo: number | null,
+    trigger: VoiceTrigger | null
+  ): void {
     // The mode of this moment: switched while Claude worked, it still counts
     if (!this.voiceKey || !voiceReplyWanted(this.voice.voiceMode(), trigger)) return;
     const speech = (spoken ?? this.voice.speakable(text)).slice(0, TTS_MAX_CHARS * 2);
