@@ -24,6 +24,8 @@ export interface GeminiRequest {
   timeoutMs: number;
   /** Attempts in all (the caller decides how often an overloaded model is asked again). */
   attempts: number;
+  /** false: no second attempt after a timeout (the caller has its backups running by then). */
+  retryOnTimeout?: boolean;
 }
 
 /** The text of the first candidate and why it ended. */

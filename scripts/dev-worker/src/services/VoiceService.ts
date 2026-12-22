@@ -21,9 +21,12 @@ import { voiceModelKey } from '../utils/voice/VoiceModels';
 import {
   audioSeconds,
   degenerateTranscript,
+  transcriptHedgeMs,
+  type AudioLength,
   transcriptTimeoutMs,
   transcriptTokenBudget,
 } from '../utils/TranscriptGuard';
+import { hedged } from '../utils/Hedged';
 import { Chat } from './chat/Chat';
 import { GeminiSpeechBudget, SpeechBudgetError } from './voice/GeminiSpeechBudget';
 import { VoiceSettings } from './voice/VoiceSettings';
@@ -66,7 +69,9 @@ const TRANSCRIBE_FORMATS: Record<string, string> = {
 };
 /**
  * Speech to text with Gemini 3.5 Flash on Vertex AI: one synchronous request, ~1–3 s for a voice message. An
- * overloaded Gemini (429 / 5xx) is asked once more (TRANSCRIBE_ATTEMPTS), then AWS Transcribe takes the message.
+ * overloaded Gemini (429 / 5xx) is asked once more (TRANSCRIBE_ATTEMPTS), then AWS Transcribe takes the message. Now and
+ * then a request gets no answer at all while others do: after transcriptHedgeMs a second request and AWS Transcribe
+ * start next to it, and the first transcript of the three is taken.
  */
 const TRANSCRIBE_MODEL = 'gemini-3.5-flash';
 const TRANSCRIBE_ATTEMPTS = 2;
@@ -189,32 +194,40 @@ export class VoiceService {
 
   // ------------------------------------------------------------------------------------------ speech to text
 
-  /** Text of a voice message or audio file: Gemini when the service account is there, AWS Transcribe otherwise. */
+  /**
+   * Text of a voice message or audio file: Gemini when the service account is there (AWS Transcribe and a second
+   * request next to it when it is slow, AWS Transcribe when it fails), AWS Transcribe otherwise.
+   */
   public async transcribe(
     path: string,
     mimeType?: string,
     { seconds }: { seconds?: number } = {}
   ): Promise<string> {
-    if (this.google.serviceAccount()) {
-      try {
-        return await this.timed(TRANSCRIBE_MODEL, () =>
-          this.transcribeGemini(path, mimeType, seconds)
-        );
-      } catch (error) {
-        this.logger.warn('Gemini transcription failed, falling back to AWS Transcribe', { error });
-      }
-    }
-    return this.timed('aws-transcribe', () => this.transcribeAws(path, mimeType));
+    const aws = () => this.timed('aws-transcribe', () => this.transcribeAws(path, mimeType));
+    if (!this.google.serviceAccount()) return aws();
+    const audio = this.readAudio(path);
+    const length = { seconds, bytes: audio.length };
+    const gemini = () =>
+      this.timed(TRANSCRIBE_MODEL, () => this.transcribeGemini(audio, mimeType, length));
+    const afterMs = transcriptHedgeMs(length);
+    return hedged(gemini, {
+      afterMs,
+      slow: () => {
+        this.logger.warn('Gemini transcription slow: a second request and AWS Transcribe started', {
+          afterMs,
+        });
+        return [gemini(), aws()];
+      },
+      failed: aws,
+    });
   }
 
   private async transcribeGemini(
-    path: string,
-    mimeType?: string,
-    seconds?: number
+    audio: Buffer,
+    mimeType: string | undefined,
+    length: AudioLength
   ): Promise<string> {
-    const audio = this.readAudio(path);
     // Bounds from the audio's length: a slower or longer answer is a runaway and falls back
-    const length = { seconds, bytes: audio.length };
     const result = await this.gemini.generate({
       model: TRANSCRIBE_MODEL,
       parts: [
@@ -229,6 +242,7 @@ export class VoiceService {
       },
       timeoutMs: transcriptTimeoutMs(length),
       attempts: TRANSCRIBE_ATTEMPTS,
+      retryOnTimeout: false,
     });
     // Time codes and filler sounds out first (a segmented answer is still the words); then the runaway check
     const text = cleanTranscript(result.text);
@@ -271,6 +285,9 @@ export class VoiceService {
       const text = await attempt();
       ok = true;
       return text;
+    } catch (error) {
+      this.logger.warn(`${engine}: no transcript`, { error });
+      throw error;
     } finally {
       this.logger.info('voice-transcribe', {
         timing: 'voice-transcribe',

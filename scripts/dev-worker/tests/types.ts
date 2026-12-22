@@ -29,6 +29,11 @@ export interface RecordOptions {
    * run only in its texts (e.g. a date in the owner's locale): `normalize` stays the same for every fixture.
    */
   replace?: [RegExp, string][];
+  /**
+   * Two Bot API calls the lane sends side by side (neither waits for the other): next to each other they are recorded in
+   * this order, whichever came first. Both must still be there, and nothing may come between them.
+   */
+  sideBySide?: [first: RegExp, second: RegExp][];
 }
 
 /** The normalized record of a run: the content of a fixture. */

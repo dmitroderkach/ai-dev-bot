@@ -61,7 +61,12 @@ export class GeminiSpeechClient {
         contents: [{ role: 'user', parts: request.parts }],
         ...(request.generationConfig ? { generationConfig: request.generationConfig } : {}),
       },
-      { timeoutMs: request.timeoutMs, attempts: request.attempts, operation: 'generateContent' }
+      {
+        timeoutMs: request.timeoutMs,
+        attempts: request.attempts,
+        retryOnTimeout: request.retryOnTimeout,
+        operation: 'generateContent',
+      }
     );
     // Text parts are pieces of one text (the SDKs' `response.text` joins them with nothing between): a separator
     // would split words. The time-coded segments of 2026-12-06 were inside the text (code + line break)

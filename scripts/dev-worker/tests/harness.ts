@@ -624,13 +624,27 @@ function withoutIntermediateStatusEdits(events: IntegrationEvent[]): Integration
   return events.filter((e, index) => !isStatusEdit(e) || index === last);
 }
 
+/** The calls sent side by side in their recorded order (RecordOptions.sideBySide). */
+function inRecordedOrder(
+  entries: Record<string, unknown>[],
+  pairs: NonNullable<RecordOptions['sideBySide']>
+): Record<string, unknown>[] {
+  const ordered = [...entries];
+  const matches = (index: number, pattern: RegExp) => pattern.test(JSON.stringify(ordered[index]));
+  for (let i = 0; i + 1 < ordered.length; i++) {
+    if (pairs.some(([first, second]) => matches(i, second) && matches(i + 1, first)))
+      [ordered[i], ordered[i + 1]] = [ordered[i + 1], ordered[i]];
+  }
+  return ordered;
+}
+
 function buildRecord(world: IntegrationWorld, given: RecordOptions): IntegrationRecord {
   // The menu the harness seeded is not the scenario's (IntegrationWorld.seedChatMenu)
   const options: RecordOptions = world.chatMenuSeeded
     ? { ...given, dropS3: [...(given.dropS3 ?? []), CHAT_MENU_KEY_PATTERN] }
     : given;
   const events = withoutIntermediateStatusEdits(world.events());
-  const telegram = events
+  const calls = events
     .filter((e) => e.kind === 'telegram' && !TIMING_ONLY.has(String(e.method)))
     .map((e) => ({
       ...telegramEntry({
@@ -644,6 +658,7 @@ function buildRecord(world: IntegrationWorld, given: RecordOptions): Integration
       (entry) =>
         !(options.dropTelegram ?? []).some((pattern) => pattern.test(JSON.stringify(entry)))
     );
+  const telegram = inRecordedOrder(calls, options.sideBySide ?? []);
   const claude = events
     .filter((e) => e.kind.startsWith('claude-'))
     .map(({ at: _at, pid: _pid, ...rest }) => rest);

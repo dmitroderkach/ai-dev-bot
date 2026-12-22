@@ -19,6 +19,7 @@ No gate change and no Terraform change: the worker image and the fast lane that 
 
 ### Fixed
 
+- **A voice message no longer waits a minute for its text**: now and then a Gemini transcription request gets no answer, and the message waited for two timeouts and then for AWS Transcribe (55 s). After about 4 s a second request and AWS Transcribe now start next to the first, and the first text is taken.
 - **A new version reaches a running conversation** (both lanes): Claude Code records a session's system prompt and tool definitions at its start and sends the record on every resume, so a session days old kept working by the prompt and the tools of an old version until it was compacted. A resumed session now gets those of the running version.
 - **Voice replies to messages sent in a row** (both lanes): a voice message sent while Claude still answered the previous one got a text answer only. Whether an answer is spoken now goes with the messages it covers, which Claude Code names in its result.
 - **Messages on the edge of a turn**: the fast lane no longer takes a queued message for answered with the turn before it, and a message sent while the worker's session restarts, or just as its turn ends, is no longer lost.

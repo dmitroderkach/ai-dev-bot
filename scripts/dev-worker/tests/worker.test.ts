@@ -1456,6 +1456,8 @@ describe.concurrent('integration: worker', () => {
     "/agents on a subagent with a long history: its brief and its last messages in one message; under Telegram's flood control the next /agents and the switch back are still answered",
     () =>
       run('agents-view-history', {
+        // A press switches the view: its line in the chat and the redraw of the list are sent side by side
+        record: { sideBySide: [[/Now in the chat: 🤖/, /"editMessageText".*<b>🤖 Review the PR/]] },
         claude: {
           turns: [
             {
