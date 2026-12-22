@@ -4,9 +4,11 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
-## [1.2.0] - unreleased
+## [1.2.0] - 2026-12-22
 
-No gate change and no Terraform change: the worker image and the fast lane that runs from it.
+No gate change and no Terraform change: the worker image and the fast lane that runs from it (and the agent run action's Claude Code pin). A project takes it with the template update's one ✅, then the image publish.
+
+**Speech budget scope**: Gemini 3.8 TTS turned out to be billed as Cloud Text-to-Speech (Billing → Reports, 2026-12-22), not as Vertex AI as 1.1.0 supposed. A `tts-voice-monthly` budget scoped to Cloud Text-to-Speech counts it, so nothing to change; adding Vertex AI to the scope, as 1.1.0 suggested, also counts the Gemini transcription (docs/SETUP.md, step 4).
 
 ### Added
 
@@ -234,6 +236,7 @@ From an independent security review of this release (gate changes, in the local 
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
 [Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.1.5...v0.2.0
