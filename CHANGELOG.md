@@ -8,6 +8,8 @@ All notable changes to this template are documented in this file. The format is 
 
 No gate change and no Terraform change: the worker image and the fast lane that runs from it (and the agent run action's Claude Code pin). A project takes it with the template update's one ✅, then the image publish.
 
+**Claude**: Claude Agent SDK 0.3.354 with its bundled Claude Code 2.1.354 (the worker and the fast lane), and Claude Code 2.1.354 in the agent run action (the on-call); 1.1.0 had 0.3.347 / 2.1.347.
+
 **Speech budget scope**: Gemini 3.8 TTS turned out to be billed as Cloud Text-to-Speech (Billing → Reports, 2026-12-22), not as Vertex AI as 1.1.0 supposed. A `tts-voice-monthly` budget scoped to Cloud Text-to-Speech counts it, so nothing to change; adding Vertex AI to the scope, as 1.1.0 suggested, also counts the Gemini transcription (docs/SETUP.md, step 4).
 
 ### Added
