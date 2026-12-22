@@ -7,7 +7,7 @@ import { VoiceCommand } from '../commands/VoiceCommand';
 import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../services/chat/TelegramChatNotifier';
 import { AnthropicTokenProxy } from '../services/AnthropicTokenProxy';
-import { ClaudeModelCheck } from '../services/ClaudeModelCheck';
+import { ClaudeModels } from '../services/ClaudeModels';
 import { ChatLog } from '../services/chat/ChatLog';
 import { ClaudeLimitText } from '../services/chat/ClaudeLimitText';
 import { FinalAnswers } from '../services/chat/FinalAnswers';
@@ -43,7 +43,7 @@ export function bindSharedChatServices(container: Container): void {
     ChatLog,
     ChatMenu,
     ClaudeLimitText,
-    ClaudeModelCheck,
+    ClaudeModels,
     FinalAnswers,
     GeminiSpeechBudget,
     IncomingAssembler,

@@ -8,7 +8,7 @@ import { LoggerFactory } from '../core/LoggerFactory';
 import type { PlainTextKey } from '../i18n/catalogues';
 import { Translator } from '../i18n/Translator';
 import { Chat } from '../services/chat/Chat';
-import { ClaudeModelCheck } from '../services/ClaudeModelCheck';
+import { ClaudeModels } from '../services/ClaudeModels';
 import type { InlineKeyboard } from '../types/telegram';
 import type { ContextWindow, MetaFile, ResolvedSettings, SettingsFile } from '../types/settings';
 import {
@@ -18,6 +18,9 @@ import {
   modeText,
   modelKeyboard,
   modelText,
+  modelWithVersion,
+  MODEL_PREVIOUS,
+  previousModelsKeyboard,
 } from '../utils/settings/SettingsKeyboards';
 import {
   AUTO_COMPACT_CHOICES,
@@ -29,6 +32,7 @@ import {
   formatWindow,
   modelChoices,
   parseAutoCompactWindow,
+  previousVersions,
   resolveSettings,
   settingsUpdate,
   splitLane,
@@ -88,7 +92,7 @@ export class SettingsCommands {
   constructor(
     @inject(Chat) private readonly chat: Chat,
     @inject(StateStore) private readonly store: StateStore,
-    @inject(ClaudeModelCheck) private readonly models: ClaudeModelCheck,
+    @inject(ClaudeModels) private readonly models: ClaudeModels,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
     @inject(Translator) private readonly i18n: Translator,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
@@ -123,12 +127,62 @@ export class SettingsCommands {
   }
 
   private async modelView(lane: LaneCode): Promise<View> {
-    const { model } = await this.laneSettings(lane);
+    const [{ model }, resolved] = await Promise.all([this.laneSettings(lane), this.resolved()]);
     const choices = modelChoices(this.i18n);
-    const keyboard = modelKeyboard(choices, String(model), { lane });
+    const keyboard = modelKeyboard(this.i18n, choices, String(model), { lane, resolved });
     keyboard.inline_keyboard.push(laneSwitchRow(this.i18n, 'model', lane));
     const header = this.i18n.t('settings.modelHeader', this.laneName(lane));
-    return { html: modelText(this.i18n, choices, String(model), { header }), keyboard };
+    return { html: modelText(this.i18n, choices, String(model), { header, resolved }), keyboard };
+  }
+
+  /** What the aliases stand for (this lane's Claude Code: both lanes run one image). */
+  private resolved(): Promise<Record<string, string>> {
+    return this.models.resolved(this.host.claudeProcess());
+  }
+
+  /** The previous versions of `/model` ("Previous versions"). */
+  private async previousModelsView(lane: LaneCode): Promise<View> {
+    const [{ model }, resolved] = await Promise.all([this.laneSettings(lane), this.resolved()]);
+    const header = this.i18n.t('settings.modelHeader', this.laneName(lane));
+    return {
+      html: `${header}: <b>${escapeHtml(modelWithVersion(String(model), resolved))}</b>\n\n${this.i18n.t('settings.modelPreviousHint')}`,
+      keyboard: previousModelsKeyboard(this.i18n, previousVersions(resolved), String(model), lane),
+    };
+  }
+
+  /**
+   * A model chosen for a lane: an id only Claude knows is checked first (the buttons' aliases always work). `refusal`:
+   * why the previous model stays; `note`: what the owner should know of the change.
+   */
+  private async chooseModel(
+    lane: LaneCode,
+    model: string
+  ): Promise<{ ok: boolean; note: string; refusal?: string }> {
+    const verdict = MODEL_CHOICES.some((choice) => choice.value === model)
+      ? 'accepted'
+      : await this.models.check(model, this.host.claudeProcess());
+    if (verdict === 'refused') {
+      const refusal = this.i18n.t('settings.modelUnknown', {
+        ...this.laneName(lane),
+        model,
+        current: String((await this.laneSettings(lane)).model),
+      });
+      return { ok: false, note: '', refusal };
+    }
+    const { ok, note } = await this.change(lane, { model });
+    const unchecked = verdict === 'unchecked' ? this.i18n.t('settings.modelNotChecked') : '';
+    return { ok, note: ok ? [note, unchecked].filter(Boolean).join('; ') : note };
+  }
+
+  /** A `/model` button: an alias (its index), a version (its id), the previous versions or back to the aliases. */
+  private async modelButton(lane: LaneCode, id: string): Promise<{ view: View; note: string }> {
+    if (id === MODEL_PREVIOUS) return { view: await this.previousModelsView(lane), note: '' };
+    const model = MODEL_CHOICES[Number(id)]?.value ?? (id === 'show' ? null : typedModel(id));
+    if (!model) return { view: await this.modelView(lane), note: '' };
+    const { note, refusal } = await this.chooseModel(lane, model);
+    // A refused version: the other ones stay at hand
+    if (refusal) return { view: await this.previousModelsView(lane), note: refusal };
+    return { view: await this.modelView(lane), note };
   }
 
   private async effortView(lane: LaneCode): Promise<View> {
@@ -238,23 +292,10 @@ export class SettingsCommands {
       await this.chat.say(this.i18n.t('settings.modelUsage'));
       return;
     }
-    // The buttons' aliases always work; any other id only Claude knows
-    const verdict = MODEL_CHOICES.some((choice) => choice.value === model)
-      ? 'accepted'
-      : await this.models.check(model, this.host.claudeProcess());
-    if (verdict === 'refused') {
-      await this.chat.say(
-        this.i18n.t('settings.modelUnknown', {
-          ...this.laneName(lane),
-          model,
-          current: String((await this.laneSettings(lane)).model),
-        })
-      );
-      return;
-    }
-    const { ok, note } = await this.change(lane, { model });
-    const unchecked = verdict === 'unchecked' ? this.i18n.t('settings.modelNotChecked') : '';
-    if (ok) await this.confirm(lane, { model }, [note, unchecked].filter(Boolean).join('; '));
+    const { ok, note, refusal } = await this.chooseModel(lane, model);
+    if (refusal) await this.chat.say(refusal);
+    if (ok)
+      await this.confirm(lane, { model: modelWithVersion(model, await this.resolved()) }, note);
   }
 
   private async effortCommand(argument: string, lane: LaneCode): Promise<void> {
@@ -335,7 +376,7 @@ export class SettingsCommands {
   }
 
   /**
-   * A button of these commands (`model:<index|show>:<lane>`, `effort:<level|show>:<lane>`, `acw:<choice|show>:<lane>`,
+   * A button of these commands (`model:<index|id|previous|show>:<lane>`, `effort:<level|show>:<lane>`, `acw:<choice|show>:<lane>`,
    * `mode:<mode>`); the message is edited to show the lane's setting now. False for any other button.
    */
   public async handleCallback(
@@ -345,14 +386,15 @@ export class SettingsCommands {
     if (kind === 'model' || kind === 'effort') {
       const lane = this.laneOf(value);
       let note = '';
-      if (kind === 'model' && id !== 'show') {
-        const model = MODEL_CHOICES[Number(id)];
-        if (model) ({ note } = await this.change(lane, { model: model.value }));
-      } else if (kind === 'effort' && (id === 'default' || EFFORT_LEVELS.includes(id))) {
-        ({ note } = await this.change(lane, { effort: id === 'default' ? null : id }));
+      let view: View;
+      if (kind === 'model') {
+        ({ view, note } = await this.modelButton(lane, id));
+      } else {
+        if (id === 'default' || EFFORT_LEVELS.includes(id))
+          ({ note } = await this.change(lane, { effort: id === 'default' ? null : id }));
+        view = await this.effortView(lane);
       }
-      const { html, keyboard } =
-        kind === 'model' ? await this.modelView(lane) : await this.effortView(lane);
+      const { html, keyboard } = view;
       await this.chat.editHtml(
         messageId,
         note ? `${html}\n\n<i>${escapeHtml(note)}</i>` : html,

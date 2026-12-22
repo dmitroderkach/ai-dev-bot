@@ -89,6 +89,15 @@ export class FastLaneStatus implements PinnedStatusSource {
     const window = contextWindow(contextUsage);
     const figures: LaneFigures = {
       model: settings.model,
+      ...(contextUsage?.model
+        ? {
+            runningModel: {
+              set: settings.model,
+              id: contextUsage.model,
+              version: this.config.string(IMAGE_VERSION_ENV),
+            },
+          }
+        : {}),
       effort: settings.effort ?? null,
       ctx: contextUsage ? contextUsage.percentage : null,
       // The auto-compact window set (null: auto) and the one in force in the live session

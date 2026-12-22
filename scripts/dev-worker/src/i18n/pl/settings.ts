@@ -46,6 +46,8 @@ export const settings: SectionOf<typeof en> = {
   'settings.nextSessionWorker': 'od następnego startu workera',
   'settings.modeHeader': '⚡ Lambda: zawsze tylko czyta (nie ma trybów).\n🛠 Tryb workera:\n\n',
   'settings.modelHeader': '{emoji} Model ({lane})',
+  'settings.modelPreviousHint':
+    '<i>Wybierz wersję: zostanie, dopóki nie wybierzesz innej, także po aktualizacji. Aliasy (Wstecz) zawsze biorą najnowszą wersję.</i>',
   'settings.effortView':
     '{emoji} Effort ({lane}): <b>{effort}</b> · model {model}\n<i>Albo tekstem: /effort [worker | lambda] low | medium | high | xhigh | max | default</i>',
   'settings.autoCompactHeader': '{emoji} Autokompakt ({lane}): <b>{state}</b>',

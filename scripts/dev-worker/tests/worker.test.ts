@@ -739,6 +739,8 @@ describe.concurrent('integration: worker', () => {
     '/model: the buttons, a choice applied to the live session',
     () =>
       run('model-command', {
+        // The pinned status follows the model the session says it runs on
+        claude: { namesModel: true },
         drive: async (world, worker) => {
           world.enqueueWorker(message('/model'));
           await world.waitAndPress(/sonnet/i, 'worker', { process: worker });

@@ -200,6 +200,32 @@ export const MODEL_CHOICES: (ModelChoice & { about: PlainTextKey })[] = [
   { value: 'fable', displayName: 'Fable', about: 'settings.modelAboutFable' },
 ];
 
+/**
+ * The versions behind `/model`'s "Previous versions", newest first per family. Claude Code lists only what its aliases
+ * stand for now, so they are kept here, the newest ones too: a version leaves the aliases with a later Claude Code. Add a
+ * family's new version when it comes out. Each is checked with Claude when it is chosen (the plan may not have it).
+ */
+export const MODEL_VERSIONS: Record<string, readonly string[]> = {
+  opus: [
+    'claude-opus-5-6',
+    'claude-opus-5-5',
+    'claude-opus-5',
+    'claude-opus-4-8',
+    'claude-opus-4-7',
+    'claude-opus-4-6',
+  ],
+  sonnet: ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6'],
+  haiku: ['claude-haiku-5-5', 'claude-haiku-4-5'],
+  fable: ['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5'],
+};
+
+/** Per family, the versions its alias does not stand for now (`resolved`: the aliases' models, as far as known). */
+export function previousVersions(resolved: Record<string, string>): string[][] {
+  return Object.entries(MODEL_VERSIONS)
+    .map(([alias, versions]) => versions.filter((version) => version !== resolved[alias]))
+    .filter((versions) => versions.length > 0);
+}
+
 /** MODEL_CHOICES with their descriptions in the chat language. */
 export function modelChoices(i18n: Translator): ModelChoice[] {
   return MODEL_CHOICES.map(({ value, displayName, about }) => ({

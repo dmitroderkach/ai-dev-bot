@@ -21,7 +21,7 @@ import {
 } from '../../../../utils/Settings';
 import { renderStatus } from '../../../../utils/state/StatusView';
 import { parseCallback } from '../../../../utils/telegram/TelegramFormat';
-import { ClaudeModelCheck } from '../../../../services/ClaudeModelCheck';
+import { ClaudeModels } from '../../../../services/ClaudeModels';
 import { Chat } from '../../../../services/chat/Chat';
 import { FastLaneCommands } from '../FastLaneCommands';
 import { SettingsCommands } from '../../../../commands/SettingsCommands';
@@ -287,7 +287,7 @@ describe('auto-compact window', () => {
     const bucket = bindStateStore(container, {});
     const sent: SentItem[] = [];
     container.bind(Chat).toInstance(recordingChat(sent));
-    container.bind(ClaudeModelCheck).toInstance(mock<ClaudeModelCheck>());
+    container.bind(ClaudeModels).toInstance(mock<ClaudeModels>());
     container.bind(SettingsCommands).toSelf();
     const commands = container.get<SettingsCommands>(SettingsCommands);
     const live: Record<string, unknown>[] = [];

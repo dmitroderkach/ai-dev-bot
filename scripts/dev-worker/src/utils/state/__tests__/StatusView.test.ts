@@ -48,6 +48,56 @@ describe('StatusView', () => {
     expect(text).toContain('5 h ↻?');
   });
 
+  describe('the model that really runs', () => {
+    const IMAGE = 'v1.2.0';
+    const OPUS = { set: 'opus', id: 'claude-opus-5-6', version: IMAGE };
+    const SONNET = { set: 'sonnet', id: 'claude-sonnet-5-6', version: IMAGE };
+    const render = (worker: LaneFigures, nextWorkerVersion = IMAGE) =>
+      renderStatus(i18n, {
+        worker: { version: IMAGE, runningModel: OPUS, ...worker },
+        fastLane: { model: 'sonnet', runningModel: SONNET },
+        shared: { nextWorkerVersion },
+      });
+
+    it('an alias: its version in the first line, the full id in the lines of both parts', () => {
+      const text = render({ state: 'running', model: 'opus' });
+      expect(text.split('\n')[0]).toContain('opus 5.6 · ⚡sonnet 5.6');
+      expect(text).toContain('opus (claude-opus-5-6) · effort');
+      expect(text).toContain('sonnet (claude-sonnet-5-6) · effort');
+    });
+
+    it('a full id set: short in the first line, once in the line below', () => {
+      const model = 'claude-opus-5-5';
+      const text = render({
+        state: 'running',
+        model,
+        runningModel: { set: model, id: model, version: IMAGE },
+      });
+      expect(text.split('\n')[0]).toContain('opus 5.5 · ⚡');
+      expect(text).toContain('· claude-opus-5-5 · effort');
+    });
+
+    it('set to another model meanwhile: the old id is not shown for it', () => {
+      const text = render({ state: 'stopped', model: 'fable' });
+      expect(text.split('\n')[0]).toContain('fable · ⚡');
+      expect(text).toContain('· fable · effort');
+    });
+
+    it('asleep: the last id while the next start runs the same image, the alias alone after an update', () => {
+      expect(render({ state: 'stopped', model: 'opus' })).toContain('opus (claude-opus-5-6)');
+      expect(render({ state: 'stopped', model: 'opus' }, 'v1.3.0')).toContain('· opus · effort');
+    });
+
+    it('mergeStatus: a redraw without a session keeps the last known one', () => {
+      const first = mergeStatus(null, {
+        lane: 'fastLane',
+        figures: { model: 'sonnet', runningModel: SONNET },
+      });
+      const next = mergeStatus(first, { lane: 'fastLane', figures: { model: 'sonnet' } });
+      expect(next.fastLane?.runningModel).toEqual(SONNET);
+    });
+  });
+
   it('taskLabel: the task of a busy worker without the notes, clipped', () => {
     expect(
       taskLabel(

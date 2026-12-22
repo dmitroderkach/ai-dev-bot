@@ -78,6 +78,8 @@ export interface ContextWindow {
 
 /** The part of the SDK's getContextUsage the lanes read. */
 export interface ContextUsage {
+  /** The model the session runs on, resolved (`claude-opus-5-6` for the alias `opus`). */
+  model?: string;
   percentage: number;
   totalTokens?: number;
   rawMaxTokens?: number;

@@ -15,6 +15,7 @@ No gate change and no Terraform change: the worker image and the fast lane that 
 ### Added
 
 - **The lane by name in `/model`, `/effort` and `/autocompact`**: `/model worker claude-opus-5-5`, `/model lambda sonnet` (the lane's name in any chat language; without one the command sets the lane that answers, as before). Short ids work (`opus-5-5`). A typed model id is checked with Claude before it is saved: an unknown one is refused in plain words and the previous model stays; when the check cannot run, the id is saved and the answer says it was not checked. Before, a typed id reached only the fast lane, and an unknown one was saved too.
+- **The model version everywhere**: the pinned status shows what each part really runs on (`opus 5.6`, `opus (claude-opus-5-6)`), not only the alias, and `/model` shows the version next to each alias. `🕓 Previous versions` under `/model`, for the worker and the fast lane, offers the earlier versions of every family as buttons; one chosen is checked with Claude first and stays through updates, while an alias follows the newest.
 - **Failing pulls of the Gemini speech budget are told in the chat**: one silent `🟡` per failure, for a refusal (a missing role or subscription, a dead key) once the next pull is refused as well, for a network error or a 5xx after 48 h of failing pulls. Before, only the log had them.
 
 ### Changed

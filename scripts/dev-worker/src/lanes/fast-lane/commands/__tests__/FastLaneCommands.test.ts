@@ -6,7 +6,7 @@ import { LIMIT_CONTINUATION } from '../../../../constants/limits';
 import { STATE_KEYS } from '../../../../constants/state';
 import { Translator } from '../../../../i18n/Translator';
 import { Chat } from '../../../../services/chat/Chat';
-import { ClaudeModelCheck } from '../../../../services/ClaudeModelCheck';
+import { ClaudeModels } from '../../../../services/ClaudeModels';
 import { createTestContainer } from '../../../../test-utils';
 import type { InlineKeyboard } from '../../../../types/telegram';
 import { prefixCallbacks } from '../../../../utils/fast-lane/FastLaneCallbacks';
@@ -81,7 +81,10 @@ describe('FastLaneCommands', () => {
       expect(await commands.handleCommand('/model')).toBe(true);
       const model = last();
       expect(model.html).toMatch(/Fast lane/);
-      expect(model.html).toMatch(/<b>sonnet<\/b>/);
+      expect(model.html).toContain('<b>sonnet (claude-sonnet-5-6)</b>');
+      expect(model.html).toContain('<code>opus</code> (claude-opus-5-6)');
+      expect(callbackOf(model.markup, 'Haiku (5.5)')).toBe('model:0:f');
+      expect(callbackOf(model.markup, 'Previous versions')).toBe('model:previous:f');
       expect(callbackOf(model.markup, 'Haiku')).toBe('model:0:f');
       expect(callbackOf(model.markup, '✓')).toBe('model:1:f');
       expect(callbackOf(model.markup, 'Show for')).toBe('model:show:w');
@@ -107,7 +110,7 @@ describe('FastLaneCommands', () => {
         autoCompactWindow: null,
       });
       expect(last().edit).toBe(7);
-      expect(last().html).toMatch(/<b>haiku<\/b>/);
+      expect(last().html).toContain('<b>haiku (claude-haiku-5-5)</b>');
       await commands.handleCommand('/effort default');
       expect(settings().fastLane).toEqual({ model: 'haiku', effort: null });
       expect(fixture.applied.at(-1)).toEqual({
@@ -172,7 +175,7 @@ describe('FastLaneCommands', () => {
     it('/model worker, /effort лямбда high, /autocompact воркер 400k: the lane named, in any chat language', async () => {
       build({ [PROGRESS]: STOPPED });
       await commands.handleCommand('/model worker');
-      expect(last().html).toMatch(/🛠 Model \(Worker\): <b>opus<\/b>/);
+      expect(last().html).toContain('🛠 Model (Worker): <b>opus (claude-opus-5-6)</b>');
       await commands.handleCommand('/effort Лямбда high');
       await commands.handleCommand('/effort worker max');
       await commands.handleCommand('/autocompact воркер 400k');
@@ -182,6 +185,7 @@ describe('FastLaneCommands', () => {
       });
       // The aliases of the buttons need no check
       await commands.handleCommand('/model worker haiku');
+      expect(last().text).toMatch(/model haiku \(claude-haiku-5-5\)/);
       expect(fixture.models.check).not.toHaveBeenCalled();
     });
 
@@ -203,6 +207,65 @@ describe('FastLaneCommands', () => {
       expect(last().text).toMatch(
         /; the model was not checked: Claude did not answer the check\)$/
       );
+    });
+
+    describe('the previous versions', () => {
+      const labels = () =>
+        (last().markup?.inline_keyboard ?? []).map((row) => row.map((b) => b.text));
+
+      it.each(['f', 'w'])(
+        'lane %s: every family without what its alias stands for now',
+        async (lane) => {
+          build({ [PROGRESS]: STOPPED });
+          await press({ kind: 'model', id: 'previous', value: lane }, 5);
+          expect(last().edit).toBe(5);
+          expect(labels()).toEqual([
+            ['Opus 5.5', 'Opus 5', 'Opus 4.8'],
+            ['Opus 4.7', 'Opus 4.6'],
+            ['Sonnet 5.5', 'Sonnet 5', 'Sonnet 4.6'],
+            ['Haiku 4.5'],
+            ['Fable 5.1', 'Fable 5'],
+            ['⬅️ Back'],
+          ]);
+          expect(callbackOf(last().markup, 'Opus 5.5')).toBe(`model:${MODEL_ID}:${lane}`);
+          expect(callbackOf(last().markup, 'Back')).toBe(`model:show:${lane}`);
+          expect(settings()).toBeUndefined();
+          // Every callback fits Telegram's limit with the fast lane prefix
+          expect(() => prefixCallbacks(last().markup!)).not.toThrow();
+        }
+      );
+
+      it('one chosen: checked, saved for the lane, the first view again; it is ticked among the versions', async () => {
+        build({ [PROGRESS]: RUNNING });
+        await press({ kind: 'model', id: MODEL_ID, value: 'w' }, 5);
+        expect(fixture.models.check).toHaveBeenCalledWith(MODEL_ID, undefined);
+        expect(settings()).toEqual({ worker: { model: MODEL_ID } });
+        expect(fixture.toWorker).toEqual([
+          { text: `/model ${MODEL_ID}`, control: { model: MODEL_ID } },
+        ]);
+        expect(last().html).toContain(`🛠 Model (Worker): <b>${MODEL_ID}</b>`);
+        await press({ kind: 'model', id: 'previous', value: 'w' }, 5);
+        expect(labels()[0][0]).toBe('✓ Opus 5.5');
+      });
+
+      it('one the plan does not have: said under the versions, the model stays', async () => {
+        build({ [PROGRESS]: RUNNING });
+        fixture.models.check.mockResolvedValue('refused');
+        await press({ kind: 'model', id: 'claude-opus-4-6', value: 'w' }, 5);
+        expect(last().html).toMatch(/Could not select model claude-opus-4-6.*model opus stays/s);
+        expect(labels()).toContainEqual(['Haiku 4.5']);
+        expect(settings()).toBeUndefined();
+        expect(fixture.toWorker).toEqual([]);
+      });
+
+      it('Claude Code did not name the models: the aliases without a version, every version offered', async () => {
+        fixture.models.resolved.mockResolvedValue({});
+        await commands.handleCommand('/model');
+        expect(last().html).toContain('<b>sonnet</b>');
+        expect(callbackOf(last().markup, '✓ Sonnet')).toBe('model:1:f');
+        await press({ kind: 'model', id: 'previous', value: 'f' }, 5);
+        expect(labels()[0][0]).toBe('Opus 5.6');
+      });
     });
 
     it('/mode in the fast lane only reads; the buttons are the worker modes', async () => {
@@ -228,7 +291,9 @@ describe('FastLaneCommands', () => {
       sent = [];
       live = [];
       container.bind(Chat).toInstance(recordingChat(sent));
-      container.bind(ClaudeModelCheck).toInstance(mock<ClaudeModelCheck>());
+      const models = mock<ClaudeModels>();
+      models.resolved.mockResolvedValue({});
+      container.bind(ClaudeModels).toInstance(models);
       container.bind(SettingsCommands).toSelf();
       worker = container.get(SettingsCommands);
       worker.host = {

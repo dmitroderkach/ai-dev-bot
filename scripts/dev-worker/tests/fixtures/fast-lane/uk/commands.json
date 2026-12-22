@@ -11,13 +11,14 @@
     },
     {
       "method": "sendMessage",
-      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>sonnet</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model [воркер | лямбда] &lt;назва&gt;</i>",
+      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>sonnet (claude-sonnet-9-1)</b>\n\n<b>Haiku</b> <code>haiku</code> (claude-haiku-9-1)\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code> (claude-sonnet-9-1)\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code> (claude-opus-9-1)\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code> (claude-fable-9-1)\nнайновіша модель\n\n<i>Або текстом: /model [воркер | лямбда] &lt;назва&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
-        [["Haiku", "f|model:0:f"]],
-        [["✓ Sonnet", "f|model:1:f"]],
-        [["Opus", "f|model:2:f"]],
-        [["Fable", "f|model:3:f"]],
+        [["Haiku (9.1)", "f|model:0:f"]],
+        [["✓ Sonnet (9.1)", "f|model:1:f"]],
+        [["Opus (9.1)", "f|model:2:f"]],
+        [["Fable (9.1)", "f|model:3:f"]],
+        [["🕓 Попередні версії", "f|model:previous:f"]],
         [["🛠 Показати для: Робочий воркер", "f|model:show:w"]]
       ]
     },
@@ -103,13 +104,14 @@
     },
     {
       "method": "editMessageText",
-      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>haiku</b>\n\n<b>Haiku</b> <code>haiku</code>\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code>\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code>\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code>\nнайновіша модель\n\n<i>Або текстом: /model [воркер | лямбда] &lt;назва&gt;</i>",
+      "text": "⚡ Модель (Лямбда (швидка смуга)): <b>haiku (claude-haiku-9-1)</b>\n\n<b>Haiku</b> <code>haiku</code> (claude-haiku-9-1)\nнайшвидша, для коротких відповідей\n<b>Sonnet</b> <code>sonnet</code> (claude-sonnet-9-1)\nшвидка й розумна (дефолт Лямбди)\n<b>Opus</b> <code>opus</code> (claude-opus-9-1)\nнайсильніша (дефолт воркера)\n<b>Fable</b> <code>fable</code> (claude-fable-9-1)\nнайновіша модель\n\n<i>Або текстом: /model [воркер | лямбда] &lt;назва&gt;</i>",
       "parse_mode": "HTML",
       "buttons": [
-        [["✓ Haiku", "f|model:0:f"]],
-        [["Sonnet", "f|model:1:f"]],
-        [["Opus", "f|model:2:f"]],
-        [["Fable", "f|model:3:f"]],
+        [["✓ Haiku (9.1)", "f|model:0:f"]],
+        [["Sonnet (9.1)", "f|model:1:f"]],
+        [["Opus (9.1)", "f|model:2:f"]],
+        [["Fable (9.1)", "f|model:3:f"]],
+        [["🕓 Попередні версії", "f|model:previous:f"]],
         [["🛠 Показати для: Робочий воркер", "f|model:show:w"]]
       ]
     },
@@ -118,7 +120,21 @@
       "text": "🇺🇦💤🚀 opus · ⚡haiku · 5г ? · тж ?\n\n🛠 Воркер: 💤 спить з ? · режим bypass · opus · effort default\n⚡ Лямбда: haiku · effort low\n🗜 Автокомпакт: воркер 1M · лямбда авто\n📊 <dur> ↻? · тиждень ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nоновлено <hh:mm>"
     }
   ],
-  "claude": [],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "haiku",
+        "tools": [],
+        "mcpServers": [],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
   "lambda": [],
   "other": [
     {

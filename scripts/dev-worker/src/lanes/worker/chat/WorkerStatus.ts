@@ -87,8 +87,10 @@ export class WorkerStatus implements PinnedStatusSource {
         : `$${Number(usage.usd).toFixed(2)}/${Number(usage.budget)}`;
     let ctx: number | null = null;
     let window = null;
+    let runningModel: string | undefined;
     if (!sleeping) {
       const contextUsage = await settings.contextUsage();
+      runningModel = contextUsage?.model;
       if (contextUsage) ctx = contextUsage.percentage;
       window = contextWindow(contextUsage);
     }
@@ -125,6 +127,9 @@ export class WorkerStatus implements PinnedStatusSource {
           task: state.turn && !sleeping ? taskLabel(state.turnPurpose) : null,
           mode: settings.currentMode(),
           model: settings.modelName(),
+          ...(runningModel
+            ? { runningModel: { set: settings.modelName(), id: runningModel, version } }
+            : {}),
           effort: state.meta?.effort ?? null,
           ctx,
           // The auto-compact window set (null: auto) and the one in force in the live session

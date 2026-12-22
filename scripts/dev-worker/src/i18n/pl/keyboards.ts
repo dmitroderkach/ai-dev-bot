@@ -29,7 +29,8 @@ export const keyboards: SectionOf<typeof en> = {
   'keyboards.permissionSubagent': '<i>subagent {agent}</i>',
   'keyboards.permissionHint':
     '<i>Albo napisz tekstem, co zrobić zamiast tego (to odrzuci akcję).</i>',
-  'keyboards.modelHeader': 'Model',
+  'keyboards.modelPrevious': '🕓 Poprzednie wersje',
+  'keyboards.modelBack': '⬅️ Wstecz',
   'keyboards.modelHint': '<i>Albo tekstem: /model [worker | lambda] &lt;nazwa&gt;</i>',
   'keyboards.showFor': '{emoji} Pokaż dla: {lane}',
   'keyboards.compactFastLane': 'Lambda',

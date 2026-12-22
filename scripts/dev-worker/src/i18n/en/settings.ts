@@ -44,6 +44,8 @@ export const settings = {
   'settings.nextSessionWorker': "from the worker's next start",
   'settings.modeHeader': '⚡ Fast lane: always read-only (it has no modes).\n🛠 Worker mode:\n\n',
   'settings.modelHeader': '{emoji} Model ({lane})',
+  'settings.modelPreviousHint':
+    '<i>Choose a version: it stays until you choose another, also after an update. The aliases (Back) always follow the newest version.</i>',
   'settings.effortView':
     '{emoji} Effort ({lane}): <b>{effort}</b> · model {model}\n<i>Or as text: /effort [worker | lambda] low | medium | high | xhigh | max | default</i>',
   'settings.autoCompactHeader': '{emoji} Auto-compact ({lane}): <b>{state}</b>',

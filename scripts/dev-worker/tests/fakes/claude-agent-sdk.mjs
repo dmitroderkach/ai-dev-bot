@@ -48,6 +48,10 @@ const DEFAULT_CONTEXT = {
   isAutoCompactEnabled: true,
 };
 
+/** The aliases and what they stand for (made-up versions: the fixtures do not follow Anthropic's releases). */
+const ALIASES = ['haiku', 'sonnet', 'opus', 'fable'];
+const resolvedModel = (model) => (ALIASES.includes(model) ? `claude-${model}-9-1` : model);
+
 function script() {
   const file = join(process.env.INTEGRATION_ROOT ?? '/nonexistent', 'claude.json');
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -135,6 +139,7 @@ export function query({ prompt, options = {} }) {
   let interruptWaiter = null;
   let closed = false;
   let failure = null;
+  let currentModel = options.model;
   record('claude-query', { options: optionSummary(options) });
 
   /** Background tasks running now (the last background_tasks_changed of the script). */
@@ -374,6 +379,7 @@ export function query({ prompt, options = {} }) {
       record('claude-control', { call: 'setModel', model });
       // As Claude Code does with an id the API does not know
       if (plan.unknownModels?.includes(model)) throw new Error(`Model '${model}' not found`);
+      currentModel = model;
     },
     async setPermissionMode(mode) {
       record('claude-control', { call: 'setPermissionMode', mode });
@@ -385,7 +391,19 @@ export function query({ prompt, options = {} }) {
       record('claude-control', { call: 'stopTask', taskId });
     },
     async getContextUsage() {
-      return { ...DEFAULT_CONTEXT, ...(plan.contextUsage ?? {}) };
+      return {
+        ...DEFAULT_CONTEXT,
+        ...(plan.namesModel ? { model: resolvedModel(currentModel) } : {}),
+        ...(plan.contextUsage ?? {}),
+      };
+    },
+    async supportedModels() {
+      return ALIASES.map((value) => ({
+        value,
+        resolvedModel: resolvedModel(value),
+        displayName: value,
+        description: '',
+      }));
     },
     async supportedCommands() {
       return [];

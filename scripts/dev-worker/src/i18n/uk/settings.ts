@@ -47,6 +47,8 @@ export const settings: SectionOf<typeof en> = {
   'settings.modeHeader':
     '⚡ Лямбда: завжди лише читає (режимів не має).\n🛠 Режим робочого воркера:\n\n',
   'settings.modelHeader': '{emoji} Модель ({lane})',
+  'settings.modelPreviousHint':
+    '<i>Вибери версію: вона лишиться, доки не вибереш іншу, навіть після оновлення. Аліаси (Назад) завжди беруть найновішу версію.</i>',
   'settings.effortView':
     '{emoji} Effort ({lane}): <b>{effort}</b> · модель {model}\n<i>Або текстом: /effort [воркер | лямбда] low | medium | high | xhigh | max | default</i>',
   'settings.autoCompactHeader': '{emoji} Автокомпакт ({lane}): <b>{state}</b>',
