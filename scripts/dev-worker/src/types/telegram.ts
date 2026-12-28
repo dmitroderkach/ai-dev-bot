@@ -44,6 +44,16 @@ export interface UploadFile {
   name: string;
   content: Uint8Array;
   caption?: string;
+  /** No sound or banner on the owner's phone. */
+  silent?: boolean;
+  /** The message it belongs to (sent on its own when that one is gone). */
+  replyTo?: number;
+}
+
+/** Options of a rich message: silent, a reply to `replyTo`, with buttons. */
+export interface RichOptions {
+  replyMarkup?: InlineKeyboard;
+  replyTo?: number;
 }
 
 /** A file downloaded from the chat. */
@@ -69,8 +79,12 @@ export interface CallOptions {
   stillWanted?: () => boolean;
 }
 
-/** Options of an edit: `redraw` and `stillWanted` as in CallOptions. */
+/**
+ * Options of an edit: `redraw` and `stillWanted` as in CallOptions; `replyMarkup`: the message's buttons (Telegram drops
+ * the ones it had when an edit names none).
+ */
 export interface EditOptions {
+  replyMarkup?: InlineKeyboard;
   redraw?: boolean;
   stillWanted?: () => boolean;
 }

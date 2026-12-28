@@ -32,6 +32,7 @@ import { CompactCommand } from '../../../../../commands/CompactCommand';
 import { LanguageCommand } from '../../../../../commands/LanguageCommand';
 import { FastLaneCommands } from '../../FastLaneCommands';
 import { SettingsCommands } from '../../../../../commands/SettingsCommands';
+import { StepDetailsCommand } from '../../../../../commands/StepDetailsCommand';
 import { VoiceCommand } from '../../../../../commands/VoiceCommand';
 import { FastLanePlans } from '../../FastLanePlans';
 import { FastLaneScheduledCommands } from '../../FastLaneScheduledCommands';
@@ -208,6 +209,7 @@ export function bindCommandsFixture(
   container.bind(LimitContinuationStore).toSelf();
   container.bind(LimitCancelButton).toSelf();
   container.bind(LimitGate).toSelf();
+  container.bind(StepDetailsCommand).toSelf();
   for (const service of [
     FastLaneWorkerLink,
     FastLaneScheduledCommands,

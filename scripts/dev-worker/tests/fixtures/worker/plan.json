@@ -35,7 +35,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Waiting for your answer (above)…"
+      "text": "⏳ Waiting for your answer (above)…",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "editMessageText",
@@ -45,7 +46,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 1"
+      "text": "✅ Done in <dur>, steps: 1",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -118,6 +120,26 @@
     }
   ],
   "s3": {
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "ExitPlanMode",
+          "input": {
+            "plan": "# Golden plan\n\n## Steps\n\n1. Write the test\n2. Fix the code\n"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "{\"plan\":\"# Golden plan\\n\\n## Steps\\n\\n1. Write the test\\n2. Fix the code\\n\"}"
+        }
+      ]
+    },
     "plans/<stamp>-golden-plan.md": "# Golden plan\n\n## Steps\n\n1. Write the test\n2. Fix the code\n\n---\n_Decision (<time>): approved, run in bypass mode_\n",
     "state/activity.json": {
       "lastAnswerAt": "<time>",
@@ -194,6 +216,7 @@
     "state/workspace.tar.gz": ""
   },
   "s3Written": [
+    "put inbox/turn-steps/<turn-1>.json",
     "put plans/<stamp>-golden-plan.md",
     "put state/activity.json",
     "put state/chat-log.jsonl",

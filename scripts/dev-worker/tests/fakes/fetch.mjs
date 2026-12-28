@@ -7,13 +7,15 @@
  * telegram-files/<file id>, telegram.json). telegram.json `{ "failures": [{ "method", "text", "status", "times",
  * "retryAfter" }] }` makes Telegram fail a call: the first `times` calls of `method` whose text matches the regex
  * `text` get `status` (502: Telegram unavailable; 429: its flood control, `parameters.retry_after` = `retryAfter`),
- * recorded with `failed: <status>`. Local addresses (the worker's own token proxy, sockets) go to the real fetch; anything
+ * recorded with `failed: <status>` (another status, e.g. 400, with the rule's `description`: a refusal). A rich message is
+ * checked against the documented types and limits (rich-message.mjs): one Telegram would refuse gets 400. Local addresses (the worker's own token proxy, sockets) go to the real fetch; anything
  * else fails loudly.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TRANSCRIPT_HOST, TRANSCRIPT_PREFIX, transcriptFile } from './client-transcribe.mjs';
 import { record } from './record.mjs';
+import { richMessageProblem } from './rich-message.mjs';
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -80,7 +82,21 @@ function failureAnswer(rule) {
       429
     );
   }
-  return json({ ok: false, error_code: rule.status, description: 'Bad Gateway' }, rule.status);
+  return json(
+    { ok: false, error_code: rule.status, description: rule.description ?? 'Bad Gateway' },
+    rule.status
+  );
+}
+
+/** Telegram's refusal of a rich message (sent, or edited in), if it breaks a documented rule. */
+function richRefusal(method, body) {
+  const sent = method === 'sendRichMessage';
+  if (!sent && body?.rich_message === undefined) return null;
+  const problem =
+    body?.rich_message !== undefined && body.text !== undefined
+      ? 'text and rich_message are both given'
+      : richMessageProblem(body?.rich_message);
+  return problem ? { status: 400, description: `Bad Request: ${problem}` } : null;
 }
 
 async function telegram(url, init) {
@@ -97,17 +113,25 @@ async function telegram(url, init) {
   const method = url.pathname.split('/').pop();
   const body = await bodyFields(init);
   const chat = { id: Number(body?.chat_id ?? 1), type: 'private' };
-  const failure = cannedFailure(method, body);
+  const failure = cannedFailure(method, body) ?? richRefusal(method, body);
   if (failure) {
     record('telegram', { method, body, failed: failure.status });
     return failureAnswer(failure);
   }
-  const sends = ['sendMessage', 'sendVoice', 'sendDocument', 'sendPhoto', 'sendAudio'];
+  const sends = [
+    'sendMessage',
+    'sendRichMessage',
+    'sendVoice',
+    'sendDocument',
+    'sendPhoto',
+    'sendAudio',
+  ];
   // The id a send gets is recorded with it (a scenario presses the buttons of that message)
   const sentId = sends.includes(method) ? ++messageId : undefined;
   record('telegram', { method, body, ...(sentId ? { messageId: sentId } : {}) });
   switch (method) {
     case 'sendMessage':
+    case 'sendRichMessage':
     case 'sendVoice':
     case 'sendDocument':
     case 'sendPhoto':

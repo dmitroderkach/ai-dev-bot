@@ -22,6 +22,7 @@ import { SavedPlans } from './chat/SavedPlans';
 import { SessionPersistence } from './session/SessionPersistence';
 import { SimulatedLimit } from './session/SimulatedLimit';
 import { ToolPermissions } from './turns/ToolPermissions';
+import { TurnSteps } from './turns/TurnSteps';
 import { TurnTracker } from './turns/TurnTracker';
 import { WorkerActivity } from './WorkerActivity';
 import { WorkerChat } from './chat/WorkerChat';
@@ -69,6 +70,7 @@ export function createWorkerContainer(env: Environment): Container {
     SessionPersistence,
     SimulatedLimit,
     AgentsView,
+    TurnSteps,
     TurnTracker,
     BackgroundTasks,
     SavedPlans,

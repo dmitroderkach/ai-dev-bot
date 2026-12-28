@@ -19,11 +19,13 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Working… step 2\nBash: npm test"
+      "text": "⏳ Working… step 2\nBash: npm test",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 2; in the background: 2"
+      "text": "✅ Done in <dur>, steps: 2; in the background: 2",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -35,7 +37,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Working… step 1\nBash: npm run report\nIn the background: 2"
+      "text": "⏳ Working… step 1\nBash: npm run report\nIn the background: 2",
+      "buttons": [[["🔍 Details", "f|steps:<turn-2>:new"]]]
     },
     {
       "method": "deleteMessage"
@@ -113,6 +116,73 @@
       "queue": [],
       "tokenHash": "606213556a949d2b",
       "prompt": "[Background task bg-2 completed: Background command \"Tests\" completed (exit code 0)]"
+    },
+    "inbox/turn-steps/<turn-2>.json": {
+      "version": 1,
+      "turnId": "<turn-2>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "npm run report",
+            "description": "Report"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "ok"
+        },
+        {
+          "n": 2,
+          "name": "Read",
+          "input": {
+            "file_path": "report.md"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "# Report"
+        }
+      ]
+    },
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "npm run build",
+            "run_in_background": true,
+            "description": "Long build"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "Command running in background with ID: bg-1"
+        },
+        {
+          "n": 2,
+          "name": "Bash",
+          "input": {
+            "command": "npm test",
+            "run_in_background": true,
+            "description": "Tests"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "Command running in background with ID: bg-2"
+        }
+      ]
     },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
@@ -217,6 +287,8 @@
   "s3Written": [
     "delete state/background/bg-2.json",
     "put fast-lane/limit-continuation.json",
+    "put inbox/turn-steps/<turn-1>.json",
+    "put inbox/turn-steps/<turn-2>.json",
     "put state/activity.json",
     "put state/background/bg-1.json",
     "put state/background/bg-2.json",

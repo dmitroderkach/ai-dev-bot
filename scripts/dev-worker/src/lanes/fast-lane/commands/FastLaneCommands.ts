@@ -4,6 +4,7 @@ import { STATE_KEYS } from '../../../constants/state';
 import { FastLaneSession } from '../session/FastLaneSession';
 import { LimitGate } from '../session/LimitGate';
 import { LIMIT_CONTINUATION } from '../../../constants/limits';
+import { TURN_STEPS } from '../../../constants/turnSteps';
 import { FastLanePlans } from './FastLanePlans';
 import { FastLaneScheduledCommands } from './FastLaneScheduledCommands';
 import { FastLaneTimeZone } from './FastLaneTimeZone';
@@ -25,6 +26,7 @@ import { Translator } from '../../../i18n/Translator';
 import { CompactCommand } from '../../../commands/CompactCommand';
 import { LANGUAGE_CALLBACK, LanguageCommand } from '../../../commands/LanguageCommand';
 import { SettingsCommands } from '../../../commands/SettingsCommands';
+import { StepDetailsCommand } from '../../../commands/StepDetailsCommand';
 import { VoiceCommand } from '../../../commands/VoiceCommand';
 import { LIMIT_SIMULATION } from '../../../constants/limits';
 import { SimulatedLimitState } from '../../../services/limits/SimulatedLimitState';
@@ -72,6 +74,7 @@ export class FastLaneCommands {
     @inject(LanguageCommand) private readonly language: LanguageCommand,
     @inject(FastLaneSession) private readonly session: FastLaneSession,
     @inject(LimitGate) private readonly limitGate: LimitGate,
+    @inject(StepDetailsCommand) private readonly stepDetails: StepDetailsCommand,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(Translator) private readonly i18n: Translator,
     @inject(SimulatedLimitState) private readonly simulatedLimit: SimulatedLimitState
@@ -186,6 +189,8 @@ export class FastLaneCommands {
       compact: () => this.worker.compactButton(messageId, id, value),
       // "✖️ Don't continue" under the worker's plan limit line
       [LIMIT_CONTINUATION.CALLBACK]: () => this.limitGate.onCancelButton(messageId, id),
+      // "🔍 Details" under the status of a worker's turn, and the pages it opens
+      [TURN_STEPS.CALLBACK]: () => this.stepDetails.onButton(messageId, id, value),
     };
     if (!Object.hasOwn(buttons, kind)) return false;
     await buttons[kind]();

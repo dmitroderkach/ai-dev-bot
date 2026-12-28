@@ -19,7 +19,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Working… step 2\nRead: report.md"
+      "text": "⏳ Working… step 2\nRead: report.md",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "deleteMessage"
@@ -125,6 +126,38 @@
       "queue": [],
       "tokenHash": "606213556a949d2b"
     },
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "npm run report",
+            "description": "Report"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "ok"
+        },
+        {
+          "n": 2,
+          "name": "Read",
+          "input": {
+            "file_path": "report.md"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "# Report"
+        }
+      ]
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -203,6 +236,7 @@
     "delete fast-lane/busy.json",
     "put fast-lane/busy.json",
     "put fast-lane/limit-continuation.json",
+    "put inbox/turn-steps/<turn-1>.json",
     "put state/activity.json",
     "put state/chat-log.jsonl",
     "put state/meta.json",

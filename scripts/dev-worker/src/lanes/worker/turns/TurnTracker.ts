@@ -17,6 +17,7 @@ import { TTS_MAX_CHARS, VoiceService } from '../../../services/VoiceService';
 import { compactResultText, type CompactResult } from '../../../utils/claude/CompactText';
 import { ownerReason } from '../../../utils/OwnerErrorText';
 import type { ContextUsage } from '../../../types/settings';
+import type { EditOptions, InlineKeyboard } from '../../../types/telegram';
 import {
   answeredMessages,
   apiErrorKind,
@@ -28,6 +29,7 @@ import { callbackData } from '../../../utils/telegram/TelegramFormat';
 import { AgentsView } from '../background/AgentsView';
 import { InterruptedTask, type ContinuationLine } from './InterruptedTask';
 import { RateLimits } from './RateLimits';
+import { TurnSteps, type StepCall } from './TurnSteps';
 import { SessionPersistence } from '../session/SessionPersistence';
 import { WorkerActivity } from '../WorkerActivity';
 import { WorkerChat } from '../chat/WorkerChat';
@@ -44,11 +46,15 @@ export interface TurnResult extends AnsweringResult {
 
 const MS_PER_SECOND = 1000;
 
+/** The buttons of an edit: named every time (Telegram drops the ones an edit leaves out). */
+const withButtons = (replyMarkup: InlineKeyboard | undefined): EditOptions =>
+  replyMarkup ? { replyMarkup } : {};
+
 /**
  * The turns of the session in the chat: "⏳ Working…" when one starts, edited with its steps (at most every few
  * seconds), and at its end the final status, the answer (with the mode label outside the default mode, a retry button
  * for a transient API error, the limit message when the plan refused it), the voice reply, the outbox files and a
- * save of the session.
+ * save of the session. "🔍 Details" (TurnSteps) stands under the status from the first step on: every edit names it again.
  */
 @injectable()
 export class TurnTracker {
@@ -62,6 +68,7 @@ export class TurnTracker {
     @inject(WorkerSettings) private readonly settings: WorkerSettings,
     @inject(RateLimits) private readonly limits: RateLimits,
     @inject(InterruptedTask) private readonly interrupted: InterruptedTask,
+    @inject(TurnSteps) private readonly steps: TurnSteps,
     @inject(AgentsView) private readonly agents: AgentsView,
     @inject(SessionPersistence) private readonly persistence: SessionPersistence,
     @inject(VoiceService) private readonly voice: VoiceService,
@@ -116,6 +123,7 @@ export class TurnTracker {
     if (!current?.quiet) return;
     current.quiet = false;
     current.owner = true;
+    this.steps.onClaimed(current);
     this.sendProgress(current);
   }
 
@@ -134,10 +142,11 @@ export class TurnTracker {
       });
   }
 
-  /** A tool call of the turn: one more step, shown at most every few seconds. */
-  public onToolUse(what: string): void {
+  /** A tool call of the turn: one more step, shown at most every few seconds; `call`: what its details keep. */
+  public onToolUse(what: string, call?: StepCall): void {
     const current = this.ensureTurn();
     current.steps++;
+    if (call) this.steps.onToolUse(current, call);
     this.state.currentStep = what;
     this.activity.scheduleProgress();
     const now = Date.now();
@@ -153,6 +162,17 @@ export class TurnTracker {
         background: count ? this.i18n.t('worker.workingBackground', { count }) : '',
       })
     );
+  }
+
+  /** The result of a tool call of the main turn, for the step's details. */
+  public onToolResult(toolUseId: string, content: unknown, isError: boolean): void {
+    this.steps.onToolResult(toolUseId, content, isError);
+  }
+
+  /** The session ended unexpectedly, and its turn with it. */
+  public onSessionLost(): void {
+    this.state.turn = null;
+    this.steps.onSessionLost();
   }
 
   /** Something waits for the owner: "⏳ Working…" of the running turn points at the question. */
@@ -181,7 +201,11 @@ export class TurnTracker {
     const send = async (): Promise<void> => {
       if (!stillWanted()) return;
       await this.bestEffort.run({ reason, service: 'Telegram', operation: 'editMessageText' }, () =>
-        this.chat.edit(progress.message_id, text, { redraw: true, stillWanted })
+        this.chat.edit(progress.message_id, text, {
+          redraw: true,
+          stillWanted,
+          ...withButtons(this.steps.keyboard(current)),
+        })
       );
     };
     // Nothing on its way: it goes at once; otherwise after the one Telegram has not answered yet
@@ -192,11 +216,15 @@ export class TurnTracker {
     });
   }
 
-  /** Edit "⏳ Working…" (best effort: the answer itself follows). */
-  private async editProgress(messageId: number, text: string): Promise<void> {
+  /** Edit "⏳ Working…" (best effort: the answer itself follows); `details`: the turn's "🔍 Details", if any. */
+  private async editProgress(
+    messageId: number,
+    text: string,
+    details: InlineKeyboard | undefined
+  ): Promise<void> {
     await this.bestEffort.run(
       { reason: 'turn status', service: 'Telegram', operation: 'editMessageText' },
-      () => this.chat.edit(messageId, text)
+      () => this.chat.edit(messageId, text, withButtons(details))
     );
   }
 
@@ -204,12 +232,16 @@ export class TurnTracker {
    * "⏳ Working…" of a turn the plan limit refused goes: the limit's line says it all. Kept (as the status line) only
    * when Telegram refuses the deletion.
    */
-  private async dropProgress(messageId: number): Promise<void> {
+  private async dropProgress(
+    messageId: number,
+    details: Promise<InlineKeyboard | undefined>
+  ): Promise<void> {
     const deleted = await this.bestEffort.run(
       { reason: 'progress of a refused turn', service: 'Telegram', operation: 'deleteMessage' },
       () => this.chat.call<boolean>('deleteMessage', { message_id: messageId })
     );
-    if (!deleted) await this.editProgress(messageId, this.i18n.t('worker.turnLimited'));
+    if (!deleted)
+      await this.editProgress(messageId, this.i18n.t('worker.turnLimited'), await details);
   }
 
   /** The answer went out (or the turn ended with nothing to say). */
@@ -230,6 +262,8 @@ export class TurnTracker {
     const { state } = this;
     const current = state.turn ?? { progress: null, started: Date.now(), steps: 0, lastEdit: 0 };
     current.finished = true;
+    // The last write of the steps' details starts now: the final status shows their button once they are there
+    const details = this.steps.finish(current);
     state.turn = null;
     state.currentStep = null;
     this.activity.scheduleProgress();
@@ -284,7 +318,7 @@ export class TurnTracker {
     // 2026-12-07: a slow step edit landed after it and the turn stayed at "⏳ Working… step 1")
     if (current.redraws) await current.redraws;
     if (current.progress && limited) {
-      await this.dropProgress(current.progress.message_id);
+      await this.dropProgress(current.progress.message_id, details);
     } else if (current.progress) {
       const status = this.i18n.t(
         superseded
@@ -304,7 +338,8 @@ export class TurnTracker {
           background: background
             ? this.i18n.t('worker.turnSummaryBackground', { count: background })
             : '',
-        })
+        }),
+        await details
       );
     }
     if (superseded) {

@@ -44631,6 +44631,23 @@ var AppInitializationError = class extends AppError {
   }
 };
 
+// src/utils/workflows/ScrubSecrets.ts
+var NAMED_SECRETS = ["CLAUDE_CODE_OAUTH_TOKEN", "TELEGRAM_BOT_TOKEN"];
+var SECRET_NAME = /TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY/i;
+var MIN_SECRET_LENGTH = 16;
+function secretValues(environment) {
+  const values = /* @__PURE__ */ new Set();
+  for (const [name, value] of Object.entries(environment)) {
+    if (!value) continue;
+    if (NAMED_SECRETS.includes(name) || SECRET_NAME.test(name) && value.length >= MIN_SECRET_LENGTH) {
+      values.add(value);
+      if (name === "TELEGRAM_BOT_TOKEN" && value.includes(":"))
+        values.add(value.slice(value.indexOf(":") + 1));
+    }
+  }
+  return [...values].filter((value) => value.length >= MIN_SECRET_LENGTH).sort((a11, b11) => b11.length - a11.length);
+}
+
 // src/core/Config.ts
 var Config = class {
   constructor(env3) {
@@ -44664,6 +44681,10 @@ var Config = class {
     const value = this.env[name];
     if (value === void 0 || value === "") return fallback;
     return /^(1|true|yes)$/i.test(value);
+  }
+  /** The process's own secret values (what must never be stored or shown), the longest first. */
+  secretValues() {
+    return secretValues(this.env);
   }
   /** A comma-separated list (empty entries dropped). */
   list(name) {
@@ -45579,6 +45600,26 @@ var status = {
   "status.updated": "updated {time}"
 };
 
+// src/i18n/en/steps.ts
+var steps = {
+  "steps.button": "\u{1F50D} Details",
+  "steps.header": "\u{1F50D} Turn of {time} \xB7 steps {from}\u2013{to} of {total}",
+  "steps.headerOne": "\u{1F50D} Turn of {time} \xB7 step {from} of {total}",
+  "steps.asOf": " \xB7 as of {time}",
+  "steps.timeout": "timeout {time}",
+  "steps.timeoutDefault": "timeout {time} (default)",
+  "steps.background": "in the background",
+  "steps.running": "\u23F3 No result yet",
+  "steps.noResult": "\u23F9 The turn ended before its result",
+  "steps.noOutput": "No output",
+  "steps.outputDropped": "Output not kept: this turn has too much of it",
+  "steps.cut": "\u2026 {count} characters cut \u2026",
+  "steps.gone": "\u2139\uFE0F The details of this turn are no longer kept",
+  "steps.unreadable": "\u2139\uFE0F I cannot show the details of this turn: another version saved them",
+  "steps.readFailed": "\u26A0\uFE0F Could not read the details now: press the button again a bit later",
+  "steps.document": "\u{1F50D} Turn of {time} \xB7 steps: {total}"
+};
+
 // src/i18n/en/commands.ts
 var commands5 = {
   // How a setting of the other lane takes effect (/model, /effort, /autocompact, /mode with the lane switch)
@@ -45934,6 +45975,7 @@ var EN_SECTIONS = {
   keyboards,
   scheduled,
   status,
+  steps,
   commands: commands5,
   worker,
   fastLane,
@@ -46395,6 +46437,26 @@ var status2 = {
   "status.updated": "zaktualizowano {time}"
 };
 
+// src/i18n/pl/steps.ts
+var steps2 = {
+  "steps.button": "\u{1F50D} Szczeg\xF3\u0142y",
+  "steps.header": "\u{1F50D} Tura z {time} \xB7 kroki {from}\u2013{to} z {total}",
+  "steps.headerOne": "\u{1F50D} Tura z {time} \xB7 krok {from} z {total}",
+  "steps.asOf": " \xB7 stan na {time}",
+  "steps.timeout": "limit czasu {time}",
+  "steps.timeoutDefault": "limit czasu {time} (domy\u015Blny)",
+  "steps.background": "w tle",
+  "steps.running": "\u23F3 Nie ma jeszcze wyniku",
+  "steps.noResult": "\u23F9 Tura sko\u0144czy\u0142a si\u0119 przed wynikiem",
+  "steps.noOutput": "Brak wyj\u015Bcia",
+  "steps.outputDropped": "Wyj\u015Bcie nie zosta\u0142o zachowane: w tej turze jest go za du\u017Co",
+  "steps.cut": "\u2026 wyci\u0119to znak\xF3w: {count} \u2026",
+  "steps.gone": "\u2139\uFE0F Szczeg\xF3\u0142y tej tury nie s\u0105 ju\u017C przechowywane",
+  "steps.unreadable": "\u2139\uFE0F Nie mog\u0119 pokaza\u0107 szczeg\xF3\u0142\xF3w tej tury: zapisa\u0142a je inna wersja",
+  "steps.readFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 teraz odczyta\u0107 szczeg\xF3\u0142\xF3w: naci\u015Bnij przycisk jeszcze raz za chwil\u0119",
+  "steps.document": "\u{1F50D} Tura z {time} \xB7 krok\xF3w: {total}"
+};
+
 // src/i18n/pl/voice.ts
 var voice2 = {
   "voice.sampleText": "Cze\u015B\u0107! To g\u0142os dev-workera. PR zmergowany, sprawdzenia zielone, mo\u017Cna wydawa\u0107.",
@@ -46586,6 +46648,7 @@ var PL_SECTIONS = {
   keyboards: keyboards2,
   scheduled: scheduled2,
   status: status2,
+  steps: steps2,
   commands: commands6,
   worker: worker2,
   fastLane: fastLane2,
@@ -47047,6 +47110,26 @@ var status3 = {
   "status.updated": "\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043E {time}"
 };
 
+// src/i18n/uk/steps.ts
+var steps3 = {
+  "steps.button": "\u{1F50D} \u0414\u0435\u0442\u0430\u043B\u0456",
+  "steps.header": "\u{1F50D} \u0425\u0456\u0434 \u043E {time} \xB7 \u043A\u0440\u043E\u043A\u0438 {from}\u2013{to} \u0437 {total}",
+  "steps.headerOne": "\u{1F50D} \u0425\u0456\u0434 \u043E {time} \xB7 \u043A\u0440\u043E\u043A {from} \u0437 {total}",
+  "steps.asOf": " \xB7 \u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 {time}",
+  "steps.timeout": "\u0442\u0430\u0439\u043C\u0430\u0443\u0442 {time}",
+  "steps.timeoutDefault": "\u0442\u0430\u0439\u043C\u0430\u0443\u0442 {time} (\u0442\u0438\u043F\u043E\u0432\u0438\u0439)",
+  "steps.background": "\u0443 \u0444\u043E\u043D\u0456",
+  "steps.running": "\u23F3 \u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u0443 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454",
+  "steps.noResult": "\u23F9 \u0425\u0456\u0434 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0432\u0441\u044F \u0440\u0430\u043D\u0456\u0448\u0435, \u043D\u0456\u0436 \u043F\u0440\u0438\u0439\u0448\u043E\u0432 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442",
+  "steps.noOutput": "\u0411\u0435\u0437 \u0432\u0438\u0432\u043E\u0434\u0443",
+  "steps.outputDropped": "\u0412\u0438\u0432\u0456\u0434 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E: \u0443 \u0446\u044C\u043E\u043C\u0443 \u0445\u043E\u0434\u0456 \u0439\u043E\u0433\u043E \u0437\u0430\u0431\u0430\u0433\u0430\u0442\u043E",
+  "steps.cut": "\u2026 \u0432\u0438\u0440\u0456\u0437\u0430\u043D\u043E \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432: {count} \u2026",
+  "steps.gone": "\u2139\uFE0F \u0414\u0435\u0442\u0430\u043B\u0456 \u0446\u044C\u043E\u0433\u043E \u0445\u043E\u0434\u0443 \u0432\u0436\u0435 \u043D\u0435 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F",
+  "steps.unreadable": "\u2139\uFE0F \u041D\u0435 \u043C\u043E\u0436\u0443 \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u0434\u0435\u0442\u0430\u043B\u0456 \u0446\u044C\u043E\u0433\u043E \u0445\u043E\u0434\u0443: \u0457\u0445 \u0437\u0431\u0435\u0440\u0435\u0433\u043B\u0430 \u0456\u043D\u0448\u0430 \u0432\u0435\u0440\u0441\u0456\u044F",
+  "steps.readFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 \u0434\u0435\u0442\u0430\u043B\u0456: \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \u043A\u043D\u043E\u043F\u043A\u0443 \u0449\u0435 \u0440\u0430\u0437 \u0442\u0440\u043E\u0445\u0438 \u0437\u0433\u043E\u0434\u043E\u043C",
+  "steps.document": "\u{1F50D} \u0425\u0456\u0434 \u043E {time} \xB7 \u043A\u0440\u043E\u043A\u0456\u0432: {total}"
+};
+
 // src/i18n/uk/voice.ts
 var voice3 = {
   "voice.sampleText": "\u041F\u0440\u0438\u0432\u0456\u0442! \u0426\u0435 \u0433\u043E\u043B\u043E\u0441 \u0434\u0435\u0432-\u0432\u043E\u0440\u043A\u0435\u0440\u0430. PR \u0437\u043C\u0435\u0440\u0434\u0436\u0435\u043D\u043E, \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u0437\u0435\u043B\u0435\u043D\u0456, \u043C\u043E\u0436\u043D\u0430 \u0440\u0435\u043B\u0456\u0437\u0438\u0442\u0438.",
@@ -47238,6 +47321,7 @@ var UK_SECTIONS = {
   keyboards: keyboards3,
   scheduled: scheduled3,
   status: status3,
+  steps: steps3,
   commands: commands7,
   worker: worker3,
   fastLane: fastLane3,
@@ -47387,6 +47471,10 @@ function telegramUnavailable(error) {
   if (cause instanceof TimeoutError || cause instanceof NetworkError) return true;
   return cause instanceof HttpError && (cause.status >= 500 || cause.status === TELEGRAM.TOO_MANY_REQUESTS);
 }
+function telegramRefused(error) {
+  const cause = telegramFailure(error)?.cause;
+  return cause instanceof HttpError && cause.status >= 400 && cause.status < 500 && cause.status !== TELEGRAM.TOO_MANY_REQUESTS;
+}
 
 // src/utils/telegram/TelegramText.ts
 function splitMessage2(text, limit = TELEGRAM.MAX_LENGTH) {
@@ -47492,7 +47580,7 @@ var TelegramClient = class {
         ...extra
       });
     } catch (error) {
-      if (!isRefusal(error)) throw error;
+      if (!telegramRefused(error)) throw error;
       this.logger.warn("HTML refused, sending plain text", { error });
       return this.call("sendMessage", {
         text: htmlToText(html).slice(0, TELEGRAM.MAX_LENGTH),
@@ -47502,7 +47590,8 @@ var TelegramClient = class {
   }
   /**
    * Replace a message's text. `redraw`: it only shows the newest state, so it is skipped (false) while Telegram asks to
-   * wait, and its retries stop (false) once `stillWanted` says no; true once the message shows the text.
+   * wait, and its retries stop (false) once `stillWanted` says no; true once the message shows the text. The message
+   * keeps its buttons only when `replyMarkup` names them again.
    */
   async edit(messageId, text, options = {}) {
     return this.drawn(
@@ -47510,7 +47599,11 @@ var TelegramClient = class {
       () => this.ignoringNotModified(
         () => this.call(
           "editMessageText",
-          { message_id: messageId, text: text.slice(0, TELEGRAM.MAX_LENGTH) },
+          {
+            message_id: messageId,
+            text: text.slice(0, TELEGRAM.MAX_LENGTH),
+            ...options.replyMarkup ? { reply_markup: options.replyMarkup } : {}
+          },
           options
         )
       )
@@ -47528,7 +47621,7 @@ var TelegramClient = class {
         try {
           await this.call("editMessageText", { ...body, text: html, parse_mode: "HTML" }, options);
         } catch (error) {
-          if (!isRefusal(error) || isNotModified(error)) throw error;
+          if (!telegramRefused(error) || isNotModified(error)) throw error;
           this.logger.warn("HTML refused, editing to plain text", { error });
           await this.call(
             "editMessageText",
@@ -47537,6 +47630,38 @@ var TelegramClient = class {
           );
         }
       })
+    );
+  }
+  /**
+   * Send a rich message (https://core.telegram.org/bots/api#sendrichmessage), silent, its texts shown as they are (no
+   * links, mentions or commands made of them). Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
+   */
+  async sendRich(blocks, options = {}) {
+    return this.call(
+      "sendRichMessage",
+      {
+        chat_id: this.chatId,
+        rich_message: { blocks, skip_entity_detection: true },
+        disable_notification: true,
+        ...options.replyTo ? { reply_parameters: replyParameters(options.replyTo) } : {},
+        ...options.replyMarkup ? { reply_markup: options.replyMarkup } : {}
+      },
+      { chat: false }
+    );
+  }
+  /** Replace a rich message's content and its buttons (none unless given). */
+  async editRich(messageId, blocks, replyMarkup) {
+    await this.ignoringNotModified(
+      () => this.call(
+        "editMessageText",
+        {
+          chat_id: this.chatId,
+          message_id: messageId,
+          rich_message: { blocks, skip_entity_detection: true },
+          reply_markup: replyMarkup ?? { inline_keyboard: [] }
+        },
+        { chat: false }
+      )
     );
   }
   /** Replace a message's buttons (none unless given). */
@@ -47579,10 +47704,7 @@ var TelegramClient = class {
     form.append("chat_id", this.chatId);
     if (caption) form.append("caption", caption);
     if (replyTo) {
-      form.append(
-        "reply_parameters",
-        JSON.stringify({ message_id: replyTo, allow_sending_without_reply: true })
-      );
+      form.append("reply_parameters", JSON.stringify(replyParameters(replyTo)));
     }
     form.append("voice", new Blob([audio], { type: "audio/ogg" }), "voice.ogg");
     const message = await this.request(
@@ -47624,6 +47746,9 @@ var TelegramClient = class {
     const form = new FormData();
     form.append("chat_id", this.chatId);
     form.append("caption", file.caption ?? file.name);
+    if (file.silent) form.append("disable_notification", "true");
+    if (file.replyTo)
+      form.append("reply_parameters", JSON.stringify(replyParameters(file.replyTo)));
     form.append(field, new Blob([file.content]), file.name);
     return this.request(method, form, {}, TELEGRAM.UPLOAD_TIMEOUT_MS);
   }
@@ -47746,10 +47871,10 @@ TelegramClient = __decorateClass([
   __decorateParam(3, inject(Translator)),
   __decorateParam(4, inject(LoggerFactory))
 ], TelegramClient);
-function isRefusal(error) {
-  const cause = error?.cause;
-  return cause instanceof HttpError && cause.status >= 400 && cause.status < 500 && cause.status !== TELEGRAM.TOO_MANY_REQUESTS;
-}
+var replyParameters = (messageId) => ({
+  message_id: messageId,
+  allow_sending_without_reply: true
+});
 function isNotModified(error) {
   return error instanceof TelegramApiError && error.message.includes(TELEGRAM.NOT_MODIFIED);
 }

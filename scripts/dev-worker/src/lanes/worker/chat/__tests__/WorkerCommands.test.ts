@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LANGUAGE_CALLBACK } from '../../../../commands/LanguageCommand';
+import { TURN_STEPS } from '../../../../constants/turnSteps';
 import { CALLBACK_PREFIX } from '../../../../constants/chat';
 import type { Language } from '../../../../constants/i18n';
 import { languageName } from '../../../../i18n/languages';
@@ -393,6 +394,12 @@ describe('WorkerCommands', () => {
         [MESSAGE_ID, UK],
       ],
       ['plans', callbackData('plans', PLAN_INDEX), () => mocks.plans.send, [PLAN_INDEX]],
+      [
+        '"🔍 Details" (a stack without the fast lane)',
+        `${CALLBACK_PREFIX}${callbackData(TURN_STEPS.CALLBACK, TASK_ID, TURN_STEPS.OPEN)}`,
+        () => mocks.stepDetails.onButton,
+        [MESSAGE_ID, TASK_ID, TURN_STEPS.OPEN],
+      ],
     ] as const)('%s buttons go to their owner', async (_kind, data, target, args) => {
       await commands.handle(press(data), RECEIVED_AT);
 

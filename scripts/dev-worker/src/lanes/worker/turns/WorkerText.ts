@@ -1,23 +1,9 @@
 /** Texts the worker shows about tool calls, durations and subagent messages (pure). */
+import { describeTool } from '../../../utils/claude/ToolText';
 
-const TOOL_DETAIL_MAX = 120;
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
-
-/** "Bash: npm test" for a tool call (the first line of its main argument). */
-export function describeTool(name: string, input: Record<string, unknown> = {}): string {
-  const detail =
-    input.command ??
-    input.file_path ??
-    input.pattern ??
-    input.url ??
-    input.description ??
-    input.path ??
-    '';
-  const text = String(detail);
-  return `${name}${text ? `: ${text.split('\n')[0].slice(0, TOOL_DETAIL_MAX)}` : ''}`;
-}
 
 /** "1h05m" / "3m12s" / "40s" from a time in ms until another one (now by default). */
 export function elapsedText(since: number, until = Date.now()): string {

@@ -1,0 +1,116 @@
+/**
+ * The step details of a turn against Telegram's documented limits of a rich message (fakes/rich-message.mjs, what the
+ * fake Bot API refuses): every page of any turn is one Telegram takes, and no step is lost or split.
+ */
+import { describe, expect, it } from 'vitest';
+import { richMessageProblem } from './fakes/rich-message.mjs';
+import { LANGUAGES } from '../src/constants/i18n';
+import { TURN_STEPS } from '../src/constants/turnSteps';
+import { Translator } from '../src/i18n/Translator';
+import type { RichDetails } from '../src/types/richMessage';
+import type { TurnStepsRecord } from '../src/types/turnSteps';
+import { recordedInput, recordedOutput } from '../src/utils/turns/StepRecording';
+import { stepsPage } from '../src/utils/turns/StepsView';
+
+const TURN_ID = '0b9f3c1e-1111-4222-8333-444455556666';
+const times = { moment: () => '27 Dec 14:32', clock: () => '14:35:10' };
+const HUGE = 300_000;
+
+/** A running turn of `count` equal steps, recorded as the worker records them. */
+function turn(count: number, name: string, input: Record<string, unknown>, output: string) {
+  const options = { secrets: [], cutLine: (cut: number) => `… ${cut} characters cut …` };
+  const record: TurnStepsRecord = {
+    version: TURN_STEPS.VERSION,
+    turnId: TURN_ID,
+    started: 1,
+    updatedAt: 2,
+    finished: false,
+    steps: Array.from({ length: count }, (_, i) => ({
+      n: i + 1,
+      name,
+      input: recordedInput(input, options),
+      startedAt: 1,
+      ms: 1,
+      status: 'ok',
+      output: recordedOutput(output, options),
+    })),
+  };
+  return record;
+}
+
+describe("step details within Telegram's limits", () => {
+  it.each(LANGUAGES)('%s: a small turn', (language) => {
+    const i18n = new Translator();
+    i18n.setLanguage(language);
+    const { blocks } = stepsPage(i18n, turn(2, 'Bash', { command: 'ls' }, 'ok'), times, 'new');
+    expect(richMessageProblem({ blocks })).toBeNull();
+  });
+
+  it.each([
+    ['huge commands and outputs', 9, 'Bash', { command: 'c '.repeat(HUGE) }, 'o '.repeat(HUGE)],
+    ['emoji', 9, 'Bash', { command: '🚀'.repeat(HUGE) }, '🚀'.repeat(HUGE)],
+    ['a JSON input full of line ends', 9, 'mcp__x', { text: '\n"'.repeat(HUGE) }, 'ok'],
+    [
+      'huge edits',
+      9,
+      'Edit',
+      {
+        file_path: 'p'.repeat(HUGE),
+        old_string: '\n'.repeat(HUGE),
+        new_string: 'n\n'.repeat(HUGE),
+      },
+      'ok',
+    ],
+    [
+      'a huge prompt',
+      9,
+      'Agent',
+      { description: 'd '.repeat(HUGE), prompt: 'p '.repeat(HUGE) },
+      'ok',
+    ],
+    ['very many small steps', 1_000, 'Bash', { command: 'ls', description: 'List' }, 'ok'],
+  ])('%s: every page', (_what, count, name, input, output) => {
+    const i18n = new Translator();
+    const record = turn(count, name, input, output);
+    const seen: number[] = [];
+    for (let index = 0; ; index++) {
+      const { blocks, keyboard } = stepsPage(i18n, record, times, String(index));
+      expect(richMessageProblem({ blocks })).toBeNull();
+      seen.push(
+        ...blocks.slice(1).map((block) => parseInt(String((block as RichDetails).summary), 10))
+      );
+      const next = keyboard?.inline_keyboard.flat().find(({ text }) => text === '▶️');
+      if (next) {
+        expect(next.callback_data).toBe(`steps:${TURN_ID}:${index + 1}`);
+        continue;
+      }
+      expect(index).toBeGreaterThan(0);
+      // Opened, refreshed on the newest steps, asked for past the end or in an unknown way: the last page
+      for (const asked of [TURN_STEPS.OPEN, TURN_STEPS.NEWEST, '9999', 'odd'])
+        expect(stepsPage(i18n, record, times, asked).blocks).toEqual(blocks);
+      break;
+    }
+    expect(seen).toEqual(record.steps.map(({ n }) => n));
+  });
+
+  it('the check itself refuses what Telegram documents as wrong', () => {
+    const line = { type: 'paragraph', text: 'x' };
+    let nested: unknown = line;
+    for (let i = 0; i < 20; i++) nested = { type: 'details', summary: 's', blocks: [nested] };
+    for (const message of [
+      {},
+      { blocks: [] },
+      { blocks: [line], html: 'x' },
+      { blocks: [{ type: 'paragraph' }] },
+      { blocks: [{ type: 'paragraph', text: ' ' }] },
+      { blocks: [{ type: 'paragraph', text: { type: 'huge', text: 'x' } }] },
+      { blocks: [{ type: 'code', text: 'x' }] },
+      { blocks: [{ type: 'pre', text: 'x', lang: 'bash' }] },
+      { blocks: [{ type: 'details', summary: 's', blocks: [line], is_open: false }] },
+      { blocks: Array.from({ length: 501 }, () => line) },
+      { blocks: [{ type: 'pre', text: 'x'.repeat(32_769) }] },
+      { blocks: [nested] },
+    ])
+      expect(richMessageProblem(message)).toEqual(expect.any(String));
+  });
+});

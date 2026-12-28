@@ -1,0 +1,158 @@
+{
+  "telegram": [
+    {
+      "method": "sendRichMessage",
+      "disable_notification": true,
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "🔍 Хід о <hh:mm> · кроки 1–2 з 2 · станом на <hh:mm>"
+          },
+          {
+            "type": "details",
+            "summary": "1. Bash: echo 1 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 1",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "таймаут 2m (типовий)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooo"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "2. Bash: echo 2 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 2",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "таймаут 2m (типовий)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooo"
+              }
+            ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "reply_parameters": {
+        "message_id": 555,
+        "allow_sending_without_reply": true
+      },
+      "buttons": [[["🔄", "f|steps:<uuid>:newest"]]]
+    },
+    {
+      "method": "sendMessage",
+      "text": "ℹ️ Деталі цього ходу вже не зберігаються",
+      "disable_notification": true
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "inbox/turn-steps/<uuid>.json": {
+      "version": 1,
+      "turnId": "<uuid>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": false,
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "echo 1"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "oooooooooo"
+        },
+        {
+          "n": 2,
+          "name": "Bash",
+          "input": {
+            "command": "echo 2"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "oooooooooo"
+        }
+      ]
+    },
+    "state/settings.json": {
+      "shared": {
+        "language": "uk"
+      }
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1003
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
+    }
+  },
+  "s3Written": ["put state/status.json", "put state/voice-usage.json"],
+  "results": [
+    {
+      "handled": 2,
+      "wake": true
+    }
+  ]
+}

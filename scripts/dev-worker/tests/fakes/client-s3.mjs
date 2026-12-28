@@ -3,7 +3,8 @@
  * Fake @aws-sdk/client-s3 (integration tests): the commands the dev worker sends, against the directory bucket
  * (s3-dir.cjs), with the conditional writes (IfMatch / IfNoneMatch → 412) and NoSuchKey errors of the real API. A
  * scenario may script the failure of a key's reads: $INTEGRATION_ROOT/s3-failures.json, { "<key>": { name, status } }
- * (e.g. the AccessDenied S3 gives a role without s3:ListBucket for a missing key); and hold a key's writes until it
+ * (e.g. the AccessDenied S3 gives a role without s3:ListBucket for a missing key), or of the writes of a key prefix
+ * ({ "put <key prefix>": … }); and hold a key's writes until it
  * says so: $INTEGRATION_ROOT/s3-pauses.json (scriptedPause).
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -17,11 +18,23 @@ const bucket = require('./s3-dir.cjs');
 const failure = (name, status) =>
   Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status } });
 
+const scriptedFailures = () => {
+  const path = join(process.env.INTEGRATION_ROOT, 's3-failures.json');
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+};
+
 /** The scripted read failure of a key, if any. */
 function scriptedFailure(key) {
-  const path = join(process.env.INTEGRATION_ROOT, 's3-failures.json');
-  const scripted = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8'))[key] : undefined;
+  const scripted = scriptedFailures()[key];
   return scripted ? failure(scripted.name, scripted.status) : null;
+}
+
+/** The scripted write failure of a key (by its prefix), if any. */
+function scriptedPutFailure(key) {
+  const found = Object.entries(scriptedFailures()).find(
+    ([name]) => name.startsWith('put ') && key.startsWith(name.slice('put '.length))
+  );
+  return found ? failure(found[1].name, found[1].status) : null;
 }
 
 const PAUSE_POLL_MS = 20;
@@ -102,6 +115,11 @@ export class S3Client {
         : { ETag: object.etag, ContentLength: object.body.length };
     }
     if (command instanceof PutObjectCommand) {
+      const refused = scriptedPutFailure(input.Key);
+      if (refused) {
+        record('s3', { op: 'put-failed', key: input.Key });
+        throw refused;
+      }
       const paused = scriptedPause(input.Key);
       if (paused) await paused;
       const current = bucket.get(input.Key);

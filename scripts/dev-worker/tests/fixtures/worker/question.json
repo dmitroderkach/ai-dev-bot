@@ -29,7 +29,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Waiting for your answer (above)…"
+      "text": "⏳ Waiting for your answer (above)…",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "editMessageText",
@@ -39,7 +40,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 1"
+      "text": "✅ Done in <dur>, steps: 1",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -126,6 +128,42 @@
     }
   ],
   "s3": {
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "AskUserQuestion",
+          "input": {
+            "questions": [
+              {
+                "question": "Яку базу даних беремо?",
+                "header": "База",
+                "multiSelect": false,
+                "options": [
+                  {
+                    "label": "Postgres",
+                    "description": "Надійно"
+                  },
+                  {
+                    "label": "SQLite",
+                    "description": "Просто"
+                  }
+                ]
+              }
+            ]
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "{\"questions\":[{\"question\":\"Яку базу даних беремо?\",\"header\":\"База\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Надійно\"},{\"label\":\"SQLite\",\"description\":\"Просто\"}]}],\"answers\":{\"Яку базу даних беремо?\":\"Postgres\"}}"
+        }
+      ]
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -201,6 +239,7 @@
     "state/workspace.tar.gz": ""
   },
   "s3Written": [
+    "put inbox/turn-steps/<turn-1>.json",
     "put state/activity.json",
     "put state/chat-log.jsonl",
     "put state/meta.json",

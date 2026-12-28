@@ -10,6 +10,8 @@ import { TIME_OF_DAY_TAG } from './clock';
 import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import { largeMarkdown } from '../src/test-utils/large-data';
+import { TURN_STEPS } from '../src/constants/turnSteps';
+import type { TurnStepsRecord } from '../src/types/turnSteps';
 import type { RecordOptions } from './types';
 
 const SCENARIO_TIMEOUT_MS = 90_000;
@@ -918,6 +920,131 @@ describe.concurrent('integration: /simlimit', () => {
   it(
     'any other stack: an unknown command, nothing read, written or handed over',
     () => run('simlimit-other-stack', { messages: [message('/simlimit 5h 2')] }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+/** A turn's step record as the worker writes it, and the press of "🔍 Details" under that turn's status. */
+const TURN_ID = '0b9f3c1e-1111-4222-8333-444455556666';
+const STATUS_MESSAGE = 555;
+const stepsKey = (turnId: string): string => `${TURN_STEPS.KEY_PREFIX}${turnId}.json`;
+const press = (data: string) => ({
+  callback: { data, message_id: STATUS_MESSAGE },
+  date: nowSeconds(),
+});
+const details = (turnId = TURN_ID) => press(`f|steps:${turnId}:new`);
+/** `count` finished steps of `chars` characters of output each. */
+const stepsRecord = (count: number, chars: number, finished = true): TurnStepsRecord => ({
+  version: TURN_STEPS.VERSION,
+  turnId: TURN_ID,
+  started: Date.now() - 60_000,
+  updatedAt: Date.now(),
+  finished,
+  steps: Array.from({ length: count }, (_, i) => ({
+    n: i + 1,
+    name: 'Bash',
+    input: { command: `echo ${i + 1}` },
+    startedAt: Date.now() - 50_000,
+    ms: 1_200,
+    status: 'ok',
+    output: 'o'.repeat(chars),
+  })),
+});
+const LONG_OUTPUT = 6_000;
+/** The pinned status is redrawn in the background: its place among these messages varies. */
+const WITHOUT_STATUS: RecordOptions = {
+  dropTelegram: [/"pinChatMessage"/, /(updated|оновлено) \d{1,2}:\d{2}"/],
+};
+/** The calls that sent or edited a rich message so far. */
+const richCalls = (world: IntegrationWorld) =>
+  world.telegram().filter(({ body }) => body.rich_message);
+
+describe.concurrent('integration: the step details in the fast lane', () => {
+  it(
+    'a running turn: opened on its newest steps, a page back and forth in place, refreshed until it ends',
+    () =>
+      run('step-details-pages', {
+        record: WITHOUT_STATUS,
+        seed: { [stepsKey(TURN_ID)]: stepsRecord(9, LONG_OUTPUT, false) },
+        messages: [details()],
+        during: async (world) => {
+          const shown = (count: number) =>
+            world.waitFor(`rich message ${count}`, () => richCalls(world).length === count);
+          await shown(1);
+          world.pressButton(/◀️/, 'dev-bot');
+          await shown(2);
+          world.pressButton(/▶️/, 'dev-bot');
+          await shown(3);
+          // Meanwhile the turn went on and ended: the refresh stays on the newest steps
+          world.seedS3(stepsKey(TURN_ID), stepsRecord(13, LONG_OUTPUT));
+          world.pressButton(/🔄/, 'dev-bot');
+          await shown(4);
+          expect(richCalls(world).map(({ method }) => method)).toEqual([
+            'sendRichMessage',
+            'editMessageText',
+            'editMessageText',
+            'editMessageText',
+          ]);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'no record any more (404, and the 403 of a role that may not list), an id that is none, another version, a broken one: one silent line each',
+    () => {
+      const other = (n: number) => TURN_ID.replace(/6$/, String(n));
+      return run('step-details-gone', {
+        record: WITHOUT_STATUS,
+        seed: {
+          [stepsKey(other(2))]: { version: 9, turn: { steps: [] } },
+          [stepsKey(other(3))]: '{"version":1,"steps":[',
+        },
+        canned: {
+          's3-failures.json': { [stepsKey(other(1))]: { name: 'AccessDenied', status: 403 } },
+        },
+        messages: [
+          details(),
+          details(other(1)),
+          details('../../state/meta'),
+          details(other(2)),
+          details(other(3)),
+        ],
+      });
+    },
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'Telegram refuses the rich message: the whole turn as a document',
+    () =>
+      run('step-details-refused', {
+        record: WITHOUT_STATUS,
+        seed: { [stepsKey(TURN_ID)]: stepsRecord(9, LONG_OUTPUT) },
+        canned: {
+          'telegram.json': {
+            failures: [
+              {
+                method: 'sendRichMessage',
+                status: 400,
+                description: 'Bad Request: rich messages are not available',
+              },
+            ],
+          },
+        },
+        messages: [details()],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'in Ukrainian',
+    () =>
+      run('uk/step-details', {
+        record: WITHOUT_STATUS,
+        seed: { ...UK_SETTINGS, [stepsKey(TURN_ID)]: stepsRecord(2, 10, false) },
+        messages: [details(), details(TURN_ID.replace(/6$/, '1'))],
+      }),
     SCENARIO_TIMEOUT_MS
   );
 });

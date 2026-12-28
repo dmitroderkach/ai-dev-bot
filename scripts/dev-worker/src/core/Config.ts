@@ -1,5 +1,6 @@
 import { AppInitializationError } from '../errors/AppInitializationError';
 import type { Environment } from '../types/environment';
+import { secretValues } from '../utils/workflows/ScrubSecrets';
 
 /**
  * The process configuration: typed reads of the environment, validated at start (a missing required value fails the
@@ -41,6 +42,11 @@ export class Config {
     const value = this.env[name];
     if (value === undefined || value === '') return fallback;
     return /^(1|true|yes)$/i.test(value);
+  }
+
+  /** The process's own secret values (what must never be stored or shown), the longest first. */
+  public secretValues(): string[] {
+    return secretValues(this.env);
   }
 
   /** A comma-separated list (empty entries dropped). */

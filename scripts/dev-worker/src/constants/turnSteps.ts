@@ -1,0 +1,56 @@
+/**
+ * The step details of a turn (docs/DEV_WORKER.md, "Step details"): the worker keeps each step of the main turn (the full
+ * tool input and its output, secrets masked) as one record per turn in the state bucket; "🔍 Details" under the turn's
+ * status shows them.
+ */
+export const TURN_STEPS = {
+  /**
+   * One JSON object per turn: `<prefix><turn id>.json`. Under inbox/, which the fast lane's role may read and which
+   * expires by itself (dev_worker_state_retention_days, a week): no new right.
+   */
+  KEY_PREFIX: 'inbox/turn-steps/',
+  /** The record's schema version. */
+  VERSION: 1,
+  /** The callback kind of the buttons, always the fast lane's (`f|steps:<turn id>:<what>`, below). */
+  CALLBACK: 'steps',
+  /** What a press asks for: a new message with the newest steps, the newest steps in place, else a page's index in place. */
+  OPEN: 'new',
+  NEWEST: 'newest',
+  /** While its steps change a turn's record is written at most this often. */
+  SAVE_INTERVAL_MS: 10_000,
+  /** The turn's end waits at most this long for the last write before the final status (and the owner's answer) go. */
+  FINAL_SAVE_WAIT_MS: 2_500,
+  /** A text longer than this is masked only at its start and its end (half of it each); the middle is cut. */
+  RAW_MAX_CHARS: 200_000,
+  /**
+   * What is dropped at such a cut: a secret cut there no longer looks like one. Longer than any secret masked (a
+   * 4096-bit private key takes 3.3k characters).
+   */
+  RAW_EDGE_CHARS: 8_000,
+  /** One step's input (all its texts together) and the start and the end of its output. */
+  INPUT_MAX_CHARS: 8_000,
+  OUTPUT_HEAD_CHARS: 3_000,
+  OUTPUT_TAIL_CHARS: 3_000,
+  /** The input left of an old step once the record is full. */
+  INPUT_REDUCED_CHARS: 300,
+  /** The whole record: beyond it the oldest steps lose their output, then most of their input, then go. */
+  RECORD_MAX_BYTES: 1_500_000,
+  /** Claude Code's default timeout of a Bash command, unless BASH_DEFAULT_TIMEOUT_MS sets another. */
+  BASH_TIMEOUT_MS: 120_000,
+  BASH_TIMEOUT_VARIABLE: 'BASH_DEFAULT_TIMEOUT_MS',
+} as const;
+
+/**
+ * Telegram's limits of a rich message (https://core.telegram.org/bots/api#rich-message-limits: 32,768 characters, 500
+ * blocks with the nested ones, 16 levels), with a margin.
+ */
+export const STEPS_PAGE = {
+  MAX_CHARS: 26_000,
+  MAX_BLOCKS: 400,
+  /** One text of a step (its command, its output, …), so that a step always fits a page. */
+  TEXT_MAX_CHARS: 9_000,
+  /** One line of a step (a path, a description). */
+  LINE_MAX_CHARS: 500,
+  /** The document sent instead when Telegram refuses the rich message. */
+  DOCUMENT_NAME: 'turn-steps.txt',
+} as const;

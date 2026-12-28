@@ -19,7 +19,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 1; in the background: 1"
+      "text": "✅ Done in <dur>, steps: 1; in the background: 1",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -105,6 +106,28 @@
       "createdAt": "<time>",
       "queue": [],
       "tokenHash": "606213556a949d2b"
+    },
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "sleep 600",
+            "run_in_background": true,
+            "description": "Long build"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "Command running in background with ID: bg-1"
+        }
+      ]
     },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
@@ -208,6 +231,7 @@
   },
   "s3Written": [
     "put fast-lane/limit-continuation.json",
+    "put inbox/turn-steps/<turn-1>.json",
     "put state/activity.json",
     "put state/background/bg-1.json",
     "put state/chat-log.jsonl",

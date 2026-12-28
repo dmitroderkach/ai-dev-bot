@@ -186,6 +186,7 @@ describe('ClaudeSessionRunner', () => {
       expect(chat.say).toHaveBeenCalledWith(
         i18n.t('worker.sessionRestarting', { reason: ownerReason(i18n, new Error(CRASH)) })
       );
+      expect(turns.onSessionLost).toHaveBeenCalledTimes(1);
       expect(background.onSessionLost).toHaveBeenCalled();
       expect(interactions.abortAll).toHaveBeenCalled();
       expect(activity.publishActivity).toHaveBeenCalledWith(false);
@@ -266,11 +267,23 @@ describe('ClaudeSessionRunner', () => {
             content: [{ type: 'tool_use', id: TOOL_ID, name: 'Bash', input: { command: 'ls' } }],
           },
         },
-        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: TOOL_ID }] } }
+        {
+          type: 'user',
+          message: {
+            content: [
+              { type: 'tool_result', tool_use_id: TOOL_ID, content: 'a.ts', is_error: true },
+            ],
+          },
+        }
       );
       expect(state.meta?.sessionId).toBe(SESSION_ID);
       expect(turns.ensureTurn).toHaveBeenCalled();
-      expect(turns.onToolUse).toHaveBeenCalledTimes(1);
+      expect(turns.onToolUse).toHaveBeenCalledExactlyOnceWith('Bash: ls', {
+        id: TOOL_ID,
+        name: 'Bash',
+        input: { command: 'ls' },
+      });
+      expect(turns.onToolResult).toHaveBeenCalledExactlyOnceWith(TOOL_ID, 'a.ts', true);
       expect(state.toolCalls.get(TOOL_ID)?.name).toBe('Bash');
       expect(state.foregroundToolIds.has(TOOL_ID)).toBe(false);
       expect(agents.onAgentToolResult).toHaveBeenCalledWith(TOOL_ID);
@@ -297,9 +310,17 @@ describe('ClaudeSessionRunner', () => {
     });
 
     it("a subagent's messages go to its view only", async () => {
-      await play({ type: 'assistant', agent_id: TASK_ID, message: { content: [] } });
+      await play(
+        { type: 'assistant', agent_id: TASK_ID, message: { content: [] } },
+        {
+          type: 'user',
+          agent_id: TASK_ID,
+          message: { content: [{ type: 'tool_result', tool_use_id: TOOL_ID, content: 'x' }] },
+        }
+      );
       expect(agents.onSubagentMessage).toHaveBeenCalled();
       expect(turns.ensureTurn).not.toHaveBeenCalled();
+      expect(turns.onToolResult).not.toHaveBeenCalled();
     });
 
     it('a background launch is not the end of the subagent', async () => {

@@ -255,6 +255,78 @@ describe('TurnTracker', () => {
     });
   });
 
+  /** "🔍 Details" (TurnSteps): every edit of the status names it again, or Telegram drops it. */
+  describe("the steps' details", () => {
+    const DETAILS = { inline_keyboard: [[{ text: '🔍', callback_data: 'f|steps:x:new' }]] };
+    const CALL = { id: 'toolu_1', name: 'Bash', input: { command: 'npm test' } };
+    const buttons = () => mocks.workerChat.edit.mock.calls.map(([, , options]) => options);
+
+    beforeEach(() => {
+      mocks.workerChat.edit.mockResolvedValue(true);
+    });
+
+    it('the call and its result go to them; the button under each step and the wait for the owner', async () => {
+      await started();
+      const turn = mocks.state.turn;
+      mocks.steps.keyboard.mockReturnValue(DETAILS);
+      turns.onToolUse(TOOL, CALL);
+      expect(mocks.steps.onToolUse).toHaveBeenCalledExactlyOnceWith(turn, CALL);
+      turns.onToolResult(CALL.id, 'ok', false);
+      expect(mocks.steps.onToolResult).toHaveBeenCalledExactlyOnceWith(CALL.id, 'ok', false);
+      await vi.runAllTimersAsync();
+      turns.showWaiting();
+      expect(buttons()).toEqual([
+        expect.objectContaining({ redraw: true, replyMarkup: DETAILS }),
+        expect.objectContaining({ redraw: true, replyMarkup: DETAILS }),
+      ]);
+    });
+
+    it.each([
+      ['done', { subtype: 'success', result: ANSWER }, {}],
+      ['failed', { subtype: 'error_during_execution', is_error: true }, {}],
+      ['stopped', { subtype: 'error_during_execution', is_error: true }, { stoppedByOwner: true }],
+      [
+        'superseded',
+        { subtype: 'error_during_execution', is_error: true },
+        { deliveredMidTurn: true },
+      ],
+    ])('the final status of a turn %s: with the button', async (_how, result, state) => {
+      await started();
+      Object.assign(mocks.state, state);
+      mocks.steps.finish.mockResolvedValue(DETAILS);
+      await turns.finishTurn(result);
+      expect(buttons()).toEqual([{ replyMarkup: DETAILS }]);
+    });
+
+    it('the last write starts with the end of the turn; the final status waits for its outcome', async () => {
+      await started();
+      const turn = mocks.state.turn;
+      let settle: (value: undefined) => void = () => undefined;
+      mocks.steps.finish.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+      const finished = turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.steps.finish).toHaveBeenCalledExactlyOnceWith(turn);
+      await vi.runAllTimersAsync();
+      expect(mocks.workerChat.edit).not.toHaveBeenCalled();
+      settle(undefined);
+      await finished;
+      expect(buttons()).toEqual([{}]);
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(ANSWER);
+    });
+
+    it('a claimed quiet turn: its steps so far count', () => {
+      const turn = turns.ensureTurn({ quiet: true });
+      turns.claimQuietTurn();
+      expect(mocks.steps.onClaimed).toHaveBeenCalledExactlyOnceWith(turn);
+    });
+
+    it('the session lost: the turn and its steps are gone', async () => {
+      await started();
+      turns.onSessionLost();
+      expect(mocks.state.turn).toBeNull();
+      expect(mocks.steps.onSessionLost).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('the end of a turn', () => {
     it('success: the status, the answer with the mode label outside the default mode, the log, a save', async () => {
       mocks.settings.currentMode.mockReturnValue('manual');

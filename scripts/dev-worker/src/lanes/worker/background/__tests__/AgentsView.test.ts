@@ -10,7 +10,8 @@ import type { TelegramMessage } from '../../../../types/telegram';
 import { AgentsView } from '../AgentsView';
 import type { SdkTask } from '../BackgroundTasks';
 import type { AgentState, AgentView } from '../../session/WorkerState';
-import { describeTool, elapsedText } from '../../turns/WorkerText';
+import { describeTool } from '../../../../utils/claude/ToolText';
+import { elapsedText } from '../../turns/WorkerText';
 import {
   AGENTS_HOME,
   AGENTS_REPO_DIR,

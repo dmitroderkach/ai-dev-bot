@@ -4,6 +4,10 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+### Added
+
+- **Step details of a turn, as in Claude Code** (docs/DEV_WORKER.md, "Step details"): `🔍 Details` under the worker's `⏳ Working… step N` and under a turn's final status shows what each step did: a silent message with one collapsed block per step (the tool, ✅ / ❌ / ⏳, how long it took), opened with a tap: the whole command with its description, timeout and background flag, an edit's removed and added lines, a file's path and content, an agent's prompt, and the output. Long turns come in pages (◀️ / ▶️), a running one with 🔄. The button works while the worker sleeps: the steps are kept in the state bucket (`inbox/turn-steps/`) and expire with `dev_worker_state_retention_days` (a week). Secrets in commands and output are masked before anything is stored, long texts are clipped. Subagents' own steps have no details yet. No gate change, no new right: the worker image and the fast lane that runs from it. The messages are Telegram's rich messages; if Telegram refuses one, the steps come as a text file.
+
 ## [1.2.0] - 2026-12-22
 
 No gate change and no Terraform change: the worker image and the fast lane that runs from it (and the agent run action's Claude Code pin). A project takes it with the template update's one ✅, then the image publish.

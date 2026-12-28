@@ -7,7 +7,14 @@ import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { Translator } from '../../i18n/Translator';
 import { TELEGRAM } from '../../constants/telegram';
-import type { EditOptions, InlineKeyboard, TelegramMessage } from '../../types/telegram';
+import type { RichBlock } from '../../types/richMessage';
+import type {
+  EditOptions,
+  InlineKeyboard,
+  RichOptions,
+  TelegramMessage,
+  UploadFile,
+} from '../../types/telegram';
 
 const MEGABYTE = 1048576;
 
@@ -54,10 +61,15 @@ export class Chat {
 
   /**
    * Replace a message's text (clipped to Telegram's limit). `redraw`: it only shows the newest state, so it is skipped
-   * (false) while Telegram asks to wait (flood control).
+   * (false) while Telegram asks to wait (flood control). Its buttons go unless `replyMarkup` names them.
    */
   public async edit(messageId: number, text: string, options: EditOptions = {}): Promise<boolean> {
-    return this.telegram.edit(messageId, text, options);
+    const { replyMarkup, ...rest } = options;
+    return this.telegram.edit(
+      messageId,
+      text,
+      replyMarkup ? { ...rest, replyMarkup: this.keyboard(replyMarkup) } : options
+    );
   }
 
   /** Replace an HTML message's text (and its buttons: none unless given); `redraw` as in `edit`. */
@@ -68,6 +80,23 @@ export class Chat {
     options: EditOptions = {}
   ): Promise<boolean> {
     return this.telegram.editHtml(messageId, html, this.keyboard(replyMarkup), options);
+  }
+
+  /** Send a rich message (TelegramClient.sendRich), silent; Telegram may refuse it (telegramRefused). */
+  public async sayRich(blocks: RichBlock[], options: RichOptions = {}): Promise<TelegramMessage> {
+    return this.telegram.sendRich(blocks, {
+      ...options,
+      replyMarkup: this.keyboard(options.replyMarkup),
+    });
+  }
+
+  /** Replace a rich message's content and its buttons (none unless given). */
+  public async editRich(
+    messageId: number,
+    blocks: RichBlock[],
+    replyMarkup?: InlineKeyboard
+  ): Promise<void> {
+    await this.telegram.editRich(messageId, blocks, this.keyboard(replyMarkup));
   }
 
   /** "typing…" in the chat (skipped while Telegram asks to wait). */
@@ -93,9 +122,10 @@ export class Chat {
   public async sendTextDocument(
     name: string,
     text: string,
-    caption?: string
+    caption?: string,
+    options: Pick<UploadFile, 'silent' | 'replyTo'> = {}
   ): Promise<TelegramMessage> {
-    return this.telegram.sendDocument({ name, content: Buffer.from(text), caption });
+    return this.telegram.sendDocument({ name, content: Buffer.from(text), caption, ...options });
   }
 
   /** A voice message; `replyTo`: the message it belongs to (e.g. its text answer). Returns its message id. */

@@ -3,6 +3,7 @@ import { GeocodingClient } from '../clients/GeocodingClient';
 import { CompactCommand } from '../commands/CompactCommand';
 import { LanguageCommand } from '../commands/LanguageCommand';
 import { SettingsCommands } from '../commands/SettingsCommands';
+import { StepDetailsCommand } from '../commands/StepDetailsCommand';
 import { VoiceCommand } from '../commands/VoiceCommand';
 import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../services/chat/TelegramChatNotifier';
@@ -63,6 +64,7 @@ export function bindSharedChatServices(container: Container): void {
     CompactCommand,
     LanguageCommand,
     SettingsCommands,
+    StepDetailsCommand,
     VoiceCommand,
   ]) {
     container.bind(service).toSelf();

@@ -20,6 +20,7 @@ import { OncallNotes } from '../../chat/OncallNotes';
 import { InterruptedTask } from '../../turns/InterruptedTask';
 import { RateLimits } from '../../turns/RateLimits';
 import { SessionPersistence } from '../../session/SessionPersistence';
+import { TurnSteps } from '../../turns/TurnSteps';
 import { TurnTracker } from '../../turns/TurnTracker';
 import { WorkerActivity } from '../../WorkerActivity';
 import { WorkerChat } from '../../chat/WorkerChat';
@@ -61,6 +62,7 @@ export function bindWorkerTurnMocks(container: Container): WorkerTurnMocks {
   for (const token of [
     RateLimits,
     InterruptedTask,
+    TurnSteps,
     AgentsView,
     IncomingAssembler,
     Interactions,
