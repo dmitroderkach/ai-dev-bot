@@ -21,6 +21,7 @@ exits 1 when nothing was done.
 """
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -72,7 +73,24 @@ def app_jwt():
     return f"{header}.{payload}.{b64url(signature)}"
 
 
+# The status of a call GitHub gave no usable answer to (a timeout, a dropped connection, a cut or non-JSON body)
+NO_ANSWER = 0
+
+
+def answered(status):
+    """A status for a phrase or the log: "HTTP 502", or that there was no answer."""
+    return msg("github.no_answer") if status == NO_ANSWER else f"HTTP {status}"
+
+
+def log(line):
+    """A line of the build's log. Flushed: the result line (stdout or, for a refusal, stderr) stays the last one, which
+    the chat and template-apply take."""
+    print(line, flush=True)
+
+
 def call(method, path, token, body=None, scheme="Bearer"):
+    """(status, JSON) of one GitHub call, never repeated here; (NO_ANSWER, {"message"}) when no answer came: a write may
+    have happened all the same."""
     request = urllib.request.Request(
         f"{API}{path}",
         method=method,
@@ -89,11 +107,39 @@ def call(method, path, token, body=None, scheme="Bearer"):
             text = response.read()
             return response.status, json.loads(text) if text else {}
     except urllib.error.HTTPError as error:
-        text = error.read()
+        try:
+            text = error.read()
+        except (OSError, http.client.HTTPException):
+            text = b""
         try:
             return error.code, json.loads(text)
         except ValueError:
-            return error.code, {"message": text.decode(errors="replace")[:300]}
+            # A proxy's HTML page: one line of it
+            return error.code, {"message": " ".join(text.decode(errors="replace").split())[:300]}
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        return NO_ANSWER, {"message": f"{type(error).__name__}: {error}"[:300]}
+
+
+# GitHub answers a read with a one-off error now and then (2026-12-22: a merge refused as "not open" for a PR that was
+# open), and may not know a fresh installation token yet: read again this many times, this many seconds apart (times the
+# attempt), before refusing. Seconds in all: the owner waits for the line
+READS = 3
+READ_PAUSE_SECONDS = 3
+READ_AGAIN_STATUSES = (NO_ANSWER, 401, 403, 404, 429)
+
+
+def read(path, token, missing_ok=False):
+    """(status, body) of a GET, read again while GitHub answers an error that may pass; the last answer. `missing_ok`:
+    a 404 is an answer (the thing may not exist yet), returned at once."""
+    for attempt in range(1, READS + 1):
+        status, body = call("GET", path, token)
+        if status == 200 or (missing_ok and status == 404):
+            break
+        log(f"GET {path}: {answered(status)}: {body.get('message')} (read {attempt} of {READS})")
+        if attempt == READS or not (status in READ_AGAIN_STATUSES or status >= 500):
+            break
+        time.sleep(READ_PAUSE_SECONDS * attempt)
+    return status, body
 
 
 def installation_token():
@@ -105,7 +151,7 @@ def installation_token():
         {"repositories": [REPO.split("/")[1]], "permissions": {"contents": "write", "pull_requests": "write"}},
     )
     if status != 201:
-        sys.exit(msg("github.token_failed", status=status, message=body.get("message")))
+        sys.exit(msg("github.token_failed", status=answered(status), message=body.get("message")))
     return body["token"]
 
 
@@ -117,7 +163,7 @@ CHECKS_READ_PAUSE_SECONDS = 5
 
 class ReadError(Exception):
     def __init__(self, status):
-        super().__init__(f"HTTP {status}")
+        super().__init__(answered(status))
         self.status = status
 
 
@@ -155,7 +201,7 @@ def check_runs(token, sha):
         status, runs = read_checks(token, sha)
         if status == 200 and (runs or not CI_CHECKS_REQUIRED):
             return status, runs
-        print(f"check runs of {sha[:7]}: HTTP {status}, {len(runs)} runs (read {attempt} of {CHECKS_READS})")
+        log(f"check runs of {sha[:7]}: {answered(status)}, {len(runs)} runs (read {attempt} of {CHECKS_READS})")
         if attempt < CHECKS_READS:
             time.sleep(CHECKS_READ_PAUSE_SECONDS * attempt)
     return status, runs
@@ -163,10 +209,10 @@ def check_runs(token, sha):
 
 def checks_green(token, sha):
     """(ok, the names of the runs not green). No check runs at all passes only with ci_checks_required off (a project
-    without CI); an answer GitHub keeps refusing never passes (its HTTP status is the name)."""
+    without CI); an answer GitHub keeps refusing never passes (its status is the name)."""
     status, runs = check_runs(token, sha)
     if status != 200:
-        return False, [f"HTTP {status}"]
+        return False, [answered(status)]
     if not runs:
         return not CI_CHECKS_REQUIRED, []
     bad = [r["name"] for r in runs if r.get("status") != "completed" or r.get("conclusion") not in CHECK_OK]
@@ -175,8 +221,12 @@ def checks_green(token, sha):
 
 def merge(token):
     number, sha = int(os.environ["PR"]), os.environ["SHA"]
-    status, pr = call("GET", f"/repos/{REPO}/pulls/{number}", token)
-    if status != 200 or pr.get("state") != "open":
+    status, pr = read(f"/repos/{REPO}/pulls/{number}", token)
+    if status != 200:
+        sys.exit(msg("github.pr_unreadable", number=number, status=answered(status)))
+    if pr.get("merged"):
+        sys.exit(msg("github.pr_already_merged", number=number))
+    if pr.get("state") != "open":
         sys.exit(msg("github.pr_not_open", number=number))
     if pr["base"]["ref"] != "main" or pr["head"]["repo"]["full_name"] != REPO:
         sys.exit(msg("github.pr_not_main", number=number))
@@ -195,16 +245,17 @@ def merge(token):
     if status == 200 and body.get("merged"):
         print(msg("github.merged", number=number, sha=body["sha"][:7], title=pr["title"][:120]))
         return
-    if status >= 500:
+    if status == NO_ANSWER or status >= 500:
         # GitHub may have merged anyway (2026-11-13: a 502 with the squash commit on main and the PR left open)
         merged = merged_anyway(token, number, sha)
         if merged:
+            title = pr["title"][:100]
             print(
-                msg("github.merged_anyway", number=number, sha=merged[:7], status=status, title=pr["title"][:100])
+                msg("github.merged_anyway", number=number, sha=merged[:7], status=answered(status), title=title)
                 + ("" if merged_pr(token, number) else msg("github.merged_anyway_open"))
             )
             return
-    sys.exit(msg("github.merge_failed", number=number, status=status, message=body.get("message")))
+    sys.exit(msg("github.merge_failed", number=number, status=answered(status), message=body.get("message")))
 
 
 def merged_pr(token, number):
@@ -213,7 +264,8 @@ def merged_pr(token, number):
 
 
 def merged_anyway(token, number, sha):
-    """After a 5xx: the merge commit, when the PR is merged or main's head has exactly the approved head's files."""
+    """After a 5xx or no answer: the merge commit, when the PR is merged or main's head has exactly the approved head's
+    files."""
     for _ in range(6):
         time.sleep(10)
         status, pr = call("GET", f"/repos/{REPO}/pulls/{number}", token)
@@ -231,25 +283,45 @@ def merged_anyway(token, number, sha):
     return None
 
 
+def read_for_release(token, version, path, what, missing_ok=False):
+    """The JSON of a read the tag depends on (None: a 404 with `missing_ok`); one GitHub keeps refusing ends the build
+    before anything is tagged, with its status (never taken as an answer)."""
+    status, body = read(path, token, missing_ok)
+    if status == 200:
+        return body
+    if missing_ok and status == 404:
+        return None
+    sys.exit(msg("github.release_unreadable", version=version, what=what, status=answered(status)))
+
+
 def release(token):
     version, sha = os.environ["VERSION"], os.environ["SHA"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[0-9a-f]{40}", sha):
         sys.exit(msg("github.release_bad_input"))
-    status, _ = call("GET", f"/repos/{REPO}/git/ref/tags/v{version}", token)
-    if status == 200:
+    tag_path = f"/repos/{REPO}/git/ref/tags/v{version}"
+    # Normally a 404: the tag does not exist yet
+    if read_for_release(token, version, tag_path, f"tag v{version}", missing_ok=True) is not None:
         sys.exit(msg("github.release_tag_exists", version=version))
     # The approved commit must be on main (it was main's head when the owner was asked)
-    status, compare = call("GET", f"/repos/{REPO}/compare/{sha}...main", token)
-    if status != 200 or compare.get("status") not in ("identical", "ahead"):
+    compare = read_for_release(token, version, f"/repos/{REPO}/compare/{sha}...main", f"compare {sha[:7]}...main")
+    if compare.get("status") not in ("identical", "ahead"):
         sys.exit(msg("github.release_not_main", sha=sha[:7]))
-    status, content = call("GET", f"/repos/{REPO}/contents/package.json?ref={sha}", token)
-    found = json.loads(base64.b64decode(content.get("content", ""))).get("version") if status == 200 else None
+    content = read_for_release(
+        token, version, f"/repos/{REPO}/contents/package.json?ref={sha}", f"package.json@{sha[:7]}"
+    )
+    found = json.loads(base64.b64decode(content.get("content", ""))).get("version")
     if found != version:
         sys.exit(msg("github.release_version_mismatch", sha=sha[:7], found=found, version=version))
     # No check runs on main itself: it only gets merges whose PR checks passed (ruleset)
     status, body = call("POST", f"/repos/{REPO}/git/refs", token, {"ref": f"refs/tags/v{version}", "sha": sha})
+    if status == NO_ANSWER or status >= 500:
+        # GitHub may have created it anyway: read, never written again
+        log(f"tag v{version}: {answered(status)}: {body.get('message')}; reading whether it exists")
+        tag = read_for_release(token, version, tag_path, f"tag v{version}", missing_ok=True)
+        if tag and (tag.get("object") or {}).get("sha") == sha:
+            status = 201
     if status != 201:
-        sys.exit(msg("github.release_tag_failed", version=version, status=status, message=body.get("message")))
+        sys.exit(msg("github.release_tag_failed", version=version, status=answered(status), message=body.get("message")))
     if not SCRIPT:
         print(msg("github.release_tagged", version=version, sha=sha[:7]))
         return
@@ -309,24 +381,61 @@ def verify_attestation(token, script, version):
         sys.exit(msg("github.release_no_attestation", version=version, asset=SCRIPT, detail=detail[0][:200]))
 
 
+def not_published(version, what, status):
+    """The end of a release whose tag exists but whose asset cannot be published: a read GitHub keeps refusing."""
+    sys.exit(
+        msg(
+            "github.asset_unreadable",
+            version=version,
+            what=what,
+            status=answered(status),
+            asset=SCRIPT,
+            branch=RELEASE_BRANCH,
+        )
+    )
+
+
+def download(url):
+    """(status, bytes) of a release asset, read again like `read` (seconds, READS times)."""
+    # Public repository: the asset's download URL needs no token (and redirects to storage that refuses one)
+    request = urllib.request.Request(url, headers={"User-Agent": "ai-dev-bot-github-gate"})
+    for attempt in range(1, READS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return 200, response.read()
+        except urllib.error.HTTPError as error:
+            status, reason = error.code, error.reason
+        except (OSError, http.client.HTTPException) as error:
+            status, reason = NO_ANSWER, f"{type(error).__name__}: {error}"
+        log(f"download of {SCRIPT}: {answered(status)}: {reason} (read {attempt} of {READS})")
+        if attempt < READS:
+            time.sleep(READ_PAUSE_SECONDS * attempt)
+    return status, b""
+
+
 def publish_to_release_branch(token, version, sha):
     asset = published_release(token, version)
-    # Public repository: the asset's download URL needs no token (and redirects to storage that refuses one)
-    request = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "ai-dev-bot-github-gate"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        script = response.read()
+    status, script = download(asset["browser_download_url"])
+    if status != 200:
+        not_published(version, SCRIPT, status)
     # A userscript carries its version in its header: it must be the released one
     if SCRIPT.endswith(".user.js") and not re.search(
         rb"^// @version\s+" + re.escape(version.encode()) + rb"\s*$", script, re.M
     ):
         sys.exit(msg("github.release_wrong_version", version=version, asset=SCRIPT))
     verify_attestation(token, script, version)
-    status, _ = call("GET", f"/repos/{REPO}/git/ref/heads/{RELEASE_BRANCH}", token)
+    # A 404 is an answer to both reads below: the first release creates the branch and the file
+    status, _ = read(f"/repos/{REPO}/git/ref/heads/{RELEASE_BRANCH}", token, missing_ok=True)
+    if status not in (200, 404):
+        not_published(version, RELEASE_BRANCH, status)
     if status == 404:
         status, body = call("POST", f"/repos/{REPO}/git/refs", token, {"ref": f"refs/heads/{RELEASE_BRANCH}", "sha": sha})
         if status != 201:
-            sys.exit(msg("github.branch_failed", branch=RELEASE_BRANCH, status=status, message=body.get("message")))
-    status, current = call("GET", f"/repos/{REPO}/contents/{SCRIPT}?ref={RELEASE_BRANCH}", token)
+            message = body.get("message")
+            sys.exit(msg("github.branch_failed", branch=RELEASE_BRANCH, status=answered(status), message=message))
+    status, current = read(f"/repos/{REPO}/contents/{SCRIPT}?ref={RELEASE_BRANCH}", token, missing_ok=True)
+    if status not in (200, 404):
+        not_published(version, f"{RELEASE_BRANCH}/{SCRIPT}", status)
     body = {
         "message": f"Release v{version}: {SCRIPT}",
         "content": base64.b64encode(script).decode(),
@@ -341,7 +450,7 @@ def publish_to_release_branch(token, version, sha):
                 asset=SCRIPT,
                 version=version,
                 branch=RELEASE_BRANCH,
-                status=status,
+                status=answered(status),
                 message=result.get("message"),
             )
         )

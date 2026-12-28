@@ -8,6 +8,7 @@ Run: python3 -m unittest discover -s modules/stack/lambda/tests
 import base64
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -16,8 +17,10 @@ import urllib.parse
 from unittest import mock
 
 LAMBDA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-GATE_DIR = os.path.abspath(os.path.join(LAMBDA_DIR, "..", "gate"))
+STACK_DIR = os.path.dirname(LAMBDA_DIR)
+GATE_DIR = os.path.join(STACK_DIR, "gate")
 sys.path[:0] = [GATE_DIR, LAMBDA_DIR]
+import gate_messages  # noqa: E402
 import template_apply  # noqa: E402
 from template_apply import Builds, Stop, TemplateApply, Workspace, boundary_changes, build_link, resource_changes  # noqa: E402
 
@@ -170,6 +173,9 @@ class FakeBuilds:
         self.repo = repo
         self.runs = []
         self.status = {}
+        # github-gate's reason in its build's log (None: none found) and the builds it was read for
+        self.reason = None
+        self.refusals = []
         # Every build and every apply, in order (the workspaces add theirs)
         self.steps = []
 
@@ -180,6 +186,10 @@ class FakeBuilds:
         if project == "p-github-gate" and status == "SUCCEEDED":
             self.repo.merge()
         return f"{project}:{len(self.runs)}", status
+
+    def refusal(self, build_id):
+        self.refusals.append(build_id)
+        return self.reason
 
     def projects(self):
         return [project for project, _env in self.runs]
@@ -525,6 +535,34 @@ class BeforeTheMerge(Case):
         self.assertIn("p-github-gate%3A1", text)
         self.assertNotIn("merged", self.workspaces)
 
+    def test_github_gates_reason_is_in_the_message(self):
+        self.builds.status["p-github-gate"] = "FAILED"
+        self.builds.reason = "Could not read PR #5 (HTTP 502), not merging: ask again"
+        code, text = self.run_update()
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "stopped before the merge: github-gate did not merge it: “Could not read PR #5 (HTTP 502), not merging: ask "
+            "again” (its log: ",
+            text,
+        )
+        self.assertIn("p-github-gate%3A1", text)
+        self.assertIn("Nothing was merged or applied.", text)
+        self.assertEqual(self.builds.refusals, ["p-github-gate:1"])
+
+    def test_github_gates_reason_when_github_is_unreadable_here_too(self):
+        run = self.builds.run
+
+        def refused(project, env):
+            answer = run(project, env)
+            self.repo.get = mock.Mock(side_effect=template_apply.GitHubError(502, "Bad Gateway"))
+            return answer
+
+        self.builds.run = refused
+        self.builds.status["p-github-gate"] = "FAILED"
+        self.builds.reason = "Could not read PR #5 (HTTP 502), not merging: ask again"
+        _code, text = self.run_update()
+        self.assertIn("github-gate did not merge it: “Could not read PR #5 (HTTP 502)", text)
+
     def test_github_unreadable(self):
         def broken(path):
             raise template_apply.GitHubError(502, "Bad Gateway")
@@ -568,6 +606,33 @@ class GitHubAfterTheMerge(Case):
         code, text = self.run_update()
         self.assertEqual(code, 0, text)
         self.assertEqual(self.workspaces["merged"].prepared[0], MERGE)
+
+    def unreadable_reads(self, count):
+        """The first `count` reads of GitHub after the merge fail."""
+        repo, get = self.repo, self.repo.get
+        left = [count]
+
+        def failing(path):
+            if repo.main == MERGE and left[0] > 0:
+                left[0] -= 1
+                raise template_apply.GitHubError(502, "Bad Gateway")
+            return get(path)
+
+        repo.get = failing
+
+    def test_an_unreadable_answer_after_the_merge_is_read_again(self):
+        self.unreadable_reads(2)
+        code, text = self.run_update()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.sleeps, [template_apply.MERGE_READ_SECONDS] * 2)
+
+    def test_a_merge_github_never_shows_is_not_called_nothing_merged(self):
+        self.unreadable_reads(100)
+        code, text = self.run_update()
+        self.assertEqual(code, 1)
+        self.assertIn("PR #5 is merged, but the infrastructure is not applied: GitHub could not be read (502)", text)
+        self.assertNotIn("Nothing was merged", text)
+        self.assertEqual(len(self.sleeps), template_apply.MERGE_READ_ATTEMPTS - 1)
 
     def test_no_merge_within_the_minute_stops_before_anything_is_applied(self):
         self.stale_reads(template_apply.MERGE_READ_ATTEMPTS)
@@ -1001,6 +1066,74 @@ class BuildCommands(unittest.TestCase):
         clock = iter([0, template_apply.BUILD_WAIT_SECONDS + 1])
         shell.run = lambda args, cwd=None, quiet=False: (0, "IN_PROGRESS")
         self.assertEqual(Builds(shell, sleep=lambda _s: None, clock=lambda: next(clock)).wait("p:1"), "TIMED_OUT")
+
+
+class Refusal(unittest.TestCase):
+    """github-gate's reason from the end of its build's log, with the rights the role has anyway."""
+
+    LINE = "🔴 Could not read PR #5 (HTTP 502), not merging: ask again"
+
+    def read(self, messages, logs=("/aws/codebuild/p-github-gate", "1"), code=0):
+        """The reason of a log whose reads give `messages` one after another (the last one repeated)."""
+        self.sleeps, self.commands = [], []
+        messages = list(messages)
+
+        def run(args, cwd=None, quiet=False, env=None):
+            self.commands.append(args[1:3])
+            if args[1] == "codebuild":
+                return 0, json.dumps(list(logs))
+            self.assertEqual(args[args.index("--log-group-name") + 1], logs[0])
+            self.assertEqual(args[args.index("--log-stream-name") + 1], logs[1])
+            lines = messages.pop(0) if len(messages) > 1 else messages[0]
+            return code, json.dumps({"events": [{"message": line + "\n"} for line in lines]})
+
+        shell = FakeShell()
+        shell.run = run
+        with mock.patch("builtins.print"):
+            return Builds(shell, sleep=self.sleeps.append).refusal("p-github-gate:1")
+
+    def test_the_line_of_the_refusal(self):
+        log = ["[Container] Running command python3 /tmp/gate/github_gate.py", "GET /x: HTTP 502 (read 3 of 3)", self.LINE]
+        log += ["", "[Container] Phase complete: BUILD State: FAILED"]
+        self.assertEqual(self.read([log]), self.LINE.removeprefix("🔴 "))
+        self.assertEqual(self.sleeps, [])
+
+    def test_a_log_still_on_its_way(self):
+        self.assertEqual(self.read([[], [self.LINE]]), self.LINE.removeprefix("🔴 "))
+        self.assertEqual(self.sleeps, [template_apply.REFUSAL_READ_SECONDS])
+
+    def test_no_reason(self):
+        # A build that ended before its line (a traceback, a failed download), no log at all, a refused read
+        self.assertIsNone(self.read([["Traceback (most recent call last):"]]))
+        self.assertEqual(len(self.sleeps), template_apply.REFUSAL_READS - 1)
+        self.assertIsNone(self.read([[self.LINE]], logs=(None, None)))
+        self.assertIsNone(self.read([[self.LINE]], code=254))
+        with mock.patch("builtins.print"):
+            self.assertIsNone(Builds(FakeShell([(["aws"], 0, "<html>")]), sleep=lambda _s: None).refusal("p-github-gate:1"))
+
+    def test_every_refusal_of_github_gate_has_the_mark(self):
+        with open(os.path.join(STACK_DIR, "codebuild", "github_gate.py"), encoding="utf-8") as handle:
+            keys = set(re.findall(r'sys\.exit\(\s*msg\(\s*"([\w.]+)"', handle.read()))
+        self.assertIn("github.pr_unreadable", keys)
+        for language, catalogue in gate_messages.MESSAGES.items():
+            for key in keys:
+                with self.subTest(language=language, key=key):
+                    self.assertTrue(catalogue[key].startswith(template_apply.REFUSAL_MARK))
+
+    def test_the_role_may_already_read_the_log(self):
+        with open(os.path.join(STACK_DIR, "dev_worker_ops.tf"), encoding="utf-8") as handle:
+            ops = handle.read()
+        logs = ops[ops.index('Sid      = "ProjectLogs"') :].split("},", 1)[0]
+        self.assertIn('"logs:GetLogEvents"', logs)
+        self.assertIn('"/aws/codebuild/"', logs)
+
+
+class GitHubReads(unittest.TestCase):
+    def test_no_answer_is_an_unreadable_github(self):
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaises(template_apply.GitHubError) as raised:
+                template_apply.GitHub("token").get("/x")
+        self.assertEqual(raised.exception.status, "TimeoutError")
 
 
 class Links(unittest.TestCase):
