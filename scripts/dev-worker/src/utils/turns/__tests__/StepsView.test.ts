@@ -192,6 +192,26 @@ describe('stepsPage', () => {
     }
   });
 
+  it('while the turn runs: "📌" holds the newest page, "▶️" follows the newest steps again', () => {
+    const steps = Array.from({ length: 2 }, (_, i) => step(i + 1));
+    const long = Array.from({ length: 9 }, (_, i) =>
+      step(i + 1, { output: 'o'.repeat(STEPS_PAGE.TEXT_MAX_CHARS) })
+    );
+    const shown = (value: TurnStep[], asked: string, finished = false) => {
+      const result = page(record(value, { finished }), asked);
+      const [, { text }] = result.blocks as { text: string }[];
+      return [
+        buttons(result).map(([name, data]) => `${name} ${data.split(':').at(-1)}`),
+        text.endsWith(' · 📌'),
+      ];
+    };
+    expect(shown(steps, TURN_STEPS.OPEN)).toEqual([['✖️ Hide hide', '📌 0'], false]);
+    expect(shown(steps, '0')).toEqual([['✖️ Hide hide', '▶️ new'], true]);
+    // The next pages have begun: the held one stays
+    expect(shown(long, '0')).toEqual([['✖️ Hide hide', '▶️ 1'], true]);
+    expect(shown(steps, '0', true)).toEqual([['✖️ Hide hide'], false]);
+  });
+
   it('a page keeps its steps when more are added', () => {
     const steps = Array.from({ length: 300 }, (_, i) => step(i + 1));
     expect(page(record(steps.slice(0, 200)), '0').blocks.slice(2)).toEqual(

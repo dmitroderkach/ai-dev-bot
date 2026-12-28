@@ -86,23 +86,23 @@ describe("step details within Telegram's limits", () => {
     const i18n = new Translator();
     const record = turn(count, name, input, output);
     const seen: number[] = [];
-    for (let index = 0; ; index++) {
-      const { blocks, keyboard } = stepsPage(i18n, record, moment, STATUS, String(index));
+    // As the owner walks them: the first page, then "▶️" until it leads to the newest steps
+    for (let index = 0, asked = '0'; ; index++) {
+      const { blocks, keyboard } = stepsPage(i18n, record, moment, STATUS, asked);
       expect(richMessageProblem({ blocks })).toBeNull();
       seen.push(
         ...blocks.slice(2).map((block) => parseInt(String((block as RichDetails).summary), 10))
       );
-      const next = keyboard.inline_keyboard.flat().find(({ text }) => text === '▶️');
-      if (next) {
-        const [, , asked] = String(next.callback_data).split(':');
-        if (asked !== TURN_STEPS.OPEN) expect(asked).toBe(String(index + 1));
-        continue;
+      if (asked === TURN_STEPS.OPEN) {
+        expect(index).toBeGreaterThan(0);
+        // Asked for past the end or in an unknown way: the last page too
+        for (const other of ['9999', 'odd'])
+          expect(stepsPage(i18n, record, moment, STATUS, other).blocks).toEqual(blocks);
+        break;
       }
-      expect(index).toBeGreaterThan(0);
-      // Opened, asked for past the end or in an unknown way: the last page
-      for (const asked of [TURN_STEPS.OPEN, '9999', 'odd'])
-        expect(stepsPage(i18n, record, moment, STATUS, asked).blocks).toEqual(blocks);
-      break;
+      const next = keyboard.inline_keyboard.flat().find(({ text }) => text === '▶️');
+      asked = String(next?.callback_data).split(':')[2];
+      if (asked !== TURN_STEPS.OPEN) expect(asked).toBe(String(index + 1));
     }
     expect(seen).toEqual(record.steps.map(({ n }) => n));
   });

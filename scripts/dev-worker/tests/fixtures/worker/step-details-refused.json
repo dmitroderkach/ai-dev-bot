@@ -59,7 +59,8 @@
       "buttons": [
         [
           ["◀️", "steps:<turn-1>:0"],
-          ["✖️ Hide", "steps:<turn-1>:hide"]
+          ["✖️ Hide", "steps:<turn-1>:hide"],
+          ["📌", "steps:<turn-1>:1"]
         ]
       ],
       "failed": 400

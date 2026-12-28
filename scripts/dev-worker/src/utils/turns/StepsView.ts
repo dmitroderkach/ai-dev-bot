@@ -255,7 +255,11 @@ function pagesOf(details: readonly RichBlock[]): { from: number; to: number }[] 
 
 const totalOf = (record: TurnStepsRecord): number => record.steps.at(-1)?.n ?? 0;
 
-/** Page `asked` (an index; anything else: the newest steps) of a turn's record, under the turn's `statusLine`. */
+/**
+ * Page `asked` (an index: held there; anything else: the newest steps, followed) of a turn's record, under the turn's
+ * `statusLine`. Telegram does not tell a bot that a block was opened, so while the turn runs "📌" holds the page for
+ * reading: it asks for the shown one by its index. "▶️" to the last page follows the newest steps again.
+ */
 export function stepsPage(
   i18n: Translator,
   record: TurnStepsRecord,
@@ -267,7 +271,9 @@ export function stepsPage(
   const details = record.steps.map((step) => view.details(step));
   const pages = pagesOf(details);
   const last = pages.length - 1;
-  const current = PAGE_VALUE.test(asked) ? Math.min(Number(asked), last) : last;
+  // An index past the end (an older button) is no page to hold
+  const held = PAGE_VALUE.test(asked) && Number(asked) <= last;
+  const current = held ? Number(asked) : last;
   const { from, to } = pages[current];
   const place = {
     time: moment(record.started),
@@ -285,13 +291,16 @@ export function stepsPage(
   const buttons = [
     ...(current > 0 ? [button('◀️', current - 1)] : []),
     button(i18n.t('steps.hide'), TURN_STEPS.HIDE),
+    ...(!held && !record.finished ? [button('📌', current)] : []),
     // The newest page stays the newest as steps are added
-    ...(current < last ? [button('▶️', current + 1 < last ? current + 1 : TURN_STEPS.OPEN)] : []),
+    ...(current < last || (held && !record.finished)
+      ? [button('▶️', current + 1 < last ? current + 1 : TURN_STEPS.OPEN)]
+      : []),
   ];
   return {
     blocks: [
       { type: 'paragraph', text: statusLine },
-      { type: 'paragraph', text: header },
+      { type: 'paragraph', text: `${header}${held && !record.finished ? ' · 📌' : ''}` },
       ...details.slice(from, to + 1),
     ],
     keyboard: { inline_keyboard: [buttons] },

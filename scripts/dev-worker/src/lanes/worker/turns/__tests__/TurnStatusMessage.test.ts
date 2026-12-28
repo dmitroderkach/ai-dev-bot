@@ -176,7 +176,7 @@ describe('TurnStatusMessage', () => {
       expect(last()).toEqual({
         open: true,
         lines: [lineOfStep(1), expect.stringContaining('step 1 of 1'), '1. Bash: echo 1 · ⏳'],
-        buttons: ['steps:hide'],
+        buttons: ['steps:hide', 'steps:0'],
       });
       expect(chat.editRich.mock.calls[0][0]).toBe(MESSAGE_ID);
       expect(store.getObject).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe('TurnStatusMessage', () => {
       }
       await wait(INTERVAL);
       expect(last().lines.at(-1)).toContain('7. Bash');
-      expect(last().buttons).toEqual([expect.stringMatching(/^steps:\d$/), 'steps:hide']);
+      expect(last().buttons).toEqual(['steps:0', 'steps:hide', 'steps:1']);
 
       await press(turn, '0');
       await flush();
@@ -278,12 +278,19 @@ describe('TurnStatusMessage', () => {
       await stepsUpTo(14);
       expect(shown()).toEqual([13, 14]);
 
+      // "📌" (last on the newest page) holds it while next pages begin; "▶️" leads on from there
+      await pressShown(-1);
+      await stepsUpTo(18);
+      expect(shown()).toEqual([13, 14, 15, 16]);
+      await pressShown(-1);
+      expect(shown()).toEqual([17, 18]);
+
       // Under the final status: the page it was on; "🔍 Details" opens the last one
       await pressShown(0);
-      expect(shown()).toEqual([9, 10, 11, 12]);
+      expect(shown()).toEqual([13, 14, 15, 16]);
       await end(turn);
       expect(last().lines[0]).toBe(DONE);
-      expect(shown()).toEqual([9, 10, 11, 12]);
+      expect(shown()).toEqual([13, 14, 15, 16]);
     });
 
     it('"✖️ Hide": the plain line of the moment, then as if never opened', async () => {
@@ -318,7 +325,7 @@ describe('TurnStatusMessage', () => {
     it('nothing could be saved: the final status alone (no button would find a record)', async () => {
       store.put.mockRejectedValue(new Error('S3 down'));
       const turn = await opened();
-      expect(last()).toMatchObject({ open: true, buttons: ['steps:hide'] });
+      expect(last()).toMatchObject({ open: true, buttons: ['steps:hide', 'steps:0'] });
       await end(turn);
       expect(last()).toEqual({ open: false, lines: [DONE], buttons: [] });
     });
