@@ -4,6 +4,14 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+**Gate change**: github-gate and template-apply (`codebuild/github_gate.py`, `gate/template_apply.py`), the gate's phrases (`gate_messages.py`, packaged with dev-bot, dev-ops and the scheduler) and the scheduler; the permissions boundaries do not change. A project on template updates gets it with the update's one ✅, the template's own stack and a project without them apply it locally. The update to this version itself still runs the project's previous github-gate, template-apply and scheduler, so these fixes work from the update after it.
+
+### Fixed
+
+- **github-gate no longer calls a GitHub error "the PR is not open"** (Link&View's update to 1.2.0, 2026-12-22): the reads a merge or a release depends on are tried again for a few seconds, then refused with GitHub's status ("Could not read PR #22 (HTTP 502), not merging: ask again"). A closed PR and an already merged one are named as such, and a timeout ends in a message instead of a traceback. As before, nothing unreadable is ever merged or tagged, and a write is never repeated.
+- **A template update that stops at the merge says why** github-gate refused, in the same message. When GitHub cannot be read right after a successful merge, template-apply reads it again for about a minute and no longer reports that nothing was merged.
+- **The pinned status shows the new worker version after a template update** without waiting for the next message: an update applies twice, and only the first apply was followed by a redraw, with the old image still running. The scheduler now also compares the worker version with the image published last and asks for a redraw while they differ (every minute for an hour, then every half hour, for a week at most).
+
 ## [1.2.0] - 2026-12-22
 
 No gate change and no Terraform change: the worker image and the fast lane that runs from it (and the agent run action's Claude Code pin). A project takes it with the template update's one ✅, then the image publish.
