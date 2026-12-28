@@ -35,10 +35,13 @@
       "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
     },
     {
-      "method": "sendRichMessage",
-      "disable_notification": true,
+      "method": "editMessageText",
       "rich_message": {
         "blocks": [
+          {
+            "type": "paragraph",
+            "text": "✅ Done in <dur>, steps: 5"
+          },
           {
             "type": "paragraph",
             "text": "🔍 Turn of <hh:mm> · steps 1–5 of 5"
@@ -150,10 +153,7 @@
         ],
         "skip_entity_detection": true
       },
-      "reply_parameters": {
-        "message_id": 1003,
-        "allow_sending_without_reply": true
-      }
+      "buttons": [[["✖️ Hide", "f|steps:<turn-1>:hide"]]]
     }
   ],
   "claude": [
@@ -217,6 +217,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 5",
       "steps": [
         {
           "n": 1,

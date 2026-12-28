@@ -20,6 +20,7 @@ import { HANDED_OVER, HandOverService } from '../../../tools/HandOverService';
 import { Chat } from '../../../../../services/chat/Chat';
 import { ChatMenu } from '../../../../../services/chat/ChatMenu';
 import { OwnerTimeZone } from '../../../../../services/chat/OwnerTimeZone';
+import { StepDetailsMessage } from '../../../../../services/chat/StepDetailsMessage';
 import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
 import { SimulatedLimitState } from '../../../../../services/limits/SimulatedLimitState';
@@ -209,6 +210,7 @@ export function bindCommandsFixture(
   container.bind(LimitContinuationStore).toSelf();
   container.bind(LimitCancelButton).toSelf();
   container.bind(LimitGate).toSelf();
+  container.bind(StepDetailsMessage).toSelf();
   container.bind(StepDetailsCommand).toSelf();
   for (const service of [
     FastLaneWorkerLink,

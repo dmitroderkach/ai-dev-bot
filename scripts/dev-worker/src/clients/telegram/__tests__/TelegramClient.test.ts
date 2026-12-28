@@ -253,29 +253,10 @@ describe('TelegramClient', () => {
     const blocks = [{ type: 'paragraph' as const, text: 'x' }];
     const keyboard = { inline_keyboard: [[{ text: 'A', callback_data: 'a' }]] };
 
-    it('sent silently, their texts as they are, in reply to a message', async () => {
-      const spy = stubFetch([ok({ message_id: MESSAGE_ID }), ok({ message_id: MESSAGE_ID })]);
-      await telegram.sendRich(blocks, { replyTo: 3, replyMarkup: keyboard });
-      await telegram.sendRich(blocks);
-      expect(sentUrl(spy, 0)).toMatch(/\/sendRichMessage$/);
-      expect(sentBody(spy, 0)).toEqual({
-        chat_id: CHAT,
-        rich_message: { blocks, skip_entity_detection: true },
-        disable_notification: true,
-        reply_parameters: { message_id: 3, allow_sending_without_reply: true },
-        reply_markup: keyboard,
-      });
-      expect(Object.keys(sentBody(spy, 1))).toEqual([
-        'chat_id',
-        'rich_message',
-        'disable_notification',
-      ]);
-    });
-
-    it('edited in place, the buttons replaced or removed; "not modified" is no failure', async () => {
+    it('edited in, their texts as they are, the buttons replaced or removed; "not modified" is no failure', async () => {
       const spy = stubFetch([ok(true), refused('Bad Request: message is not modified: same')]);
-      await telegram.editRich(MESSAGE_ID, blocks, keyboard);
-      await telegram.editRich(MESSAGE_ID, blocks);
+      await expect(telegram.editRich(MESSAGE_ID, blocks, keyboard)).resolves.toBe(true);
+      await expect(telegram.editRich(MESSAGE_ID, blocks)).resolves.toBe(true);
       expect(sentUrl(spy, 0)).toMatch(/\/editMessageText$/);
       expect(sentBody(spy, 0)).toEqual({
         chat_id: CHAT,
@@ -288,7 +269,7 @@ describe('TelegramClient', () => {
 
     it('a refusal reaches the caller, recognizable', async () => {
       stubFetch([refused('Bad Request: RICH_MESSAGE_INVALID')]);
-      const error = await telegram.sendRich(blocks).catch((reason: unknown) => reason);
+      const error = await telegram.editRich(MESSAGE_ID, blocks).catch((reason: unknown) => reason);
       expect(telegramRefused(error)).toBe(true);
       expect(telegramRefused(new Error('x'))).toBe(false);
     });
@@ -358,6 +339,11 @@ describe('TelegramClient', () => {
       await expect(telegram.edit(MESSAGE_ID, 'step 3', { redraw: true })).resolves.toBe(false);
       await expect(
         telegram.editHtml(MESSAGE_ID, '<b>list</b>', undefined, { redraw: true })
+      ).resolves.toBe(false);
+      await expect(
+        telegram.editRich(MESSAGE_ID, [{ type: 'paragraph', text: 'x' }], undefined, {
+          redraw: true,
+        })
       ).resolves.toBe(false);
       await expect(telegram.chatAction()).resolves.toBe(false);
       expect(spy).not.toHaveBeenCalled();

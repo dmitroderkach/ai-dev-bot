@@ -50,12 +50,6 @@ export interface UploadFile {
   replyTo?: number;
 }
 
-/** Options of a rich message: silent, a reply to `replyTo`, with buttons. */
-export interface RichOptions {
-  replyMarkup?: InlineKeyboard;
-  replyTo?: number;
-}
-
 /** A file downloaded from the chat. */
 export interface DownloadedFile {
   /** Telegram's path of the file (its extension tells the type). */

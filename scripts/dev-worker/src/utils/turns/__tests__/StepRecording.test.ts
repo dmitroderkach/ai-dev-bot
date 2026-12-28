@@ -213,6 +213,7 @@ describe('parseTurnSteps', () => {
     started: 5,
     updatedAt: 9,
     finished: true,
+    statusLine: '✅ Done in 4 s, steps: 2',
     bashTimeoutMs: 1000,
     steps: [step(1, 'ok'), step(2, null, { outputDropped: true })],
   };
@@ -225,9 +226,11 @@ describe('parseTurnSteps', () => {
     const parsed = parseTurnSteps({
       version: 7,
       extra: {},
+      statusLine: ' ',
       steps: [{ name: 5, input: 'x', status: 'skipped', output: { a: 1 } }, null, 'x'],
     });
     expect(parsed).toMatchObject({ version: 7, finished: false, started: 0, updatedAt: 0 });
+    expect(parsed).not.toHaveProperty('statusLine');
     expect(parsed?.steps).toEqual([
       { n: 1, name: '5', input: {}, startedAt: 0, ms: null, status: 'running', output: null },
     ]);

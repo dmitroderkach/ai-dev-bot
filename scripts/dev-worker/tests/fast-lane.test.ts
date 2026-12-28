@@ -932,14 +932,16 @@ const press = (data: string) => ({
   callback: { data, message_id: STATUS_MESSAGE },
   date: nowSeconds(),
 });
-const details = (turnId = TURN_ID) => press(`f|steps:${turnId}:new`);
+const details = (turnId = TURN_ID, what: string = TURN_STEPS.OPEN) =>
+  press(`f|steps:${turnId}:${what}`);
 /** `count` finished steps of `chars` characters of output each. */
-const stepsRecord = (count: number, chars: number, finished = true): TurnStepsRecord => ({
+const stepsRecord = (count: number, chars: number): TurnStepsRecord => ({
   version: TURN_STEPS.VERSION,
   turnId: TURN_ID,
   started: Date.now() - 60_000,
   updatedAt: Date.now(),
-  finished,
+  finished: true,
+  statusLine: `✅ Done in 60 s, steps: ${count}`,
   steps: Array.from({ length: count }, (_, i) => ({
     n: i + 1,
     name: 'Bash',
@@ -955,43 +957,37 @@ const LONG_OUTPUT = 6_000;
 const WITHOUT_STATUS: RecordOptions = {
   dropTelegram: [/"pinChatMessage"/, /(updated|оновлено) \d{1,2}:\d{2}"/],
 };
-/** The calls that sent or edited a rich message so far. */
+/** The edits that showed the details so far. */
 const richCalls = (world: IntegrationWorld) =>
   world.telegram().filter(({ body }) => body.rich_message);
 
 describe.concurrent('integration: the step details in the fast lane', () => {
   it(
-    'a running turn: opened on its newest steps, a page back and forth in place, refreshed until it ends',
+    'opened in the status message on its newest steps, a page back and forth, hidden',
     () =>
       run('step-details-pages', {
         record: WITHOUT_STATUS,
-        seed: { [stepsKey(TURN_ID)]: stepsRecord(9, LONG_OUTPUT, false) },
+        seed: { [stepsKey(TURN_ID)]: stepsRecord(9, LONG_OUTPUT) },
         messages: [details()],
         during: async (world) => {
           const shown = (count: number) =>
-            world.waitFor(`rich message ${count}`, () => richCalls(world).length === count);
+            world.waitFor(`details ${count}`, () => richCalls(world).length === count);
           await shown(1);
           world.pressButton(/◀️/, 'dev-bot');
           await shown(2);
           world.pressButton(/▶️/, 'dev-bot');
           await shown(3);
-          // Meanwhile the turn went on and ended: the refresh stays on the newest steps
-          world.seedS3(stepsKey(TURN_ID), stepsRecord(13, LONG_OUTPUT));
-          world.pressButton(/🔄/, 'dev-bot');
-          await shown(4);
-          expect(richCalls(world).map(({ method }) => method)).toEqual([
-            'sendRichMessage',
-            'editMessageText',
-            'editMessageText',
-            'editMessageText',
-          ]);
+          world.pressButton(/✖️ Hide/, 'dev-bot');
+          await world.waitForTelegram('editMessageText', /^✅ Done in 60 s, steps: 9$/);
+          for (const { method, body } of richCalls(world))
+            expect([method, body.message_id]).toEqual(['editMessageText', STATUS_MESSAGE]);
         },
       }),
     SCENARIO_TIMEOUT_MS
   );
 
   it(
-    'no record any more (404, and the 403 of a role that may not list), an id that is none, another version, a broken one: one silent line each',
+    'no record any more (404, and the 403 of a role that may not list), an id that is none, another version, a broken one: one silent line each; hidden without a record: that line in the message',
     () => {
       const other = (n: number) => TURN_ID.replace(/6$/, String(n));
       return run('step-details-gone', {
@@ -1009,6 +1005,7 @@ describe.concurrent('integration: the step details in the fast lane', () => {
           details('../../state/meta'),
           details(other(2)),
           details(other(3)),
+          details(TURN_ID, TURN_STEPS.HIDE),
         ],
       });
     },
@@ -1016,7 +1013,7 @@ describe.concurrent('integration: the step details in the fast lane', () => {
   );
 
   it(
-    'Telegram refuses the rich message: the whole turn as a document',
+    'Telegram refuses the rich message: the whole turn as a document, the plain line back',
     () =>
       run('step-details-refused', {
         record: WITHOUT_STATUS,
@@ -1025,7 +1022,8 @@ describe.concurrent('integration: the step details in the fast lane', () => {
           'telegram.json': {
             failures: [
               {
-                method: 'sendRichMessage',
+                method: 'editMessageText',
+                rich: true,
                 status: 400,
                 description: 'Bad Request: rich messages are not available',
               },
@@ -1042,8 +1040,12 @@ describe.concurrent('integration: the step details in the fast lane', () => {
     () =>
       run('uk/step-details', {
         record: WITHOUT_STATUS,
-        seed: { ...UK_SETTINGS, [stepsKey(TURN_ID)]: stepsRecord(2, 10, false) },
-        messages: [details(), details(TURN_ID.replace(/6$/, '1'))],
+        seed: { ...UK_SETTINGS, [stepsKey(TURN_ID)]: stepsRecord(2, 10) },
+        messages: [
+          details(),
+          details(TURN_ID, TURN_STEPS.HIDE),
+          details(TURN_ID.replace(/6$/, '1')),
+        ],
       }),
     SCENARIO_TIMEOUT_MS
   );

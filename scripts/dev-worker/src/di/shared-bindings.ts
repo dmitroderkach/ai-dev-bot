@@ -19,6 +19,7 @@ import { Interactions } from '../services/chat/Interactions';
 import { OwnerTimeZone } from '../services/chat/OwnerTimeZone';
 import { PendingWork } from '../services/chat/PendingWork';
 import { PinnedStatus } from '../services/chat/PinnedStatus';
+import { StepDetailsMessage } from '../services/chat/StepDetailsMessage';
 import { ClaudeTokenIdentity } from '../services/limits/ClaudeTokenIdentity';
 import { LimitCancelButton } from '../services/limits/LimitCancelButton';
 import { LimitContinuationStore } from '../services/limits/LimitContinuationStore';
@@ -53,6 +54,7 @@ export function bindSharedChatServices(container: Container): void {
     PendingWork,
     PinnedStatus,
     ScheduledTaskStore,
+    StepDetailsMessage,
     ClaudeTokenIdentity,
     LimitContinuationStore,
     LimitCancelButton,

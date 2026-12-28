@@ -20,7 +20,7 @@
     {
       "method": "editMessageText",
       "text": "⏳ Working… step 2\nRead: report.md",
-      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
+      "buttons": [[["🔍 Details", "steps:<turn-1>:new"]]]
     },
     {
       "method": "deleteMessage"
@@ -191,6 +191,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "⛔ Claude limit reached",
       "steps": [
         {
           "n": 1,

@@ -108,6 +108,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 1; in the background: 1",
       "steps": [
         {
           "n": 1,

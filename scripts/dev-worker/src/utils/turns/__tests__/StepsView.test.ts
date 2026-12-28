@@ -15,7 +15,8 @@ import {
 
 const TURN_ID = '0b9f3c1e-1111-4222-8333-444455556666';
 const i18n = createTranslator();
-const times = { moment: (ms: number) => `M${ms}`, clock: (ms: number) => `C${ms}` };
+const moment = (ms: number) => `M${ms}`;
+const STATUS = '✅ Done in 5 s, steps: 2';
 const PREFIX_BYTES = 2;
 
 const step = (n: number, more: Partial<TurnStep> = {}): TurnStep => ({
@@ -38,11 +39,11 @@ const record = (steps: TurnStep[], more: Partial<TurnStepsRecord> = {}): TurnSte
   ...more,
 });
 const page = (value: TurnStepsRecord, asked: string = TURN_STEPS.OPEN) =>
-  stepsPage(i18n, value, times, asked);
+  stepsPage(i18n, value, moment, STATUS, asked);
 /** The one step's block of a one-step turn. */
 const shown = (more: Partial<TurnStep>, turn: Partial<TurnStepsRecord> = {}): RichDetails => {
   const { blocks } = page(record([step(1, more)], turn));
-  return blocks[1] as RichDetails;
+  return blocks[2] as RichDetails;
 };
 const pre = (text: string, language?: string): RichBlock => ({
   type: 'pre',
@@ -51,7 +52,7 @@ const pre = (text: string, language?: string): RichBlock => ({
 });
 const line = (text: string): RichBlock => ({ type: 'paragraph', text });
 const buttons = (value: ReturnType<typeof page>): string[][] =>
-  (value.keyboard?.inline_keyboard ?? []).flat().map((b) => [b.text, String(b.callback_data)]);
+  value.keyboard.inline_keyboard.flat().map((b) => [b.text, String(b.callback_data)]);
 
 describe('a step', () => {
   it('Bash: the description, the whole command, the timeout, the output', () => {
@@ -137,41 +138,42 @@ describe('a step', () => {
 });
 
 describe('stepsPage', () => {
-  it('a finished turn on one page: the header, the steps in order, no buttons', () => {
-    const { blocks, keyboard } = page(record([step(1), step(2)]));
-    expect(blocks[0]).toEqual(line('🔍 Turn of M1 · steps 1–2 of 2'));
-    expect(blocks).toHaveLength(3);
-    expect(keyboard).toBeUndefined();
+  it('one page: the status line, the header, the steps in order, "✖️ Hide"', () => {
+    const value = page(record([step(1), step(2)]));
+    expect(value.blocks.slice(0, 2)).toEqual([
+      line(STATUS),
+      line('🔍 Turn of M1 · steps 1–2 of 2'),
+    ]);
+    expect(value.blocks).toHaveLength(4);
+    expect(buttons(value)).toEqual([['✖️ Hide', `steps:${TURN_ID}:hide`]]);
+    expect(page(record([step(1)], { finished: false })).blocks[1]).toEqual(
+      line('🔍 Turn of M1 · step 1 of 1')
+    );
   });
 
-  it('a running turn: as of when, and a refresh that stays on the newest steps', () => {
-    const value = page(record([step(1)], { finished: false }));
-    expect(value.blocks[0]).toEqual(line('🔍 Turn of M1 · step 1 of 1 · as of C2'));
-    expect(buttons(value)).toEqual([['🔄', `steps:${TURN_ID}:newest`]]);
-  });
-
-  it('the buttons of the first, a middle and the last page', () => {
+  it('the buttons of the first, a middle and the last page; the way to the last one follows the newest steps', () => {
     const steps = Array.from({ length: 9 }, (_, i) =>
       step(i + 1, { output: 'o'.repeat(STEPS_PAGE.TEXT_MAX_CHARS) })
     );
-    const names = (asked: string, finished = true) =>
-      buttons(page(record(steps, { finished }), asked)).map(([text]) => text);
-    expect(names('0')).toEqual(['▶️']);
-    expect(names('1')).toEqual(['◀️', '▶️']);
-    expect(names('1', false)).toEqual(['◀️', '🔄', '▶️']);
-    expect(names(TURN_STEPS.OPEN)).toEqual(['◀️']);
-    expect(buttons(page(record(steps, { finished: false }), '1'))[1][1]).toBe(`steps:${TURN_ID}:1`);
+    const names = (asked: string) =>
+      buttons(page(record(steps), asked)).map(([text, data]) => [text, data.split(':').at(-1)]);
+    const hide = ['✖️ Hide', 'hide'];
+    expect(names('0')).toEqual([hide, ['▶️', '1']]);
+    expect(names('1')).toEqual([['◀️', '0'], hide, ['▶️', '2']]);
+    const last = names(TURN_STEPS.OPEN);
+    expect(last).toEqual([['◀️', expect.any(String)], hide]);
+    expect(names(String(last[0][1])).at(-1)).toEqual(['▶️', TURN_STEPS.OPEN]);
   });
 
   it('a page keeps its steps when more are added', () => {
     const steps = Array.from({ length: 300 }, (_, i) => step(i + 1));
-    expect(page(record(steps.slice(0, 200)), '0').blocks.slice(1)).toEqual(
-      page(record(steps), '0').blocks.slice(1)
+    expect(page(record(steps.slice(0, 200)), '0').blocks.slice(2)).toEqual(
+      page(record(steps), '0').blocks.slice(2)
     );
   });
 
   it('steps dropped from a huge turn: the numbers stay', () => {
-    expect(page(record([step(41), step(42)])).blocks[0]).toEqual(
+    expect(page(record([step(41), step(42)])).blocks[1]).toEqual(
       line('🔍 Turn of M1 · steps 41–42 of 42')
     );
   });
@@ -179,7 +181,7 @@ describe('stepsPage', () => {
 
 describe('stepsDocument', () => {
   it('the whole turn as text', () => {
-    const { text, caption } = stepsDocument(i18n, record([step(1), step(2)]), times);
+    const { text, caption } = stepsDocument(i18n, record([step(1), step(2)]), moment);
     expect(caption).toBe('🔍 Turn of M1 · steps: 2');
     expect(text).toContain(
       '1. Bash: echo 1 · ✅ · 1.2s\n\necho 1\n\ntimeout 2m (default)\n\nout 1'
@@ -192,7 +194,7 @@ describe('the buttons and the key', () => {
   it("every callback fits Telegram's limit with the fast lane's prefix", () => {
     const [[button]] = detailsKeyboard(i18n, TURN_ID).inline_keyboard;
     expect(button).toEqual({ text: '🔍 Details', callback_data: `steps:${TURN_ID}:new` });
-    expect(`steps:${TURN_ID}:${TURN_STEPS.NEWEST}`.length + PREFIX_BYTES).toBeLessThanOrEqual(
+    expect(`steps:${TURN_ID}:${TURN_STEPS.HIDE}`.length + PREFIX_BYTES).toBeLessThanOrEqual(
       CALLBACK_DATA_MAX
     );
   });

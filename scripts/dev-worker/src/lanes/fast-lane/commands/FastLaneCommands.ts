@@ -189,7 +189,7 @@ export class FastLaneCommands {
       compact: () => this.worker.compactButton(messageId, id, value),
       // "✖️ Don't continue" under the worker's plan limit line
       [LIMIT_CONTINUATION.CALLBACK]: () => this.limitGate.onCancelButton(messageId, id),
-      // "🔍 Details" under the status of a worker's turn, and the pages it opens
+      // "🔍 Details" under the status of an ended worker's turn, the pages it opens and "✖️ Hide"
       [TURN_STEPS.CALLBACK]: () => this.stepDetails.onButton(messageId, id, value),
     };
     if (!Object.hasOwn(buttons, kind)) return false;

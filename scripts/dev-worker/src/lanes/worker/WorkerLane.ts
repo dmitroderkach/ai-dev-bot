@@ -398,8 +398,10 @@ export class WorkerLane {
     state.serverUntil = held === null ? null : new Date(held).toISOString();
     // The last progress record of this run: the fast lane knows the worker is gone (it routes and answers by it)
     state.workerState = 'stopped';
-    state.turn = null;
+    // A turn still without its result: the buttons under its status must work while the worker sleeps
+    const turnEnded = this.turns.onStop();
     await within(WORKER.STOP_WRITE_WAIT_MS, this.activity.writeProgressNow());
+    await within(WORKER.STOP_WRITE_WAIT_MS, turnEnded);
     const context = this.i18n.t(saved ? 'worker.contextSaved' : 'worker.contextSaveFailed');
     const minutes = Math.round(this.idleMs / MS_PER_MINUTE);
     // Sent as the process ends; "⚪ Worker stopped" comes from the bot on the task's STOPPED event

@@ -2455,7 +2455,7 @@ describe.concurrent('integration: the plan limit end to end (both lanes)', () =>
 /** A made-up token a command prints (put together: no scanner takes this file for a leak). */
 const PRINTED_TOKEN = `ghp_${'a1B2'.repeat(9)}`;
 const STEPS_ANSWER = 'All steps done.';
-/** What the fast lane's rich messages show. */
+/** What the edits that opened (or redrew) the step details showed. */
 const richTexts = (world: IntegrationWorld): string[] =>
   world
     .telegram()
@@ -2516,6 +2516,54 @@ const STEPS_TURN = [
   { text: STEPS_ANSWER },
 ];
 
+/** The files the turn whose details are opened waits for, in order. */
+const OPEN_RELEASE = {
+  STEPS: 'release-first-steps',
+  CALL: 'release-call',
+  RESULT: 'release-result',
+  END: 'release-end',
+} as const;
+/** Five finished steps (more than a page holds), one that takes its time, the answer. */
+const OPEN_TURN = [
+  { waitFor: OPEN_RELEASE.STEPS },
+  ...Array.from({ length: 5 }, (_, i) => ({
+    tool: 'Bash',
+    input: { command: `echo ${i + 1}` },
+    result: 'o'.repeat(6_000),
+  })),
+  { waitFor: OPEN_RELEASE.CALL },
+  {
+    message: {
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_build',
+            name: 'Bash',
+            input: { command: 'npm run build' },
+          },
+        ],
+      },
+    },
+  },
+  { waitFor: OPEN_RELEASE.RESULT },
+  {
+    message: {
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'toolu_build', content: 'built' }],
+      },
+    },
+  },
+  { waitFor: OPEN_RELEASE.END },
+  { text: STEPS_ANSWER },
+];
+
 describe.concurrent('integration: the step details of a turn', () => {
   it(
     '"🔍 Details" under every status from the first step on, the record with the secrets masked, no step of a subagent',
@@ -2549,8 +2597,145 @@ describe.concurrent('integration: the step details of a turn', () => {
             )
             .filter(({ body }) => !/\d{1,2}:\d{2}$/.test(String(body.text)));
           expect(edits.length).toBeGreaterThan(0);
-          for (const { body } of edits)
-            expect(JSON.stringify(body.reply_markup)).toContain(`f|steps:${record.turnId}:new`);
+          for (const { body } of edits) {
+            // A running turn's press is the worker's, an ended one's the fast lane's
+            const lane = /⏳/.test(String(body.text)) ? '' : 'f|';
+            expect(JSON.stringify(body.reply_markup)).toContain(
+              `"${lane}steps:${record.turnId}:new"`
+            );
+          }
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'opened while the turn runs: redraws itself, hidden, opened again, open under the final status; then the fast lane turns its pages and hides it while the worker sleeps',
+    () =>
+      run('step-details-open', {
+        claude: { turns: [{ match: 'steps', steps: OPEN_TURN }] },
+        drive: async (world, worker) => {
+          const options = { process: worker };
+          const shown = (count: number, pattern: RegExp) =>
+            world.waitFor(
+              `details ${count} with ${pattern}`,
+              () => {
+                const texts = richTexts(world);
+                return texts.length === count && pattern.test(texts[count - 1]);
+              },
+              options
+            );
+          world.enqueueWorker(message('do the steps'));
+          await world.waitForTelegram('sendMessage', /⏳ Working…/, options);
+          await world.settle();
+          world.writeJson(OPEN_RELEASE.STEPS, {});
+          await world.waitForTelegram('editMessageText', /⏳ Working… step 1/, options);
+          await world.settle();
+          expect(world.pressButton(/🔍 Details/, 'dev-bot')).toMatch(/^steps:[a-z0-9-]+:new$/);
+          await shown(1, /step 5.*5\. Bash[^"]*✅/s);
+          // A new step, then its result: each shows by itself
+          world.writeJson(OPEN_RELEASE.CALL, {});
+          await shown(2, /step 6.*6\. Bash[^"]*⏳/s);
+          world.writeJson(OPEN_RELEASE.RESULT, {});
+          await shown(3, /6\. Bash[^"]*✅.*built/s);
+          expect(world.pressButton(/✖️ Hide/, 'dev-bot')).toMatch(/^steps:[a-z0-9-]+:hide$/);
+          await world.waitForTelegram('editMessageText', /⏳ Working… step 6/, options);
+          await world.settle();
+          world.pressButton(/🔍 Details/, 'dev-bot');
+          await shown(4, /6\. Bash/);
+          world.writeJson(OPEN_RELEASE.END, {});
+          await world.waitForTelegram('sendMessage', new RegExp(STEPS_ANSWER), options);
+          await shown(5, /✅ Done in.*steps 5–6 of 6/s);
+          await world.settle();
+          await world.stop(worker);
+
+          // The buttons of the message as sent, the record as written
+          expect(world.pressButton(/◀️/, 'dev-bot')).toMatch(/^f\|steps:[a-z0-9-]+:0$/);
+          await world.invokeFastLane().result;
+          await shown(6, /✅ Done in.*steps 1–4 of 6/s);
+          expect(world.pressButton(/✖️ Hide/, 'dev-bot')).toMatch(/^f\|steps:[a-z0-9-]+:hide$/);
+          await world.invokeFastLane().result;
+          const [closed] = world
+            .telegram()
+            .filter(({ body }) => String(body.text).startsWith('✅ Done in'));
+          expect(JSON.stringify(closed.body.reply_markup)).toMatch(/"f\|steps:[a-z0-9-]+:new"/);
+          expect(richTexts(world)).toHaveLength(6);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'Telegram refuses the rich message: one document for the press, the plain line and its button stay',
+    () =>
+      run('step-details-refused', {
+        // The document goes beside the plain line, not before it
+        record: { sideBySide: [[/⏳ Working… step 5/, /"sendDocument"/]] },
+        canned: {
+          'telegram.json': {
+            failures: [
+              {
+                method: 'editMessageText',
+                rich: true,
+                status: 400,
+                description: 'Bad Request: rich messages are not available',
+              },
+            ],
+          },
+        },
+        claude: { turns: [{ match: 'steps', steps: OPEN_TURN }] },
+        drive: async (world, worker) => {
+          const options = { process: worker };
+          world.enqueueWorker(message('do the steps'));
+          await world.waitForTelegram('sendMessage', /⏳ Working…/, options);
+          await world.settle();
+          world.writeJson(OPEN_RELEASE.STEPS, {});
+          await world.waitForTelegram('editMessageText', /⏳ Working… step 1/, options);
+          await world.settle();
+          world.pressButton(/🔍 Details/, 'dev-bot');
+          await world.waitForTelegram('sendDocument', /steps: 5/, options);
+          await world.settle();
+          for (const file of Object.values(OPEN_RELEASE)) world.writeJson(file, {});
+          await world.waitForTelegram('sendMessage', new RegExp(STEPS_ANSWER), options);
+          expect(richTexts(world)).toHaveLength(1);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'the session breaks in the turn: its message gets a last edit, whose button works from then on',
+    () =>
+      run('step-details-session-lost', {
+        // The last edit goes in the background, after the record's last write
+        record: { sideBySide: [[/The Claude session is restarting/, /"text":"⚠️ Finished with/]] },
+        claude: {
+          turns: [
+            {
+              match: 'steps',
+              steps: [
+                { waitFor: OPEN_RELEASE.STEPS },
+                { tool: 'Bash', input: { command: 'ls' } },
+                { waitFor: OPEN_RELEASE.END },
+                { throw: 'the process is gone' },
+              ],
+            },
+          ],
+        },
+        drive: async (world, worker) => {
+          const options = { process: worker };
+          world.enqueueWorker(message('do the steps'));
+          await world.waitForTelegram('sendMessage', /⏳ Working…/, options);
+          await world.settle();
+          world.writeJson(OPEN_RELEASE.STEPS, {});
+          await world.waitForTelegram('editMessageText', /⏳ Working… step 1/, options);
+          await world.settle();
+          world.writeJson(OPEN_RELEASE.END, {});
+          await world.waitForTelegram('editMessageText', /⚠️ Finished with an error/, options);
+          await world.settle();
+          expect(world.pressButton(/🔍 Details/, 'dev-bot')).toMatch(/^f\|steps:/);
+          await world.invokeFastLane().result;
+          expect(richTexts(world)).toEqual([expect.stringContaining('⚠️ Finished with an error')]);
         },
       }),
     SCENARIO_TIMEOUT_MS
@@ -2609,7 +2794,7 @@ describe.concurrent('integration: the step details of a turn', () => {
   );
 
   it(
-    'a stack without the fast lane: the running worker answers the press itself',
+    'a stack without the fast lane: the running worker answers the presses itself',
     () =>
       run('step-details-in-worker', {
         claude: {
@@ -2620,10 +2805,22 @@ describe.concurrent('integration: the step details of a turn', () => {
         drive: async (world, worker) => {
           world.enqueueWorker(message('do the steps'));
           await world.waitForTelegram('sendMessage', /^ok$/, { process: worker });
-          world.pressButton(/🔍 Details/, 'worker');
-          await world.waitFor('the rich message', () => richTexts(world).length > 0, {
+          await world.settle();
+          const data = world.pressButton(/🔍 Details/, 'worker');
+          await world.waitFor('the details', () => richTexts(world).length > 0, {
             process: worker,
           });
+          // A press of the running turn's button (no prefix) that arrives once the turn is over: from the record too
+          const [turnId] = stepRecords(world).map((record) => record.turnId);
+          expect(data).toBe(`f|steps:${turnId}:new`);
+          world.enqueueWorker({
+            callback: { data: `steps:${turnId}:hide`, message_id: 1 },
+            date: nowSeconds(),
+          });
+          const done = () =>
+            world.telegram().filter(({ body }) => /steps: 1/.test(String(body.text)));
+          await world.waitFor('the plain line', () => done().length === 2, { process: worker });
+          expect(JSON.stringify(done()[1].body.reply_markup)).toContain(data);
         },
       }),
     SCENARIO_TIMEOUT_MS

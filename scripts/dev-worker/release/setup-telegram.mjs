@@ -45603,9 +45603,9 @@ var status = {
 // src/i18n/en/steps.ts
 var steps = {
   "steps.button": "\u{1F50D} Details",
+  "steps.hide": "\u2716\uFE0F Hide",
   "steps.header": "\u{1F50D} Turn of {time} \xB7 steps {from}\u2013{to} of {total}",
   "steps.headerOne": "\u{1F50D} Turn of {time} \xB7 step {from} of {total}",
-  "steps.asOf": " \xB7 as of {time}",
   "steps.timeout": "timeout {time}",
   "steps.timeoutDefault": "timeout {time} (default)",
   "steps.background": "in the background",
@@ -46440,9 +46440,9 @@ var status2 = {
 // src/i18n/pl/steps.ts
 var steps2 = {
   "steps.button": "\u{1F50D} Szczeg\xF3\u0142y",
+  "steps.hide": "\u2716\uFE0F Ukryj",
   "steps.header": "\u{1F50D} Tura z {time} \xB7 kroki {from}\u2013{to} z {total}",
   "steps.headerOne": "\u{1F50D} Tura z {time} \xB7 krok {from} z {total}",
-  "steps.asOf": " \xB7 stan na {time}",
   "steps.timeout": "limit czasu {time}",
   "steps.timeoutDefault": "limit czasu {time} (domy\u015Blny)",
   "steps.background": "w tle",
@@ -47113,9 +47113,9 @@ var status3 = {
 // src/i18n/uk/steps.ts
 var steps3 = {
   "steps.button": "\u{1F50D} \u0414\u0435\u0442\u0430\u043B\u0456",
+  "steps.hide": "\u2716\uFE0F \u0421\u0445\u043E\u0432\u0430\u0442\u0438",
   "steps.header": "\u{1F50D} \u0425\u0456\u0434 \u043E {time} \xB7 \u043A\u0440\u043E\u043A\u0438 {from}\u2013{to} \u0437 {total}",
   "steps.headerOne": "\u{1F50D} \u0425\u0456\u0434 \u043E {time} \xB7 \u043A\u0440\u043E\u043A {from} \u0437 {total}",
-  "steps.asOf": " \xB7 \u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 {time}",
   "steps.timeout": "\u0442\u0430\u0439\u043C\u0430\u0443\u0442 {time}",
   "steps.timeoutDefault": "\u0442\u0430\u0439\u043C\u0430\u0443\u0442 {time} (\u0442\u0438\u043F\u043E\u0432\u0438\u0439)",
   "steps.background": "\u0443 \u0444\u043E\u043D\u0456",
@@ -47633,34 +47633,24 @@ var TelegramClient = class {
     );
   }
   /**
-   * Send a rich message (https://core.telegram.org/bots/api#sendrichmessage), silent, its texts shown as they are (no
-   * links, mentions or commands made of them). Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
+   * Replace a message's content by a rich one (https://core.telegram.org/bots/api#editmessagetext, `rich_message`), its
+   * texts shown as they are (no links, mentions or commands made of them), and its buttons (none unless given);
+   * `redraw` and `stillWanted` as in `edit`. Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
    */
-  async sendRich(blocks, options = {}) {
-    return this.call(
-      "sendRichMessage",
-      {
-        chat_id: this.chatId,
-        rich_message: { blocks, skip_entity_detection: true },
-        disable_notification: true,
-        ...options.replyTo ? { reply_parameters: replyParameters(options.replyTo) } : {},
-        ...options.replyMarkup ? { reply_markup: options.replyMarkup } : {}
-      },
-      { chat: false }
-    );
-  }
-  /** Replace a rich message's content and its buttons (none unless given). */
-  async editRich(messageId, blocks, replyMarkup) {
-    await this.ignoringNotModified(
-      () => this.call(
-        "editMessageText",
-        {
-          chat_id: this.chatId,
-          message_id: messageId,
-          rich_message: { blocks, skip_entity_detection: true },
-          reply_markup: replyMarkup ?? { inline_keyboard: [] }
-        },
-        { chat: false }
+  async editRich(messageId, blocks, replyMarkup, options = {}) {
+    return this.drawn(
+      options,
+      () => this.ignoringNotModified(
+        () => this.call(
+          "editMessageText",
+          {
+            chat_id: this.chatId,
+            message_id: messageId,
+            rich_message: { blocks, skip_entity_detection: true },
+            reply_markup: replyMarkup ?? { inline_keyboard: [] }
+          },
+          { ...options, chat: false }
+        )
       )
     );
   }

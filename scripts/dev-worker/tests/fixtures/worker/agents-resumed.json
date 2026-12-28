@@ -33,7 +33,7 @@
     {
       "method": "editMessageText",
       "text": "⏳ Working… step 1\nSendMessage",
-      "buttons": [[["🔍 Details", "f|steps:<turn-2>:new"]]]
+      "buttons": [[["🔍 Details", "steps:<turn-2>:new"]]]
     },
     {
       "method": "editMessageText",
@@ -134,6 +134,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 1; in the background: 1",
       "steps": [
         {
           "n": 1,
@@ -155,6 +156,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 1",
       "steps": [
         {
           "n": 1,

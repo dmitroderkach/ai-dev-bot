@@ -1,7 +1,7 @@
 /**
  * The step details of a turn (docs/DEV_WORKER.md, "Step details"): the worker keeps each step of the main turn (the full
  * tool input and its output, secrets masked) as one record per turn in the state bucket; "🔍 Details" under the turn's
- * status shows them.
+ * status opens them in that message.
  */
 export const TURN_STEPS = {
   /**
@@ -11,11 +11,14 @@ export const TURN_STEPS = {
   KEY_PREFIX: 'inbox/turn-steps/',
   /** The record's schema version. */
   VERSION: 1,
-  /** The callback kind of the buttons, always the fast lane's (`f|steps:<turn id>:<what>`, below). */
+  /**
+   * The callback kind of the buttons: `steps:<turn id>:<what>` (below) goes to the worker, under a running turn;
+   * `f|steps:…` to the fast lane, under an ended one.
+   */
   CALLBACK: 'steps',
-  /** What a press asks for: a new message with the newest steps, the newest steps in place, else a page's index in place. */
+  /** What a press asks for: the newest steps (and the newer ones as they come), the plain line back, else a page's index. */
   OPEN: 'new',
-  NEWEST: 'newest',
+  HIDE: 'hide',
   /** While its steps change a turn's record is written at most this often. */
   SAVE_INTERVAL_MS: 10_000,
   /** The turn's end waits at most this long for the last write before the final status (and the owner's answer) go. */

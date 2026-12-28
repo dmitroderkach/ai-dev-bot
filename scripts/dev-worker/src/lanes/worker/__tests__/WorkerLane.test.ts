@@ -137,6 +137,21 @@ describe('WorkerLane stop', () => {
     }
   );
 
+  it("a turn without its result is ended before the exit (its message's last edit)", async () => {
+    let edited: () => void = () => undefined;
+    mocks.turns.onStop.mockReturnValue(new Promise<void>((resolve) => (edited = resolve)));
+    mocks.state.requestStop('sigterm');
+
+    const stopped = lane.stop();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.turns.onStop).toHaveBeenCalledTimes(1);
+    expect(process.exit).not.toHaveBeenCalled();
+    edited();
+    await vi.runAllTimersAsync();
+    await stopped;
+    expect(process.exit).toHaveBeenCalledWith(0);
+  });
+
   it('a failed schedule is best effort: the stop goes on', async () => {
     mocks.interrupted.scheduleAtStop.mockRejectedValue(new Error('S3 down'));
     mocks.bestEffort.run.mockImplementation(async (_call, action) => {

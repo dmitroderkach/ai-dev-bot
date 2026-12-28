@@ -9,6 +9,7 @@ import { FinalAnswers } from '../../../../services/chat/FinalAnswers';
 import { IncomingAssembler } from '../../../../services/chat/IncomingAssembler';
 import { Interactions } from '../../../../services/chat/Interactions';
 import { PinnedStatus } from '../../../../services/chat/PinnedStatus';
+import { StepDetailsMessage } from '../../../../services/chat/StepDetailsMessage';
 import { VoiceReplies } from '../../../../services/voice/VoiceReplies';
 import { VoiceService } from '../../../../services/VoiceService';
 import { AgentsView } from '../../background/AgentsView';
@@ -35,6 +36,8 @@ export interface TurnDeliveryMocks extends WorkerTurnMocks {
   interrupted: MockProxy<InterruptedTask>;
   /** The steps' details: none kept, no button (unless a test says so). */
   steps: MockProxy<TurnSteps>;
+  /** The status message of an ended turn with its details' button (TurnStatusMessage is the real one). */
+  details: MockProxy<StepDetailsMessage>;
   agents: MockProxy<AgentsView>;
   incoming: MockProxy<IncomingAssembler>;
   interactions: MockProxy<Interactions>;
@@ -63,6 +66,7 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
     limits: mock<RateLimits>(),
     interrupted: mock<InterruptedTask>(),
     steps: mock<TurnSteps>(),
+    details: mock<StepDetailsMessage>(),
     agents: mock<AgentsView>(),
     incoming: mock<IncomingAssembler>(),
     interactions: mock<Interactions>(),
@@ -96,6 +100,7 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
   container.bind(RateLimits).toInstance(mocks.limits);
   container.bind(InterruptedTask).toInstance(mocks.interrupted);
   container.bind(TurnSteps).toInstance(mocks.steps);
+  container.bind(StepDetailsMessage).toInstance(mocks.details);
   container.bind(AgentsView).toInstance(mocks.agents);
   container.bind(IncomingAssembler).toInstance(mocks.incoming);
   container.bind(Interactions).toInstance(mocks.interactions);

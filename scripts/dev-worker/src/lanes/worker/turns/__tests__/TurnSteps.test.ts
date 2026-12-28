@@ -13,12 +13,14 @@ import { TurnSteps } from '../TurnSteps';
 const NOW = new Date('2026-12-28T12:00:00Z');
 const OWN_SECRET = 'the-worker-own-secret-value';
 const { SAVE_INTERVAL_MS, FINAL_SAVE_WAIT_MS, RECORD_MAX_BYTES, KEY_PREFIX } = TURN_STEPS;
+const STATUS = '✅ Done in 2 s, steps: 2';
+/** Under the running turn: the worker's own button. */
 const BUTTON = {
   inline_keyboard: [
     [
       {
         text: '🔍 Details',
-        callback_data: expect.stringMatching(/^f\|steps:[a-z0-9-]{36}:new$/) as string,
+        callback_data: expect.stringMatching(/^steps:[a-z0-9-]{36}:new$/) as string,
       },
     ],
   ],
@@ -88,7 +90,7 @@ describe('TurnSteps', () => {
       vi.advanceTimersByTime(1500);
       steps.onToolResult('b', [{ type: 'text', text: 'failed' }, { type: 'image' }], true);
       steps.onToolResult('a', 'done', false);
-      await steps.finish(turn);
+      await steps.finish(turn, STATUS);
 
       const record = last();
       expect(record).toEqual({
@@ -97,6 +99,7 @@ describe('TurnSteps', () => {
         started: NOW.getTime(),
         updatedAt: NOW.getTime() + 1500,
         finished: true,
+        statusLine: STATUS,
         steps: [
           {
             n: 1,
@@ -128,7 +131,7 @@ describe('TurnSteps', () => {
       const turn = newTurn();
       call(turn, 'a', `echo ${OWN_SECRET}`);
       steps.onToolResult('a', OWN_SECRET, false);
-      await steps.finish(turn);
+      await steps.finish(turn, STATUS);
       expect(JSON.stringify(written())).not.toContain(OWN_SECRET);
     });
 
@@ -136,7 +139,7 @@ describe('TurnSteps', () => {
       build({ BASH_DEFAULT_TIMEOUT_MS: '300000' });
       const turn = newTurn();
       call(turn, 'a');
-      await steps.finish(turn);
+      await steps.finish(turn, STATUS);
       expect(last().bashTimeoutMs).toBe(300_000);
     });
 
@@ -144,12 +147,12 @@ describe('TurnSteps', () => {
       steps.onToolResult('nobody', 'x', false);
       const first = newTurn();
       call(first, 'a');
-      await steps.finish(first);
+      await steps.finish(first, STATUS);
       steps.onToolResult('a', 'late', false);
       const second = newTurn();
       call(second, 'b');
       steps.onToolResult('a', 'late', false);
-      await steps.finish(second);
+      await steps.finish(second, STATUS);
       const [running, ended, , other] = written();
       expect(ended.steps).toEqual(running.steps);
       expect(ended.steps[0].status).toBe('running');
@@ -165,7 +168,7 @@ describe('TurnSteps', () => {
         call(turn, String(i));
         steps.onToolResult(String(i), output, false);
       }
-      await steps.finish(turn);
+      await steps.finish(turn, STATUS);
       expect(Buffer.byteLength(JSON.stringify(last()))).toBeLessThan(RECORD_MAX_BYTES + 1_000);
       expect(last().steps).toHaveLength(COUNT);
       expect(last().steps[0]).toMatchObject({ output: null, outputDropped: true });
@@ -201,11 +204,11 @@ describe('TurnSteps', () => {
       steps.onToolResult('b', 'done', false);
       expect(written()).toHaveLength(1);
 
-      const finished = steps.finish(turn);
+      const finished = steps.finish(turn, STATUS);
       await vi.advanceTimersByTimeAsync(1);
       expect(written()).toHaveLength(1);
       answer();
-      await expect(finished).resolves.toEqual(BUTTON);
+      expect(await finished).toEqual(last());
       expect(written()).toHaveLength(2);
       expect(last()).toMatchObject({ finished: true });
       await vi.advanceTimersByTimeAsync(SAVE_INTERVAL_MS * 2);
@@ -228,10 +231,11 @@ describe('TurnSteps', () => {
     it('from the first step on, for that turn only', async () => {
       const turn = newTurn();
       expect(steps.keyboard(turn)).toBeUndefined();
-      await expect(steps.finish(turn)).resolves.toBeUndefined();
+      await expect(steps.finish(turn, STATUS)).resolves.toBeUndefined();
       call(turn, 'a');
       expect(steps.keyboard(turn)).toEqual(BUTTON);
       expect(steps.keyboard(newTurn())).toBeUndefined();
+      expect(turn.turnId).toBe(last().turnId);
       expect(store.put).toHaveBeenCalledTimes(1);
     });
 
@@ -251,15 +255,19 @@ describe('TurnSteps', () => {
       const turn = newTurn();
       store.put.mockRejectedValue(new Error('S3 down'));
       call(turn, 'a');
-      await expect(steps.finish(turn)).resolves.toBeUndefined();
+      await expect(steps.finish(turn, STATUS)).resolves.toBeUndefined();
     });
 
-    it('only the last write fails: the button stays, for what was saved', async () => {
+    it('only the last write fails: the details stay, for what was saved', async () => {
       const turn = newTurn();
       call(turn, 'a');
       await vi.advanceTimersByTimeAsync(0);
       store.put.mockRejectedValue(new Error('S3 down'));
-      await expect(steps.finish(turn)).resolves.toEqual(BUTTON);
+      await expect(steps.finish(turn, STATUS)).resolves.toMatchObject({
+        turnId: turn.turnId,
+        finished: true,
+        statusLine: STATUS,
+      });
     });
 
     it('a last write that hangs holds the end up for FINAL_SAVE_WAIT_MS at most', async () => {
@@ -267,12 +275,12 @@ describe('TurnSteps', () => {
       call(turn, 'a');
       await vi.advanceTimersByTimeAsync(0);
       const answer = heldWrite();
-      let button: unknown = 'waiting';
-      const finished = steps.finish(turn).then((value) => (button = value));
+      let record: unknown = 'waiting';
+      const finished = steps.finish(turn, STATUS).then((value) => (record = value));
       await vi.advanceTimersByTimeAsync(FINAL_SAVE_WAIT_MS - 1);
-      expect(button).toBe('waiting');
+      expect(record).toBe('waiting');
       await vi.advanceTimersByTimeAsync(1);
-      expect(button).toEqual(BUTTON);
+      expect(record).toMatchObject({ finished: true, statusLine: STATUS });
       answer();
       await finished;
     });
@@ -284,7 +292,7 @@ describe('TurnSteps', () => {
       call(turn, 'a');
       steps.onToolResult('a', 'done', false);
       await vi.advanceTimersByTimeAsync(SAVE_INTERVAL_MS * 2);
-      await expect(steps.finish(turn)).resolves.toBeUndefined();
+      await expect(steps.finish(turn, STATUS)).resolves.toBeUndefined();
       expect(store.put).not.toHaveBeenCalled();
     });
 
@@ -301,17 +309,24 @@ describe('TurnSteps', () => {
     });
   });
 
-  it('the session is lost: the record is closed, nothing is left behind', async () => {
+  it('the steps so far, for the message of the running turn only; nothing is left after its end', async () => {
+    build({ TELEGRAM_BOT_TOKEN: OWN_SECRET });
     const turn = newTurn();
-    call(turn, 'a');
+    expect(steps.record(turn)).toBeUndefined();
+    call(turn, 'a', `echo ${OWN_SECRET}`);
     call(turn, 'b');
-    steps.onSessionLost();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(last()).toMatchObject({ finished: true });
-    expect(last().steps).toHaveLength(2);
+    steps.onToolResult('a', 'done', false);
+    const record = steps.record(turn);
+    expect(record).toMatchObject({ turnId: turn.turnId, finished: false });
+    expect(record).not.toHaveProperty('statusLine');
+    expect(record?.steps.map(({ status }) => status)).toEqual(['ok', 'running']);
+    expect(JSON.stringify(record)).not.toContain(OWN_SECRET);
+    expect(steps.masked(`⏳ Working… step 1\nBash: echo ${OWN_SECRET}`)).not.toContain(OWN_SECRET);
+    expect(steps.record(newTurn())).toBeUndefined();
+
+    await steps.finish(turn, STATUS);
+    expect(steps.record(turn)).toBeUndefined();
     expect(steps['log']).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
-    steps.onSessionLost();
-    expect(written()).toHaveLength(2);
   });
 });

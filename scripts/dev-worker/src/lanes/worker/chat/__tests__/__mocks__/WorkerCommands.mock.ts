@@ -21,6 +21,7 @@ import { MessageDelivery } from '../../../session/MessageDelivery';
 import { RateLimits } from '../../../turns/RateLimits';
 import { SavedPlans } from '../../SavedPlans';
 import { ToolPermissions } from '../../../turns/ToolPermissions';
+import { TurnStatusMessage } from '../../../turns/TurnStatusMessage';
 import { WorkerActivity } from '../../../WorkerActivity';
 import { WorkerCommands } from '../../WorkerCommands';
 import { WorkerSettings } from '../../../settings/WorkerSettings';
@@ -51,6 +52,8 @@ export interface WorkerCommandsMocks {
   activity: MockProxy<WorkerActivity>;
   scheduled: MockProxy<ScheduledTaskStore>;
   limitCancel: MockProxy<LimitCancelButton>;
+  /** The running turn's status message: no press is its own (unless a test says so). */
+  turnStatus: MockProxy<TurnStatusMessage>;
   stepDetails: MockProxy<StepDetailsCommand>;
   store: MockProxy<StateStore>;
   bestEffort: MockProxy<BestEffort>;
@@ -85,6 +88,7 @@ export function bindWorkerCommandsMocks(
     activity: mock<WorkerActivity>(),
     scheduled: mock<ScheduledTaskStore>(),
     limitCancel: mock<LimitCancelButton>(),
+    turnStatus: mock<TurnStatusMessage>(),
     stepDetails: mock<StepDetailsCommand>(),
     store: mock<StateStore>(),
     bestEffort: mock<BestEffort>(),
@@ -112,6 +116,8 @@ export function bindWorkerCommandsMocks(
   container.bind(WorkerActivity).toInstance(mocks.activity);
   container.bind(ScheduledTaskStore).toInstance(mocks.scheduled);
   container.bind(LimitCancelButton).toInstance(mocks.limitCancel);
+  mocks.turnStatus.onButton.mockResolvedValue(false);
+  container.bind(TurnStatusMessage).toInstance(mocks.turnStatus);
   container.bind(StepDetailsCommand).toInstance(mocks.stepDetails);
   container.bind(StateStore).toInstance(mocks.store);
   container.bind(BestEffort).toInstance(mocks.bestEffort);

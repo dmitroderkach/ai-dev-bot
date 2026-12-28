@@ -20,7 +20,7 @@
     {
       "method": "editMessageText",
       "text": "⏳ Working… step 2\nBash: npm test",
-      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
+      "buttons": [[["🔍 Details", "steps:<turn-1>:new"]]]
     },
     {
       "method": "editMessageText",
@@ -38,7 +38,7 @@
     {
       "method": "editMessageText",
       "text": "⏳ Working… step 1\nBash: npm run report\nIn the background: 2",
-      "buttons": [[["🔍 Details", "f|steps:<turn-2>:new"]]]
+      "buttons": [[["🔍 Details", "steps:<turn-2>:new"]]]
     },
     {
       "method": "deleteMessage"
@@ -123,6 +123,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "⛔ Claude limit reached",
       "steps": [
         {
           "n": 1,
@@ -155,6 +156,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 2; in the background: 2",
       "steps": [
         {
           "n": 1,

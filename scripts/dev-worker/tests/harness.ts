@@ -602,10 +602,9 @@ function telegramEntry(call: TelegramCall): Record<string, unknown> {
   ] as const) {
     if (body[key] !== undefined) entry[key] = body[key];
   }
-  // A rich message's blocks as sent, and the message it replies to (whether it does: ids differ)
+  // A rich message's blocks as sent
   const rich = body.rich_message as { blocks?: unknown } | undefined;
   if (rich) entry.rich_message = withShortTexts(rich);
-  if (rich && body.reply_parameters !== undefined) entry.reply_parameters = body.reply_parameters;
   if (body.reply_markup !== undefined) {
     const markup =
       typeof body.reply_markup === 'string' ? JSON.parse(body.reply_markup) : body.reply_markup;

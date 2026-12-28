@@ -1,13 +1,16 @@
 {
   "telegram": [
     {
-      "method": "sendRichMessage",
-      "disable_notification": true,
+      "method": "editMessageText",
       "rich_message": {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "🔍 Хід о <hh:mm> · кроки 1–2 з 2 · станом на <hh:mm>"
+            "text": "✅ Done in <dur>, steps: 2"
+          },
+          {
+            "type": "paragraph",
+            "text": "🔍 Хід о <hh:mm> · кроки 1–2 з 2"
           },
           {
             "type": "details",
@@ -50,11 +53,12 @@
         ],
         "skip_entity_detection": true
       },
-      "reply_parameters": {
-        "message_id": 555,
-        "allow_sending_without_reply": true
-      },
-      "buttons": [[["🔄", "f|steps:<uuid>:newest"]]]
+      "buttons": [[["✖️ Сховати", "f|steps:<uuid>:hide"]]]
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 2",
+      "buttons": [[["🔍 Деталі", "f|steps:<uuid>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -84,7 +88,8 @@
       "turnId": "<uuid>",
       "started": "<epoch>",
       "updatedAt": "<epoch>",
-      "finished": false,
+      "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 2",
       "steps": [
         {
           "n": 1,
@@ -137,7 +142,7 @@
         "scheduled": 0,
         "series": 0
       },
-      "statusMessageId": 1003
+      "statusMessageId": 1001
     },
     "state/voice-usage.json": {
       "waitingSince": "<time>",
@@ -151,7 +156,7 @@
   "s3Written": ["put state/status.json", "put state/voice-usage.json"],
   "results": [
     {
-      "handled": 2,
+      "handled": 3,
       "wake": true
     }
   ]

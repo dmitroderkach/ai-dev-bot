@@ -252,6 +252,9 @@ export function parseTurnSteps(value: unknown): TurnStepsRecord | null {
     started,
     updatedAt: numberOr(value.updatedAt, started),
     finished: value.finished === true,
+    ...(typeof value.statusLine === 'string' && value.statusLine.trim()
+      ? { statusLine: value.statusLine }
+      : {}),
     ...(typeof value.bashTimeoutMs === 'number' ? { bashTimeoutMs: value.bashTimeoutMs } : {}),
     steps,
   };

@@ -7,7 +7,6 @@ import { Config } from '../../../core/Config';
 import { Translator } from '../../../i18n/Translator';
 import type { InlineKeyboard } from '../../../types/telegram';
 import type { TurnStep, TurnStepsRecord } from '../../../types/turnSteps';
-import { prefixCallbacks } from '../../../utils/fast-lane/FastLaneCallbacks';
 import {
   fitSteps,
   recordedInput,
@@ -17,6 +16,7 @@ import {
   type RecordingOptions,
 } from '../../../utils/turns/StepRecording';
 import { detailsKeyboard, turnStepsKey } from '../../../utils/turns/StepsView';
+import { maskSecrets } from '../../../utils/secrets/SecretMask';
 import type { TurnState } from '../session/WorkerState';
 
 /** A tool call of the main turn, as the SDK's stream gives it. */
@@ -36,6 +36,8 @@ interface StepLog {
   /** The steps' size in the record's JSON, about. */
   bytes: number;
   finished: boolean;
+  /** The turn's final status, once it is known. */
+  statusLine?: string;
   /** Changed since the last write began. */
   changed: boolean;
   /** The write on its way, if any: the next one starts after it. */
@@ -52,8 +54,8 @@ interface StepLog {
  * and its result, secrets masked and texts clipped as they arrive, written to the state bucket as one record per turn:
  * with the first step, then at most every SAVE_INTERVAL_MS while steps change, and at the turn's end; one write after
  * another, so an older state never lands on a newer one. Best effort: the turn goes on without them. A quiet turn is
- * only remembered: nothing is written unless an owner's message claims it. "🔍 Details" (`keyboard`, `finish`) is offered
- * only for a record that is there.
+ * only remembered: nothing is written unless an owner's message claims it. While the turn runs its details are shown from
+ * here (`record`); "🔍 Details" (`keyboard`, `finish`) is offered only for a record that is written too.
  *
  * Env: BASH_DEFAULT_TIMEOUT_MS (Claude Code's own variable, passed on to it), shown as the default timeout.
  */
@@ -77,9 +79,11 @@ export class TurnSteps {
   public onToolUse(turn: TurnState, call: StepCall): void {
     if (this.log?.turn !== turn) {
       this.drop();
+      const turnId = randomUUID();
+      turn.turnId = turnId;
       this.log = {
         turn,
-        turnId: randomUUID(),
+        turnId,
         steps: [],
         open: new Map(),
         bytes: 0,
@@ -124,35 +128,42 @@ export class TurnSteps {
     if (this.log?.turn === turn) this.schedule(this.log);
   }
 
-  /** "🔍 Details" under "⏳ Working…" of `turn`: once it has a step, unless its record could not be written. */
-  public keyboard(turn: TurnState): InlineKeyboard | undefined {
-    const { log } = this;
-    if (log?.turn !== turn || (log.failed && !log.saved)) return undefined;
-    return this.details(log);
+  /** The steps of the running `turn` so far, as its record keeps them; undefined before the first one. */
+  public record(turn: TurnState): TurnStepsRecord | undefined {
+    return this.log?.turn === turn ? this.recordOf(this.log) : undefined;
+  }
+
+  /** A line shown with the details, its secrets masked as theirs are. */
+  public masked(line: string): string {
+    return maskSecrets(line, this.secrets);
   }
 
   /**
-   * The end of `turn`: the last write starts at once. Resolves with "🔍 Details" for the final status once it is there,
-   * after FINAL_SAVE_WAIT_MS at the latest (the write then ends by itself); without them when nothing was ever saved.
+   * "🔍 Details" under "⏳ Working…" of `turn`: once it has a step, unless its record could not be written. The press comes
+   * to the worker (no `f|` prefix): only it edits the message while the turn runs.
    */
-  public async finish(turn: TurnState): Promise<InlineKeyboard | undefined> {
+  public keyboard(turn: TurnState): InlineKeyboard | undefined {
+    const { log } = this;
+    if (log?.turn !== turn || (log.failed && !log.saved)) return undefined;
+    return detailsKeyboard(this.i18n, log.turnId);
+  }
+
+  /**
+   * The end of `turn` with its final status: the last write starts at once. Resolves with the record once it is there,
+   * after FINAL_SAVE_WAIT_MS at the latest (the write then ends by itself); without one when nothing was ever saved.
+   */
+  public async finish(turn: TurnState, statusLine: string): Promise<TurnStepsRecord | undefined> {
     const { log } = this;
     this.drop();
     if (log?.turn !== turn || turn.quiet) return undefined;
+    log.statusLine = statusLine;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       this.saveLast(log),
       new Promise((resolve) => (timer = setTimeout(resolve, TURN_STEPS.FINAL_SAVE_WAIT_MS))),
     ]);
     clearTimeout(timer);
-    return log.saved ? this.details(log) : undefined;
-  }
-
-  /** The session is gone and the turn with it: its record is closed in the background, nothing stays here. */
-  public onSessionLost(): void {
-    const { log } = this;
-    this.drop();
-    if (log && !log.turn.quiet) void this.saveLast(log);
+    return log.saved ? this.recordOf(log) : undefined;
   }
 
   private drop(): void {
@@ -162,11 +173,6 @@ export class TurnSteps {
 
   private recording(): RecordingOptions {
     return { secrets: this.secrets, cutLine: (count) => this.i18n.t('steps.cut', { count }) };
-  }
-
-  /** The button's press goes to the fast lane, which answers it also while the worker sleeps. */
-  private details(log: StepLog): InlineKeyboard {
-    return prefixCallbacks(detailsKeyboard(this.i18n, log.turnId));
   }
 
   /** The log changed by about `bytes`: kept within the record's size (in memory too), and written. */
@@ -209,18 +215,22 @@ export class TurnSteps {
     return log.saving;
   }
 
-  private async write(log: StepLog): Promise<boolean> {
-    const record: TurnStepsRecord = {
+  private recordOf(log: StepLog): TurnStepsRecord {
+    return {
       version: TURN_STEPS.VERSION,
       turnId: log.turnId,
       started: log.turn.started,
       updatedAt: Date.now(),
       finished: log.finished,
+      ...(log.statusLine ? { statusLine: log.statusLine } : {}),
       ...(this.bashTimeoutMs > 0 ? { bashTimeoutMs: this.bashTimeoutMs } : {}),
       steps: log.steps,
     };
+  }
+
+  private async write(log: StepLog): Promise<boolean> {
     // The state of this moment: a step that ends while it is on its way goes with the next one
-    const body = JSON.stringify(record);
+    const body = JSON.stringify(this.recordOf(log));
     const written = await this.bestEffort.run(
       { reason: 'step details', service: 'S3', operation: 'putObject' },
       async () => {

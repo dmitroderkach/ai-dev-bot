@@ -24,6 +24,10 @@
       "method": "sendMessage",
       "text": "ℹ️ I cannot show the details of this turn: another version saved them",
       "disable_notification": true
+    },
+    {
+      "method": "editMessageText",
+      "text": "ℹ️ The details of this turn are no longer kept"
     }
   ],
   "claude": [],
@@ -80,7 +84,7 @@
   "s3Written": ["put state/status.json", "put state/voice-usage.json"],
   "results": [
     {
-      "handled": 5,
+      "handled": 6,
       "wake": true
     }
   ]

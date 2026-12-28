@@ -4,9 +4,9 @@ import type { SectionOf } from '../types';
 /** Polish: the step details of a turn ("🔍 Szczegóły" under the worker's status). */
 export const steps: SectionOf<typeof en> = {
   'steps.button': '🔍 Szczegóły',
+  'steps.hide': '✖️ Ukryj',
   'steps.header': '🔍 Tura z {time} · kroki {from}–{to} z {total}',
   'steps.headerOne': '🔍 Tura z {time} · krok {from} z {total}',
-  'steps.asOf': ' · stan na {time}',
   'steps.timeout': 'limit czasu {time}',
   'steps.timeoutDefault': 'limit czasu {time} (domyślny)',
   'steps.background': 'w tle',

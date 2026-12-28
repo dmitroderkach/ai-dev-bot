@@ -27,10 +27,13 @@
       "text": "ok"
     },
     {
-      "method": "sendRichMessage",
-      "disable_notification": true,
+      "method": "editMessageText",
       "rich_message": {
         "blocks": [
+          {
+            "type": "paragraph",
+            "text": "✅ Done in <dur>, steps: 1"
+          },
           {
             "type": "paragraph",
             "text": "🔍 Turn of <hh:mm> · step 1 of 1"
@@ -57,10 +60,12 @@
         ],
         "skip_entity_detection": true
       },
-      "reply_parameters": {
-        "message_id": 1003,
-        "allow_sending_without_reply": true
-      }
+      "buttons": [[["✖️ Hide", "f|steps:<turn-1>:hide"]]]
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 1",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -120,6 +125,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 1",
       "steps": [
         {
           "n": 1,

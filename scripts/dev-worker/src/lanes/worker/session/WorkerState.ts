@@ -36,6 +36,20 @@ export interface TurnState {
   started: number;
   steps: number;
   lastEdit: number;
+  /** Names the turn in its step details' record and buttons; set with its first step. */
+  turnId?: string;
+  /** The status line of the moment ("⏳ Working… step N: …", the wait for the owner). */
+  line?: string;
+  /** The page of the step details the owner opened in the status message (TURN_STEPS); unset: closed. */
+  page?: string;
+  /** What the status message shows, to skip an edit that changes nothing; unset: unknown. */
+  shown?: string;
+  /** The status message shows the step details, or may (an edit without an answer). */
+  detailsShown?: boolean;
+  /** The next redraw of the open details. */
+  redrawTimer?: NodeJS.Timeout;
+  /** The last edit of the status message, once it began. */
+  closing?: Promise<void>;
   /** Claude only takes note of a worker note (e.g. a new chat language): no progress line, its reply is not posted. */
   quiet?: boolean;
   /** The owner's task: a message of the owner started it or joined it (a plan limit that refuses it continues it). */

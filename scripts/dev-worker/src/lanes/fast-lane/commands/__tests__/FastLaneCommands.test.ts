@@ -529,16 +529,21 @@ describe('FastLaneCommands', () => {
     expect(last().text).toMatch(/do not know this command/);
   });
 
-  it('"🔍 Details" under a worker\'s turn: its record as a rich message, without the worker', async () => {
+  it('"🔍 Details" and "✖️ Hide" under a worker\'s turn: its record in that message, without the worker', async () => {
     const step = { n: 1, name: 'Bash', input: { command: 'ls' }, status: 'ok', output: 'a.ts' };
-    build({ [turnStepsKey(TURN_ID)]: { version: 1, finished: true, steps: [step] } });
-    const data = { kind: TURN_STEPS.CALLBACK, id: TURN_ID, value: TURN_STEPS.OPEN };
-    expect(await press(data)).toBe(true);
-    expect(fixture.chat.sayRich).toHaveBeenCalledExactlyOnceWith(expect.any(Array), {
-      replyTo: MESSAGE_ID,
-      replyMarkup: undefined,
-    });
-    expect(JSON.stringify(fixture.chat.sayRich.mock.calls)).toContain('a.ts');
+    const statusLine = '✅ Done in 1 s, steps: 1';
+    build({ [turnStepsKey(TURN_ID)]: { version: 1, finished: true, statusLine, steps: [step] } });
+    fixture.chat.editRich.mockResolvedValue(true);
+    const data = { kind: TURN_STEPS.CALLBACK, id: TURN_ID };
+    expect(await press({ ...data, value: TURN_STEPS.OPEN })).toBe(true);
+    expect(fixture.chat.editRich).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(fixture.chat.editRich.mock.calls)).toContain('a.ts');
+    expect(await press({ ...data, value: TURN_STEPS.HIDE })).toBe(true);
+    expect(fixture.chat.edit).toHaveBeenCalledExactlyOnceWith(
+      MESSAGE_ID,
+      statusLine,
+      expect.objectContaining({ replyMarkup: expect.anything() })
+    );
     expect(fixture.toWorker).toEqual([]);
   });
 

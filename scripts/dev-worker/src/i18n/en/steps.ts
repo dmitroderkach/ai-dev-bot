@@ -1,9 +1,9 @@
 /** English: the step details of a turn ("🔍 Details" under the worker's status). Keys `steps.<name>`. */
 export const steps = {
   'steps.button': '🔍 Details',
+  'steps.hide': '✖️ Hide',
   'steps.header': '🔍 Turn of {time} · steps {from}–{to} of {total}',
   'steps.headerOne': '🔍 Turn of {time} · step {from} of {total}',
-  'steps.asOf': ' · as of {time}',
   'steps.timeout': 'timeout {time}',
   'steps.timeoutDefault': 'timeout {time} (default)',
   'steps.background': 'in the background',

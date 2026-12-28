@@ -13,7 +13,9 @@ import { recordedInput, recordedOutput } from '../src/utils/turns/StepRecording'
 import { stepsPage } from '../src/utils/turns/StepsView';
 
 const TURN_ID = '0b9f3c1e-1111-4222-8333-444455556666';
-const times = { moment: () => '27 Dec 14:32', clock: () => '14:35:10' };
+const moment = () => '27 Dec 14:32';
+/** The longest status line: a step's text and the background tasks. */
+const STATUS = `⏳ Working… step 1000\n${'s'.repeat(500)}\nIn the background: 12`;
 const HUGE = 300_000;
 
 /** A running turn of `count` equal steps, recorded as the worker records them. */
@@ -42,7 +44,13 @@ describe("step details within Telegram's limits", () => {
   it.each(LANGUAGES)('%s: a small turn', (language) => {
     const i18n = new Translator();
     i18n.setLanguage(language);
-    const { blocks } = stepsPage(i18n, turn(2, 'Bash', { command: 'ls' }, 'ok'), times, 'new');
+    const { blocks } = stepsPage(
+      i18n,
+      turn(2, 'Bash', { command: 'ls' }, 'ok'),
+      moment,
+      STATUS,
+      TURN_STEPS.OPEN
+    );
     expect(richMessageProblem({ blocks })).toBeNull();
   });
 
@@ -74,20 +82,21 @@ describe("step details within Telegram's limits", () => {
     const record = turn(count, name, input, output);
     const seen: number[] = [];
     for (let index = 0; ; index++) {
-      const { blocks, keyboard } = stepsPage(i18n, record, times, String(index));
+      const { blocks, keyboard } = stepsPage(i18n, record, moment, STATUS, String(index));
       expect(richMessageProblem({ blocks })).toBeNull();
       seen.push(
-        ...blocks.slice(1).map((block) => parseInt(String((block as RichDetails).summary), 10))
+        ...blocks.slice(2).map((block) => parseInt(String((block as RichDetails).summary), 10))
       );
-      const next = keyboard?.inline_keyboard.flat().find(({ text }) => text === '▶️');
+      const next = keyboard.inline_keyboard.flat().find(({ text }) => text === '▶️');
       if (next) {
-        expect(next.callback_data).toBe(`steps:${TURN_ID}:${index + 1}`);
+        const [, , asked] = String(next.callback_data).split(':');
+        if (asked !== TURN_STEPS.OPEN) expect(asked).toBe(String(index + 1));
         continue;
       }
       expect(index).toBeGreaterThan(0);
-      // Opened, refreshed on the newest steps, asked for past the end or in an unknown way: the last page
-      for (const asked of [TURN_STEPS.OPEN, TURN_STEPS.NEWEST, '9999', 'odd'])
-        expect(stepsPage(i18n, record, times, asked).blocks).toEqual(blocks);
+      // Opened, asked for past the end or in an unknown way: the last page
+      for (const asked of [TURN_STEPS.OPEN, '9999', 'odd'])
+        expect(stepsPage(i18n, record, moment, STATUS, asked).blocks).toEqual(blocks);
       break;
     }
     expect(seen).toEqual(record.steps.map(({ n }) => n));

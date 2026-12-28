@@ -27,6 +27,8 @@ export interface TurnStepsRecord {
   updatedAt: number;
   /** The turn ended: the record is complete. */
   finished: boolean;
+  /** The turn's final status, what "✖️ Hide" leaves in the chat; missing until the turn ended. */
+  statusLine?: string;
   /** The timeout of a Bash command that names none, when the worker sets one (BASH_DEFAULT_TIMEOUT_MS). */
   bashTimeoutMs?: number;
   steps: TurnStep[];

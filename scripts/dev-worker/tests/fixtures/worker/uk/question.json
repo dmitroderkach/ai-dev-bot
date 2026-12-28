@@ -30,7 +30,7 @@
     {
       "method": "editMessageText",
       "text": "⏳ Чекаю на твою відповідь (вище)…",
-      "buttons": [[["🔍 Деталі", "f|steps:<turn-1>:new"]]]
+      "buttons": [[["🔍 Деталі", "steps:<turn-1>:new"]]]
     },
     {
       "method": "editMessageText",
@@ -134,6 +134,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Готово за <dur>, кроків: 1",
       "steps": [
         {
           "n": 1,

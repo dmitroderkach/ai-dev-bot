@@ -11,7 +11,6 @@ import type { RichBlock } from '../../types/richMessage';
 import type {
   EditOptions,
   InlineKeyboard,
-  RichOptions,
   TelegramMessage,
   UploadFile,
 } from '../../types/telegram';
@@ -82,21 +81,17 @@ export class Chat {
     return this.telegram.editHtml(messageId, html, this.keyboard(replyMarkup), options);
   }
 
-  /** Send a rich message (TelegramClient.sendRich), silent; Telegram may refuse it (telegramRefused). */
-  public async sayRich(blocks: RichBlock[], options: RichOptions = {}): Promise<TelegramMessage> {
-    return this.telegram.sendRich(blocks, {
-      ...options,
-      replyMarkup: this.keyboard(options.replyMarkup),
-    });
-  }
-
-  /** Replace a rich message's content and its buttons (none unless given). */
+  /**
+   * Replace a message's content by a rich one (TelegramClient.editRich) and its buttons (none unless given); `redraw` as
+   * in `edit`. Telegram may refuse it (telegramRefused).
+   */
   public async editRich(
     messageId: number,
     blocks: RichBlock[],
-    replyMarkup?: InlineKeyboard
-  ): Promise<void> {
-    await this.telegram.editRich(messageId, blocks, this.keyboard(replyMarkup));
+    replyMarkup?: InlineKeyboard,
+    options: EditOptions = {}
+  ): Promise<boolean> {
+    return this.telegram.editRich(messageId, blocks, this.keyboard(replyMarkup), options);
   }
 
   /** "typing…" in the chat (skipped while Telegram asks to wait). */

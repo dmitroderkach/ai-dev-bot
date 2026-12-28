@@ -16,7 +16,6 @@ import type {
   DownloadedFile,
   EditOptions,
   InlineKeyboard,
-  RichOptions,
   SendOptions,
   TelegramEnvelope,
   TelegramFile,
@@ -207,39 +206,28 @@ export class TelegramClient {
   }
 
   /**
-   * Send a rich message (https://core.telegram.org/bots/api#sendrichmessage), silent, its texts shown as they are (no
-   * links, mentions or commands made of them). Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
+   * Replace a message's content by a rich one (https://core.telegram.org/bots/api#editmessagetext, `rich_message`), its
+   * texts shown as they are (no links, mentions or commands made of them), and its buttons (none unless given);
+   * `redraw` and `stillWanted` as in `edit`. Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
    */
-  public async sendRich(blocks: RichBlock[], options: RichOptions = {}): Promise<TelegramMessage> {
-    return this.call<TelegramMessage>(
-      'sendRichMessage',
-      {
-        chat_id: this.chatId,
-        rich_message: { blocks, skip_entity_detection: true },
-        disable_notification: true,
-        ...(options.replyTo ? { reply_parameters: replyParameters(options.replyTo) } : {}),
-        ...(options.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
-      },
-      { chat: false }
-    );
-  }
-
-  /** Replace a rich message's content and its buttons (none unless given). */
   public async editRich(
     messageId: number,
     blocks: RichBlock[],
-    replyMarkup?: InlineKeyboard
-  ): Promise<void> {
-    await this.ignoringNotModified(() =>
-      this.call(
-        'editMessageText',
-        {
-          chat_id: this.chatId,
-          message_id: messageId,
-          rich_message: { blocks, skip_entity_detection: true },
-          reply_markup: replyMarkup ?? { inline_keyboard: [] },
-        },
-        { chat: false }
+    replyMarkup?: InlineKeyboard,
+    options: EditOptions = {}
+  ): Promise<boolean> {
+    return this.drawn(options, () =>
+      this.ignoringNotModified(() =>
+        this.call(
+          'editMessageText',
+          {
+            chat_id: this.chatId,
+            message_id: messageId,
+            rich_message: { blocks, skip_entity_detection: true },
+            reply_markup: replyMarkup ?? { inline_keyboard: [] },
+          },
+          { ...options, chat: false }
+        )
       )
     );
   }

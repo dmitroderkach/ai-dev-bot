@@ -20,7 +20,7 @@
     {
       "method": "editMessageText",
       "text": "⏳ Working… step 2\nBash: gh auth token",
-      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
+      "buttons": [[["🔍 Details", "steps:<turn-1>:new"]]]
     },
     {
       "method": "editMessageText",
@@ -89,6 +89,7 @@
       "started": "<epoch>",
       "updatedAt": "<epoch>",
       "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 5",
       "steps": [
         {
           "n": 1,

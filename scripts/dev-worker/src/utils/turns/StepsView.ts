@@ -1,7 +1,7 @@
 /**
- * The step details of a turn as the chat shows them (docs/DEV_WORKER.md, "Step details"): a rich message with one
- * collapsed `details` block per step, in pages within Telegram's limits, or the same as plain text. Pure: the record
- * comes from the bucket, its texts are untrusted and go into blocks as they are (no markup is parsed in them).
+ * The step details of a turn as the chat shows them (docs/DEV_WORKER.md, "Step details"): the turn's status line and one
+ * collapsed `details` block per step, in pages within Telegram's limits, or the same as plain text. Pure: the record's
+ * texts are untrusted and go into blocks as they are (no markup is parsed in them).
  */
 import { STEPS_PAGE, TURN_STEPS } from '../../constants/turnSteps';
 import type { Translator } from '../../i18n/Translator';
@@ -13,16 +13,13 @@ import { callbackData } from '../telegram/TelegramFormat';
 import { clipText } from '../telegram/TextClip';
 import { clipMiddle } from './StepRecording';
 
-/** Times of the turn in the owner's zone: "14:32" (with the date on another day) and "14:35:10". */
-export interface StepTimes {
-  moment: (ms: number) => string;
-  clock: (ms: number) => string;
-}
+/** A moment of the turn in the owner's zone: "14:32" (with the date on another day). */
+export type MomentText = (ms: number) => string;
 
-/** A page of a turn's steps: the rich message's blocks and its buttons. */
+/** A page of a turn's steps: the rich message's blocks and its buttons, without a lane's prefix. */
 export interface StepsPage {
   blocks: RichBlock[];
-  keyboard?: InlineKeyboard;
+  keyboard: InlineKeyboard;
 }
 
 const MS_PER_SECOND = 1000;
@@ -42,7 +39,7 @@ export const isTurnId = (id: unknown): id is string => typeof id === 'string' &&
 /** The object of a turn's record. */
 export const turnStepsKey = (turnId: string): string => `${TURN_STEPS.KEY_PREFIX}${turnId}.json`;
 
-/** The callback data of a button: what it opens (TURN_STEPS.OPEN, NEWEST) or a page's index. */
+/** The callback data of a button: TURN_STEPS.OPEN, HIDE or a page's index. */
 const stepsCallback = (turnId: string, what: string | number): string =>
   callbackData(TURN_STEPS.CALLBACK, turnId, what);
 
@@ -232,11 +229,12 @@ function pagesOf(details: readonly RichBlock[]): { from: number; to: number }[] 
 
 const totalOf = (record: TurnStepsRecord): number => record.steps.at(-1)?.n ?? 0;
 
-/** Page `asked` (an index; anything else: the newest steps) of a turn's record. */
+/** Page `asked` (an index; anything else: the newest steps) of a turn's record, under the turn's `statusLine`. */
 export function stepsPage(
   i18n: Translator,
   record: TurnStepsRecord,
-  times: StepTimes,
+  moment: MomentText,
+  statusLine: string,
   asked: string
 ): StepsPage {
   const view = new StepBlocks(i18n, record);
@@ -246,7 +244,7 @@ export function stepsPage(
   const current = PAGE_VALUE.test(asked) ? Math.min(Number(asked), last) : last;
   const { from, to } = pages[current];
   const place = {
-    time: times.moment(record.started),
+    time: moment(record.started),
     from: record.steps[from].n,
     total: totalOf(record),
   };
@@ -254,20 +252,23 @@ export function stepsPage(
     from === to
       ? i18n.t('steps.headerOne', place)
       : i18n.t('steps.header', { ...place, to: record.steps[to].n });
-  const asOf = record.finished ? '' : i18n.t('steps.asOf', { time: times.clock(record.updatedAt) });
   const button = (text: string, what: string | number): InlineButton => ({
     text,
     callback_data: stepsCallback(record.turnId, what),
   });
   const buttons = [
     ...(current > 0 ? [button('◀️', current - 1)] : []),
+    button(i18n.t('steps.hide'), TURN_STEPS.HIDE),
     // The newest page stays the newest as steps are added
-    ...(record.finished ? [] : [button('🔄', current === last ? TURN_STEPS.NEWEST : current)]),
-    ...(current < last ? [button('▶️', current + 1)] : []),
+    ...(current < last ? [button('▶️', current + 1 < last ? current + 1 : TURN_STEPS.OPEN)] : []),
   ];
   return {
-    blocks: [{ type: 'paragraph', text: `${header}${asOf}` }, ...details.slice(from, to + 1)],
-    ...(buttons.length ? { keyboard: { inline_keyboard: [buttons] } } : {}),
+    blocks: [
+      { type: 'paragraph', text: statusLine },
+      { type: 'paragraph', text: header },
+      ...details.slice(from, to + 1),
+    ],
+    keyboard: { inline_keyboard: [buttons] },
   };
 }
 
@@ -275,11 +276,13 @@ export function stepsPage(
 export function stepsDocument(
   i18n: Translator,
   record: TurnStepsRecord,
-  times: StepTimes
+  moment: MomentText
 ): { text: string; caption: string } {
   const view = new StepBlocks(i18n, record);
-  const asOf = record.finished ? '' : i18n.t('steps.asOf', { time: times.clock(record.updatedAt) });
-  const caption = `${i18n.t('steps.document', { time: times.moment(record.started), total: totalOf(record) })}${asOf}`;
+  const caption = i18n.t('steps.document', {
+    time: moment(record.started),
+    total: totalOf(record),
+  });
   const steps = record.steps.map((step) => plainTextOf([view.details(step)]));
   return { text: `${[caption, ...steps].join('\n\n────────\n\n')}\n`, caption };
 }
