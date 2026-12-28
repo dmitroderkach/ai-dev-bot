@@ -12,6 +12,7 @@ import { TelegramRateLimitError } from '../../../errors/TelegramRateLimitError';
 import { Translator } from '../../../i18n/Translator';
 import { createTestContainer, stubFetch } from '../../../test-utils';
 import type { MockProxy } from 'vitest-mock-extended';
+import { telegramRefused } from '../../../utils/telegram/TelegramErrors';
 import { createInstantClock } from '../../__tests__/__mocks__/clock.mock';
 
 const TOKEN = 'bot-token-secret';
@@ -225,6 +226,65 @@ describe('TelegramClient', () => {
     expect(form.get('caption')).toBe('shot.png');
   });
 
+  it('a document sent silently, in reply to a message', async () => {
+    const spy = stubFetch([ok({ message_id: 1 })]);
+    const content = new Uint8Array([1]);
+    await telegram.sendDocument({ name: 'a.txt', content, silent: true, replyTo: MESSAGE_ID });
+    const form = spy.mock.calls[0][1]?.body as FormData;
+    expect(form.get('disable_notification')).toBe('true');
+    expect(JSON.parse(String(form.get('reply_parameters')))).toEqual({
+      message_id: MESSAGE_ID,
+      allow_sending_without_reply: true,
+    });
+  });
+
+  describe('buttons of an edit', () => {
+    it('named with replyMarkup only', async () => {
+      const spy = stubFetch([ok(true), ok(true)]);
+      const replyMarkup = { inline_keyboard: [[{ text: 'A', callback_data: 'a' }]] };
+      await telegram.edit(MESSAGE_ID, 'step 1', { redraw: true, replyMarkup });
+      await telegram.edit(MESSAGE_ID, 'step 2', { redraw: true });
+      expect(sentBody(spy, 0).reply_markup).toEqual(replyMarkup);
+      expect(sentBody(spy, 1)).not.toHaveProperty('reply_markup');
+    });
+  });
+
+  describe('rich messages', () => {
+    const blocks = [{ type: 'paragraph' as const, text: 'x' }];
+    const keyboard = { inline_keyboard: [[{ text: 'A', callback_data: 'a' }]] };
+
+    it('edited in, their texts as they are, the buttons replaced or removed; "not modified" is no failure', async () => {
+      const spy = stubFetch([ok(true), refused('Bad Request: message is not modified: same')]);
+      await expect(telegram.editRich(MESSAGE_ID, blocks, keyboard)).resolves.toBe(true);
+      await expect(telegram.editRich(MESSAGE_ID, blocks)).resolves.toBe(true);
+      expect(sentUrl(spy, 0)).toMatch(/\/editMessageText$/);
+      expect(sentBody(spy, 0)).toEqual({
+        chat_id: CHAT,
+        message_id: MESSAGE_ID,
+        rich_message: { blocks, skip_entity_detection: true },
+        reply_markup: keyboard,
+      });
+      expect(sentBody(spy, 1).reply_markup).toEqual({ inline_keyboard: [] });
+    });
+
+    it('sent as a message of its own', async () => {
+      const spy = stubFetch([ok({ message_id: MESSAGE_ID })]);
+      await expect(telegram.sendRich(blocks)).resolves.toMatchObject({ message_id: MESSAGE_ID });
+      expect(sentUrl(spy, 0)).toMatch(/\/sendRichMessage$/);
+      expect(sentBody(spy, 0)).toEqual({
+        chat_id: CHAT,
+        rich_message: { blocks, skip_entity_detection: true },
+      });
+    });
+
+    it('a refusal reaches the caller, recognizable', async () => {
+      stubFetch([refused('Bad Request: RICH_MESSAGE_INVALID')]);
+      const error = await telegram.editRich(MESSAGE_ID, blocks).catch((reason: unknown) => reason);
+      expect(telegramRefused(error)).toBe(true);
+      expect(telegramRefused(new Error('x'))).toBe(false);
+    });
+  });
+
   it('returns the message id of a voice message', async () => {
     const spy = stubFetch([ok({ message_id: MESSAGE_ID })]);
     await expect(telegram.sendVoice(new Uint8Array([1]), 'hi', 3)).resolves.toBe(MESSAGE_ID);
@@ -289,6 +349,11 @@ describe('TelegramClient', () => {
       await expect(telegram.edit(MESSAGE_ID, 'step 3', { redraw: true })).resolves.toBe(false);
       await expect(
         telegram.editHtml(MESSAGE_ID, '<b>list</b>', undefined, { redraw: true })
+      ).resolves.toBe(false);
+      await expect(
+        telegram.editRich(MESSAGE_ID, [{ type: 'paragraph', text: 'x' }], undefined, {
+          redraw: true,
+        })
       ).resolves.toBe(false);
       await expect(telegram.chatAction()).resolves.toBe(false);
       expect(spy).not.toHaveBeenCalled();

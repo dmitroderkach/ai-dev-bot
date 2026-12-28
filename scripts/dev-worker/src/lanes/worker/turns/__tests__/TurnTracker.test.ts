@@ -5,8 +5,9 @@ import { TelegramApiError } from '../../../../errors/TelegramApiError';
 import { Translator } from '../../../../i18n/Translator';
 import { createTestContainer } from '../../../../test-utils';
 import type { ContextUsage } from '../../../../types/settings';
+import type { TurnStepsRecord } from '../../../../types/turnSteps';
 import { ownerReason } from '../../../../utils/OwnerErrorText';
-import type { AgentView } from '../../session/WorkerState';
+import { newAgentView } from '../../background/AgentView';
 import { TurnTracker } from '../TurnTracker';
 import {
   bindTurnDeliveryMocks,
@@ -38,13 +39,7 @@ const BAD_GATEWAY = 502;
 const BAD_REQUEST = 400;
 const ATTEMPTS = 3;
 const AFTER_COMPACT: ContextUsage = { percentage: 12, totalTokens: 24_000 };
-const VIEW: AgentView = {
-  taskId: 'a1',
-  steps: [],
-  stepsMessage: null,
-  texts: [],
-  sending: Promise.resolve(),
-};
+const VIEW = newAgentView('a1');
 
 /** The worker's turns in the chat: "⏳ Working…", its steps, the final status and the answer. */
 describe('TurnTracker', () => {
@@ -252,6 +247,125 @@ describe('TurnTracker', () => {
       expect(mocks.workerChat.call).toHaveBeenCalledWith('deleteMessage', {
         message_id: SENT_MESSAGE_ID,
       });
+    });
+  });
+
+  /** "🔍 Details" (TurnSteps): every edit of the status names it again, or Telegram drops it. */
+  describe("the steps' details", () => {
+    const DETAILS = { inline_keyboard: [[{ text: '🔍', callback_data: 'steps:x:new' }]] };
+    /** The record of an ended turn, as TurnSteps.finish gives it. */
+    const RECORD: TurnStepsRecord = {
+      version: 1,
+      turnId: 'x',
+      started: 0,
+      updatedAt: 0,
+      finished: true,
+      steps: [],
+    };
+    const CALL = { id: 'toolu_1', name: 'Bash', input: { command: 'npm test' } };
+    const buttons = () => mocks.workerChat.edit.mock.calls.map(([, , options]) => options);
+
+    beforeEach(() => {
+      mocks.workerChat.edit.mockResolvedValue(true);
+    });
+
+    it('the call and its result go to them; the button under each step and the wait for the owner', async () => {
+      await started();
+      const turn = mocks.state.turn;
+      mocks.steps.keyboard.mockReturnValue(DETAILS);
+      turns.onToolUse(TOOL, CALL);
+      expect(mocks.steps.onToolUse).toHaveBeenCalledExactlyOnceWith(turn, CALL);
+      turns.onToolResult(CALL.id, 'ok', false);
+      expect(mocks.steps.onToolResult).toHaveBeenCalledExactlyOnceWith(CALL.id, 'ok', false);
+      await vi.runAllTimersAsync();
+      turns.showWaiting();
+      expect(buttons()).toEqual([
+        expect.objectContaining({ redraw: true, replyMarkup: DETAILS }),
+        expect.objectContaining({ redraw: true, replyMarkup: DETAILS }),
+      ]);
+    });
+
+    it.each([
+      ['worker.turnDone', { subtype: 'success', result: ANSWER }, {}],
+      ['worker.turnFailed', { subtype: 'error_during_execution', is_error: true }, {}],
+      [
+        'worker.turnStoppedStatus',
+        { subtype: 'error_during_execution', is_error: true },
+        { stoppedByOwner: true },
+      ],
+      [
+        'worker.turnSuperseded',
+        { subtype: 'error_during_execution', is_error: true },
+        { deliveredMidTurn: true },
+      ],
+    ] as const)(
+      'the final status (%s) goes into the record; its line has the button',
+      async (status, result, state) => {
+        await started();
+        const turn = mocks.state.turn;
+        Object.assign(mocks.state, state);
+        mocks.steps.finish.mockResolvedValue(RECORD);
+        await turns.finishTurn(result);
+        expect(mocks.steps.finish).toHaveBeenCalledExactlyOnceWith(
+          turn,
+          expect.stringContaining(i18n.t(status))
+        );
+        expect(mocks.details.closeEnded).toHaveBeenCalledExactlyOnceWith(SENT_MESSAGE_ID, RECORD);
+        expect(mocks.workerChat.edit).not.toHaveBeenCalled();
+      }
+    );
+
+    it('the last write starts with the end of the turn; the final status waits for its outcome', async () => {
+      await started();
+      const turn = mocks.state.turn;
+      let settle: (value: undefined) => void = () => undefined;
+      mocks.steps.finish.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+      const finished = turns.finishTurn({ subtype: 'success', result: ANSWER });
+      expect(mocks.steps.finish).toHaveBeenCalledExactlyOnceWith(turn, expect.any(String));
+      await vi.runAllTimersAsync();
+      expect(mocks.workerChat.edit).not.toHaveBeenCalled();
+      settle(undefined);
+      await finished;
+      expect(buttons()).toEqual([undefined]);
+      expect(mocks.workerChat.say).toHaveBeenCalledWith(ANSWER);
+    });
+
+    it('a claimed quiet turn: its steps so far count', () => {
+      const turn = turns.ensureTurn({ quiet: true });
+      turns.claimQuietTurn();
+      expect(mocks.steps.onClaimed).toHaveBeenCalledExactlyOnceWith(turn);
+    });
+
+    it.each([
+      ['the session lost', 'worker.turnFailed', () => turns.onSessionLost()],
+      ['the worker stops', 'worker.turnStoppedStatus', () => turns.onStop()],
+    ] as const)(
+      '%s: the turn is over, its message keeps no dead button',
+      async (_how, status, end) => {
+        await started();
+        const turn = mocks.state.turn;
+        mocks.steps.finish.mockResolvedValue(RECORD);
+        void end();
+        expect(mocks.state.turn).toBeNull();
+        await vi.runAllTimersAsync();
+        expect(mocks.steps.finish).toHaveBeenCalledExactlyOnceWith(
+          turn,
+          expect.stringContaining(i18n.t(status))
+        );
+        expect(mocks.details.closeEnded).toHaveBeenCalledExactlyOnceWith(SENT_MESSAGE_ID, RECORD);
+        // No turn any more: nothing to end
+        await turns.onStop();
+        expect(mocks.steps.finish).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it('a turn cut off before its first step stays as it is; a quiet one has no message', async () => {
+      await started();
+      await turns.onStop();
+      turns.ensureTurn({ quiet: true });
+      await turns.onStop();
+      expect(mocks.workerChat.edit).not.toHaveBeenCalled();
+      expect(mocks.details.closeEnded).not.toHaveBeenCalled();
     });
   });
 

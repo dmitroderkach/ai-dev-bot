@@ -11,6 +11,7 @@ import { oncall } from './oncall';
 import { scheduled } from './scheduled';
 import { settings } from './settings';
 import { status } from './status';
+import { steps } from './steps';
 import { voice } from './voice';
 import { worker } from './worker';
 
@@ -23,6 +24,7 @@ export const PL_SECTIONS: CatalogueSections = {
   keyboards,
   scheduled,
   status,
+  steps,
   commands,
   worker,
   fastLane,

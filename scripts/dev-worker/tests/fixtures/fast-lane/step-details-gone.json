@@ -1,0 +1,91 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "ℹ️ The details of this turn are no longer kept",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "ℹ️ The details of this turn are no longer kept",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "ℹ️ The details of this turn are no longer kept",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "ℹ️ I cannot show the details of this turn: another version saved them",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "ℹ️ I cannot show the details of this turn: another version saved them",
+      "disable_notification": true
+    },
+    {
+      "method": "editMessageText",
+      "text": "ℹ️ The details of this turn are no longer kept"
+    }
+  ],
+  "claude": [],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "inbox/turn-steps/<uuid>.json": "{\"version\":1,\"steps\":[",
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1003
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
+    }
+  },
+  "s3Written": ["put state/status.json", "put state/voice-usage.json"],
+  "results": [
+    {
+      "handled": 6,
+      "wake": true
+    }
+  ]
+}

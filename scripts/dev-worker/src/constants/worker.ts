@@ -55,9 +55,13 @@ export const WORKER = {
   GITHUB_TOKEN_TIMEOUT_MS: 30_000,
   /** Usage steps of a plan window that get a (silent) warning in the chat. */
   LIMIT_WARNING_STEPS: [0.8, 0.9],
-  /** `/agents`: a subagent's text is sent in parts of this size; the steps message shows the last AGENT_STEPS_SHOWN. */
+  /** `/agents`: a subagent's text is sent in parts of this size (its steps too where they come as plain text). */
   AGENT_TEXT_MAX: 3500,
-  AGENT_STEPS_SHOWN: 8,
+  /**
+   * `/agents`: messages with a subagent's steps that still wait for a result, at most: in the oldest one beyond it the
+   * steps count as having none.
+   */
+  AGENT_OPEN_MESSAGES_MAX: 20,
   /**
    * `/agents`: a subagent shown from its history replays its brief and at most this many of its last messages, packed
    * into as few chat messages as fit (one Telegram message per history entry hit its flood control, 2026-12-07).

@@ -77,7 +77,6 @@ export const worker: SectionOf<typeof en> = {
     '<i>Odpowiedzi głównego agenta wstrzymuję, dopóki nie przełączysz się z powrotem; pytania i prośby o zgodę przychodzą zawsze.</i>',
   'worker.subagentEnded': 'ℹ️ Ten subagent już skończył: /agents',
   'worker.subagent': 'subagent',
-  'worker.agentSteps': '\n(kroków: {count})',
   'worker.mainAgentHeld': '🧠 Główny agent. Odpowiedzi, gdy oglądałeś subagenta: {count}',
   'worker.mainAgent': '🧠 Główny agent',
   'worker.viewingAgent':

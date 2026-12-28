@@ -26,8 +26,10 @@ import { installClock } from './fakes/clock.mjs';
 import { FAST_LANE } from '../src/constants/fastLane';
 import { LIMIT_SIMULATION } from '../src/constants/limits';
 import { STATE_KEYS } from '../src/constants/state';
+import { TURN_STEPS } from '../src/constants/turnSteps';
 import { botCommands, menuHash } from '../src/services/chat/ChatMenu';
 import type { MetaFile, SettingsFile } from '../src/types/settings';
+import type { TurnStepsRecord } from '../src/types/turnSteps';
 import { resolveSettings, SETTINGS_KEY } from '../src/utils/Settings';
 import type {
   IntegrationEvent,
@@ -60,6 +62,9 @@ export const WORKER_QUEUE = 'golden-worker-queue.fifo';
 export const FAST_LANE_QUEUE = 'golden-fast-lane-queue.fifo';
 export const CHAT_ID = 4242;
 export const OWNER_ID = 4242;
+/** A longer text of a rich message is recorded by its start and its length. */
+const RICH_TEXT_RECORDED_MAX = 400;
+const RICH_TEXT_RECORDED_START = 60;
 const QUEUE_URL = (name: string) => `https://sqs.eu-central-1.amazonaws.com/000000000000/${name}`;
 
 const POLL_MS = 20;
@@ -570,6 +575,20 @@ function buttons(markup: unknown): unknown {
   return keyboard.map((row) => row.map((b) => [b.text, b.callback_data ?? b.url ?? null]));
 }
 
+/** `value` with its long texts recorded by their start and their length. */
+function withShortTexts(value: unknown): unknown {
+  if (typeof value === 'string')
+    return value.length > RICH_TEXT_RECORDED_MAX
+      ? `${value.slice(0, RICH_TEXT_RECORDED_START)}… (${value.length} characters in all)`
+      : value;
+  if (Array.isArray(value)) return value.map(withShortTexts);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, withShortTexts(item)])
+    );
+  return value;
+}
+
 function telegramEntry(call: TelegramCall): Record<string, unknown> {
   const body = call.body;
   const entry: Record<string, unknown> = { method: call.method };
@@ -583,6 +602,9 @@ function telegramEntry(call: TelegramCall): Record<string, unknown> {
   ] as const) {
     if (body[key] !== undefined) entry[key] = body[key];
   }
+  // A rich message's blocks as sent
+  const rich = body.rich_message as { blocks?: unknown } | undefined;
+  if (rich) entry.rich_message = withShortTexts(rich);
   if (body.reply_markup !== undefined) {
     const markup =
       typeof body.reply_markup === 'string' ? JSON.parse(body.reply_markup) : body.reply_markup;
@@ -680,9 +702,12 @@ function buildRecord(world: IntegrationWorld, given: RecordOptions): Integration
     .map(({ at: _at, pid: _pid, ...rest }) => rest);
   const snapshot = world.s3Snapshot();
   const s3 = Object.fromEntries(
-    Object.entries(snapshot).filter(
-      ([key]) => !(options.dropS3 ?? []).some((pattern) => pattern.test(key))
-    )
+    Object.entries(snapshot)
+      .filter(([key]) => !(options.dropS3 ?? []).some((pattern) => pattern.test(key)))
+      .map(([key, value]) => [
+        key,
+        key.startsWith(TURN_STEPS.KEY_PREFIX) ? withoutMs(value) : value,
+      ])
   );
   // Which keys were written or deleted during the run (a set: the order of background writes varies)
   const s3Written = [
@@ -693,12 +718,39 @@ function buildRecord(world: IntegrationWorld, given: RecordOptions): Integration
         .filter((entry) => !(options.dropS3 ?? []).some((pattern) => pattern.test(entry)))
     ),
   ].sort();
-  const record = normalize({ telegram, claude, lambda, other, s3, s3Written }, world.root);
+  const record = normalize(
+    withTurnNumbers({ telegram, claude, lambda, other, s3, s3Written }, events),
+    world.root
+  );
   // The scenario's own placeholders (a date format only its texts show)
   let text = JSON.stringify(record);
   for (const [pattern, placeholder] of options.replace ?? [])
     text = text.replace(pattern, placeholder);
   return JSON.parse(text) as IntegrationRecord;
+}
+
+/** A turn's step record with the time each step took as a placeholder. */
+function withoutMs(value: unknown): unknown {
+  const record = value as Partial<TurnStepsRecord>;
+  if (!Array.isArray(record?.steps)) return value;
+  return {
+    ...record,
+    steps: record.steps.map((step) => ({ ...step, ms: step.ms === null ? null : '<ms>' })),
+  };
+}
+
+/** The random turn ids (step records, their buttons) by their order: `<turn-1>`, `<turn-2>`, … */
+function withTurnNumbers(record: IntegrationRecord, events: IntegrationEvent[]): IntegrationRecord {
+  const ids = new Set<string>();
+  for (const event of events) {
+    const key = String(event.kind === 's3' ? event.key : '');
+    if (key.startsWith(TURN_STEPS.KEY_PREFIX))
+      ids.add(key.slice(TURN_STEPS.KEY_PREFIX.length).replace(/\.json$/, ''));
+  }
+  let text = JSON.stringify(record);
+  for (const [index, id] of [...ids].entries()) text = text.replaceAll(id, `<turn-${index + 1}>`);
+  const numbered = JSON.parse(text) as IntegrationRecord;
+  return { ...numbered, s3Written: numbered.s3Written.sort() };
 }
 
 /** Placeholders for what differs from run to run (times, ids, paths, durations). */

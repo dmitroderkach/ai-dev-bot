@@ -3,6 +3,7 @@ import { GeocodingClient } from '../clients/GeocodingClient';
 import { CompactCommand } from '../commands/CompactCommand';
 import { LanguageCommand } from '../commands/LanguageCommand';
 import { SettingsCommands } from '../commands/SettingsCommands';
+import { StepDetailsCommand } from '../commands/StepDetailsCommand';
 import { VoiceCommand } from '../commands/VoiceCommand';
 import { ChatNotifier } from '../core/ChatNotifier';
 import { TelegramChatNotifier } from '../services/chat/TelegramChatNotifier';
@@ -18,6 +19,7 @@ import { Interactions } from '../services/chat/Interactions';
 import { OwnerTimeZone } from '../services/chat/OwnerTimeZone';
 import { PendingWork } from '../services/chat/PendingWork';
 import { PinnedStatus } from '../services/chat/PinnedStatus';
+import { StepDetailsMessage } from '../services/chat/StepDetailsMessage';
 import { ClaudeTokenIdentity } from '../services/limits/ClaudeTokenIdentity';
 import { LimitCancelButton } from '../services/limits/LimitCancelButton';
 import { LimitContinuationStore } from '../services/limits/LimitContinuationStore';
@@ -52,6 +54,7 @@ export function bindSharedChatServices(container: Container): void {
     PendingWork,
     PinnedStatus,
     ScheduledTaskStore,
+    StepDetailsMessage,
     ClaudeTokenIdentity,
     LimitContinuationStore,
     LimitCancelButton,
@@ -63,6 +66,7 @@ export function bindSharedChatServices(container: Container): void {
     CompactCommand,
     LanguageCommand,
     SettingsCommands,
+    StepDetailsCommand,
     VoiceCommand,
   ]) {
     container.bind(service).toSelf();

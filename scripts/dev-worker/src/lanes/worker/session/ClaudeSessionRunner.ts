@@ -33,7 +33,8 @@ import { WorkerSettings } from '../settings/WorkerSettings';
 import { WorkerState } from './WorkerState';
 import { SimulatedLimitState } from '../../../services/limits/SimulatedLimitState';
 import { LIMIT_SIMULATION } from '../../../constants/limits';
-import { describeTool, errorText, type ContentItem } from '../turns/WorkerText';
+import { describeTool } from '../../../utils/claude/ToolText';
+import { errorText, type ContentItem } from '../turns/WorkerText';
 import { ownerReason } from '../../../utils/OwnerErrorText';
 
 /** The parts of the Agent SDK's stream messages the worker reads (the SDK's own union is far wider). */
@@ -191,12 +192,13 @@ export class ClaudeSessionRunner {
     if (message.session_id && message.session_id !== state.meta?.sessionId) {
       state.patchMeta({ sessionId: message.session_id });
     }
-    // A subagent's message (forwardSubagentText): for /agents only, not a step of the main turn
+    // A subagent's message (forwardSubagentText): its texts and tool calls, or their results; for /agents only, never a
+    // step of the main turn
     if (
       (message.type === 'assistant' || message.type === 'user') &&
       (message.agent_id || message.parent_tool_use_id)
     ) {
-      if (message.type === 'assistant') this.agents.onSubagentMessage(message);
+      this.agents.onSubagentMessage(message);
       return;
     }
     // Claude Code's refusal of a request by the plan limit (a synthetic message with the exact reset): no step of a
@@ -221,7 +223,11 @@ export class ClaudeSessionRunner {
           state.modeAfterTool.set(item.id, 'plan');
         }
         if (item.name === 'EnterPlanMode') state.selfModeTools.add(item.id);
-        this.turns.onToolUse(describeTool(item.name ?? '', item.input));
+        this.turns.onToolUse(describeTool(item.name ?? '', item.input), {
+          id: item.id,
+          name: item.name ?? '',
+          input: item.input ?? {},
+        });
       }
     } else if (message.type === 'user' && Array.isArray(message.message?.content)) {
       for (const item of message.message.content) {
@@ -259,6 +265,7 @@ export class ClaudeSessionRunner {
     const { state } = this;
     const toolUseId = item.tool_use_id as string;
     state.foregroundToolIds.delete(toolUseId);
+    this.turns.onToolResult(toolUseId, item.content, Boolean(item.is_error));
     // The auto mode classifier refused the call: Claude only gets an error, so the owner sees it here
     const denial = item.is_error ? classifierDenial(item.content) : undefined;
     if (denial) {
@@ -302,7 +309,7 @@ export class ClaudeSessionRunner {
       } catch (error) {
         if (state.stopReason) return;
         this.logger.error('session ended', { error });
-        state.turn = null;
+        this.turns.onSessionLost();
         // A message sent from now on waits for the resumed session; one the lost session had read gets no answer
         this.input.detach();
         this.triggers.keepOnly(this.input.unread());

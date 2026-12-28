@@ -20,6 +20,7 @@ import { HANDED_OVER, HandOverService } from '../../../tools/HandOverService';
 import { Chat } from '../../../../../services/chat/Chat';
 import { ChatMenu } from '../../../../../services/chat/ChatMenu';
 import { OwnerTimeZone } from '../../../../../services/chat/OwnerTimeZone';
+import { StepDetailsMessage } from '../../../../../services/chat/StepDetailsMessage';
 import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
 import { SimulatedLimitState } from '../../../../../services/limits/SimulatedLimitState';
@@ -32,6 +33,7 @@ import { CompactCommand } from '../../../../../commands/CompactCommand';
 import { LanguageCommand } from '../../../../../commands/LanguageCommand';
 import { FastLaneCommands } from '../../FastLaneCommands';
 import { SettingsCommands } from '../../../../../commands/SettingsCommands';
+import { StepDetailsCommand } from '../../../../../commands/StepDetailsCommand';
 import { VoiceCommand } from '../../../../../commands/VoiceCommand';
 import { FastLanePlans } from '../../FastLanePlans';
 import { FastLaneScheduledCommands } from '../../FastLaneScheduledCommands';
@@ -208,6 +210,8 @@ export function bindCommandsFixture(
   container.bind(LimitContinuationStore).toSelf();
   container.bind(LimitCancelButton).toSelf();
   container.bind(LimitGate).toSelf();
+  container.bind(StepDetailsMessage).toSelf();
+  container.bind(StepDetailsCommand).toSelf();
   for (const service of [
     FastLaneWorkerLink,
     FastLaneScheduledCommands,

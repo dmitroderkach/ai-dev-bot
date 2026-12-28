@@ -79,7 +79,6 @@ export const worker: SectionOf<typeof en> = {
     '<i>Відповіді основного агента притримую, доки не перемкнешся назад; питання й дозволи приходять завжди.</i>',
   'worker.subagentEnded': 'ℹ️ Цей субагент уже завершив: /agents',
   'worker.subagent': 'субагент',
-  'worker.agentSteps': '\n(кроків: {count})',
   'worker.mainAgentHeld': '🧠 Основний агент. Відповіді, поки ти дивився субагента: {count}',
   'worker.mainAgent': '🧠 Основний агент',
   'worker.viewingAgent':

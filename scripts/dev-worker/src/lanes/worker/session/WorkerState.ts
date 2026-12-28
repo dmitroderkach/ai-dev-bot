@@ -2,6 +2,7 @@ import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { injectable } from '../../../di/decorators';
 import type { BackgroundRecord } from '../../../utils/background/BackgroundRecords';
 import type { VoiceTrigger } from '../../../utils/voice/VoiceMode';
+import type { AgentView } from '../background/AgentView';
 
 /** meta.json of the worker: the session, the settings it mirrors and the on-call runs it has seen. */
 export interface WorkerMeta {
@@ -36,6 +37,20 @@ export interface TurnState {
   started: number;
   steps: number;
   lastEdit: number;
+  /** Names the turn in its step details' record and buttons; set with its first step. */
+  turnId?: string;
+  /** The status line of the moment ("⏳ Working… step N: …", the wait for the owner). */
+  line?: string;
+  /** The page of the step details the owner opened in the status message (TURN_STEPS); unset: closed. */
+  page?: string;
+  /** What the status message shows, to skip an edit that changes nothing; unset: unknown. */
+  shown?: string;
+  /** The status message shows the step details, or may (an edit without an answer). */
+  detailsShown?: boolean;
+  /** The next redraw of the open details. */
+  redrawTimer?: NodeJS.Timeout;
+  /** The last edit of the status message, once it began. */
+  closing?: Promise<void>;
   /** Claude only takes note of a worker note (e.g. a new chat language): no progress line, its reply is not posted. */
   quiet?: boolean;
   /** The owner's task: a message of the owner started it or joined it (a plan limit that refuses it continues it). */
@@ -63,20 +78,6 @@ export interface AgentState {
   runId?: string | null;
   /** Listed in the SDK's live background tasks (`background_tasks_changed`) the last time they changed. */
   live?: boolean;
-}
-
-/** The subagent shown in the chat. */
-export interface AgentView {
-  taskId: string;
-  steps: string[];
-  stepsMessage: { message_id: number } | null;
-  texts: string[];
-  sending: Promise<void>;
-  /** Its streamed messages not in the chat yet (sent coalesced, at most once per AGENT_MIRROR_INTERVAL_MS). */
-  pending?: { texts: string[]; steps: string[] };
-  /** The coming send of `pending`, and when the last one went (ms). */
-  flushTimer?: NodeJS.Timeout | null;
-  lastFlushAt?: number;
 }
 
 /** A tool call of the session (the command / prompt of a background task). */

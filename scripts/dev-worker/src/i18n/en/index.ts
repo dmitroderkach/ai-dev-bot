@@ -5,6 +5,7 @@ import { settings } from './settings';
 import { keyboards } from './keyboards';
 import { scheduled } from './scheduled';
 import { status } from './status';
+import { steps } from './steps';
 import { commands } from './commands';
 import { worker } from './worker';
 import { fastLane } from './fastLane';
@@ -22,6 +23,7 @@ export const EN_SECTIONS = {
   keyboards,
   scheduled,
   status,
+  steps,
   commands,
   worker,
   fastLane,

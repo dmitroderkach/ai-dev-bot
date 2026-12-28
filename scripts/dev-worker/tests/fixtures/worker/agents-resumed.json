@@ -19,7 +19,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 1"
+      "text": "✅ Done in <dur>, steps: 1",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -31,11 +32,13 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Working… step 1\nSendMessage"
+      "text": "⏳ Working… step 1\nSendMessage",
+      "buttons": [[["🔍 Details", "steps:<turn-2>:new"]]]
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 1; in the background: 1"
+      "text": "✅ Done in <dur>, steps: 1; in the background: 1",
+      "buttons": [[["🔍 Details", "f|steps:<turn-2>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -125,6 +128,50 @@
     }
   ],
   "s3": {
+    "inbox/turn-steps/<turn-2>.json": {
+      "version": 1,
+      "turnId": "<turn-2>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 1; in the background: 1",
+      "steps": [
+        {
+          "n": 1,
+          "name": "SendMessage",
+          "input": {
+            "to": "agent-1",
+            "message": "Check the tests too"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "Resuming"
+        }
+      ]
+    },
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 1",
+      "steps": [
+        {
+          "n": 1,
+          "name": "Agent",
+          "input": {
+            "description": "Review the PR",
+            "run_in_background": true
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "launched"
+        }
+      ]
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -225,6 +272,8 @@
   },
   "s3Written": [
     "delete state/background/agent-1.json",
+    "put inbox/turn-steps/<turn-1>.json",
+    "put inbox/turn-steps/<turn-2>.json",
     "put state/activity.json",
     "put state/background/agent-1.json",
     "put state/chat-log.jsonl",

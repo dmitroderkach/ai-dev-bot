@@ -9,7 +9,8 @@
  * AskUserQuestion answered through updatedInput.answers; setPermissionMode reflected in a `status` message;
  * supportedModels() and setModel(); a background shell task in `background_tasks_changed`; a `rate_limit_event`
  * (soft: the plan may not send one); resume of the session from its transcript with CLAUDE_CODE_TRANSCRIPT_LOCAL_GC;
- * what the worker's /agents uses: a subagent's text streamed with agent_id (forwardSubagentText), getSubagentMessages(),
+ * what the worker's /agents uses: a subagent's text, tool calls and their results streamed with agent_id
+ * (forwardSubagentText), getSubagentMessages() with the results and (soft: not in the SDK's type) the entries' times,
  * the end of a foreground subagent with the Agent tool's result, and `async_launched` for a background one;
  * the auto-compact window (/autocompact): given at session start (`options.settings.autoCompactWindow`) it is the one
  * getContextUsage reports (hard), also after a resume (hard), and a live `applyFlagSettings({ autoCompactWindow })`
@@ -69,6 +70,7 @@ interface StreamFields {
 interface ContentItem {
   type: string;
   text?: string;
+  id?: string;
   tool_use_id?: string;
 }
 
@@ -98,6 +100,9 @@ interface Seen {
   rateLimit: boolean;
   taskStarts: StreamFields[];
   subagentTexts: { agentId: string; text: string }[];
+  /** Tool calls and results of subagents: `<agent id> <tool_use id>`. */
+  subagentCalls: string[];
+  subagentResults: string[];
   toolResults: string[];
   resultStatuses: Map<string | undefined, string | undefined>;
 }
@@ -152,6 +157,11 @@ function observe(seen: Seen, raw: SDKMessage): void {
     for (const item of content)
       if (item.type === 'text')
         seen.subagentTexts.push({ agentId: message.agent_id, text: String(item.text) });
+      else if (item.type === 'tool_use') seen.subagentCalls.push(`${message.agent_id} ${item.id}`);
+  if (message.type === 'user' && message.agent_id)
+    for (const item of content)
+      if (item.type === 'tool_result')
+        seen.subagentResults.push(`${message.agent_id} ${item.tool_use_id}`);
   if (message.type === 'user' && !message.parent_tool_use_id)
     for (const item of content)
       if (item.type === 'tool_result') {
@@ -178,6 +188,8 @@ function session(options: Options): Session {
     rateLimit: false,
     taskStarts: [],
     subagentTexts: [],
+    subagentCalls: [],
+    subagentResults: [],
     toolResults: [],
     resultStatuses: new Map(),
   };
@@ -314,7 +326,7 @@ try {
   // earlier messages come from getSubagentMessages(), and a foreground one ends with the Agent tool's result
   const sub = await r.send(
     'Use the Agent tool once, in the foreground (not in the background), with a general-purpose subagent and the ' +
-      'prompt "Reply with exactly: sub-ok". Then reply with exactly what it answered.'
+      'prompt "Run `echo sub-out` with Bash, then reply with exactly: sub-ok". Then reply with exactly what it answered.'
   );
   const started = r.seen.taskStarts.find(isSubagentStart);
   check(
@@ -331,6 +343,12 @@ try {
       .join(' | ')
       .slice(0, STREAMED_SHOWN)
   );
+  const calls = r.seen.subagentCalls.filter((call) => call.startsWith(`${started?.task_id} `));
+  check(
+    'subagent tool results streamed with agent_id, one per call',
+    calls.length > 0 && calls.every((call) => r.seen.subagentResults.includes(call)),
+    `${calls.length} call(s), ${r.seen.subagentResults.length} result(s)`
+  );
   const history = started?.task_id
     ? await getSubagentMessages(r.seen.init?.session_id ?? sessionId ?? '', started.task_id).catch(
         (error: unknown) => {
@@ -342,8 +360,16 @@ try {
     : [];
   check(
     'getSubagentMessages() returns its messages',
-    JSON.stringify(history.map((m) => m.message)).includes('sub-ok'),
+    ['sub-ok', 'tool_result', 'sub-out'].every((part) =>
+      JSON.stringify(history.map((m) => m.message)).includes(part)
+    ),
     `${history.length} message(s)`
+  );
+  check(
+    'getSubagentMessages() entries carry a timestamp',
+    history.length > 0 && history.every((m) => 'timestamp' in m && Boolean(m.timestamp)),
+    '',
+    true
   );
   check(
     'foreground subagent ends with the Agent tool result',

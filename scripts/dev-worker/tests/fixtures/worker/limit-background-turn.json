@@ -19,11 +19,13 @@
     },
     {
       "method": "editMessageText",
-      "text": "⏳ Working… step 2\nBash: npm test"
+      "text": "⏳ Working… step 2\nBash: npm test",
+      "buttons": [[["🔍 Details", "steps:<turn-1>:new"]]]
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 2; in the background: 2"
+      "text": "✅ Done in <dur>, steps: 2; in the background: 2",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -123,6 +125,42 @@
       "queue": [],
       "tokenHash": "606213556a949d2b"
     },
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 2; in the background: 2",
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "npm run build",
+            "run_in_background": true,
+            "description": "Long build"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "Command running in background with ID: bg-1"
+        },
+        {
+          "n": 2,
+          "name": "Bash",
+          "input": {
+            "command": "npm test",
+            "run_in_background": true,
+            "description": "Tests"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "Command running in background with ID: bg-2"
+        }
+      ]
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -219,6 +257,7 @@
   "s3Written": [
     "delete state/background/bg-2.json",
     "put fast-lane/limit-continuation.json",
+    "put inbox/turn-steps/<turn-1>.json",
     "put state/activity.json",
     "put state/background/bg-1.json",
     "put state/background/bg-2.json",

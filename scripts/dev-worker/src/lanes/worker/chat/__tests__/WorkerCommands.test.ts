@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LANGUAGE_CALLBACK } from '../../../../commands/LanguageCommand';
+import { TURN_STEPS } from '../../../../constants/turnSteps';
 import { CALLBACK_PREFIX } from '../../../../constants/chat';
 import type { Language } from '../../../../constants/i18n';
 import { languageName } from '../../../../i18n/languages';
@@ -393,11 +394,30 @@ describe('WorkerCommands', () => {
         [MESSAGE_ID, UK],
       ],
       ['plans', callbackData('plans', PLAN_INDEX), () => mocks.plans.send, [PLAN_INDEX]],
+      [
+        '"🔍 Details" of an ended turn (a stack without the fast lane)',
+        `${CALLBACK_PREFIX}${callbackData(TURN_STEPS.CALLBACK, TASK_ID, TURN_STEPS.OPEN)}`,
+        () => mocks.stepDetails.onButton,
+        [MESSAGE_ID, TASK_ID, TURN_STEPS.OPEN],
+      ],
+      [
+        '"🔍 Details" pressed as its turn ended',
+        callbackData(TURN_STEPS.CALLBACK, TASK_ID, TURN_STEPS.HIDE),
+        () => mocks.stepDetails.onButton,
+        [MESSAGE_ID, TASK_ID, TURN_STEPS.HIDE],
+      ],
     ] as const)('%s buttons go to their owner', async (_kind, data, target, args) => {
       await commands.handle(press(data), RECEIVED_AT);
 
       expect(target()).toHaveBeenCalledWith(...args);
       expect(mocks.interactions.pendingForButton).not.toHaveBeenCalled();
+    });
+
+    it("the running turn's step details stay with its status message", async () => {
+      mocks.turnStatus.onButton.mockResolvedValue(true);
+      await commands.handle(press(callbackData(TURN_STEPS.CALLBACK, TASK_ID, '0')), RECEIVED_AT);
+      expect(mocks.turnStatus.onButton).toHaveBeenCalledExactlyOnceWith(TASK_ID, '0');
+      expect(mocks.stepDetails.onButton).not.toHaveBeenCalled();
     });
 
     it('a question button answers the question waiting for it', async () => {

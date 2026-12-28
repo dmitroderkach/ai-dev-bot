@@ -1,0 +1,659 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "⏳ Working… step 1\nBash: echo 1",
+      "buttons": [[["🔍 Details", "steps:<turn-1>:new"]]]
+    },
+    {
+      "method": "editMessageText",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "⏳ Working… step 5\nBash: echo 5"
+          },
+          {
+            "type": "paragraph",
+            "text": "🔍 Turn of <hh:mm> · step 5 of 5"
+          },
+          {
+            "type": "details",
+            "summary": "5. Bash: echo 5 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 5",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "buttons": [
+        [
+          ["◀️", "steps:<turn-1>:0"],
+          ["✖️ Hide", "steps:<turn-1>:hide"],
+          ["📌", "steps:<turn-1>:1"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "⏳ Working… step 6\nBash: npm run build"
+          },
+          {
+            "type": "paragraph",
+            "text": "🔍 Turn of <hh:mm> · steps 5–6 of 6"
+          },
+          {
+            "type": "details",
+            "summary": "5. Bash: echo 5 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 5",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "6. Bash: npm run build · ⏳",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "npm run build",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "paragraph",
+                "text": "⏳ No result yet"
+              }
+            ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "buttons": [
+        [
+          ["◀️", "steps:<turn-1>:0"],
+          ["✖️ Hide", "steps:<turn-1>:hide"],
+          ["📌", "steps:<turn-1>:1"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "⏳ Working… step 6\nBash: npm run build"
+          },
+          {
+            "type": "paragraph",
+            "text": "🔍 Turn of <hh:mm> · steps 5–6 of 6"
+          },
+          {
+            "type": "details",
+            "summary": "5. Bash: echo 5 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 5",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "6. Bash: npm run build · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "npm run build",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "built"
+              }
+            ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "buttons": [
+        [
+          ["◀️", "steps:<turn-1>:0"],
+          ["✖️ Hide", "steps:<turn-1>:hide"],
+          ["📌", "steps:<turn-1>:1"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "⏳ Working… step 6\nBash: npm run build",
+      "buttons": [[["🔍 Details", "steps:<turn-1>:new"]]]
+    },
+    {
+      "method": "editMessageText",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "⏳ Working… step 6\nBash: npm run build"
+          },
+          {
+            "type": "paragraph",
+            "text": "🔍 Turn of <hh:mm> · steps 5–6 of 6"
+          },
+          {
+            "type": "details",
+            "summary": "5. Bash: echo 5 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 5",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "6. Bash: npm run build · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "npm run build",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "built"
+              }
+            ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "buttons": [
+        [
+          ["◀️", "steps:<turn-1>:0"],
+          ["✖️ Hide", "steps:<turn-1>:hide"],
+          ["📌", "steps:<turn-1>:1"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "✅ Done in <dur>, steps: 6"
+          },
+          {
+            "type": "paragraph",
+            "text": "🔍 Turn of <hh:mm> · steps 5–6 of 6"
+          },
+          {
+            "type": "details",
+            "summary": "5. Bash: echo 5 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 5",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "6. Bash: npm run build · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "npm run build",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "built"
+              }
+            ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "buttons": [
+        [
+          ["◀️", "f|steps:<turn-1>:0"],
+          ["✖️ Hide", "f|steps:<turn-1>:hide"]
+        ]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "All steps done."
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved"
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    },
+    {
+      "method": "editMessageText",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "✅ Done in <dur>, steps: 6"
+          },
+          {
+            "type": "paragraph",
+            "text": "🔍 Turn of <hh:mm> · steps 1–4 of 6"
+          },
+          {
+            "type": "details",
+            "summary": "1. Bash: echo 1 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 1",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "2. Bash: echo 2 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 2",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "3. Bash: echo 3 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 3",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "summary": "4. Bash: echo 4 · ✅ · <dur>",
+            "blocks": [
+              {
+                "type": "pre",
+                "text": "echo 4",
+                "language": "bash"
+              },
+              {
+                "type": "paragraph",
+                "text": "timeout 2m (default)"
+              },
+              {
+                "type": "pre",
+                "text": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo… (1500 characters in all)"
+              }
+            ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "buttons": [
+        [
+          ["✖️ Hide", "f|steps:<turn-1>:hide"],
+          ["▶️", "f|steps:<turn-1>:new"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 6",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "do the steps\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 6",
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "echo 1"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+        },
+        {
+          "n": 2,
+          "name": "Bash",
+          "input": {
+            "command": "echo 2"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+        },
+        {
+          "n": 3,
+          "name": "Bash",
+          "input": {
+            "command": "echo 3"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+        },
+        {
+          "n": 4,
+          "name": "Bash",
+          "input": {
+            "command": "echo 4"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+        },
+        {
+          "n": 5,
+          "name": "Bash",
+          "input": {
+            "command": "echo 5"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+        },
+        {
+          "n": 6,
+          "name": "Bash",
+          "input": {
+            "command": "npm run build"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "built"
+        }
+      ]
+    },
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": false,
+      "stopping": true
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"do the steps\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"All steps done.\"}\n",
+    "state/meta.json": {
+      "sessionId": "golden-session-1",
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "oncallHandled": [],
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "stopped",
+      "turnActive": false,
+      "awaitingAnswer": false,
+      "purpose": null,
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass"
+      },
+      "shared": {
+        "timeZone": "Europe/Warsaw"
+      }
+    },
+    "state/status.json": {
+      "worker": {
+        "state": "stopped",
+        "since": "<time>",
+        "task": null,
+        "mode": "bypass",
+        "model": "opus",
+        "effort": null,
+        "ctx": null,
+        "autoCompactWindow": 1000000,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
+    },
+    "state/workspace.tar.gz": ""
+  },
+  "s3Written": [
+    "put inbox/turn-steps/<turn-1>.json",
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
+}

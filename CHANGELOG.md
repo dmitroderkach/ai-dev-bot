@@ -4,7 +4,15 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
 **Gate change**: github-gate and template-apply (`codebuild/github_gate.py`, `gate/template_apply.py`), the gate's phrases (`gate_messages.py`, packaged with dev-bot, dev-ops and the scheduler) and the scheduler; the permissions boundaries do not change. A project on template updates gets it with the update's one ✅, the template's own stack and a project without them apply it locally. The update to this version itself still runs the project's previous github-gate, template-apply and scheduler, so these fixes work from the update after it.
+
+**Claude**: Claude Agent SDK 0.3.358 with its bundled Claude Code 2.1.358 (the worker and the fast lane), and Claude Code 2.1.358 in the agent run action (the on-call); 1.2.0 had 0.3.354 / 2.1.354.
+
+### Added
+
+- **Step details of a turn, as in Claude Code** (docs/DEV_WORKER.md, "Step details"): `🔍 Details` under the worker's `⏳ Working… step N` and under a turn's final status opens, in that same message, what each step did: the status line, then one collapsed block per step (the tool, ✅ / ❌ / ⏳, how long it took), opened with a tap: the whole command with its description, timeout and background flag, an edit's removed and added lines, a file's path and content, an agent's prompt, and the output. While the turn runs the open details update by themselves, at most every 4 s; `✖️ Hide` leaves the plain status line, long turns come in pages (◀️ / ▶️), `📌` keeps the page while you read it. Under the final status the buttons work while the worker sleeps: the steps are kept in the state bucket (`inbox/turn-steps/`) and expire with `dev_worker_state_retention_days` (a week). Secrets in commands and output are masked before anything is stored or shown, long texts are clipped. A subagent shown with `/agents` has its steps the same way, in messages of its own without buttons: every step of it (not the last 8 lines), its result edited in as it arrives, the ones from its history with their results too; a step whose result never came says so when the view ends. The details are Telegram's rich messages; if Telegram refuses one, a turn's steps come as a text file, a subagent's as one plain line each.
 
 ### Fixed
 
@@ -247,6 +255,7 @@ From an independent security review of this release (gate changes, in the local 
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
 [Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...HEAD
+[1.3.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/refs/tags/v1.2.0...refs/tags/v1.3.0
 [1.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...v1.0.0

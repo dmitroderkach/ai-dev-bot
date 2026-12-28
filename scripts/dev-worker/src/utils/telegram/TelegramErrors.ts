@@ -36,14 +36,20 @@ export function telegramUnavailable(error: unknown): boolean {
   );
 }
 
+/** Telegram refused the request itself (a 4xx other than 429): a retry will not help, a fallback might. */
+export function telegramRefused(error: unknown): boolean {
+  const cause = telegramFailure(error)?.cause;
+  return (
+    cause instanceof HttpError &&
+    cause.status >= 400 &&
+    cause.status < 500 &&
+    cause.status !== TELEGRAM.TOO_MANY_REQUESTS
+  );
+}
+
 /** Telegram refused an edit because the message is gone or can never be edited: a new message must be sent. */
 export function messageGone(error: unknown): boolean {
-  const failure = telegramFailure(error);
-  return Boolean(
-    failure &&
-    failure.cause instanceof HttpError &&
-    failure.cause.status < 500 &&
-    failure.cause.status !== TELEGRAM.TOO_MANY_REQUESTS &&
-    TELEGRAM.MESSAGE_GONE.test(failure.message)
+  return (
+    telegramRefused(error) && TELEGRAM.MESSAGE_GONE.test(telegramFailure(error)?.message ?? '')
   );
 }
