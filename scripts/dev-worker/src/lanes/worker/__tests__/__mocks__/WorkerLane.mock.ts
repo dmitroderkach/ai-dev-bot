@@ -44,6 +44,7 @@ export interface WorkerLaneMocks {
   bestEffort: MockProxy<BestEffort>;
   /** The interrupted task's continuation (scheduled at the stop). */
   interrupted: MockProxy<InterruptedTask>;
+  turns: MockProxy<TurnTracker>;
   persistence: MockProxy<SessionPersistence>;
 }
 
@@ -65,6 +66,7 @@ export function bindWorkerLaneMocks(
     failures: mock<FailureReporter>(),
     bestEffort: mock<BestEffort>(),
     interrupted: mock<InterruptedTask>(),
+    turns: mock<TurnTracker>(),
     persistence: mock<SessionPersistence>(),
   };
   mocks.limits.limitedSince.mockReturnValue(null);
@@ -72,7 +74,7 @@ export function bindWorkerLaneMocks(
   container.bind(WorkerState).toInstance(mocks.state);
   container.bind(RateLimits).toInstance(mocks.limits);
   container.bind(InterruptedTask).toInstance(mocks.interrupted);
-  container.bind(TurnTracker).toInstance(mock<TurnTracker>());
+  container.bind(TurnTracker).toInstance(mocks.turns);
   container.bind(PendingWork).toInstance(mocks.pendingVoices);
   container
     .bind(Config)

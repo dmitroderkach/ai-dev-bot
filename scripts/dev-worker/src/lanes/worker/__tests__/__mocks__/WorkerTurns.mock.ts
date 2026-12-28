@@ -10,6 +10,7 @@ import { FinalAnswers } from '../../../../services/chat/FinalAnswers';
 import { IncomingAssembler } from '../../../../services/chat/IncomingAssembler';
 import { Interactions } from '../../../../services/chat/Interactions';
 import { PinnedStatus } from '../../../../services/chat/PinnedStatus';
+import { StepDetailsMessage } from '../../../../services/chat/StepDetailsMessage';
 import { VoiceReplies } from '../../../../services/voice/VoiceReplies';
 import { VoiceTriggers } from '../../../../services/voice/VoiceTriggers';
 import { VoiceService } from '../../../../services/VoiceService';
@@ -20,6 +21,8 @@ import { OncallNotes } from '../../chat/OncallNotes';
 import { InterruptedTask } from '../../turns/InterruptedTask';
 import { RateLimits } from '../../turns/RateLimits';
 import { SessionPersistence } from '../../session/SessionPersistence';
+import { TurnStatusMessage } from '../../turns/TurnStatusMessage';
+import { TurnSteps } from '../../turns/TurnSteps';
 import { TurnTracker } from '../../turns/TurnTracker';
 import { WorkerActivity } from '../../WorkerActivity';
 import { WorkerChat } from '../../chat/WorkerChat';
@@ -61,6 +64,7 @@ export function bindWorkerTurnMocks(container: Container): WorkerTurnMocks {
   for (const token of [
     RateLimits,
     InterruptedTask,
+    TurnSteps,
     AgentsView,
     IncomingAssembler,
     Interactions,
@@ -72,9 +76,11 @@ export function bindWorkerTurnMocks(container: Container): WorkerTurnMocks {
     PinnedStatus,
     FailureReporter,
     FinalAnswers,
+    StepDetailsMessage,
   ])
     container.bind(token).toInstance(mock());
   container.bind(VoiceTriggers).toSelf();
+  container.bind(TurnStatusMessage).toSelf();
   container.bind(TurnTracker).toSelf();
   container.bind(MessageDelivery).toSelf();
   return mocks;

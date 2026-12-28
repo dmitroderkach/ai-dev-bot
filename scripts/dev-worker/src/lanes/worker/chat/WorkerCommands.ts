@@ -1,12 +1,14 @@
 import { inject, injectable } from '../../../di/decorators';
 import { StateStore } from '../../../clients/aws/StateStore';
 import { LIMIT_CONTINUATION } from '../../../constants/limits';
+import { TURN_STEPS } from '../../../constants/turnSteps';
 import { BestEffort } from '../../../core/BestEffort';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import type { Logger } from '../../../core/Logger';
 import { CompactCommand } from '../../../commands/CompactCommand';
 import { LANGUAGE_CALLBACK, LanguageCommand } from '../../../commands/LanguageCommand';
 import { SettingsCommands } from '../../../commands/SettingsCommands';
+import { StepDetailsCommand } from '../../../commands/StepDetailsCommand';
 import { VoiceCommand } from '../../../commands/VoiceCommand';
 import { Translator } from '../../../i18n/Translator';
 import { Chat } from '../../../services/chat/Chat';
@@ -40,6 +42,7 @@ import { untilText } from '../../../utils/claude/ClaudeLimits';
 import { percentText, shareText } from '../../../utils/Percent';
 import { SavedPlans } from './SavedPlans';
 import { ToolPermissions } from '../turns/ToolPermissions';
+import { TurnStatusMessage } from '../turns/TurnStatusMessage';
 import { WorkerActivity } from '../WorkerActivity';
 import { WorkerSettings } from '../settings/WorkerSettings';
 import { ClaudeSessionRunner } from '../session/ClaudeSessionRunner';
@@ -94,6 +97,8 @@ export class WorkerCommands {
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(ScheduledTaskStore) private readonly scheduled: ScheduledTaskStore,
     @inject(LimitCancelButton) private readonly limitCancel: LimitCancelButton,
+    @inject(TurnStatusMessage) private readonly turnStatus: TurnStatusMessage,
+    @inject(StepDetailsCommand) private readonly stepDetails: StepDetailsCommand,
     @inject(StateStore) private readonly store: StateStore,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
@@ -203,6 +208,11 @@ export class WorkerCommands {
     // "✖️ Don't continue" under a limit line (either lane's): the shared record, whatever this worker remembers
     if (kind === LIMIT_CONTINUATION.CALLBACK)
       return this.limitCancel.press(messageId, id, async () => Boolean(this.state.turn));
+    // "🔍 Details", its pages and "✖️ Hide": the running turn's message is the worker's, an ended one shows its record
+    if (kind === TURN_STEPS.CALLBACK) {
+      if (await this.turnStatus.onButton(id, value)) return;
+      return this.stepDetails.onButton(messageId, id, value);
+    }
     // /model, /effort, /mode buttons of both lanes
     if (await this.settingsCommands.handleCallback(messageId, parsed)) return;
     // The lane switch of /compact

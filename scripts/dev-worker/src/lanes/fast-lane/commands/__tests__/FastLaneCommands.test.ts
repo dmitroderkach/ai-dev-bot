@@ -4,6 +4,7 @@ import { HANDOVER_FAILED } from '../../tools/HandOverService';
 import { LANGUAGES } from '../../../../constants/i18n';
 import { LIMIT_CONTINUATION } from '../../../../constants/limits';
 import { STATE_KEYS } from '../../../../constants/state';
+import { TURN_STEPS } from '../../../../constants/turnSteps';
 import { Translator } from '../../../../i18n/Translator';
 import { Chat } from '../../../../services/chat/Chat';
 import { ClaudeModels } from '../../../../services/ClaudeModels';
@@ -12,6 +13,7 @@ import type { InlineKeyboard } from '../../../../types/telegram';
 import { prefixCallbacks } from '../../../../utils/fast-lane/FastLaneCallbacks';
 import type { GeocodedPlace } from '../../../../utils/settings/TimeZones';
 import { parseCallback, type ParsedCallback } from '../../../../utils/telegram/TelegramFormat';
+import { turnStepsKey } from '../../../../utils/turns/StepsView';
 import { FastLaneCommands, parseCommand } from '../FastLaneCommands';
 import { SettingsCommands } from '../../../../commands/SettingsCommands';
 import {
@@ -23,6 +25,7 @@ import {
 } from './__mocks__/FastLaneCommands.mock';
 
 const MESSAGE_ID = 77;
+const TURN_ID = '0b9f3c1e-1111-4222-8333-444455556666';
 const HOUR_MS = 60 * 60 * 1000;
 const TASK_ID = '20261116T180417-26071';
 const RUNNING = { worker: 'running', turnActive: true, updatedAt: new Date().toISOString() };
@@ -524,6 +527,24 @@ describe('FastLaneCommands', () => {
     expect(fixture.toWorker).toEqual([{ text: '/compact' }]);
     await commands.handleCommand('/whatever');
     expect(last().text).toMatch(/do not know this command/);
+  });
+
+  it('"🔍 Details" and "✖️ Hide" under a worker\'s turn: its record in that message, without the worker', async () => {
+    const step = { n: 1, name: 'Bash', input: { command: 'ls' }, status: 'ok', output: 'a.ts' };
+    const statusLine = '✅ Done in 1 s, steps: 1';
+    build({ [turnStepsKey(TURN_ID)]: { version: 1, finished: true, statusLine, steps: [step] } });
+    fixture.chat.editRich.mockResolvedValue(true);
+    const data = { kind: TURN_STEPS.CALLBACK, id: TURN_ID };
+    expect(await press({ ...data, value: TURN_STEPS.OPEN })).toBe(true);
+    expect(fixture.chat.editRich).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(fixture.chat.editRich.mock.calls)).toContain('a.ts');
+    expect(await press({ ...data, value: TURN_STEPS.HIDE })).toBe(true);
+    expect(fixture.chat.edit).toHaveBeenCalledExactlyOnceWith(
+      MESSAGE_ID,
+      statusLine,
+      expect.objectContaining({ replyMarkup: expect.anything() })
+    );
+    expect(fixture.toWorker).toEqual([]);
   });
 
   describe('/simlimit', () => {

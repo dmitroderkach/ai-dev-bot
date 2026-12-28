@@ -26,6 +26,13 @@ describe('Config', () => {
     expect(() => config.number('BAD', 1)).toThrow(AppInitializationError);
   });
 
+  it('secretValues: the values of the names that look like a credential', () => {
+    const TOKEN = 'a-token-of-some-length';
+    expect(new Config({ GH_TOKEN: TOKEN, NAME: 'x', EMPTY_TOKEN: '' }).secretValues()).toEqual([
+      TOKEN,
+    ]);
+  });
+
   it('flag and list', () => {
     const config = new Config({ F: 'TRUE', N: '0', L: ' a, ,b ' });
     expect(config.flag('F')).toBe(true);

@@ -9,12 +9,14 @@ import { FinalAnswers } from '../../../../services/chat/FinalAnswers';
 import { IncomingAssembler } from '../../../../services/chat/IncomingAssembler';
 import { Interactions } from '../../../../services/chat/Interactions';
 import { PinnedStatus } from '../../../../services/chat/PinnedStatus';
+import { StepDetailsMessage } from '../../../../services/chat/StepDetailsMessage';
 import { VoiceReplies } from '../../../../services/voice/VoiceReplies';
 import { VoiceService } from '../../../../services/VoiceService';
 import { AgentsView } from '../../background/AgentsView';
 import { OncallNotes } from '../../chat/OncallNotes';
 import { InterruptedTask } from '../../turns/InterruptedTask';
 import { RateLimits } from '../../turns/RateLimits';
+import { TurnSteps } from '../../turns/TurnSteps';
 import { WorkerActivity } from '../../WorkerActivity';
 import { bindWorkerTurnMocks, type WorkerTurnMocks } from './WorkerTurns.mock';
 
@@ -32,6 +34,10 @@ export interface TurnDeliveryMocks extends WorkerTurnMocks {
   limits: MockProxy<RateLimits>;
   /** The interrupted task's continuation: none planned, nothing queued, nothing due (unless a test says so). */
   interrupted: MockProxy<InterruptedTask>;
+  /** The steps' details: none kept, no button (unless a test says so). */
+  steps: MockProxy<TurnSteps>;
+  /** The status message of an ended turn with its details' button (TurnStatusMessage is the real one). */
+  details: MockProxy<StepDetailsMessage>;
   agents: MockProxy<AgentsView>;
   incoming: MockProxy<IncomingAssembler>;
   interactions: MockProxy<Interactions>;
@@ -59,6 +65,8 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
     bestEffort: mock<BestEffort>(),
     limits: mock<RateLimits>(),
     interrupted: mock<InterruptedTask>(),
+    steps: mock<TurnSteps>(),
+    details: mock<StepDetailsMessage>(),
     agents: mock<AgentsView>(),
     incoming: mock<IncomingAssembler>(),
     interactions: mock<Interactions>(),
@@ -78,6 +86,8 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
   mocks.chat.call.mockResolvedValue(sent);
   mocks.chat.say.mockResolvedValue(sent);
   mocks.limits.limitInForce.mockReturnValue(false);
+  mocks.steps.keyboard.mockReturnValue(undefined);
+  mocks.steps.finish.mockResolvedValue(undefined);
   mocks.interrupted.onRefusedTurn.mockResolvedValue(null);
   mocks.interrupted.queue.mockResolvedValue(false);
   mocks.interrupted.beforeDelivery.mockResolvedValue(false);
@@ -89,6 +99,8 @@ export function bindTurnDeliveryMocks(container: Container): TurnDeliveryMocks {
   container.bind(BestEffort).toInstance(mocks.bestEffort);
   container.bind(RateLimits).toInstance(mocks.limits);
   container.bind(InterruptedTask).toInstance(mocks.interrupted);
+  container.bind(TurnSteps).toInstance(mocks.steps);
+  container.bind(StepDetailsMessage).toInstance(mocks.details);
   container.bind(AgentsView).toInstance(mocks.agents);
   container.bind(IncomingAssembler).toInstance(mocks.incoming);
   container.bind(Interactions).toInstance(mocks.interactions);

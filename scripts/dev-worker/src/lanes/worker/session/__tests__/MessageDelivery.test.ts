@@ -6,7 +6,8 @@ import { Translator } from '../../../../i18n/Translator';
 import { VoiceTriggers } from '../../../../services/voice/VoiceTriggers';
 import { voiceNote } from '../../../../services/VoiceService';
 import { createTestContainer } from '../../../../test-utils';
-import type { AgentState, AgentView } from '../WorkerState';
+import { newAgentView } from '../../background/AgentView';
+import type { AgentState } from '../WorkerState';
 import { MessageDelivery, type QueuedMessage } from '../MessageDelivery';
 import {
   bindTurnDeliveryMocks,
@@ -40,13 +41,7 @@ const AGENT: AgentState = {
   ended: false,
 };
 const VOICE_MESSAGE = { kind: 'voice', file_id: 'voice-1' };
-const VIEW: AgentView = {
-  taskId: TASK_ID,
-  steps: [],
-  stepsMessage: null,
-  texts: [],
-  sending: Promise.resolve(),
-};
+const VIEW = newAgentView(TASK_ID);
 
 /** The owner's messages into the worker's session: a new turn, mid-turn, the notes, /stop, /compact, retry. */
 describe('MessageDelivery', () => {

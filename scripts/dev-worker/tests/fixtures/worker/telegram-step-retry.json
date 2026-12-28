@@ -20,11 +20,13 @@
     {
       "method": "editMessageText",
       "text": "⏳ Working… step 2\nRead: report.md",
+      "buttons": [[["🔍 Details", "steps:<turn-1>:new"]]],
       "failed": 502
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 2"
+      "text": "✅ Done in <dur>, steps: 2",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -82,6 +84,39 @@
     }
   ],
   "s3": {
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 2",
+      "steps": [
+        {
+          "n": 1,
+          "name": "Bash",
+          "input": {
+            "command": "npm run report",
+            "description": "Report"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "ok"
+        },
+        {
+          "n": 2,
+          "name": "Read",
+          "input": {
+            "file_path": "report.md"
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "# Report"
+        }
+      ]
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -157,6 +192,7 @@
     "state/workspace.tar.gz": ""
   },
   "s3Written": [
+    "put inbox/turn-steps/<turn-1>.json",
     "put state/activity.json",
     "put state/chat-log.jsonl",
     "put state/meta.json",

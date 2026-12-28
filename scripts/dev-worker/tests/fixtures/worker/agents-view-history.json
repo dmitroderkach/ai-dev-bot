@@ -19,7 +19,8 @@
     },
     {
       "method": "editMessageText",
-      "text": "✅ Done in <dur>, steps: 1; in the background: 1"
+      "text": "✅ Done in <dur>, steps: 1; in the background: 1",
+      "buttons": [[["🔍 Details", "f|steps:<turn-1>:new"]]]
     },
     {
       "method": "sendMessage",
@@ -116,6 +117,28 @@
     }
   ],
   "s3": {
+    "inbox/turn-steps/<turn-1>.json": {
+      "version": 1,
+      "turnId": "<turn-1>",
+      "started": "<epoch>",
+      "updatedAt": "<epoch>",
+      "finished": true,
+      "statusLine": "✅ Done in <dur>, steps: 1; in the background: 1",
+      "steps": [
+        {
+          "n": 1,
+          "name": "Agent",
+          "input": {
+            "description": "Review the PR",
+            "run_in_background": true
+          },
+          "startedAt": "<epoch>",
+          "ms": "<ms>",
+          "status": "ok",
+          "output": "launched"
+        }
+      ]
+    },
     "state/activity.json": {
       "lastAnswerAt": "<time>",
       "turnActive": false,
@@ -215,6 +238,7 @@
     "state/workspace.tar.gz": ""
   },
   "s3Written": [
+    "put inbox/turn-steps/<turn-1>.json",
     "put state/activity.json",
     "put state/background/agent-1.json",
     "put state/chat-log.jsonl",

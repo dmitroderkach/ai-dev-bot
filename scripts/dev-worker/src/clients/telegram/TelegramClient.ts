@@ -10,6 +10,7 @@ import { TelegramApiError } from '../../errors/TelegramApiError';
 import { TelegramRateLimitError } from '../../errors/TelegramRateLimitError';
 import { Translator } from '../../i18n/Translator';
 import type { HttpResponse } from '../../types/http';
+import type { RichBlock } from '../../types/richMessage';
 import type {
   CallOptions,
   DownloadedFile,
@@ -21,7 +22,7 @@ import type {
   TelegramMessage,
   UploadFile,
 } from '../../types/telegram';
-import { telegramUnavailable } from '../../utils/telegram/TelegramErrors';
+import { telegramRefused, telegramUnavailable } from '../../utils/telegram/TelegramErrors';
 import { htmlToText, splitMessage } from '../../utils/telegram/TelegramText';
 import { wellFormed } from '../../utils/telegram/TextClip';
 
@@ -146,7 +147,7 @@ export class TelegramClient {
         ...extra,
       });
     } catch (error) {
-      if (!isRefusal(error)) throw error;
+      if (!telegramRefused(error)) throw error;
       this.logger.warn('HTML refused, sending plain text', { error });
       return this.call<TelegramMessage>('sendMessage', {
         text: htmlToText(html).slice(0, TELEGRAM.MAX_LENGTH),
@@ -157,14 +158,19 @@ export class TelegramClient {
 
   /**
    * Replace a message's text. `redraw`: it only shows the newest state, so it is skipped (false) while Telegram asks to
-   * wait, and its retries stop (false) once `stillWanted` says no; true once the message shows the text.
+   * wait, and its retries stop (false) once `stillWanted` says no; true once the message shows the text. The message
+   * keeps its buttons only when `replyMarkup` names them again.
    */
   public async edit(messageId: number, text: string, options: EditOptions = {}): Promise<boolean> {
     return this.drawn(options, () =>
       this.ignoringNotModified(() =>
         this.call(
           'editMessageText',
-          { message_id: messageId, text: text.slice(0, TELEGRAM.MAX_LENGTH) },
+          {
+            message_id: messageId,
+            text: text.slice(0, TELEGRAM.MAX_LENGTH),
+            ...(options.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
+          },
           options
         )
       )
@@ -187,7 +193,7 @@ export class TelegramClient {
         try {
           await this.call('editMessageText', { ...body, text: html, parse_mode: 'HTML' }, options);
         } catch (error) {
-          if (!isRefusal(error) || isNotModified(error)) throw error;
+          if (!telegramRefused(error) || isNotModified(error)) throw error;
           this.logger.warn('HTML refused, editing to plain text', { error });
           await this.call(
             'editMessageText',
@@ -196,6 +202,45 @@ export class TelegramClient {
           );
         }
       })
+    );
+  }
+
+  /**
+   * Send a rich message (https://core.telegram.org/bots/api#sendrichmessage), its texts shown as they are. Telegram may
+   * refuse it (a 4xx: telegramRefused): the caller's fallback.
+   */
+  public async sendRich(blocks: RichBlock[]): Promise<TelegramMessage> {
+    return this.call<TelegramMessage>(
+      'sendRichMessage',
+      { chat_id: this.chatId, rich_message: asWritten(blocks) },
+      { chat: false }
+    );
+  }
+
+  /**
+   * Replace a message's content by a rich one (https://core.telegram.org/bots/api#editmessagetext, `rich_message`), its
+   * texts shown as they are (no links, mentions or commands made of them), and its buttons (none unless given);
+   * `redraw` and `stillWanted` as in `edit`. Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
+   */
+  public async editRich(
+    messageId: number,
+    blocks: RichBlock[],
+    replyMarkup?: InlineKeyboard,
+    options: EditOptions = {}
+  ): Promise<boolean> {
+    return this.drawn(options, () =>
+      this.ignoringNotModified(() =>
+        this.call(
+          'editMessageText',
+          {
+            chat_id: this.chatId,
+            message_id: messageId,
+            rich_message: asWritten(blocks),
+            reply_markup: replyMarkup ?? { inline_keyboard: [] },
+          },
+          { ...options, chat: false }
+        )
+      )
     );
   }
 
@@ -244,10 +289,7 @@ export class TelegramClient {
     form.append('chat_id', this.chatId);
     if (caption) form.append('caption', caption);
     if (replyTo) {
-      form.append(
-        'reply_parameters',
-        JSON.stringify({ message_id: replyTo, allow_sending_without_reply: true })
-      );
+      form.append('reply_parameters', JSON.stringify(replyParameters(replyTo)));
     }
     form.append('voice', new Blob([audio], { type: 'audio/ogg' }), 'voice.ogg');
     const message = await this.request<TelegramMessage>(
@@ -296,6 +338,9 @@ export class TelegramClient {
     const form = new FormData();
     form.append('chat_id', this.chatId);
     form.append('caption', file.caption ?? file.name);
+    if (file.silent) form.append('disable_notification', 'true');
+    if (file.replyTo)
+      form.append('reply_parameters', JSON.stringify(replyParameters(file.replyTo)));
     form.append(field, new Blob([file.content]), file.name);
     return this.request<TelegramMessage>(method, form, {}, TELEGRAM.UPLOAD_TIMEOUT_MS);
   }
@@ -433,16 +478,14 @@ export class TelegramClient {
   }
 }
 
-/** Telegram refused the request itself (a 4xx other than 429): a retry will not help, a fallback might. */
-function isRefusal(error: unknown): boolean {
-  const cause = (error as { cause?: unknown })?.cause;
-  return (
-    cause instanceof HttpError &&
-    cause.status >= 400 &&
-    cause.status < 500 &&
-    cause.status !== TELEGRAM.TOO_MANY_REQUESTS
-  );
-}
+/** An InputRichMessage whose texts are shown as they are (no links, mentions or commands made of them). */
+const asWritten = (blocks: RichBlock[]) => ({ blocks, skip_entity_detection: true });
+
+/** A reply to a message, sent on its own when that one is gone. */
+const replyParameters = (messageId: number) => ({
+  message_id: messageId,
+  allow_sending_without_reply: true,
+});
 
 function isNotModified(error: unknown): boolean {
   return error instanceof TelegramApiError && error.message.includes(TELEGRAM.NOT_MODIFIED);

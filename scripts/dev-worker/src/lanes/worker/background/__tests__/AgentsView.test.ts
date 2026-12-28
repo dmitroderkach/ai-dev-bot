@@ -9,12 +9,12 @@ import { createTestContainer, useRealTimers } from '../../../../test-utils';
 import type { TelegramMessage } from '../../../../types/telegram';
 import { AgentsView } from '../AgentsView';
 import type { SdkTask } from '../BackgroundTasks';
-import type { AgentState, AgentView } from '../../session/WorkerState';
-import { describeTool, elapsedText } from '../../turns/WorkerText';
+import { newAgentView, type AgentView } from '../AgentView';
+import type { AgentState } from '../../session/WorkerState';
+import { elapsedText } from '../../turns/WorkerText';
 import {
   AGENTS_HOME,
   AGENTS_REPO_DIR,
-  FIRST_CALL_MESSAGE_ID,
   bindAgentsView,
   type AgentsViewMocks,
 } from './__mocks__/AgentsView.mock';
@@ -99,14 +99,9 @@ describe('AgentsView', () => {
     agents.onTaskEvent(taskStarted(extra));
   /** The subagent shown in the chat (its view, with nothing sent yet). */
   const view = (taskId = TASK): AgentView => {
-    mocks.state.viewing = {
-      taskId,
-      steps: [],
-      stepsMessage: null,
-      texts: [],
-      sending: Promise.resolve(),
-    };
-    return mocks.state.viewing;
+    const shown = newAgentView(taskId);
+    mocks.state.viewing = shown;
+    return shown;
   };
   /** The delayed end of a subagent view and all it sent. */
   const viewEnded = async (): Promise<void> => {
@@ -418,6 +413,7 @@ describe('AgentsView', () => {
       agents.keyboard();
 
       await agents.onButton(MESSAGE_ID, 0);
+      await agents.settled();
 
       expect(said()).toEqual([i18n.t('worker.mainAgent')]);
       expect(mocks.chat.editHtml).toHaveBeenCalledWith(
@@ -481,14 +477,22 @@ describe('AgentsView', () => {
       await agents.switchView(TASK);
       await allSent();
 
-      const bash = describeTool(BASH_STEP.name, BASH_STEP.input);
-      const read = describeTool(READ_STEP.name, READ_STEP.input);
       expect(said()).toEqual([
         i18n.t('worker.viewingAgent', { name: DESCRIPTION, type: SUBAGENT_TYPE }),
         `${i18n.t('worker.agentBrief')}${BRIEF}`,
-        `🤖 ${DESCRIPTION}:\n${FIRST_TEXT}\n\n🔧 ${bash}\n\n🔧 ${read}\n\n🤖 ${DESCRIPTION}:\n${SECOND_TEXT}`,
+        `🤖 ${DESCRIPTION}:\n${FIRST_TEXT}`,
+        `🤖 ${DESCRIPTION}:\n${SECOND_TEXT}`,
       ]);
-      expect(mocks.chat.call).not.toHaveBeenCalled();
+      // The steps between them in one message, sent before the second text
+      expect(mocks.chat.sayRich).toHaveBeenCalledExactlyOnceWith([
+        { type: 'paragraph', text: `🔧 ${DESCRIPTION}` },
+        expect.objectContaining({ type: 'details', summary: expect.stringMatching(/^1\. Bash/) }),
+        expect.objectContaining({ type: 'details', summary: expect.stringMatching(/^2\. Read/) }),
+      ]);
+      const [steps] = mocks.chat.sayRich.mock.invocationCallOrder;
+      const says = mocks.chat.say.mock.invocationCallOrder;
+      expect(says[2]).toBeLessThan(steps);
+      expect(steps).toBeLessThan(says[3]);
       expect(mocks.state.viewing).toMatchObject({ taskId: TASK, texts: [FIRST_TEXT, SECOND_TEXT] });
     });
 
@@ -680,28 +684,6 @@ describe('AgentsView', () => {
       ]);
     });
 
-    it(`more than ${WORKER.AGENT_STEPS_SHOWN} steps: the last ones and the count, one message edited in place`, async () => {
-      view();
-      const steps = Array.from({ length: WORKER.AGENT_STEPS_SHOWN + 1 }, () => toolUse(BASH_STEP));
-
-      agents.onSubagentMessage({ agent_id: TASK });
-      agents.onSubagentMessage(streamed(TASK, ...steps));
-      await flushed();
-      agents.onSubagentMessage(streamed(TASK, toolUse(READ_STEP)));
-      await flushed();
-
-      const bash = describeTool(BASH_STEP.name, BASH_STEP.input);
-      const read = describeTool(READ_STEP.name, READ_STEP.input);
-      expect(mocks.chat.call).toHaveBeenCalledExactlyOnceWith('sendMessage', {
-        text: `🔧 ${i18n.t('worker.subagent')}\n${Array(WORKER.AGENT_STEPS_SHOWN).fill(bash).join('\n')}${i18n.t('worker.agentSteps', { count: steps.length })}`,
-      });
-      expect(mocks.chat.edit).toHaveBeenCalledWith(
-        FIRST_CALL_MESSAGE_ID,
-        expect.stringContaining(read),
-        { redraw: true }
-      );
-    });
-
     it('the owner switched away before it was sent: not shown', async () => {
       view();
 
@@ -712,7 +694,7 @@ describe('AgentsView', () => {
       await flushed();
 
       expect(mocks.chat.say).not.toHaveBeenCalled();
-      expect(mocks.chat.call).not.toHaveBeenCalled();
+      expect(mocks.chat.sayRich).not.toHaveBeenCalled();
     });
   });
 
