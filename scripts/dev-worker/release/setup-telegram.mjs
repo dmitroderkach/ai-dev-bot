@@ -45611,6 +45611,7 @@ var steps = {
   "steps.background": "in the background",
   "steps.running": "\u23F3 No result yet",
   "steps.noResult": "\u23F9 The turn ended before its result",
+  "steps.agentNoResult": "\u23F9 No result came while the subagent was shown",
   "steps.noOutput": "No output",
   "steps.outputDropped": "Output not kept: this turn has too much of it",
   "steps.cut": "\u2026 {count} characters cut \u2026",
@@ -45737,7 +45738,6 @@ var worker = {
   "worker.agentsHolding": "<i>I hold the main agent's answers until you switch back; questions and permissions always come.</i>",
   "worker.subagentEnded": "\u2139\uFE0F This subagent has already finished: /agents",
   "worker.subagent": "subagent",
-  "worker.agentSteps": "\n(steps: {count})",
   "worker.mainAgentHeld": "\u{1F9E0} Main agent. Answers while you watched the subagent: {count}",
   "worker.mainAgent": "\u{1F9E0} Main agent",
   "worker.viewingAgent": "\u{1F441} Now in the chat: \u{1F916} {name} ({type}). I pass your messages to it. /agents to switch",
@@ -46448,6 +46448,7 @@ var steps2 = {
   "steps.background": "w tle",
   "steps.running": "\u23F3 Nie ma jeszcze wyniku",
   "steps.noResult": "\u23F9 Tura sko\u0144czy\u0142a si\u0119 przed wynikiem",
+  "steps.agentNoResult": "\u23F9 Wynik nie przyszed\u0142, dop\xF3ki subagent by\u0142 pokazywany",
   "steps.noOutput": "Brak wyj\u015Bcia",
   "steps.outputDropped": "Wyj\u015Bcie nie zosta\u0142o zachowane: w tej turze jest go za du\u017Co",
   "steps.cut": "\u2026 wyci\u0119to znak\xF3w: {count} \u2026",
@@ -46542,7 +46543,6 @@ var worker2 = {
   "worker.agentsHolding": "<i>Odpowiedzi g\u0142\xF3wnego agenta wstrzymuj\u0119, dop\xF3ki nie prze\u0142\u0105czysz si\u0119 z powrotem; pytania i pro\u015Bby o zgod\u0119 przychodz\u0105 zawsze.</i>",
   "worker.subagentEnded": "\u2139\uFE0F Ten subagent ju\u017C sko\u0144czy\u0142: /agents",
   "worker.subagent": "subagent",
-  "worker.agentSteps": "\n(krok\xF3w: {count})",
   "worker.mainAgentHeld": "\u{1F9E0} G\u0142\xF3wny agent. Odpowiedzi, gdy ogl\u0105da\u0142e\u015B subagenta: {count}",
   "worker.mainAgent": "\u{1F9E0} G\u0142\xF3wny agent",
   "worker.viewingAgent": "\u{1F441} Teraz w czacie \u{1F916} {name} ({type}). Twoje wiadomo\u015Bci przekazuj\u0119 jemu. /agents, aby prze\u0142\u0105czy\u0107",
@@ -47121,6 +47121,7 @@ var steps3 = {
   "steps.background": "\u0443 \u0444\u043E\u043D\u0456",
   "steps.running": "\u23F3 \u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u0443 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454",
   "steps.noResult": "\u23F9 \u0425\u0456\u0434 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0432\u0441\u044F \u0440\u0430\u043D\u0456\u0448\u0435, \u043D\u0456\u0436 \u043F\u0440\u0438\u0439\u0448\u043E\u0432 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442",
+  "steps.agentNoResult": "\u23F9 \u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u043D\u0435 \u043F\u0440\u0438\u0439\u0448\u043E\u0432, \u0434\u043E\u043A\u0438 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430 \u0431\u0443\u043B\u043E \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E",
   "steps.noOutput": "\u0411\u0435\u0437 \u0432\u0438\u0432\u043E\u0434\u0443",
   "steps.outputDropped": "\u0412\u0438\u0432\u0456\u0434 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E: \u0443 \u0446\u044C\u043E\u043C\u0443 \u0445\u043E\u0434\u0456 \u0439\u043E\u0433\u043E \u0437\u0430\u0431\u0430\u0433\u0430\u0442\u043E",
   "steps.cut": "\u2026 \u0432\u0438\u0440\u0456\u0437\u0430\u043D\u043E \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432: {count} \u2026",
@@ -47215,7 +47216,6 @@ var worker3 = {
   "worker.agentsHolding": "<i>\u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u0430\u0433\u0435\u043D\u0442\u0430 \u043F\u0440\u0438\u0442\u0440\u0438\u043C\u0443\u044E, \u0434\u043E\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u043C\u043A\u043D\u0435\u0448\u0441\u044F \u043D\u0430\u0437\u0430\u0434; \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0439 \u0434\u043E\u0437\u0432\u043E\u043B\u0438 \u043F\u0440\u0438\u0445\u043E\u0434\u044F\u0442\u044C \u0437\u0430\u0432\u0436\u0434\u0438.</i>",
   "worker.subagentEnded": "\u2139\uFE0F \u0426\u0435\u0439 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442 \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0432: /agents",
   "worker.subagent": "\u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442",
-  "worker.agentSteps": "\n(\u043A\u0440\u043E\u043A\u0456\u0432: {count})",
   "worker.mainAgentHeld": "\u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442. \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456, \u043F\u043E\u043A\u0438 \u0442\u0438 \u0434\u0438\u0432\u0438\u0432\u0441\u044F \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430: {count}",
   "worker.mainAgent": "\u{1F9E0} \u041E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442",
   "worker.viewingAgent": "\u{1F441} \u0422\u0435\u043F\u0435\u0440 \u0443 \u0447\u0430\u0442\u0456 \u{1F916} {name} ({type}). \u0422\u0432\u043E\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0434\u0430\u044E \u0439\u043E\u043C\u0443. /agents \u2014 \u043F\u0435\u0440\u0435\u043C\u043A\u043D\u0443\u0442\u0438",
@@ -47633,6 +47633,17 @@ var TelegramClient = class {
     );
   }
   /**
+   * Send a rich message (https://core.telegram.org/bots/api#sendrichmessage), its texts shown as they are. Telegram may
+   * refuse it (a 4xx: telegramRefused): the caller's fallback.
+   */
+  async sendRich(blocks) {
+    return this.call(
+      "sendRichMessage",
+      { chat_id: this.chatId, rich_message: asWritten(blocks) },
+      { chat: false }
+    );
+  }
+  /**
    * Replace a message's content by a rich one (https://core.telegram.org/bots/api#editmessagetext, `rich_message`), its
    * texts shown as they are (no links, mentions or commands made of them), and its buttons (none unless given);
    * `redraw` and `stillWanted` as in `edit`. Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
@@ -47646,7 +47657,7 @@ var TelegramClient = class {
           {
             chat_id: this.chatId,
             message_id: messageId,
-            rich_message: { blocks, skip_entity_detection: true },
+            rich_message: asWritten(blocks),
             reply_markup: replyMarkup ?? { inline_keyboard: [] }
           },
           { ...options, chat: false }
@@ -47861,6 +47872,7 @@ TelegramClient = __decorateClass([
   __decorateParam(3, inject(Translator)),
   __decorateParam(4, inject(LoggerFactory))
 ], TelegramClient);
+var asWritten = (blocks) => ({ blocks, skip_entity_detection: true });
 var replyParameters = (messageId) => ({
   message_id: messageId,
   allow_sending_without_reply: true

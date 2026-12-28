@@ -54,6 +54,11 @@ export const STEPS_PAGE = {
   TEXT_MAX_CHARS: 9_000,
   /** One line of a step (a path, a description). */
   LINE_MAX_CHARS: 500,
+  /**
+   * Kept free in a message for the result of each step still running (a subagent's steps, whose messages keep their
+   * steps): the longest recorded output with its cut line, and the time in the summary.
+   */
+  RESULT_ROOM_CHARS: TURN_STEPS.OUTPUT_HEAD_CHARS + TURN_STEPS.OUTPUT_TAIL_CHARS + 100,
   /** The document sent instead when Telegram refuses the rich message. */
   DOCUMENT_NAME: 'turn-steps.txt',
 } as const;

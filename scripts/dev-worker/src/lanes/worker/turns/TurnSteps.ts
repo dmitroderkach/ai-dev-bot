@@ -3,28 +3,13 @@ import { inject, injectable } from '../../../di/decorators';
 import { StateStore } from '../../../clients/aws/StateStore';
 import { TURN_STEPS } from '../../../constants/turnSteps';
 import { BestEffort } from '../../../core/BestEffort';
-import { Config } from '../../../core/Config';
 import { Translator } from '../../../i18n/Translator';
 import type { InlineKeyboard } from '../../../types/telegram';
 import type { TurnStep, TurnStepsRecord } from '../../../types/turnSteps';
-import {
-  fitSteps,
-  recordedInput,
-  recordedOutput,
-  resultText,
-  stepBytes,
-  type RecordingOptions,
-} from '../../../utils/turns/StepRecording';
+import { fitSteps, stepBytes } from '../../../utils/turns/StepRecording';
 import { detailsKeyboard, turnStepsKey } from '../../../utils/turns/StepsView';
-import { maskSecrets } from '../../../utils/secrets/SecretMask';
 import type { TurnState } from '../session/WorkerState';
-
-/** A tool call of the main turn, as the SDK's stream gives it. */
-export interface StepCall {
-  id: string;
-  name: string;
-  input: Record<string, unknown>;
-}
+import { StepRecorder, type StepCall } from './StepRecorder';
 
 /** The steps of the turn in progress and how far they are saved. */
 interface StepLog {
@@ -56,24 +41,17 @@ interface StepLog {
  * another, so an older state never lands on a newer one. Best effort: the turn goes on without them. A quiet turn is
  * only remembered: nothing is written unless an owner's message claims it. While the turn runs its details are shown from
  * here (`record`); "🔍 Details" (`keyboard`, `finish`) is offered only for a record that is written too.
- *
- * Env: BASH_DEFAULT_TIMEOUT_MS (Claude Code's own variable, passed on to it), shown as the default timeout.
  */
 @injectable()
 export class TurnSteps {
-  private readonly secrets: readonly string[];
-  private readonly bashTimeoutMs: number;
   private log: StepLog | null = null;
 
   constructor(
     @inject(StateStore) private readonly store: StateStore,
     @inject(BestEffort) private readonly bestEffort: BestEffort,
-    @inject(Config) config: Config,
+    @inject(StepRecorder) private readonly recorder: StepRecorder,
     @inject(Translator) private readonly i18n: Translator
-  ) {
-    this.secrets = config.secretValues();
-    this.bashTimeoutMs = Number(config.string(TURN_STEPS.BASH_TIMEOUT_VARIABLE));
-  }
+  ) {}
 
   /** A tool call of `turn`: its step (the turn has counted it already). */
   public onToolUse(turn: TurnState, call: StepCall): void {
@@ -97,15 +75,7 @@ export class TurnSteps {
       };
     }
     const { log } = this;
-    const step: TurnStep = {
-      n: turn.steps,
-      name: call.name,
-      input: recordedInput(call.input, this.recording()),
-      startedAt: Date.now(),
-      ms: null,
-      status: 'running',
-      output: null,
-    };
+    const step = this.recorder.started(call, turn.steps, Date.now());
     log.steps.push(step);
     log.open.set(call.id, step);
     this.grown(log, stepBytes(step));
@@ -117,10 +87,9 @@ export class TurnSteps {
     const step = log?.open.get(id);
     if (!log || !step) return;
     log.open.delete(id);
-    step.ms = Date.now() - step.startedAt;
-    step.status = isError ? 'error' : 'ok';
-    step.output = recordedOutput(resultText(content), this.recording());
-    this.grown(log, Buffer.byteLength(step.output));
+    const result = this.recorder.result(content, isError, Date.now());
+    this.recorder.end(step, result);
+    this.grown(log, Buffer.byteLength(result.output));
   }
 
   /** An owner's message claimed the quiet turn: its steps so far count, and are written from now on. */
@@ -135,7 +104,7 @@ export class TurnSteps {
 
   /** A line shown with the details, its secrets masked as theirs are. */
   public masked(line: string): string {
-    return maskSecrets(line, this.secrets);
+    return this.recorder.masked(line);
   }
 
   /**
@@ -171,15 +140,11 @@ export class TurnSteps {
     this.log = null;
   }
 
-  private recording(): RecordingOptions {
-    return { secrets: this.secrets, cutLine: (count) => this.i18n.t('steps.cut', { count }) };
-  }
-
   /** The log changed by about `bytes`: kept within the record's size (in memory too), and written. */
   private grown(log: StepLog, bytes: number): void {
     log.bytes += bytes;
     if (log.bytes > TURN_STEPS.RECORD_MAX_BYTES)
-      log.bytes = fitSteps(log.steps, TURN_STEPS.RECORD_MAX_BYTES, this.recording().cutLine);
+      log.bytes = fitSteps(log.steps, TURN_STEPS.RECORD_MAX_BYTES, this.recorder.options.cutLine);
     this.schedule(log);
   }
 
@@ -216,6 +181,7 @@ export class TurnSteps {
   }
 
   private recordOf(log: StepLog): TurnStepsRecord {
+    const { bashTimeoutMs } = this.recorder;
     return {
       version: TURN_STEPS.VERSION,
       turnId: log.turnId,
@@ -223,7 +189,7 @@ export class TurnSteps {
       updatedAt: Date.now(),
       finished: log.finished,
       ...(log.statusLine ? { statusLine: log.statusLine } : {}),
-      ...(this.bashTimeoutMs > 0 ? { bashTimeoutMs: this.bashTimeoutMs } : {}),
+      ...(bashTimeoutMs ? { bashTimeoutMs } : {}),
       steps: log.steps,
     };
   }

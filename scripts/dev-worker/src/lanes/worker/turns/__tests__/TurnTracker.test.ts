@@ -7,7 +7,7 @@ import { createTestContainer } from '../../../../test-utils';
 import type { ContextUsage } from '../../../../types/settings';
 import type { TurnStepsRecord } from '../../../../types/turnSteps';
 import { ownerReason } from '../../../../utils/OwnerErrorText';
-import type { AgentView } from '../../session/WorkerState';
+import { newAgentView } from '../../background/AgentView';
 import { TurnTracker } from '../TurnTracker';
 import {
   bindTurnDeliveryMocks,
@@ -39,13 +39,7 @@ const BAD_GATEWAY = 502;
 const BAD_REQUEST = 400;
 const ATTEMPTS = 3;
 const AFTER_COMPACT: ContextUsage = { percentage: 12, totalTokens: 24_000 };
-const VIEW: AgentView = {
-  taskId: 'a1',
-  steps: [],
-  stepsMessage: null,
-  texts: [],
-  sending: Promise.resolve(),
-};
+const VIEW = newAgentView('a1');
 
 /** The worker's turns in the chat: "⏳ Working…", its steps, the final status and the answer. */
 describe('TurnTracker', () => {

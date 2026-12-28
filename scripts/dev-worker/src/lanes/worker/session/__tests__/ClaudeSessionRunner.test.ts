@@ -309,7 +309,7 @@ describe('ClaudeSessionRunner', () => {
       expect(turns.finishTurn).toHaveBeenCalledWith(REFUSED);
     });
 
-    it("a subagent's messages go to its view only", async () => {
+    it("a subagent's messages, its tool results too, go to its view only", async () => {
       await play(
         { type: 'assistant', agent_id: TASK_ID, message: { content: [] } },
         {
@@ -318,7 +318,10 @@ describe('ClaudeSessionRunner', () => {
           message: { content: [{ type: 'tool_result', tool_use_id: TOOL_ID, content: 'x' }] },
         }
       );
-      expect(agents.onSubagentMessage).toHaveBeenCalled();
+      expect(agents.onSubagentMessage.mock.calls.map(([{ type }]) => type)).toEqual([
+        'assistant',
+        'user',
+      ]);
       expect(turns.ensureTurn).not.toHaveBeenCalled();
       expect(turns.onToolResult).not.toHaveBeenCalled();
     });

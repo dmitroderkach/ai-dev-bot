@@ -9,7 +9,7 @@ import {
   type TurnDeliveryMocks,
 } from '../../__tests__/__mocks__/TurnTracker.mock';
 import { MessageDelivery, type QueuedMessage } from '../../session/MessageDelivery';
-import type { AgentView } from '../../session/WorkerState';
+import { newAgentView } from '../../background/AgentView';
 import { TurnTracker } from '../TurnTracker';
 
 const TOOL_ID = 'tool-1';
@@ -17,13 +17,7 @@ const VOICE_NOTE = '[Voice reply:';
 const VOICE: QueuedMessage = { attachments: [{ kind: 'voice', file_id: 'voice-1' }] };
 const TEXT: QueuedMessage = { text: 'and the tests?' };
 const HANDED_OVER_VOICE: QueuedMessage = { text: 'Task: deploy', handover: true, spoken: true };
-const VIEW: AgentView = {
-  taskId: 'a1',
-  steps: [],
-  stepsMessage: null,
-  texts: [],
-  sending: Promise.resolve(),
-};
+const VIEW = newAgentView('a1');
 
 /**
  * The voice reply over the worker's turns (mode auto): MessageDelivery and TurnTracker together, the end of each turn

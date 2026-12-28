@@ -64,7 +64,6 @@ export const worker = {
     "<i>I hold the main agent's answers until you switch back; questions and permissions always come.</i>",
   'worker.subagentEnded': 'ℹ️ This subagent has already finished: /agents',
   'worker.subagent': 'subagent',
-  'worker.agentSteps': '\n(steps: {count})',
   'worker.mainAgentHeld': '🧠 Main agent. Answers while you watched the subagent: {count}',
   'worker.mainAgent': '🧠 Main agent',
   'worker.viewingAgent':

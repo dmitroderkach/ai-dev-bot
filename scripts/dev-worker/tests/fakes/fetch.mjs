@@ -90,7 +90,7 @@ function failureAnswer(rule) {
   );
 }
 
-/** Telegram's refusal of a rich message edited in, if it breaks a documented rule. */
+/** Telegram's refusal of a rich message sent or edited in, if it breaks a documented rule. */
 function richRefusal(body) {
   if (body?.rich_message === undefined) return null;
   const problem =
@@ -119,12 +119,20 @@ async function telegram(url, init) {
     record('telegram', { method, body, failed: failure.status });
     return failureAnswer(failure);
   }
-  const sends = ['sendMessage', 'sendVoice', 'sendDocument', 'sendPhoto', 'sendAudio'];
+  const sends = [
+    'sendMessage',
+    'sendRichMessage',
+    'sendVoice',
+    'sendDocument',
+    'sendPhoto',
+    'sendAudio',
+  ];
   // The id a send gets is recorded with it (a scenario presses the buttons of that message)
   const sentId = sends.includes(method) ? ++messageId : undefined;
   record('telegram', { method, body, ...(sentId ? { messageId: sentId } : {}) });
   switch (method) {
     case 'sendMessage':
+    case 'sendRichMessage':
     case 'sendVoice':
     case 'sendDocument':
     case 'sendPhoto':

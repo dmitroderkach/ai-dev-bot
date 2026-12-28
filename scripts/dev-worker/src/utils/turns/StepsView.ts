@@ -66,17 +66,33 @@ export function durationText(ms: number): string {
   return rest ? `${minutes}m${two(rest)}s` : `${minutes}m`;
 }
 
-/** The blocks of one record's steps. */
-class StepBlocks {
+/** What a step's block says beyond the step itself (a turn's record has it). */
+export interface StepsContext {
+  /** Nothing more comes: a step without a result gets none. */
+  finished: boolean;
+  /** The timeout of a Bash command that names none (default: TURN_STEPS.BASH_TIMEOUT_MS). */
+  bashTimeoutMs?: number;
+  /** The line of a step that gets no result (default: the turn ended before it). */
+  noResult?: string;
+}
+
+/** The blocks of steps. */
+export class StepBlocks {
   constructor(
     private readonly i18n: Translator,
-    private readonly record: TurnStepsRecord
+    private readonly context: StepsContext
   ) {}
 
   /** "3. Bash: npm test · ✅ · 12s" with the step inside, closed. */
   public details(step: TurnStep): RichBlock {
     const running = step.status === 'running';
-    const icon = running ? (this.record.finished ? '⏹' : '⏳') : step.status === 'ok' ? '✅' : '❌';
+    const icon = running
+      ? this.context.finished
+        ? '⏹'
+        : '⏳'
+      : step.status === 'ok'
+        ? '✅'
+        : '❌';
     const title = clipText(describeTool(step.name, step.input), STEPS_PAGE.LINE_MAX_CHARS);
     const time = step.ms === null ? '' : ` · ${durationText(step.ms)}`;
     return {
@@ -90,7 +106,8 @@ class StepBlocks {
     if (step.output?.trim()) return this.code(step.output);
     if (step.outputDropped) return this.line(this.i18n.t('steps.outputDropped'));
     if (step.status !== 'running') return this.line(this.i18n.t('steps.noOutput'));
-    return this.line(this.i18n.t(this.record.finished ? 'steps.noResult' : 'steps.running'));
+    if (!this.context.finished) return this.line(this.i18n.t('steps.running'));
+    return this.line(this.context.noResult ?? this.i18n.t('steps.noResult'));
   }
 
   private input({ name, input }: TurnStep): RichBlock[] {
@@ -123,7 +140,7 @@ class StepBlocks {
     else if (!background)
       notes.push(
         this.i18n.t('steps.timeoutDefault', {
-          time: durationText(this.record.bashTimeoutMs ?? TURN_STEPS.BASH_TIMEOUT_MS),
+          time: durationText(this.context.bashTimeoutMs ?? TURN_STEPS.BASH_TIMEOUT_MS),
         })
       );
     if (background) notes.push(this.i18n.t('steps.background'));
@@ -199,7 +216,12 @@ function plainTextOf(blocks: readonly RichBlock[]): string {
 }
 
 /** What a block takes of Telegram's limits: characters and blocks, the nested ones included. */
-function sizeOf(block: RichBlock): { chars: number; blocks: number } {
+export interface RichSize {
+  chars: number;
+  blocks: number;
+}
+
+export function sizeOf(block: RichBlock): RichSize {
   if (block.type !== 'details') return { chars: richTextOf(block.text).length, blocks: 1 };
   const inside = block.blocks.map(sizeOf);
   return {
@@ -207,6 +229,10 @@ function sizeOf(block: RichBlock): { chars: number; blocks: number } {
     blocks: 1 + inside.reduce((sum, { blocks }) => sum + blocks, 0),
   };
 }
+
+/** Whether so much fits one rich message (STEPS_PAGE). */
+export const fitsPage = ({ chars, blocks }: RichSize): boolean =>
+  chars <= STEPS_PAGE.MAX_CHARS && blocks <= STEPS_PAGE.MAX_BLOCKS;
 
 /** The steps in pages, in order: as many whole steps on each as fit (a page's steps stay when more are added). */
 function pagesOf(details: readonly RichBlock[]): { from: number; to: number }[] {
@@ -218,7 +244,7 @@ function pagesOf(details: readonly RichBlock[]): { from: number; to: number }[] 
     const page = pages.at(-1);
     chars += size.chars;
     blocks += size.blocks;
-    if (page && chars <= STEPS_PAGE.MAX_CHARS && blocks <= STEPS_PAGE.MAX_BLOCKS) page.to = index;
+    if (page && fitsPage({ chars, blocks })) page.to = index;
     else {
       pages.push({ from: index, to: index });
       ({ chars, blocks } = size);

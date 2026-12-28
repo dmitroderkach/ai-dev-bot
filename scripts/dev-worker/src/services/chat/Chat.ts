@@ -81,6 +81,11 @@ export class Chat {
     return this.telegram.editHtml(messageId, html, this.keyboard(replyMarkup), options);
   }
 
+  /** Send a rich message (TelegramClient.sendRich). Telegram may refuse it (telegramRefused). */
+  public async sayRich(blocks: RichBlock[]): Promise<TelegramMessage> {
+    return this.telegram.sendRich(blocks);
+  }
+
   /**
    * Replace a message's content by a rich one (TelegramClient.editRich) and its buttons (none unless given); `redraw` as
    * in `edit`. Telegram may refuse it (telegramRefused).

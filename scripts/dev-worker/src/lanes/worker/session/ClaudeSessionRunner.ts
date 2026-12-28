@@ -192,12 +192,13 @@ export class ClaudeSessionRunner {
     if (message.session_id && message.session_id !== state.meta?.sessionId) {
       state.patchMeta({ sessionId: message.session_id });
     }
-    // A subagent's message (forwardSubagentText): for /agents only, not a step of the main turn
+    // A subagent's message (forwardSubagentText): its texts and tool calls, or their results; for /agents only, never a
+    // step of the main turn
     if (
       (message.type === 'assistant' || message.type === 'user') &&
       (message.agent_id || message.parent_tool_use_id)
     ) {
-      if (message.type === 'assistant') this.agents.onSubagentMessage(message);
+      this.agents.onSubagentMessage(message);
       return;
     }
     // Claude Code's refusal of a request by the plan limit (a synthetic message with the exact reset): no step of a

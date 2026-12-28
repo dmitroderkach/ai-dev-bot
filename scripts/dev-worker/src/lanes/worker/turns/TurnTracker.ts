@@ -29,7 +29,8 @@ import { AgentsView } from '../background/AgentsView';
 import { InterruptedTask, type ContinuationLine } from './InterruptedTask';
 import { RateLimits } from './RateLimits';
 import { TurnStatusMessage } from './TurnStatusMessage';
-import { TurnSteps, type StepCall } from './TurnSteps';
+import type { StepCall } from './StepRecorder';
+import { TurnSteps } from './TurnSteps';
 import { SessionPersistence } from '../session/SessionPersistence';
 import { WorkerActivity } from '../WorkerActivity';
 import { WorkerChat } from '../chat/WorkerChat';
@@ -152,9 +153,9 @@ export class TurnTracker {
     void this.cutOff(this.i18n.t('worker.turnFailed'));
   }
 
-  /** The worker stops: a turn that got no result until now is over. */
+  /** The worker stops: a turn that got no result until now is over, and so are the steps of a shown subagent. */
   public async onStop(): Promise<void> {
-    await this.cutOff(this.i18n.t('worker.turnStoppedStatus'));
+    await Promise.all([this.cutOff(this.i18n.t('worker.turnStoppedStatus')), this.agents.onStop()]);
   }
 
   /** Something waits for the owner: "⏳ Working…" of the running turn points at the question. */

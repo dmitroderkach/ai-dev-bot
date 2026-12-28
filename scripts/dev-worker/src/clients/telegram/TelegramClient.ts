@@ -206,6 +206,18 @@ export class TelegramClient {
   }
 
   /**
+   * Send a rich message (https://core.telegram.org/bots/api#sendrichmessage), its texts shown as they are. Telegram may
+   * refuse it (a 4xx: telegramRefused): the caller's fallback.
+   */
+  public async sendRich(blocks: RichBlock[]): Promise<TelegramMessage> {
+    return this.call<TelegramMessage>(
+      'sendRichMessage',
+      { chat_id: this.chatId, rich_message: asWritten(blocks) },
+      { chat: false }
+    );
+  }
+
+  /**
    * Replace a message's content by a rich one (https://core.telegram.org/bots/api#editmessagetext, `rich_message`), its
    * texts shown as they are (no links, mentions or commands made of them), and its buttons (none unless given);
    * `redraw` and `stillWanted` as in `edit`. Telegram may refuse it (a 4xx: telegramRefused): the caller's fallback.
@@ -223,7 +235,7 @@ export class TelegramClient {
           {
             chat_id: this.chatId,
             message_id: messageId,
-            rich_message: { blocks, skip_entity_detection: true },
+            rich_message: asWritten(blocks),
             reply_markup: replyMarkup ?? { inline_keyboard: [] },
           },
           { ...options, chat: false }
@@ -465,6 +477,9 @@ export class TelegramClient {
     }
   }
 }
+
+/** An InputRichMessage whose texts are shown as they are (no links, mentions or commands made of them). */
+const asWritten = (blocks: RichBlock[]) => ({ blocks, skip_entity_detection: true });
 
 /** A reply to a message, sent on its own when that one is gone. */
 const replyParameters = (messageId: number) => ({

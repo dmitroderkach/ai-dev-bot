@@ -2,6 +2,7 @@ import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import { injectable } from '../../../di/decorators';
 import type { BackgroundRecord } from '../../../utils/background/BackgroundRecords';
 import type { VoiceTrigger } from '../../../utils/voice/VoiceMode';
+import type { AgentView } from '../background/AgentView';
 
 /** meta.json of the worker: the session, the settings it mirrors and the on-call runs it has seen. */
 export interface WorkerMeta {
@@ -77,20 +78,6 @@ export interface AgentState {
   runId?: string | null;
   /** Listed in the SDK's live background tasks (`background_tasks_changed`) the last time they changed. */
   live?: boolean;
-}
-
-/** The subagent shown in the chat. */
-export interface AgentView {
-  taskId: string;
-  steps: string[];
-  stepsMessage: { message_id: number } | null;
-  texts: string[];
-  sending: Promise<void>;
-  /** Its streamed messages not in the chat yet (sent coalesced, at most once per AGENT_MIRROR_INTERVAL_MS). */
-  pending?: { texts: string[]; steps: string[] };
-  /** The coming send of `pending`, and when the last one went (ms). */
-  flushTimer?: NodeJS.Timeout | null;
-  lastFlushAt?: number;
 }
 
 /** A tool call of the session (the command / prompt of a background task). */

@@ -16,6 +16,7 @@ import type { RichBlock } from '../../../../types/richMessage';
 import type { EditOptions, InlineKeyboard } from '../../../../types/telegram';
 import { WorkerChat } from '../../chat/WorkerChat';
 import type { TurnState } from '../../session/WorkerState';
+import { StepRecorder } from '../StepRecorder';
 import { TurnStatusMessage } from '../TurnStatusMessage';
 import { TurnSteps } from '../TurnSteps';
 
@@ -64,7 +65,7 @@ describe('TurnStatusMessage', () => {
     container.bind(BestEffort).toSelf();
     container.bind(OwnerTimeZone).toSelf();
     container.bind(Config).toInstance(new Config({}));
-    for (const service of [StepDetailsMessage, TurnSteps, TurnStatusMessage])
+    for (const service of [StepDetailsMessage, StepRecorder, TurnSteps, TurnStatusMessage])
       container.bind(service).toSelf();
     steps = container.get(TurnSteps);
     status = container.get(TurnStatusMessage);

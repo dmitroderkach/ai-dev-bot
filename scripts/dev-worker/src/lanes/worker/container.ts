@@ -7,6 +7,7 @@ import { bindSharedChatServices } from '../../di/shared-bindings';
 import { Chat } from '../../services/chat/Chat';
 import { VoiceService } from '../../services/VoiceService';
 import { claudeHome } from '../../utils/Isolation';
+import { AgentMessages } from './background/AgentMessages';
 import { AgentsView } from './background/AgentsView';
 import { BackgroundTasks } from './background/BackgroundTasks';
 import { ClaudeInput } from './session/ClaudeInput';
@@ -22,6 +23,7 @@ import { SavedPlans } from './chat/SavedPlans';
 import { SessionPersistence } from './session/SessionPersistence';
 import { SimulatedLimit } from './session/SimulatedLimit';
 import { ToolPermissions } from './turns/ToolPermissions';
+import { StepRecorder } from './turns/StepRecorder';
 import { TurnStatusMessage } from './turns/TurnStatusMessage';
 import { TurnSteps } from './turns/TurnSteps';
 import { TurnTracker } from './turns/TurnTracker';
@@ -70,6 +72,8 @@ export function createWorkerContainer(env: Environment): Container {
     WorkerSettings,
     SessionPersistence,
     SimulatedLimit,
+    StepRecorder,
+    AgentMessages,
     AgentsView,
     TurnSteps,
     TurnStatusMessage,

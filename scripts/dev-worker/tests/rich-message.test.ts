@@ -1,6 +1,7 @@
 /**
  * The step details of a turn against Telegram's documented limits of a rich message (fakes/rich-message.mjs, what the
- * fake Bot API refuses): every page of any turn is one Telegram takes, and no step is lost or split.
+ * fake Bot API refuses): every page of any turn and every message of a subagent's steps is one Telegram takes, and no step
+ * is lost or split.
  */
 import { describe, expect, it } from 'vitest';
 import { richMessageProblem } from './fakes/rich-message.mjs';
@@ -8,7 +9,8 @@ import { LANGUAGES } from '../src/constants/i18n';
 import { TURN_STEPS } from '../src/constants/turnSteps';
 import { Translator } from '../src/i18n/Translator';
 import type { RichDetails } from '../src/types/richMessage';
-import type { TurnStepsRecord } from '../src/types/turnSteps';
+import type { TurnStep, TurnStepsRecord } from '../src/types/turnSteps';
+import { agentStepFits, agentStepsBlocks } from '../src/utils/turns/AgentStepsView';
 import { recordedInput, recordedOutput } from '../src/utils/turns/StepRecording';
 import { stepsPage } from '../src/utils/turns/StepsView';
 
@@ -40,6 +42,32 @@ function turn(count: number, name: string, input: Record<string, unknown>, outpu
   return record;
 }
 
+/** What, how many steps, the tool, its input, its output. */
+const STEP_KINDS: [string, number, string, Record<string, unknown>, string][] = [
+  ['huge commands and outputs', 9, 'Bash', { command: 'c '.repeat(HUGE) }, 'o '.repeat(HUGE)],
+  ['emoji', 9, 'Bash', { command: '🚀'.repeat(HUGE) }, '🚀'.repeat(HUGE)],
+  ['a JSON input full of line ends', 9, 'mcp__x', { text: '\n"'.repeat(HUGE) }, 'ok'],
+  [
+    'huge edits',
+    9,
+    'Edit',
+    {
+      file_path: 'p'.repeat(HUGE),
+      old_string: '\n'.repeat(HUGE),
+      new_string: 'n\n'.repeat(HUGE),
+    },
+    'ok',
+  ],
+  [
+    'a huge prompt',
+    9,
+    'Agent',
+    { description: 'd '.repeat(HUGE), prompt: 'p '.repeat(HUGE) },
+    'ok',
+  ],
+  ['very many small steps', 1_000, 'Bash', { command: 'ls', description: 'List' }, 'ok'],
+];
+
 describe("step details within Telegram's limits", () => {
   it.each(LANGUAGES)('%s: a small turn', (language) => {
     const i18n = new Translator();
@@ -54,30 +82,7 @@ describe("step details within Telegram's limits", () => {
     expect(richMessageProblem({ blocks })).toBeNull();
   });
 
-  it.each([
-    ['huge commands and outputs', 9, 'Bash', { command: 'c '.repeat(HUGE) }, 'o '.repeat(HUGE)],
-    ['emoji', 9, 'Bash', { command: '🚀'.repeat(HUGE) }, '🚀'.repeat(HUGE)],
-    ['a JSON input full of line ends', 9, 'mcp__x', { text: '\n"'.repeat(HUGE) }, 'ok'],
-    [
-      'huge edits',
-      9,
-      'Edit',
-      {
-        file_path: 'p'.repeat(HUGE),
-        old_string: '\n'.repeat(HUGE),
-        new_string: 'n\n'.repeat(HUGE),
-      },
-      'ok',
-    ],
-    [
-      'a huge prompt',
-      9,
-      'Agent',
-      { description: 'd '.repeat(HUGE), prompt: 'p '.repeat(HUGE) },
-      'ok',
-    ],
-    ['very many small steps', 1_000, 'Bash', { command: 'ls', description: 'List' }, 'ok'],
-  ])('%s: every page', (_what, count, name, input, output) => {
+  it.each(STEP_KINDS)('%s: every page', (_what, count, name, input, output) => {
     const i18n = new Translator();
     const record = turn(count, name, input, output);
     const seen: number[] = [];
@@ -101,6 +106,41 @@ describe("step details within Telegram's limits", () => {
     }
     expect(seen).toEqual(record.steps.map(({ n }) => n));
   });
+
+  it.each(STEP_KINDS)(
+    '%s: the messages of a subagent, while its steps run and once every result came',
+    (_what, count, name, input, output) => {
+      const i18n = new Translator();
+      const { steps } = turn(count, name, input, output);
+      const head = { name: 'n'.repeat(HUGE), earlier: '… 1000 earlier messages' };
+      const messages: TurnStep[][] = [];
+      const running = (step: TurnStep): TurnStep => ({
+        ...step,
+        ms: null,
+        status: 'running',
+        output: null,
+      });
+      for (const step of steps) {
+        const last = messages.at(-1);
+        if (last && agentStepFits(i18n, { ...head, steps: last }, running(step), false))
+          last.push(running(step));
+        else messages.push([running(step)]);
+      }
+      expect(messages.length).toBeGreaterThan(1);
+      expect(messages.flat().map(({ n }) => n)).toEqual(steps.map(({ n }) => n));
+      for (const kept of messages) {
+        const ended = kept.map(({ n }) => ({ ...steps[n - 1], ms: 65_000 }));
+        for (const [shown, finished] of [
+          [kept, false],
+          [kept, true],
+          [ended, false],
+        ] as const) {
+          const blocks = agentStepsBlocks(i18n, { ...head, steps: shown }, { finished });
+          expect(richMessageProblem({ blocks })).toBeNull();
+        }
+      }
+    }
+  );
 
   it('the check itself refuses what Telegram documents as wrong', () => {
     const line = { type: 'paragraph', text: 'x' };

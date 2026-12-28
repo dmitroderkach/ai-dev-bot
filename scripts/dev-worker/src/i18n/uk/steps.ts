@@ -12,6 +12,7 @@ export const steps: SectionOf<typeof en> = {
   'steps.background': 'у фоні',
   'steps.running': '⏳ Результату ще немає',
   'steps.noResult': '⏹ Хід завершився раніше, ніж прийшов результат',
+  'steps.agentNoResult': '⏹ Результат не прийшов, доки субагента було показано',
   'steps.noOutput': 'Без виводу',
   'steps.outputDropped': 'Вивід не збережено: у цьому ході його забагато',
   'steps.cut': '… вирізано символів: {count} …',

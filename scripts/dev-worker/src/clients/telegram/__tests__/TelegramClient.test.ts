@@ -267,6 +267,16 @@ describe('TelegramClient', () => {
       expect(sentBody(spy, 1).reply_markup).toEqual({ inline_keyboard: [] });
     });
 
+    it('sent as a message of its own', async () => {
+      const spy = stubFetch([ok({ message_id: MESSAGE_ID })]);
+      await expect(telegram.sendRich(blocks)).resolves.toMatchObject({ message_id: MESSAGE_ID });
+      expect(sentUrl(spy, 0)).toMatch(/\/sendRichMessage$/);
+      expect(sentBody(spy, 0)).toEqual({
+        chat_id: CHAT,
+        rich_message: { blocks, skip_entity_detection: true },
+      });
+    });
+
     it('a refusal reaches the caller, recognizable', async () => {
       stubFetch([refused('Bad Request: RICH_MESSAGE_INVALID')]);
       const error = await telegram.editRich(MESSAGE_ID, blocks).catch((reason: unknown) => reason);

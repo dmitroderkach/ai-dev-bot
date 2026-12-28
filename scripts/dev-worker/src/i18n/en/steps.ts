@@ -9,6 +9,7 @@ export const steps = {
   'steps.background': 'in the background',
   'steps.running': '⏳ No result yet',
   'steps.noResult': '⏹ The turn ended before its result',
+  'steps.agentNoResult': '⏹ No result came while the subagent was shown',
   'steps.noOutput': 'No output',
   'steps.outputDropped': 'Output not kept: this turn has too much of it',
   'steps.cut': '… {count} characters cut …',

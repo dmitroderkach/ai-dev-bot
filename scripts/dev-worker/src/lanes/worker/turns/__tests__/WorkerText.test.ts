@@ -33,20 +33,24 @@ describe('WorkerText', () => {
   });
 
   describe('contentParts', () => {
-    it('the texts (trimmed, blank ones left out) and the tool calls of a message', () => {
+    it('the texts (trimmed, blank ones left out), the tool calls and the tool results of a message', () => {
       const content = [
         { type: 'text', text: '  Hello  ' },
         { type: 'text', text: '   ' },
         { type: 'tool_use', name: 'Bash', input: { command: COMMAND } },
-        { type: 'tool_use' },
+        { type: 'tool_result', tool_use_id: 'a', content: 'ok' },
         { type: 'thinking', text: 'hidden' },
       ];
 
-      expect(contentParts(content)).toEqual({ texts: ['Hello'], steps: [`Bash: ${COMMAND}`, ''] });
+      expect(contentParts(content)).toEqual({
+        texts: ['Hello'],
+        calls: [content[2]],
+        results: [content[3]],
+      });
     });
 
     it('nothing from content that is not a list', () => {
-      expect(contentParts('plain')).toEqual({ texts: [], steps: [] });
+      expect(contentParts('plain')).toEqual({ texts: [], calls: [], results: [] });
     });
   });
 

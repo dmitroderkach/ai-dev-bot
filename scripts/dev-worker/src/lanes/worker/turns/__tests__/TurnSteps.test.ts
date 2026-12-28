@@ -8,6 +8,7 @@ import { FailureReporter } from '../../../../core/FailureReporter';
 import { createTestContainer } from '../../../../test-utils';
 import type { TurnStepsRecord } from '../../../../types/turnSteps';
 import type { TurnState } from '../../session/WorkerState';
+import { StepRecorder } from '../StepRecorder';
 import { TurnSteps } from '../TurnSteps';
 
 const NOW = new Date('2026-12-28T12:00:00Z');
@@ -40,6 +41,7 @@ describe('TurnSteps', () => {
     container.bind(FailureReporter).toInstance(failures);
     container.bind(BestEffort).toSelf();
     container.bind(Config).toInstance(new Config(env));
+    container.bind(StepRecorder).toSelf();
     container.bind(TurnSteps).toSelf();
     steps = container.get(TurnSteps);
   }

@@ -1,6 +1,4 @@
-/** Texts the worker shows about tool calls, durations and subagent messages (pure). */
-import { describeTool } from '../../../utils/claude/ToolText';
-
+/** Texts the worker shows about durations and subagent messages, and the parts of a message's content (pure). */
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
@@ -28,15 +26,20 @@ export interface ContentItem {
   content?: unknown;
 }
 
-/** The text and tool calls of a message's content. */
-export function contentParts(content: unknown): { texts: string[]; steps: string[] } {
-  const texts: string[] = [];
-  const steps: string[] = [];
-  for (const item of (Array.isArray(content) ? content : []) as ContentItem[]) {
-    if (item.type === 'text' && item.text?.trim()) texts.push(item.text.trim());
-    if (item.type === 'tool_use') steps.push(describeTool(item.name ?? '', item.input));
-  }
-  return { texts, steps };
+/** The texts, the tool calls and the tool results of a message's content. */
+export interface ContentParts {
+  texts: string[];
+  calls: ContentItem[];
+  results: ContentItem[];
+}
+
+export function contentParts(content: unknown): ContentParts {
+  const items = (Array.isArray(content) ? content : []) as ContentItem[];
+  return {
+    texts: items.flatMap((item) => (item.type === 'text' && item.text?.trim()) || []),
+    calls: items.filter((item) => item.type === 'tool_use'),
+    results: items.filter((item) => item.type === 'tool_result'),
+  };
 }
 
 /** The text of a user message (a subagent's brief): a string, or its text blocks. */

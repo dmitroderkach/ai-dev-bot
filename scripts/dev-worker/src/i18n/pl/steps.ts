@@ -12,6 +12,7 @@ export const steps: SectionOf<typeof en> = {
   'steps.background': 'w tle',
   'steps.running': '⏳ Nie ma jeszcze wyniku',
   'steps.noResult': '⏹ Tura skończyła się przed wynikiem',
+  'steps.agentNoResult': '⏹ Wynik nie przyszedł, dopóki subagent był pokazywany',
   'steps.noOutput': 'Brak wyjścia',
   'steps.outputDropped': 'Wyjście nie zostało zachowane: w tej turze jest go za dużo',
   'steps.cut': '… wycięto znaków: {count} …',
