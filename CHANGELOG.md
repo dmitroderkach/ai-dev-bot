@@ -4,9 +4,21 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
+**Gate change**: github-gate and template-apply (`codebuild/github_gate.py`, `gate/template_apply.py`), the gate's phrases (`gate_messages.py`, packaged with dev-bot, dev-ops and the scheduler) and the scheduler; the permissions boundaries do not change. A project on template updates gets it with the update's one ✅, the template's own stack and a project without them apply it locally. The update to this version itself still runs the project's previous github-gate, template-apply and scheduler, so these fixes work from the update after it.
+
+**Claude**: Claude Agent SDK 0.3.358 with its bundled Claude Code 2.1.358 (the worker and the fast lane), and Claude Code 2.1.358 in the agent run action (the on-call); 1.2.0 had 0.3.354 / 2.1.354.
+
 ### Added
 
-- **Step details of a turn, as in Claude Code** (docs/DEV_WORKER.md, "Step details"): `🔍 Details` under the worker's `⏳ Working… step N` and under a turn's final status opens, in that same message, what each step did: the status line, then one collapsed block per step (the tool, ✅ / ❌ / ⏳, how long it took), opened with a tap: the whole command with its description, timeout and background flag, an edit's removed and added lines, a file's path and content, an agent's prompt, and the output. While the turn runs the open details update by themselves, at most every 4 s; `✖️ Hide` leaves the plain status line, long turns come in pages (◀️ / ▶️), `📌` keeps the page while you read it. Under the final status the buttons work while the worker sleeps: the steps are kept in the state bucket (`inbox/turn-steps/`) and expire with `dev_worker_state_retention_days` (a week). Secrets in commands and output are masked before anything is stored or shown, long texts are clipped. A subagent shown with `/agents` has its steps the same way, in messages of its own without buttons: every step of it (not the last 8 lines), its result edited in as it arrives, the ones from its history with their results too; a step whose result never came says so when the view ends. No gate change, no new right: the worker image and the fast lane that runs from it. The details are Telegram's rich messages; if Telegram refuses one, a turn's steps come as a text file, a subagent's as one plain line each.
+- **Step details of a turn, as in Claude Code** (docs/DEV_WORKER.md, "Step details"): `🔍 Details` under the worker's `⏳ Working… step N` and under a turn's final status opens, in that same message, what each step did: the status line, then one collapsed block per step (the tool, ✅ / ❌ / ⏳, how long it took), opened with a tap: the whole command with its description, timeout and background flag, an edit's removed and added lines, a file's path and content, an agent's prompt, and the output. While the turn runs the open details update by themselves, at most every 4 s; `✖️ Hide` leaves the plain status line, long turns come in pages (◀️ / ▶️), `📌` keeps the page while you read it. Under the final status the buttons work while the worker sleeps: the steps are kept in the state bucket (`inbox/turn-steps/`) and expire with `dev_worker_state_retention_days` (a week). Secrets in commands and output are masked before anything is stored or shown, long texts are clipped. A subagent shown with `/agents` has its steps the same way, in messages of its own without buttons: every step of it (not the last 8 lines), its result edited in as it arrives, the ones from its history with their results too; a step whose result never came says so when the view ends. The details are Telegram's rich messages; if Telegram refuses one, a turn's steps come as a text file, a subagent's as one plain line each.
+
+### Fixed
+
+- **github-gate no longer calls a GitHub error "the PR is not open"** (Link&View's update to 1.2.0, 2026-12-22): the reads a merge or a release depends on are tried again for a few seconds, then refused with GitHub's status ("Could not read PR #22 (HTTP 502), not merging: ask again"). A closed PR and an already merged one are named as such, and a timeout ends in a message instead of a traceback. As before, nothing unreadable is ever merged or tagged, and a write is never repeated.
+- **A template update that stops at the merge says why** github-gate refused, in the same message. When GitHub cannot be read right after a successful merge, template-apply reads it again for about a minute and no longer reports that nothing was merged.
+- **The pinned status shows the new worker version after a template update** without waiting for the next message: an update applies twice, and only the first apply was followed by a redraw, with the old image still running. The scheduler now also compares the worker version with the image published last and asks for a redraw while they differ (every minute for an hour, then every half hour, for a week at most).
 
 ## [1.2.0] - 2026-12-22
 
@@ -243,6 +255,7 @@ From an independent security review of this release (gate changes, in the local 
 - The Claude Code update runs in the template itself without a stack (GitHub's weekly schedule, repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, `UPDATE_PR_TOKEN`, optional Telegram); with a stack it keeps the OIDC path and the merge request through the gate.
 
 [Unreleased]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...HEAD
+[1.3.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/refs/tags/v1.2.0...refs/tags/v1.3.0
 [1.2.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dmitroderkach/ai-dev-bot/compare/v0.2.0...v1.0.0

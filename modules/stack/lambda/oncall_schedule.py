@@ -24,7 +24,8 @@ ONCALL_SECRET_ARN (telegram_bot_token, telegram_chat_id, github_read_token), DEV
 template version this Lambda was applied from; empty when unknown), CI_CHECKS_REQUIRED, OPS_BUCKET (what the worker
 image and the bot last ran from: the update PR says whether the update runs those steps; the decisions of the
 follow-up requests), TEMPLATE_APPLY_PROJECT (template-apply; empty: no follow-ups). FAST_LANE_FUNCTION: the fast lane,
-asked to redraw the pinned status when it does not show MODULE_VERSION yet (an apply happened).
+asked to redraw the pinned status while it does not show MODULE_VERSION or the version of the worker image published
+last (OPS_BUCKET) yet.
 
 The flow's chat messages are in the owner's chat language (/language: `shared.language` of state/settings.json in
 STATE_BUCKET; English by default; the phrases in gate_messages.py).
@@ -1297,21 +1298,80 @@ class Followups:
             print(f"follow-up {step}: the message did not arrive: {error!r}")
 
 
-# ---- The pinned status's platform version (docs/DEV_WORKER.md, "Pinned status") ----
+# ---- The pinned status's versions (docs/DEV_WORKER.md, "Pinned status") ----
 
 # The pinned status's record in the worker's state bucket: `shared.platform` is the platform version the fast lane last
-# wrote (its PLATFORM_VERSION, set by the same apply as this Lambda's MODULE_VERSION)
+# wrote (its PLATFORM_VERSION, set by the same apply as this Lambda's MODULE_VERSION), `shared.nextWorkerVersion` the
+# version of the image it ran then (what the worker's next start runs)
 STATUS_KEY = "state/status.json"
+# How long a redraw is asked for while the status stays behind (the fast lane not moved to a published image: the plan
+# waits for the owner, an apply failed): with every run for the first hour, then every half hour, not at all after a
+# week. A slow tick is a window of the clock wider than one run's interval, so a late or skipped run does not miss it;
+# a run too many only redraws the same message
+REDRAW_EVERY_RUN_SECONDS = 60 * 60
+REDRAW_SLOW_SECONDS = 30 * 60
+REDRAW_SLOW_WINDOW_SECONDS = 2 * 60
+REDRAW_END_SECONDS = 7 * 24 * 60 * 60
 
 
-def refresh_status_versions():
+def redraw_due(age, every_minute):
+    """Whether a run asks for a redraw of a status that has been behind for `age` seconds. `every_minute`: the run
+    belongs to the schedule that runs about once a minute; any other one (once a day, once a week) cannot count on
+    hitting a slow tick and asks until the end."""
+    if age < REDRAW_EVERY_RUN_SECONDS:
+        return True
+    if age >= REDRAW_END_SECONDS:
+        return False
+    return not every_minute or age % REDRAW_SLOW_SECONDS < REDRAW_SLOW_WINDOW_SECONDS
+
+
+def _platform_behind_since(applied):
+    """When this Lambda first ran with `applied` (the follow-ups' record of that version), None when nothing says so."""
+    record = _state_store().get(FOLLOWUPS_KEY)
+    if isinstance(record, dict) and record.get("version") == applied and isinstance(record.get("created_at"), (int, float)):
+        return record["created_at"]
+    return None
+
+
+def _published_worker():
+    """(tag, unix time it was built) of the worker and fast lane image published last (published/dev-worker.json: one
+    build of both); None without a record of this template, its tag or its time."""
+    store = _ops_store()
+    record = store.get(PUBLISHED_KEYS["image"]) if store else None
+    found = published_from(record, os.environ.get("TEMPLATE_REPOSITORY", ""))
+    if not found or not found[1]:
+        return None
+    try:
+        built_at = datetime.datetime.fromisoformat(str(record.get("built_at")).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return found[1], built_at.timestamp()
+
+
+def _version_to_show(shared, applied, every_minute):
+    """The version the pinned status does not show yet and is to be asked for now, or None."""
+    now = time.time()
+    if shared.get("platform") != applied:
+        since = _platform_behind_since(applied)
+        if since is None or redraw_due(now - since, every_minute):
+            return f"platform {applied}"
+    published = _published_worker()
+    if published and shared.get("nextWorkerVersion") != published[0] and redraw_due(now - published[1], every_minute):
+        return f"worker {published[0]}"
+    return None
+
+
+def refresh_status_versions(every_minute=True):
     """After an apply (template-apply's or the owner's local one) nothing else runs the fast lane, so the pinned status
-    would show the new platform version only with the next message: while MODULE_VERSION differs from the version the
-    status record shows, the fast lane is asked to redraw the status (its refresh_status invocation, asynchronous: it
-    writes its versions to the record and redraws the whole message), with every scheduled invocation (every minute
-    where template updates are on) until the record shows it: right after an apply the fast lane may still run its
-    older image (template-apply publishes the new one minutes later), which redraws without writing it. Best effort: a
-    failure is logged. Returns the version asked for, or None."""
+    would show the new versions only with the next message: while it shows another platform version than MODULE_VERSION,
+    or another worker version than the image published last, the fast lane is asked to redraw it (its refresh_status
+    invocation, asynchronous: it writes its versions to the record and redraws the whole message).
+
+    Both are compared because an update applies twice: after the first apply the fast lane has the new platform version
+    in its environment but still runs its older image, and writes that image's version; the image is published and the
+    second apply moves the fast lane to it. An update that publishes no image leaves the worker's version behind the
+    platform's on purpose (never compared with each other). How long it is asked for: redraw_due. Best effort: a failure
+    is logged. Returns what it asked for ("platform v1.2.0", "worker v1.2.0"), or None."""
     applied = os.environ.get("MODULE_VERSION", "").strip()
     function = os.environ.get("FAST_LANE_FUNCTION", "").strip()
     if not applied or not function:
@@ -1319,16 +1379,18 @@ def refresh_status_versions():
     try:
         record = _state_store().get(STATUS_KEY)
         shared = record.get("shared") if isinstance(record, dict) else None
-        shown = shared.get("platform") if isinstance(shared, dict) else None
-        if shown == applied:
+        shared = shared if isinstance(shared, dict) else {}
+        asked = _version_to_show(shared, applied, every_minute)
+        if not asked:
             return None
         _lambda_client.invoke(
             FunctionName=function,
             InvocationType="Event",
             Payload=json.dumps({"action": "refresh_status"}).encode(),
         )
-        print(f"pinned status: platform {shown or 'unknown'} -> {applied}, the fast lane redraws it")
-        return applied
+        shown = f"platform {shared.get('platform') or 'unknown'}, worker {shared.get('nextWorkerVersion') or 'unknown'}"
+        print(f"pinned status: shows {shown}; the fast lane redraws it for {asked}")
+        return asked
     except Exception as error:
         print(f"pinned status refresh: {error!r}")
         return None
@@ -1343,8 +1405,9 @@ def schedule_handler(event, _context):
         # For the weekly Claude Code update job: valid for an hour; workflows: the bump edits a workflow file
         token = _github_installation_token({"contents": "write", "pull_requests": "write", "workflows": "write"})
         return {"token": token}
-    refresh_status_versions()
-    if (event or {}).get("action") == "template_update":
+    template_run = (event or {}).get("action") == "template_update"
+    refresh_status_versions(every_minute=template_run)
+    if template_run:
         return template_update()
     workflow = (event or {}).get("workflow") or os.environ["SCHEDULED_WORKFLOW"]
     ref = (event or {}).get("ref") or os.environ.get("SCHEDULED_REF", "main")

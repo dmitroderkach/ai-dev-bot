@@ -567,7 +567,7 @@ class CodeBuildScripts(unittest.TestCase):
     def test_the_github_gate_lines(self):
         gate = self.load("codebuild", "github_gate", {"GITHUB_REPO": "example-owner/example-project"})
         pr = {"state": "closed"}
-        for language, expected in ((None, "🔴 PR #5: not open, not merging"), ("uk", "🔴 PR #5: не відкритий, не мерджу")):
+        for language, expected in ((None, "🔴 PR #5: not open (closed), not merging"), ("uk", "🔴 PR #5: не відкритий (закритий), не мерджу")):
             with self.subTest(language=language):
                 env = {"PR": "5", "SHA": "a" * 40, **({"GATE_LANGUAGE": language} if language else {})}
                 with mock.patch.dict(os.environ, env), mock.patch.object(gate, "call", return_value=(200, pr)):

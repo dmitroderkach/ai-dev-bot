@@ -41,6 +41,7 @@ this script in the gate bundle.
 """
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -76,6 +77,13 @@ POLL_SECONDS = 15
 BUILD_WAIT_SECONDS = 90 * 60
 START_ATTEMPTS = 20
 START_RETRY_SECONDS = 30
+# github-gate's refusal, from the end of its build's log (its line starts with REFUSAL_MARK in every chat language, the
+# build's own lines after it are about thirty): read again for a few seconds while the log may still be on its way
+REFUSAL_MARK = "🔴"
+REFUSAL_LOG_EVENTS = 100
+REFUSAL_READS = 3
+REFUSAL_READ_SECONDS = 3
+REFUSAL_CHARS = 600
 # After github-gate's merge GitHub may serve the PR and main from before it for a while: read again this often
 MERGE_READ_ATTEMPTS = 7
 MERGE_READ_SECONDS = 10
@@ -134,6 +142,9 @@ class GitHub:
                 text = response.read()
         except urllib.error.HTTPError as error:
             raise GitHubError(error.code, error.read().decode("utf-8", "replace")[:300]) from None
+        except (OSError, http.client.HTTPException) as error:
+            # No answer (a timeout, a dropped connection): GitHub could not be read, as with an HTTP error
+            raise GitHubError(type(error).__name__, str(error)[:300]) from None
         return json.loads(text) if text else None
 
 
@@ -207,6 +218,42 @@ class Builds:
         status = self.wait(build_id)
         print(f"{project}: {build_id} {status}", flush=True)
         return build_id, status
+
+    def refusal(self, build_id):
+        """Why github-gate's build refused: its line in the build's CloudWatch log, without the mark; None when there is
+        none (the build ended before it) or the log cannot be read (best effort: the message then has the status and the
+        link). The role reads the project's build logs anyway (project_read, ProjectLogs)."""
+        try:
+            for attempt in range(1, REFUSAL_READS + 1):
+                line = self._refusal_line(build_id)
+                if line:
+                    return line.removeprefix(REFUSAL_MARK).strip()[:REFUSAL_CHARS]
+                if attempt < REFUSAL_READS:
+                    self.sleep(REFUSAL_READ_SECONDS)
+        except Exception as error:
+            print(f"{build_id}: its log could not be read: {error!r}")
+        return None
+
+    def _refusal_line(self, build_id):
+        code, output = self.shell.run(
+            ["aws", "codebuild", "batch-get-builds", "--ids", build_id, "--query",
+             "builds[0].logs.[groupName,streamName]", "--output", "json"],
+            quiet=True,
+        )
+        group, stream = (json.loads(output) or [None, None]) if code == 0 else (None, None)
+        if not group or not stream:
+            print(f"{build_id}: no log yet ({tail(output, 2)})")
+            return None
+        code, output = self.shell.run(
+            ["aws", "logs", "get-log-events", "--log-group-name", group, "--log-stream-name", stream,
+             "--limit", str(REFUSAL_LOG_EVENTS), "--no-start-from-head", "--output", "json"],
+            quiet=True,
+        )
+        if code != 0:
+            print(f"{build_id}: its log could not be read ({tail(output, 2)})")
+            return None
+        lines = [(event.get("message") or "").strip() for event in json.loads(output).get("events") or []]
+        return next((line for line in reversed(lines) if line.startswith(REFUSAL_MARK)), None)
 
 
 class Records:
@@ -584,9 +631,17 @@ class TemplateApply:
             self.env["GITHUB_GATE_PROJECT"],
             {"ACTION": "merge", "PR": str(self.number), "SHA": self.sha, "QUIET": "true", **self.language()},
         )
-        merged, main = self.merged_main(status)
+        try:
+            merged, main = self.merged_main(status)
+        except GitHubError as error:
+            if status == "SUCCEEDED":
+                # github-gate succeeds only once the PR is merged: the message must not say that nothing was
+                self.stage = "merged"
+                raise
+            print(f"after github-gate's {status}: {error}")
+            merged = None
         if not merged:
-            raise Stop("template.cause.merge_failed", status=status, log=self.link(build_id))
+            raise self.not_merged(build_id, status)
         self.stage = "merged"
         self.merged = merged
         commit = self.github.get(f"/repos/{self.repo}/git/commits/{self.merged}")
@@ -596,26 +651,46 @@ class TemplateApply:
             raise Stop("template.cause.main_moved", main=main[:7], merged=self.merged[:7])
         print(f"merged: main is {self.merged[:7]}")
 
+    def not_merged(self, build_id, status):
+        """The stop of a merge that did not happen: with github-gate's own reason when its build refused."""
+        reason = self.builds.refusal(build_id) if status != "SUCCEEDED" else None
+        if reason:
+            return Stop("template.cause.merge_refused", reason=reason, log=self.link(build_id))
+        return Stop("template.cause.merge_failed", status=status, log=self.link(build_id))
+
     def merged_main(self, status):
         """(the merge commit or None, main's head) as GitHub shows them after github-gate's build. Right after a merge
         GitHub may still serve the PR and main from before it (a read by another replica), so after a build that
-        succeeded they are read again, MERGE_READ_ATTEMPTS times MERGE_READ_SECONDS apart, until main is the merge.
+        succeeded they are read again, MERGE_READ_ATTEMPTS times MERGE_READ_SECONDS apart, until main is the merge; a
+        read GitHub answers with an error counts as not shown yet (raised only by the last attempt).
         A PR GitHub still shows open counts as merged when main moved to exactly the squash of the approved head on top
         of the planned main (github-gate accepts that after a 5xx: merged_anyway)."""
         merged, main = None, None
-        for attempt in range(MERGE_READ_ATTEMPTS if status == "SUCCEEDED" else 1):
-            if attempt:
+        attempts = MERGE_READ_ATTEMPTS if status == "SUCCEEDED" else 1
+        for attempt in range(1, attempts + 1):
+            if attempt > 1:
                 print(f"GitHub does not show the merge of PR #{self.number} on main yet: read again")
                 self.sleep(MERGE_READ_SECONDS)
-            pr = self.github.get(f"/repos/{self.repo}/pulls/{self.number}")
-            main = self.github.get(f"/repos/{self.repo}/git/ref/heads/main")["object"]["sha"]
-            merged = pr.get("merge_commit_sha") if pr.get("merged") else None
-            merged = merged if SHA.match(merged or "") else None
-            if not merged and main != self.main and self.squash_of_head(main):
-                print(f"PR #{self.number} shows open, but main {main[:7]} is the squash of its head on {self.main[:7]}")
-                merged = main
+            try:
+                merged, main = self.read_merge()
+            except GitHubError as error:
+                if attempt == attempts:
+                    raise
+                print(f"the merge of PR #{self.number}: {error}")
+                continue
             if merged and main == merged:
                 break
+        return merged, main
+
+    def read_merge(self):
+        """(the merge commit or None, main's head) as GitHub shows them now."""
+        pr = self.github.get(f"/repos/{self.repo}/pulls/{self.number}")
+        main = self.github.get(f"/repos/{self.repo}/git/ref/heads/main")["object"]["sha"]
+        merged = pr.get("merge_commit_sha") if pr.get("merged") else None
+        merged = merged if SHA.match(merged or "") else None
+        if not merged and main != self.main and self.squash_of_head(main):
+            print(f"PR #{self.number} shows open, but main {main[:7]} is the squash of its head on {self.main[:7]}")
+            merged = main
         return merged, main
 
     def squash_of_head(self, sha):

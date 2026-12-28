@@ -5,6 +5,7 @@ Run: python3 -m unittest discover -s modules/stack/lambda/tests
 """
 
 import base64
+import datetime
 import hashlib
 import importlib
 import io
@@ -1422,11 +1423,13 @@ class InUkrainian(FlowCase):
 
 
 class StatusVersions(FlowCase):
-    """After an apply the scheduler asks the fast lane to redraw the pinned status once (its refresh_status event):
-    MODULE_VERSION and the fast lane's PLATFORM_VERSION come from the same apply, `shared.platform` of the status
-    record is what the fast lane last wrote."""
+    """After an apply the scheduler asks the fast lane to redraw the pinned status (its refresh_status event) until the
+    status record shows the applied platform version (MODULE_VERSION; the fast lane's PLATFORM_VERSION is of the same
+    apply) and the version of the worker image published last (the fast lane's image is the same build)."""
 
     FAST_LANE = "example-prod-fast-lane"
+    PLATFORM = "platform v1.2.0"
+    WORKER = "worker v1.2.0"
 
     def setUp(self):
         super().setUp()
@@ -1435,38 +1438,142 @@ class StatusVersions(FlowCase):
         mock.patch.object(self.mod, "_lambda_client", self.lambdas).start()
         mock.patch("builtins.print").start()
 
-    def put_status(self, platform):
-        record = {"worker": {"state": "stopped"}, "shared": {"timeZone": "Europe/Warsaw", "platform": platform}}
+    def put_status(self, platform, worker="v1.2.0"):
+        shared = {"timeZone": "Europe/Warsaw", "platform": platform, "nextWorkerVersion": worker}
+        record = {"worker": {"state": "stopped"}, "shared": shared}
         self.s3.put_object(Bucket="state-bucket", Key="state/status.json", Body=json.dumps(record).encode())
 
-    def test_a_status_with_an_older_platform_is_redrawn_until_it_shows_the_version(self):
-        self.put_status("v1.1.0")
-        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
-        self.lambdas.invoke.assert_called_once_with(
+    def publish(self, tag="v1.2.0", age=0, **fields):
+        """image-publish's record (gate/published.py), built `age` seconds ago."""
+        built_at = datetime.datetime.fromtimestamp(self.now - age, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        record = {"step": "dev-worker", "template": TEMPLATE, "tag": tag, "commit": "c" * 40, "built_at": built_at, **fields}
+        self.ops.put_object(Bucket="ops-bucket", Key="published/dev-worker.json", Body=json.dumps(record).encode())
+
+    def put_followups(self, version, age):
+        record = {"version": version, "created_at": self.now - age}
+        self.s3.put_object(Bucket="state-bucket", Key="state/template-followups.json", Body=json.dumps(record).encode())
+
+    def asks(self, seconds, interval=60, **kwargs):
+        """How often runs `interval` seconds apart ask for a redraw within the next `seconds`."""
+        end, asked = self.now + seconds, 0
+        while self.now < end:
+            asked += self.mod.refresh_status_versions(**kwargs) is not None
+            self.now += interval
+        return asked
+
+    def test_an_update_applied_twice_is_redrawn_until_both_versions_show(self):
+        """The whole sequence on a project (youtube-pip, v1.1.0 -> v1.2.0): the fast lane writes the platform version of
+        its environment (every apply) and the version of the image it runs (only the second apply moves it)."""
+        lane = {"platform": "v1.1.0", "worker": "v1.1.0"}
+        self.lambdas.invoke.side_effect = lambda **_kwargs: self.put_status(lane["platform"], lane["worker"])
+        self.publish("v1.1.0", age=30 * 24 * HOUR)
+        self.put_status("v1.1.0", "v1.1.0")
+
+        # The first apply: the new platform version in the fast lane's environment, its image still the old one
+        lane["platform"] = "v1.2.0"
+        self.assertEqual(self.mod.refresh_status_versions(), self.PLATFORM)
+        self.assertEqual(self.asks(5 * 60), 0)
+        # The image is published: asked with every run while the fast lane still runs the old one
+        self.publish()
+        self.assertEqual(self.mod.refresh_status_versions(), self.WORKER)
+        self.now += 60
+        self.assertEqual(self.mod.refresh_status_versions(), self.WORKER)
+        # The second apply moves the fast lane to it: one more redraw, then quiet
+        lane["worker"] = "v1.2.0"
+        self.now += 60
+        self.assertEqual(self.mod.refresh_status_versions(), self.WORKER)
+        self.assertEqual(self.asks(3 * HOUR), 0)
+        self.assertEqual(self.lambdas.invoke.call_count, 4)
+        self.lambdas.invoke.assert_called_with(
             FunctionName=self.FAST_LANE,
             InvocationType="Event",
             Payload=json.dumps({"action": "refresh_status"}).encode(),
         )
-        # The fast lane was still on its older image and did not write the version (youtube-pip, rc.11): the next
-        # minute's run asks again
-        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
-        self.assertEqual(self.lambdas.invoke.call_count, 2)
-        # Shown at last: never again
-        self.put_status("v1.2.0")
-        self.assertIsNone(self.mod.refresh_status_versions())
-        self.assertEqual(self.lambdas.invoke.call_count, 2)
 
-    def test_a_status_showing_the_applied_version_is_left_alone(self):
-        self.put_status("v1.2.0")
+    def test_an_update_without_a_new_image_asks_only_for_the_platform(self):
+        """The worker stays on its older version on purpose: never compared with the platform's."""
+        self.publish("v1.1.0")
+        self.put_status("v1.1.0", "v1.1.0")
+        self.assertEqual(self.mod.refresh_status_versions(), self.PLATFORM)
+        self.put_status("v1.2.0", "v1.1.0")
+        self.assertEqual(self.asks(HOUR), 0)
+
+    def test_a_rolled_back_platform_asks_for_nothing_once_it_shows(self):
+        self.publish("v1.3.0")
+        self.put_status("v1.2.0", "v1.3.0")
+        self.assertEqual(self.asks(HOUR), 0)
+
+    def test_a_published_image_the_fast_lane_is_not_moved_to(self):
+        """The plan waits for the owner or the apply failed: every run for an hour, then every half hour, then the end."""
+        self.put_status("v1.2.0", "v1.1.0")
+        self.publish()
+        self.assertEqual(self.asks(HOUR), 60)
+        # A window of two minutes in each half hour
+        self.assertEqual(self.asks(3 * HOUR), 6 * 2)
+        # The owner's ✅ after two days: shown within half an hour
+        self.now += 2 * 24 * HOUR
+        self.assertGreaterEqual(self.asks(HOUR // 2), 1)
+        self.now += 7 * 24 * HOUR
+        self.assertEqual(self.asks(24 * HOUR), 0)
+
+    def test_runs_that_are_late_or_skipped_do_not_miss_a_slow_tick(self):
+        for interval in (55, 61, 75, 119):
+            for offset in (0, 17, 59):
+                with self.subTest(interval=interval, offset=offset):
+                    self.put_status("v1.2.0", "v1.1.0")
+                    self.publish(age=2 * HOUR + offset)
+                    asked = self.asks(10 * HOUR, interval=interval)
+                    self.assertGreaterEqual(asked, 20 - 1)
+                    self.assertLessEqual(asked, 20 * 3 + 3)
+
+    def test_a_schedule_that_runs_rarely_asks_with_every_run(self):
+        self.put_status("v1.2.0", "v1.1.0")
+        self.publish(age=2 * HOUR + 600)
+        self.assertIsNone(self.mod.refresh_status_versions(every_minute=True))
+        self.assertEqual(self.mod.refresh_status_versions(every_minute=False), self.WORKER)
+        self.now += 7 * 24 * HOUR
+        self.assertIsNone(self.mod.refresh_status_versions(every_minute=False))
+
+    def test_without_a_usable_record_only_the_platform_is_compared(self):
+        self.put_status("v1.2.0", "v1.1.0")
+        self.assertEqual(self.asks(HOUR), 0)
+        for fields in ({"tag": None}, {"template": "someone/else"}, {"built_at": None}, {"built_at": "yesterday"}):
+            with self.subTest(fields=fields):
+                self.publish(**fields)
+                self.assertIsNone(self.mod.refresh_status_versions())
+        with mock.patch.dict(os.environ, {"OPS_BUCKET": ""}):
+            self.assertIsNone(self.mod.refresh_status_versions())
+        self.put_status("v1.1.0", "v1.1.0")
+        self.assertEqual(self.mod.refresh_status_versions(), self.PLATFORM)
+
+    def test_a_platform_version_never_shown_does_not_ask_every_minute_for_ever(self):
+        """An apply that failed half-way: this Lambda has the new version, the fast lane does not."""
+        self.put_status("v1.1.0")
+        # No follow-ups record of this version yet (its first run), or one of the version before: with every run
+        self.assertEqual(self.mod.refresh_status_versions(), self.PLATFORM)
+        self.put_followups("v1.1.0", 90 * 24 * HOUR)
+        self.assertEqual(self.mod.refresh_status_versions(), self.PLATFORM)
+        self.put_followups("v1.2.0", 0)
+        self.assertEqual(self.asks(HOUR), 60)
+        self.assertEqual(self.asks(HOUR), 4)
+        self.now += 7 * 24 * HOUR
+        self.assertEqual(self.asks(HOUR), 0)
+
+    def test_an_old_redraw_that_ends_late_is_redrawn_again(self):
+        """An invocation of the old image that writes its version over the new one."""
+        self.publish()
+        self.put_status("v1.2.0", "v1.2.0")
         self.assertIsNone(self.mod.refresh_status_versions())
-        self.lambdas.invoke.assert_not_called()
+        self.put_status("v1.2.0", "v1.1.0")
+        self.assertEqual(self.mod.refresh_status_versions(), self.WORKER)
 
     def test_no_status_record_yet_is_redrawn(self):
-        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
+        self.assertEqual(self.mod.refresh_status_versions(), self.PLATFORM)
         self.lambdas.invoke.assert_called_once()
 
     def test_without_an_applied_version_or_the_fast_lane_nothing_happens(self):
-        self.put_status("v1.1.0")
+        self.put_status("v1.1.0", "v1.1.0")
+        self.publish()
         with mock.patch.dict(os.environ, {"MODULE_VERSION": ""}):
             self.assertIsNone(self.mod.refresh_status_versions())
         with mock.patch.dict(os.environ, {"FAST_LANE_FUNCTION": ""}):
@@ -1477,7 +1584,7 @@ class StatusVersions(FlowCase):
         self.put_status("v1.1.0")
         self.lambdas.invoke.side_effect = [RuntimeError("throttled"), {"StatusCode": 202}]
         self.assertIsNone(self.mod.refresh_status_versions())
-        self.assertEqual(self.mod.refresh_status_versions(), "v1.2.0")
+        self.assertEqual(self.mod.refresh_status_versions(), self.PLATFORM)
         self.assertEqual(self.lambdas.invoke.call_count, 2)
 
     def test_the_template_update_run_asks_for_it_first(self):

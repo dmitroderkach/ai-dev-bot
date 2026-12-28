@@ -366,6 +366,7 @@ EN = {
         "the module terraform fetched is not the template at the approved tag ({source} at {commit}, the tag: {tag})"
     ),
     "template.cause.merge_failed": "github-gate did not merge it ({status}, its log: {log})",
+    "template.cause.merge_refused": "github-gate did not merge it: “{reason}” (its log: {log})",
     "template.cause.main_moved": "main is {main}, not exactly the merge {merged} on top of the main that was planned",
     "template.cause.outside": "the plan changes resources outside {module}: {addresses}",
     "template.cause.boundary": (
@@ -408,21 +409,27 @@ EN = {
     "github.token_failed": "🔴 github-gate: no App token ({status}: {message})",
     "github.unknown_action": "🔴 github-gate: unknown action {action}",
     "github.no_output": "🔴 github-gate ({action}) did not finish: see CloudWatch {log_group}",
-    "github.pr_not_open": "🔴 PR #{number}: not open, not merging",
+    "github.no_answer": "no answer",
+    "github.pr_unreadable": "🔴 Could not read PR #{number} ({status}), not merging: ask again",
+    "github.pr_not_open": "🔴 PR #{number}: not open (closed), not merging",
+    "github.pr_already_merged": "🔴 PR #{number}: not open (already merged), not merging",
     "github.pr_not_main": "🔴 PR #{number}: not into main or from a fork, not merging",
     "github.pr_moved": "🔴 PR #{number}: pushed to after the request ({head} ≠ {sha}), not merging",
     "github.pr_checks": "🔴 PR #{number}: checks are not green ({names}), not merging",
     "github.checks_none": "none",
     "github.merged": "✅ PR #{number} merged into main (squash {sha}): «{title}»",
     "github.merged_anyway": (
-        "✅ PR #{number} merged into main ({sha}): GitHub answered {status}, but main has exactly the approved content "
-        "«{title}»"
+        "✅ PR #{number} merged into main ({sha}): the merge call failed ({status}), but main has exactly the "
+        "approved content «{title}»"
     ),
     "github.merged_anyway_open": "; the PR stayed open: close it by hand",
     "github.merge_failed": "🔴 PR #{number}: GitHub did not merge ({status}: {message})",
     "github.release_bad_input": "🔴 Release: wrong version or commit",
     "github.release_tag_exists": "🔴 Release: the tag v{version} already exists",
     "github.release_not_main": "🔴 Release: commit {sha} is not on main",
+    "github.release_unreadable": (
+        "🔴 Release v{version}: could not read {what} from GitHub ({status}), not releasing: ask again"
+    ),
     "github.release_version_mismatch": "🔴 Release: package.json of commit {sha} has version {found}, not {version}",
     "github.release_tag_failed": "🔴 Release: the tag v{version} was not created ({status}: {message})",
     "github.release_tagged": "✅ Release v{version}: the tag created on main@{sha}",
@@ -435,6 +442,10 @@ EN = {
         "🔴 Release v{version}: {asset} has no attestation of release.yml from the tag ({detail}), not publishing"
     ),
     "github.branch_failed": "🔴 The branch {branch} was not created ({status}: {message})",
+    "github.asset_unreadable": (
+        "🔴 Release v{version}: the tag is created, but {what} could not be read ({status}): {asset} is not published "
+        "to the branch {branch}"
+    ),
     "github.asset_failed": "🔴 {asset} v{version} was not written to the branch {branch} ({status}: {message})",
     "github.released": (
         "✅ Release v{version} published: the tag on main@{sha}, release.yml built the release, {asset} is in the "
@@ -787,6 +798,7 @@ UK = {
         "модуль, який завантажив terraform, — не шаблон на погодженому тегу ({source} на {commit}, тег: {tag})"
     ),
     "template.cause.merge_failed": "github-gate його не змерджив ({status}, його лог: {log})",
+    "template.cause.merge_refused": "github-gate його не змерджив: «{reason}» (його лог: {log})",
     "template.cause.main_moved": "main — це {main}, а не саме мердж {merged} поверх спланованого main",
     "template.cause.outside": "план змінює ресурси поза {module}: {addresses}",
     "template.cause.boundary": (
@@ -828,20 +840,27 @@ UK = {
     "github.token_failed": "🔴 github-gate: токен App не отримано ({status}: {message})",
     "github.unknown_action": "🔴 github-gate: невідома дія {action}",
     "github.no_output": "🔴 github-gate ({action}) не відпрацював: див. CloudWatch {log_group}",
-    "github.pr_not_open": "🔴 PR #{number}: не відкритий, не мерджу",
+    "github.no_answer": "немає відповіді",
+    "github.pr_unreadable": "🔴 Не вдалося прочитати PR #{number} ({status}), не мерджу: попроси ще раз",
+    "github.pr_not_open": "🔴 PR #{number}: не відкритий (закритий), не мерджу",
+    "github.pr_already_merged": "🔴 PR #{number}: не відкритий (уже змерджений), не мерджу",
     "github.pr_not_main": "🔴 PR #{number}: не в main або з форка, не мерджу",
     "github.pr_moved": "🔴 PR #{number}: після запиту в гілку допушили ({head} ≠ {sha}), не мерджу",
     "github.pr_checks": "🔴 PR #{number}: перевірки не зелені ({names}), не мерджу",
     "github.checks_none": "нема",
     "github.merged": "✅ PR #{number} змерджено в main (squash {sha}): «{title}»",
     "github.merged_anyway": (
-        "✅ PR #{number} змерджено в main ({sha}): GitHub відповів {status}, але на main саме схвалений вміст «{title}»"
+        "✅ PR #{number} змерджено в main ({sha}): виклик мерджу не вдався ({status}), але на main саме схвалений "
+        "вміст «{title}»"
     ),
     "github.merged_anyway_open": "; PR лишився відкритим: закрий його вручну",
     "github.merge_failed": "🔴 PR #{number}: GitHub не змерджив ({status}: {message})",
     "github.release_bad_input": "🔴 Реліз: неправильна версія або коміт",
     "github.release_tag_exists": "🔴 Реліз: тег v{version} уже існує",
     "github.release_not_main": "🔴 Реліз: коміт {sha} не з main",
+    "github.release_unreadable": (
+        "🔴 Реліз v{version}: не вдалося прочитати {what} з GitHub ({status}), не випускаю: попроси ще раз"
+    ),
     "github.release_version_mismatch": "🔴 Реліз: у package.json коміту {sha} версія {found}, а не {version}",
     "github.release_tag_failed": "🔴 Реліз: тег v{version} не створено ({status}: {message})",
     "github.release_tagged": "✅ Реліз v{version}: тег створено на main@{sha}",
@@ -854,6 +873,10 @@ UK = {
         "🔴 Реліз v{version}: {asset} без атестації release.yml з тегу ({detail}), не публікую"
     ),
     "github.branch_failed": "🔴 Гілку {branch} не створено ({status}: {message})",
+    "github.asset_unreadable": (
+        "🔴 Реліз v{version}: тег створено, але не вдалося прочитати {what} ({status}): {asset} не опубліковано в гілку "
+        "{branch}"
+    ),
     "github.asset_failed": "🔴 {asset} v{version} не записано в гілку {branch} ({status}: {message})",
     "github.released": (
         "✅ Реліз v{version} опубліковано: тег на main@{sha}, release.yml зібрав реліз, {asset} у гілці "
@@ -1204,6 +1227,7 @@ PL = {
         "moduł pobrany przez terraform to nie szablon na zatwierdzonym tagu ({source} na {commit}, tag: {tag})"
     ),
     "template.cause.merge_failed": "github-gate go nie zmergował ({status}, jego log: {log})",
+    "template.cause.merge_refused": "github-gate go nie zmergował: „{reason}” (jego log: {log})",
     "template.cause.main_moved": "main to {main}, a nie dokładnie merge {merged} na zaplanowanym main",
     "template.cause.outside": "plan zmienia zasoby poza {module}: {addresses}",
     "template.cause.boundary": (
@@ -1246,14 +1270,17 @@ PL = {
     "github.token_failed": "🔴 github-gate: nie otrzymano tokenu App ({status}: {message})",
     "github.unknown_action": "🔴 github-gate: nieznana akcja {action}",
     "github.no_output": "🔴 github-gate ({action}) nie zadziałał: zob. CloudWatch {log_group}",
-    "github.pr_not_open": "🔴 PR #{number}: nie jest otwarty, nie merguję",
+    "github.no_answer": "brak odpowiedzi",
+    "github.pr_unreadable": "🔴 Nie udało się odczytać PR #{number} ({status}), nie merguję: poproś jeszcze raz",
+    "github.pr_not_open": "🔴 PR #{number}: nie jest otwarty (zamknięty), nie merguję",
+    "github.pr_already_merged": "🔴 PR #{number}: nie jest otwarty (już zmergowany), nie merguję",
     "github.pr_not_main": "🔴 PR #{number}: nie do main albo z forka, nie merguję",
     "github.pr_moved": "🔴 PR #{number}: po prośbie do gałęzi coś dopchnięto ({head} ≠ {sha}), nie merguję",
     "github.pr_checks": "🔴 PR #{number}: sprawdzenia nie są zielone ({names}), nie merguję",
     "github.checks_none": "brak",
     "github.merged": "✅ PR #{number} zmergowany do main (squash {sha}): „{title}”",
     "github.merged_anyway": (
-        "✅ PR #{number} zmergowany do main ({sha}): GitHub odpowiedział {status}, ale w main jest właśnie "
+        "✅ PR #{number} zmergowany do main ({sha}): wywołanie merge się nie udało ({status}), ale w main jest właśnie "
         "zatwierdzona treść „{title}”"
     ),
     "github.merged_anyway_open": "; PR został otwarty: zamknij go ręcznie",
@@ -1261,6 +1288,9 @@ PL = {
     "github.release_bad_input": "🔴 Wydanie: nieprawidłowa wersja lub commit",
     "github.release_tag_exists": "🔴 Wydanie: tag v{version} już istnieje",
     "github.release_not_main": "🔴 Wydanie: commit {sha} nie jest z main",
+    "github.release_unreadable": (
+        "🔴 Wydanie v{version}: nie udało się odczytać {what} z GitHuba ({status}), nie wydaję: poproś jeszcze raz"
+    ),
     "github.release_version_mismatch": "🔴 Wydanie: w package.json commita {sha} wersja {found}, a nie {version}",
     "github.release_tag_failed": "🔴 Wydanie: nie utworzono tagu v{version} ({status}: {message})",
     "github.release_tagged": "✅ Wydanie v{version}: tag utworzony na main@{sha}",
@@ -1273,6 +1303,10 @@ PL = {
         "🔴 Wydanie v{version}: {asset} bez atestacji release.yml z tagu ({detail}), nie publikuję"
     ),
     "github.branch_failed": "🔴 Nie utworzono gałęzi {branch} ({status}: {message})",
+    "github.asset_unreadable": (
+        "🔴 Wydanie v{version}: tag utworzono, ale nie udało się odczytać {what} ({status}): {asset} nie opublikowano "
+        "w gałęzi {branch}"
+    ),
     "github.asset_failed": "🔴 {asset} v{version} nie zapisano w gałęzi {branch} ({status}: {message})",
     "github.released": (
         "✅ Wydanie v{version} opublikowane: tag na main@{sha}, release.yml zbudował wydanie, {asset} w gałęzi "
