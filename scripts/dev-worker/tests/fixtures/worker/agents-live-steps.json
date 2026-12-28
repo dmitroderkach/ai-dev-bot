@@ -200,6 +200,18 @@
                 "text": "⏳ No result yet"
               }
             ]
+          }
+        ],
+        "skip_entity_detection": true
+      }
+    },
+    {
+      "method": "sendRichMessage",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "🔧 Review the PR"
           },
           {
             "type": "details",
@@ -316,7 +328,7 @@
               },
               {
                 "type": "pre",
-                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (6025 characters in all)"
+                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (3025 characters in all)"
               }
             ]
           },
@@ -335,9 +347,22 @@
               },
               {
                 "type": "pre",
-                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (6025 characters in all)"
+                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (3025 characters in all)"
               }
             ]
+          }
+        ],
+        "skip_entity_detection": true
+      },
+      "buttons": []
+    },
+    {
+      "method": "editMessageText",
+      "rich_message": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "🔧 Review the PR"
           },
           {
             "type": "details",
@@ -354,7 +379,7 @@
               },
               {
                 "type": "pre",
-                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (6025 characters in all)"
+                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (3025 characters in all)"
               }
             ]
           },
@@ -373,7 +398,7 @@
               },
               {
                 "type": "pre",
-                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (6025 characters in all)"
+                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (3025 characters in all)"
               }
             ]
           }
@@ -405,7 +430,7 @@
               },
               {
                 "type": "pre",
-                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (6025 characters in all)"
+                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (3025 characters in all)"
               }
             ]
           },
@@ -456,7 +481,7 @@
               },
               {
                 "type": "pre",
-                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (6025 characters in all)"
+                "text": "[redacted]\nooooooooooooooooooooooooooooooooooooooooooooooooo… (3025 characters in all)"
               }
             ]
           },

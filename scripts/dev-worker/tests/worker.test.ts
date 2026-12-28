@@ -1652,11 +1652,13 @@ describe.concurrent('integration: worker', () => {
           world.writeJson(AGENT_RELEASE.RESULT, {});
           await shown('editMessageText', /2\. Grep: b · ✅.*src\/a\.ts/);
           world.writeJson(AGENT_RELEASE.CALLS, {});
-          // Four running steps are a full message (room for their results), the others the next one
-          await shown('sendRichMessage', /3\. Bash.*6\. Bash/);
+          // Two running steps are a full message (room for their results), the others go to the next ones
+          await shown('sendRichMessage', /3\. Bash.*4\. Bash/);
+          await shown('sendRichMessage', /5\. Bash.*6\. Bash/);
           await shown('sendRichMessage', /7\. Bash.*8\. Bash/);
           world.writeJson(AGENT_RELEASE.RESULTS, {});
-          await shown('editMessageText', /3\. Bash[^"]*✅.*6\. Bash[^"]*✅/);
+          await shown('editMessageText', /3\. Bash[^"]*✅.*4\. Bash[^"]*✅/);
+          await shown('editMessageText', /5\. Bash[^"]*✅.*6\. Bash[^"]*✅/);
           await shown('editMessageText', /7\. Bash[^"]*✅.*8\. Bash[^"]*⏳/);
           world.writeJson(AGENT_RELEASE.END, {});
           await world.waitForTelegram('sendMessage', /^🧠 Main agent$/, options);
@@ -2735,7 +2737,7 @@ const OPEN_TURN = [
   ...Array.from({ length: 5 }, (_, i) => ({
     tool: 'Bash',
     input: { command: `echo ${i + 1}` },
-    result: 'o'.repeat(6_000),
+    result: 'o'.repeat(1_500),
   })),
   { waitFor: OPEN_RELEASE.CALL },
   {

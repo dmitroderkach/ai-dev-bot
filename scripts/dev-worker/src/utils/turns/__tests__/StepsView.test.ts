@@ -4,10 +4,13 @@ import { createTranslator } from '../../../test-utils';
 import type { RichBlock, RichDetails } from '../../../types/richMessage';
 import type { TurnStep, TurnStepsRecord } from '../../../types/turnSteps';
 import { CALLBACK_DATA_MAX } from '../../telegram/TelegramFormat';
+import { recordedInput, recordedOutput } from '../StepRecording';
 import {
   detailsKeyboard,
   durationText,
+  fitsPage,
   isTurnId,
+  sizeOf,
   stepsDocument,
   stepsPage,
   turnStepsKey,
@@ -163,6 +166,30 @@ describe('stepsPage', () => {
     const last = names(TURN_STEPS.OPEN);
     expect(last).toEqual([['◀️', expect.any(String)], hide]);
     expect(names(String(last[0][1])).at(-1)).toEqual(['▶️', TURN_STEPS.OPEN]);
+  });
+
+  it('the longest step there can be fits one page, below the "Show More" of Telegram\'s apps', () => {
+    const FOLD_CHARS = 7_350;
+    const long = 'x'.repeat(50_000);
+    const lines = 'y\n'.repeat(25_000);
+    const options = { secrets: [], cutLine: (count: number) => i18n.t('steps.cut', { count }) };
+    const inputs: [string, Record<string, unknown>][] = [
+      ['Bash', { command: long, description: long, timeout: 600_000 }],
+      ['Edit', { file_path: long, old_string: lines, new_string: lines }],
+      ['Agent', { prompt: long, description: long, subagent_type: long }],
+      ['mcp__other__tool', { a: lines, b: Array.from({ length: 200 }, () => 'z') }],
+    ];
+    for (const [name, input] of inputs) {
+      const longest = step(1, {
+        name,
+        input: recordedInput(input, options),
+        output: recordedOutput(long, options),
+      });
+      const { blocks } = page(record([longest]));
+      const sizes = blocks.map(sizeOf);
+      expect(fitsPage(sizeOf(blocks[2]))).toBe(true);
+      expect(sizes.reduce((sum, { chars }) => sum + chars, 0)).toBeLessThan(FOLD_CHARS);
+    }
   });
 
   it('a page keeps its steps when more are added', () => {

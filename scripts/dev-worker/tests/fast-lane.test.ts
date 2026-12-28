@@ -952,7 +952,8 @@ const stepsRecord = (count: number, chars: number): TurnStepsRecord => ({
     output: 'o'.repeat(chars),
   })),
 });
-const LONG_OUTPUT = 6_000;
+/** Four such steps fill a page. */
+const LONG_OUTPUT = 1_500;
 /** The pinned status is redrawn in the background: its place among these messages varies. */
 const WITHOUT_STATUS: RecordOptions = {
   dropTelegram: [/"pinChatMessage"/, /(updated|оновлено) \d{1,2}:\d{2}"/],

@@ -28,7 +28,7 @@ const { OPEN, HIDE } = TURN_STEPS;
 const BAD_REQUEST = 400;
 const BAD_GATEWAY = 502;
 /** An output that takes a page almost alone. */
-const LONG_OUTPUT = 'o'.repeat(6_000);
+const LONG_OUTPUT = 'o'.repeat(1_500);
 const i18n = createTranslator();
 
 /** An edit of the status message: its lines (the open details: the paragraphs and the steps' summaries), its buttons. */

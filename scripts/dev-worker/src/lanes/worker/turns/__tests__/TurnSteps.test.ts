@@ -164,8 +164,8 @@ describe('TurnSteps', () => {
 
     it('a huge turn stays within the size, the newest steps whole', async () => {
       const turn = newTurn();
-      const output = 'o'.repeat(6_000);
-      const COUNT = 400;
+      const output = 'o'.repeat(3_000);
+      const COUNT = 800;
       for (let i = 1; i <= COUNT; i++) {
         call(turn, String(i));
         steps.onToolResult(String(i), output, false);
