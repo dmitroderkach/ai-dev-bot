@@ -5,11 +5,13 @@
  * records the fixtures from the code under test (tests/README.md).
  */
 import type { ChildProcess } from 'node:child_process';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TIME_OF_DAY_TAG } from './clock';
 import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import { TURN_STEPS } from '../src/constants/turnSteps';
+import type { ProjectRecord } from '../src/types/projects';
 import type { TurnStepsRecord } from '../src/types/turnSteps';
 import type { IntegrationEvent, RecordOptions } from './types';
 
@@ -24,6 +26,8 @@ const SCENARIO_TIMEOUT_MS = 90_000;
  */
 const TIME_OF_DAY_SCENARIO = { tags: [TIME_OF_DAY_TAG], timeout: SCENARIO_TIMEOUT_MS };
 const WAIT_MS = 30_000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 /** The versions of the status's bottom line: the applied stack, the image published last, this worker's older one. */
 const APPLIED_PLATFORM = 'v1.0.0-rc.11';
 const PUBLISHED_IMAGE = 'v1.0.0-rc.11';
@@ -3029,6 +3033,253 @@ describe.concurrent('integration: the step details of a turn', () => {
             world.telegram().filter(({ body }) => /steps: 1/.test(String(body.text)));
           await world.waitFor('the plain line', () => done().length === 2, { process: worker });
           expect(JSON.stringify(done()[1].body.reply_markup)).toContain(data);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+});
+
+/** A side project's record in the bucket now (null: none). */
+function projectRecordOf(world: IntegrationWorld, name: string): ProjectRecord | null {
+  return (world.s3Snapshot()[`projects/index/${name}.json`] as ProjectRecord | undefined) ?? null;
+}
+
+/** The files of a side project in the bucket now. */
+function savedFiles(world: IntegrationWorld, name: string): string[] {
+  const prefix = `projects/files/${name}/`;
+  return Object.keys(world.s3Snapshot())
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length));
+}
+
+/** A side project of an earlier run in the bucket: its record and two files. */
+function seededProject(name: string, patch: Partial<ProjectRecord> = {}): Record<string, unknown> {
+  const time = new Date(Date.now() - DAY_MS).toISOString();
+  return {
+    [`projects/index/${name}.json`]: {
+      name,
+      title: `Project ${name}`,
+      description: 'A zoom from space to the street.',
+      documented: true,
+      state: 'draft',
+      createdAt: time,
+      updatedAt: time,
+      expiresAt: new Date(Date.now() + DAY_MS).toISOString(),
+      files: 2,
+      bytes: 90,
+      executable: ['run.sh'],
+      ...patch,
+    },
+    [`projects/files/${name}/PROJECT.md`]: `# Project ${name}\n\nA zoom from space to the street.\n`,
+    [`projects/files/${name}/run.sh`]: '#!/bin/sh\necho one\n',
+  };
+}
+
+/** One answered message of the owner, and the saves after it (the session's, then the side projects'). */
+async function answered(
+  world: IntegrationWorld,
+  worker: ChildProcess,
+  text: string,
+  id: number
+): Promise<void> {
+  const answers = () => sentCount(world, /^golden ok$/);
+  const before = answers();
+  world.enqueueWorker(message(text, { message_id: id }));
+  await world.waitFor(`the answer to ${text}`, () => answers() > before, { process: worker });
+  await world.settle();
+}
+
+/** The side projects (docs/DEV_WORKER.md, "Side projects"): saved by the worker's code, opened only when needed. */
+describe.concurrent('integration: side projects', () => {
+  /** Uploads of the side projects' files, by the CLI. */
+  const uploads = (world: IntegrationWorld): number =>
+    world.events().filter((e) => e.kind === 's3' && String(e.key).startsWith('projects/files/'))
+      .length;
+
+  it(
+    'a new folder is a draft without any command; the worker is killed; the next one downloads nothing, opens it on demand and saves the changes with a deletion; kept for good',
+    () =>
+      run('side-project', {
+        drive: async (world, worker) => {
+          world.writeProject('video/PROJECT.md', '# Milky Way\n\nFrom space to the street.\n');
+          world.writeProject('video/src/zoom.py', 'print(1)\n');
+          world.writeProject('video/notes.txt', 'temporary\n');
+          world.writeProject('video/.projectignore', 'segments\n');
+          world.writeProject('video/segments/1.mp4', 'made again');
+          world.writeProject('video/.env', 'KEY=secret-value');
+          await answered(world, worker, 'make a video', 101);
+          expect(projectRecordOf(world, 'video')).toMatchObject({ state: 'draft', files: 4 });
+          expect(sentCount(world, /“Milky Way” is saved as a draft until 14 Dec/)).toBe(1);
+          expect(sentCount(world, /look like secrets and are not saved: \.env/)).toBe(1);
+          await world.stop(worker, 'SIGKILL');
+          // The next worker has a new disk
+          rmSync(world.projectPath(), { recursive: true });
+
+          await nextRun(
+            world,
+            async () => world.startWorker(),
+            async (second) => {
+              await world.waitFor('the second start', () => sentCount(world, READY) === 2, {
+                process: second,
+              });
+              await world.settle();
+              expect(existsSync(world.projectPath())).toBe(false);
+              expect(await world.project('open', 'video')).toContain('home/projects/video');
+              expect(existsSync(world.projectPath('video', 'segments'))).toBe(false);
+              const before = uploads(world);
+              await answered(world, second, 'what is in it', 102);
+              expect(uploads(world)).toBe(before);
+              world.writeProject('video/src/zoom.py', 'print(2) # better\n');
+              rmSync(world.projectPath('video', 'notes.txt'));
+              await answered(world, second, 'make it better', 103);
+              expect(savedFiles(world, 'video')).toEqual([
+                '.projectignore',
+                'PROJECT.md',
+                'src/zoom.py',
+              ]);
+              expect(await world.project('keep', 'video')).toBe('kept for good: video');
+            }
+          );
+          expect(projectRecordOf(world, 'video')).toMatchObject({ state: 'kept', files: 3 });
+          expect(JSON.stringify(world.s3Snapshot())).not.toContain('secret-value');
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'at the start: a draft past its 7 days is deleted (told once, restorable), one still in use stays although its files are old, a project past its 30 days is removed',
+    () =>
+      run('side-project-expired', {
+        seed: {
+          ...seededProject('over', { expiresAt: new Date(Date.now() - HOUR_MS).toISOString() }),
+          ...seededProject('used', { createdAt: new Date(Date.now() - 60 * DAY_MS).toISOString() }),
+          ...seededProject('gone', {
+            state: 'deleted',
+            restoreTo: 'draft',
+            expiresAt: undefined,
+            deletedAt: new Date(Date.now() - 31 * DAY_MS).toISOString(),
+          }),
+        },
+        drive: async (world, worker) => {
+          await world.waitForTelegram('sendMessage', /1 draft of a side project expired/, {
+            process: worker,
+          });
+          await world.settle();
+          expect(projectRecordOf(world, 'over')?.state).toBe('deleted');
+          expect(savedFiles(world, 'over')).toHaveLength(2);
+          expect(projectRecordOf(world, 'used')?.state).toBe('draft');
+          expect(projectRecordOf(world, 'gone')).toBeNull();
+          expect(savedFiles(world, 'gone')).toEqual([]);
+          await expect(world.project('open', 'over')).rejects.toThrow(/project restore over first/);
+          expect(await world.project('restore', 'over')).toMatch(/^restored: over/);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a broken download is never open: the save after it deletes nothing; the next try opens the project; a folder of the same name made here is another project',
+    () =>
+      run('side-project-broken-download', {
+        seed: {
+          ...seededProject('video'),
+          ...seededProject('site', {
+            state: 'kept',
+            updatedAt: new Date(Date.now() - 2 * DAY_MS).toISOString(),
+          }),
+        },
+        drive: async (world, worker) => {
+          world.writeJson('s3-failures.json', { 'skip projects/files/video/run.sh': {} });
+          await expect(world.project('open', 'video')).rejects.toThrow(/1 of 2 files downloaded/);
+          expect(existsSync(world.projectPath('video'))).toBe(false);
+          world.writeProject('site/index.html', '<p>another site</p>');
+          await answered(world, worker, 'open the video', 101);
+          expect(savedFiles(world, 'video')).toEqual(['PROJECT.md', 'run.sh']);
+          expect(savedFiles(world, 'site')).toEqual(['PROJECT.md', 'run.sh']);
+          expect(savedFiles(world, 'site-2')).toEqual(['index.html']);
+          expect(sentCount(world, /saved as “site-2”: “site” is another project/)).toBe(1);
+          world.writeJson('s3-failures.json', {});
+          await world.project('open', 'video');
+          expect(statSync(world.projectPath('video', 'run.sh')).mode & 0o100).toBeTruthy();
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    "deleted with the owner's buttons in the fast lane while it is open: the worker's saves do not bring it back; restored, they go on",
+    () =>
+      run('side-project-deleted-open', {
+        seed: seededProject('video'),
+        // The two lanes write the pinned status and the shared records side by side
+        record: { dropS3: [/fast-lane\//, /state\/status\.json/] },
+        drive: async (world, worker) => {
+          await world.project('open', 'video');
+          const press = async (button: RegExp): Promise<void> => {
+            expect(world.pressButton(button, 'dev-bot')).toMatch(/^f\|proj:/);
+            await toFastLane(world);
+          };
+          await toFastLane(world, message('/projects', { message_id: 102 }));
+          await press(/^1$/);
+          await press(/^🗑 Delete$/);
+          await press(/Yes, delete/);
+          expect(projectRecordOf(world, 'video')?.state).toBe('deleted');
+          world.writeProject('video/run.sh', '#!/bin/sh\necho changed\n');
+          await answered(world, worker, 'go on', 103);
+          expect(projectRecordOf(world, 'video')?.state).toBe('deleted');
+          expect(world.s3Snapshot()['projects/files/video/run.sh']).toContain('echo one');
+          await press(/Restore/);
+          await answered(world, worker, 'go on again', 104);
+          expect(projectRecordOf(world, 'video')?.state).toBe('draft');
+          expect(world.s3Snapshot()['projects/files/video/run.sh']).toContain('echo changed');
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'over the size limit: the small files are saved, the owner is asked once; after the press the large ones too',
+    () =>
+      run('side-project-limit', {
+        env: { PROJECT_SIZE_LIMIT_BYTES: '2048' },
+        record: { dropS3: [/fast-lane\//, /state\/status\.json/] },
+        drive: async (world, worker) => {
+          world.writeProject('video/zoom.py', 'print(1)\n');
+          world.writeProject('video/out/film.mp4', 'x'.repeat(4096));
+          await answered(world, worker, 'render it', 101);
+          expect(savedFiles(world, 'video')).toEqual(['zoom.py']);
+          world.writeProject('video/zoom.py', 'print(22)\n');
+          await answered(world, worker, 'once more', 102);
+          expect(sentCount(world, /“video” is over 2 KB.*out \(4 KB\)/)).toBe(1);
+          world.pressButton(/Save the large files too/, 'dev-bot');
+          await toFastLane(world);
+          await answered(world, worker, 'and now', 103);
+          expect(savedFiles(world, 'video')).toEqual(['out/film.mp4', 'zoom.py']);
+        },
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'a side project that cannot be saved: told once, the session is saved all the same, and the stop saves the project once it works again',
+    () =>
+      run('side-project-failed-save', {
+        drive: async (world, worker) => {
+          world.writeJson('s3-failures.json', { 'put projects/files/': {} });
+          world.writeProject('video/zoom.py', 'print(1)\n');
+          await answered(world, worker, 'start', 101);
+          await answered(world, worker, 'go on', 102);
+          expect(sentCount(world, /Side project “video” is not saved/)).toBe(1);
+          expect(savedFiles(world, 'video')).toEqual([]);
+          expect(world.s3Snapshot()['state/meta.json']).toMatchObject({
+            sessionId: 'golden-session-1',
+          });
+          world.writeJson('s3-failures.json', {});
+          // The stop's own save
+          await world.stop(worker);
+          expect(savedFiles(world, 'video')).toEqual(['zoom.py']);
+          expect(sentCount(world, /“video” is saved as a draft/)).toBe(1);
         },
       }),
     SCENARIO_TIMEOUT_MS

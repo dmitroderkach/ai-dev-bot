@@ -128,7 +128,7 @@ resource "aws_iam_role" "fast_lane" {
   })
 }
 
-# Reads of the shared state (chat log, progress, memory, plans, settings), its own session (fast-lane/), the chat log
+# Reads of the shared state (chat log, progress, memory, plans, side projects, settings), its own session (fast-lane/), the chat log
 # appends, the owner's scheduled tasks; its queue and dev-bot (hand-over: dev-bot writes the worker's queue and starts it; the boundary keeps that queue
 # dev-bot's alone).
 # Voice messages: Gemini first, AWS Transcribe as the fallback (jobs named <project_name>-voice-…, below); the worker
@@ -153,7 +153,7 @@ resource "aws_iam_role_policy" "fast_lane" {
         Resource = [for key in [
           "state/chat-log.jsonl", "state/progress.json", "state/meta.json", "state/settings.json",
           "state/status.json", "state/voice-transcripts.json", "state/voice-usage.json", "state/scheduled/*",
-          "state/background/*", "memory/*", "plans/*", "fast-lane/*",
+          "state/background/*", "memory/*", "plans/*", "projects/*", "fast-lane/*",
         ] : "${aws_s3_bucket.dev_worker_state.arn}/${key}"]
       },
       {
@@ -161,10 +161,11 @@ resource "aws_iam_role_policy" "fast_lane" {
         Action = "s3:PutObject"
         # settings.json: both lanes' settings (scripts/dev-worker/src/utils/Settings.ts); status.json: the pinned status of both lanes; memory/ and
         # plans/: the worker's memory and plans, written by the fast lane only while the worker sleeps (memory_write,
-        # plan_write)
+        # plan_write); projects/index/: the side projects' records (/projects: keep, delete, restore only change a record,
+        # the files in projects/files/ are the worker's)
         Resource = [for key in [
           "state/chat-log.jsonl", "state/voice-transcripts.json", "state/voice-usage.json", "state/scheduled/*",
-          "state/settings.json", "state/status.json", "fast-lane/*", "memory/*", "plans/*",
+          "state/settings.json", "state/status.json", "fast-lane/*", "memory/*", "plans/*", "projects/index/*",
         ] : "${aws_s3_bucket.dev_worker_state.arn}/${key}"]
       },
       {
@@ -208,8 +209,8 @@ resource "aws_iam_role_policy" "fast_lane" {
         Effect   = "Allow"
         Action   = "s3:ListBucket"
         Resource = aws_s3_bucket.dev_worker_state.arn
-        # Listing (scheduled tasks, memory, plans) and a 404 rather than a 403 for a missing object of these prefixes
-        Condition = { StringLike = { "s3:prefix" = ["state/*", "memory/*", "plans/*", "fast-lane/*"] } }
+        # Listing (scheduled tasks, memory, plans, side projects) and a 404 rather than a 403 for a missing object of these prefixes
+        Condition = { StringLike = { "s3:prefix" = ["state/*", "memory/*", "plans/*", "projects/*", "fast-lane/*"] } }
       },
       {
         Effect   = "Allow"

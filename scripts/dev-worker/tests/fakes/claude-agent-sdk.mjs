@@ -71,7 +71,10 @@ function promptText(message) {
 
 /** The options worth recording (functions and environments left out). */
 function optionSummary(options = {}) {
+  // The side projects' index at the end of the system prompt, when there is one
+  const sideProjects = /\n## Side projects\n[\s\S]*$/.exec(options.systemPrompt?.append ?? '')?.[0];
   return {
+    ...(sideProjects ? { sideProjects } : {}),
     model: options.model,
     effort: options.effort,
     permissionMode: options.permissionMode,

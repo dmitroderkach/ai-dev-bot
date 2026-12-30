@@ -25,6 +25,7 @@ import { BackgroundTasks, type SdkTask } from '../background/BackgroundTasks';
 import { ClaudeInput } from './ClaudeInput';
 import { RateLimits } from '../turns/RateLimits';
 import { SavedPlans } from '../chat/SavedPlans';
+import { SideProjects } from './SideProjects';
 import { ToolPermissions, type ToolOptions } from '../turns/ToolPermissions';
 import { TurnTracker, type TurnResult } from '../turns/TurnTracker';
 import { WorkerActivity } from '../WorkerActivity';
@@ -83,6 +84,7 @@ export class ClaudeSessionRunner {
     @inject(AgentsView) private readonly agents: AgentsView,
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
     @inject(SavedPlans) private readonly plans: SavedPlans,
+    @inject(SideProjects) private readonly projects: SideProjects,
     @inject(WorkerActivity) private readonly activity: WorkerActivity,
     @inject(Interactions) private readonly interactions: Interactions,
     @inject(Chat) private readonly chat: Chat,
@@ -152,7 +154,7 @@ export class ClaudeSessionRunner {
         systemPrompt: {
           type: 'preset',
           preset: 'claude_code',
-          append: `${withChatLanguage(this.systemPrompt, this.i18n.current)}${this.plans.promptNote()}`,
+          append: `${withChatLanguage(this.systemPrompt, this.i18n.current)}${this.plans.promptNote()}${this.projects.promptNote()}`,
           // Never recorded: by default a resumed session keeps the prompt and the tools it started with (until a
           // compaction), whatever a new image, the chat language or the saved plans changed in them. Within a session
           // the prompt stays the same, so its cache holds

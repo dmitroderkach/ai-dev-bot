@@ -15,9 +15,6 @@ export interface ShellOptions {
   timeout?: number;
 }
 
-/** Uploads of Claude's files never follow a symlink (one to /proc/1/environ must not reach the bucket). */
-export const NO_FOLLOW = ['--no-follow-symlinks'];
-
 /**
  * Commands of the worker run (git, tar, npm, gh, the AWS CLI for Claude's files): with the worker's rights for its own
  * work, as Claude's user for everything in Claude's home (the working copy's hooks and package scripts, its files

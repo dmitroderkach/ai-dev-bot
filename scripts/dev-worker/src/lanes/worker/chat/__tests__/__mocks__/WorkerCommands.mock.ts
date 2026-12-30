@@ -2,6 +2,7 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import { StateStore } from '../../../../../clients/aws/StateStore';
 import { CompactCommand } from '../../../../../commands/CompactCommand';
 import { LanguageCommand } from '../../../../../commands/LanguageCommand';
+import { ProjectsCommand } from '../../../../../commands/ProjectsCommand';
 import { SettingsCommands } from '../../../../../commands/SettingsCommands';
 import { StepDetailsCommand } from '../../../../../commands/StepDetailsCommand';
 import { VoiceCommand } from '../../../../../commands/VoiceCommand';
@@ -42,6 +43,7 @@ export interface WorkerCommandsMocks {
   delivery: MockProxy<MessageDelivery>;
   agents: MockProxy<AgentsView>;
   plans: MockProxy<SavedPlans>;
+  projects: MockProxy<ProjectsCommand>;
   background: MockProxy<BackgroundTasks>;
   permissions: MockProxy<ToolPermissions>;
   timeZone: MockProxy<WorkerTimeZone>;
@@ -78,6 +80,7 @@ export function bindWorkerCommandsMocks(
     delivery: mock<MessageDelivery>(),
     agents: mock<AgentsView>(),
     plans: mock<SavedPlans>(),
+    projects: mock<ProjectsCommand>(),
     background: mock<BackgroundTasks>(),
     permissions: mock<ToolPermissions>(),
     timeZone: mock<WorkerTimeZone>(),
@@ -106,6 +109,7 @@ export function bindWorkerCommandsMocks(
   container.bind(MessageDelivery).toInstance(mocks.delivery);
   container.bind(AgentsView).toInstance(mocks.agents);
   container.bind(SavedPlans).toInstance(mocks.plans);
+  container.bind(ProjectsCommand).toInstance(mocks.projects);
   container.bind(BackgroundTasks).toInstance(mocks.background);
   container.bind(ToolPermissions).toInstance(mocks.permissions);
   container.bind(WorkerTimeZone).toInstance(mocks.timeZone);

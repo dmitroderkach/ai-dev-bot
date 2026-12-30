@@ -4,6 +4,14 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+No gate change: the worker image, the fast lane that runs from it and two small Terraform changes (the fast lane's role: `projects/*`; previous versions of `projects/` kept for 30 days). A project takes it with the template update's one ✅; the template's own stack with `dev-ops publish dev-worker`, then `dev-ops plan` and its ✅. No local apply.
+
+### Added
+
+- **Side projects** (docs/DEV_WORKER.md, "Side projects"): work in the chat that is not the project's repository (a video, a script, a page) has a place of its own, `~/projects/<name>/` on the worker, saved in the state bucket apart from the session. The worker's code saves it by itself with every save of the session: a new folder is a draft for 7 days from its last change, kept for good only when the owner says so. A start reads only the list; Claude opens a project when it is needed (`project open`). `/projects` in the chat lists them with `▶️ Continue work`, `📌 Keep for good`, `📦 Send as an archive`, `🗑 Delete` and `↩️ Restore` (a deleted one and an expired draft for 30 days). Above 500 MB the owner is asked before the large files are saved; files that look like secrets never are.
+
+  A project that sets its own `dev_worker_state_noncurrent_days` map gets no rule for `projects`: add `projects = 30` to it, or previous versions of the projects' files are kept for good (and paid for).
+
 ## [1.3.0] - 2026-12-29
 
 **Gate change**: github-gate and template-apply (`codebuild/github_gate.py`, `gate/template_apply.py`), the gate's phrases (`gate_messages.py`, packaged with dev-bot, dev-ops and the scheduler) and the scheduler; the permissions boundaries do not change. A project on template updates gets it with the update's one ✅, the template's own stack and a project without them apply it locally. The update to this version itself still runs the project's previous github-gate, template-apply and scheduler, so these fixes work from the update after it.

@@ -1,0 +1,218 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "golden ok"
+    },
+    {
+      "method": "sendMessage",
+      "text": "📝 Side project “video” is saved as a draft until 14 Dec (every change moves the date). Keep it for good: /projects",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "📦 Side project “video” is over 2 KB. The code and the small files are saved, these are not: out (4 KB). Save them too?",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["💾 Save the large files too", "f|proj:video:big"]],
+        [["✖️ Leave them out", "f|proj:video:small"]]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "golden ok"
+    },
+    {
+      "method": "editMessageText",
+      "text": "💾 The large files of “video” go with the next save, while the worker still has them."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "golden ok"
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved"
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "render it\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "once more\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "and now\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "projects/files/video/out/film.mp4": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "projects/files/video/zoom.py": "print(22)\n",
+    "projects/index/video.json": {
+      "name": "video",
+      "title": "video",
+      "description": "",
+      "documented": false,
+      "state": "draft",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "expiresAt": "<time>",
+      "files": 2,
+      "bytes": 4106,
+      "executable": [],
+      "limitAsked": true,
+      "limitLifted": true
+    },
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": false,
+      "stopping": true
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"render it\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"golden ok\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"once more\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"golden ok\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"and now\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"golden ok\"}\n",
+    "state/meta.json": {
+      "sessionId": "golden-session-1",
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "oncallHandled": [],
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "stopped",
+      "turnActive": false,
+      "awaitingAnswer": false,
+      "purpose": null,
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass"
+      },
+      "shared": {
+        "timeZone": "Europe/Warsaw"
+      }
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
+    },
+    "state/workspace.tar.gz": ""
+  },
+  "s3Written": [
+    "put projects/files/video/out/film.mp4",
+    "put projects/files/video/zoom.py",
+    "put projects/index/video.json",
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
+}

@@ -17,10 +17,12 @@ import { ServerHold } from './session/ServerHold';
 import { IsolationRunner } from './isolation/IsolationRunner';
 import { MessageDelivery } from './session/MessageDelivery';
 import { OncallNotes } from './chat/OncallNotes';
+import { AWS_CLI, S3TreeSync, type AwsCli } from '../../clients/aws/S3TreeSync';
 import { InterruptedTask } from './turns/InterruptedTask';
 import { RateLimits } from './turns/RateLimits';
 import { SavedPlans } from './chat/SavedPlans';
 import { SessionPersistence } from './session/SessionPersistence';
+import { SideProjects } from './session/SideProjects';
 import { SimulatedLimit } from './session/SimulatedLimit';
 import { ToolPermissions } from './turns/ToolPermissions';
 import { StepRecorder } from './turns/StepRecorder';
@@ -60,6 +62,11 @@ export function createWorkerContainer(env: Environment): Container {
   ]) {
     container.bind(service).toSelf();
   }
+  // Claude's folders ↔ the state bucket: the AWS CLI as Claude's user
+  const isolation = container.get<IsolationRunner>(IsolationRunner);
+  const cli: AwsCli = { run: (...args) => isolation.awsClaude(...args) };
+  container.bind(AWS_CLI).toInstance(cli);
+  container.bind(S3TreeSync).toSelf();
   // The shared services take the worker's variants under their own tokens
   container.bind(Chat).toInstance(container.get(WorkerChat));
   container.bind(VoiceService).toInstance(container.get(WorkerVoiceService));
@@ -70,6 +77,7 @@ export function createWorkerContainer(env: Environment): Container {
     RateLimits,
     InterruptedTask,
     WorkerSettings,
+    SideProjects,
     SessionPersistence,
     SimulatedLimit,
     StepRecorder,

@@ -8,9 +8,13 @@ import { TURN_STEPS } from '../../../../constants/turnSteps';
 import { Translator } from '../../../../i18n/Translator';
 import { Chat } from '../../../../services/chat/Chat';
 import { ClaudeModels } from '../../../../services/ClaudeModels';
+import { projectRecord } from '../../../../services/projects/__tests__/__mocks__/Projects.mock';
 import { createTestContainer } from '../../../../test-utils';
 import type { InlineKeyboard } from '../../../../types/telegram';
-import { prefixCallbacks } from '../../../../utils/fast-lane/FastLaneCallbacks';
+import {
+  prefixCallbacks,
+  stripCallbackPrefix,
+} from '../../../../utils/fast-lane/FastLaneCallbacks';
 import type { GeocodedPlace } from '../../../../utils/settings/TimeZones';
 import { parseCallback, type ParsedCallback } from '../../../../utils/telegram/TelegramFormat';
 import { turnStepsKey } from '../../../../utils/turns/StepsView';
@@ -725,6 +729,23 @@ describe('FastLaneCommands', () => {
     expect(last().html).toMatch(/1\.<\/b> Newer plan[\s\S]*approved[\s\S]*2\.<\/b> Older plan/);
     await press({ kind: 'plans', id: '0', value: '' }, 1);
     expect(last().file).toMatch(/\/2026-11-16T09-00-b\.md$/);
+  });
+
+  it('/projects: the list, a card, and "Continue work" as a task for the worker', async () => {
+    build({ 'projects/index/video.json': projectRecord({ state: 'kept' }) });
+    await commands.handleCommand('/projects');
+    expect(last().html).toContain('Milky Way video');
+    const pressed = async (text: string): Promise<void> => {
+      const data = stripCallbackPrefix(callbackOf(last().markup, text));
+      expect(await commands.handleCallback(MESSAGE_ID, parseCallback(data))).toBe(true);
+    };
+    await pressed('1');
+    await pressed('Continue work');
+    expect(fixture.toWorker).toEqual([{ text: expect.stringContaining('project open video') }]);
+    expect(fixture.handOver.handOverRaw).toHaveBeenCalledWith(
+      expect.anything(),
+      i18n.t('projects.reasonContinue', { name: 'video' })
+    );
   });
 
   it('/background stop button: the running worker gets a stopTask control message', async () => {

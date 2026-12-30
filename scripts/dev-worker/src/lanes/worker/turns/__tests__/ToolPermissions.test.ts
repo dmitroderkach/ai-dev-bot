@@ -13,7 +13,7 @@ import {
   planSlug,
   planTitle,
 } from '../../../../utils/telegram/TelegramFormat';
-import { NO_FOLLOW } from '../../isolation/IsolationRunner';
+import { NO_FOLLOW } from '../../../../clients/aws/S3TreeSync';
 import { type ToolOptions, ToolPermissions } from '../ToolPermissions';
 import { bindToolPermissions, type ToolPermissionsMocks } from './__mocks__/ToolPermissions.mock';
 import { TEST_BUCKET } from '../../__tests__/__mocks__/WorkerPaths.mock';

@@ -4,6 +4,7 @@ import { STATE_KEYS } from '../../../constants/state';
 import { FastLaneSession } from '../session/FastLaneSession';
 import { LimitGate } from '../session/LimitGate';
 import { LIMIT_CONTINUATION } from '../../../constants/limits';
+import { PROJECTS } from '../../../constants/projects';
 import { TURN_STEPS } from '../../../constants/turnSteps';
 import { FastLanePlans } from './FastLanePlans';
 import { FastLaneScheduledCommands } from './FastLaneScheduledCommands';
@@ -25,6 +26,7 @@ import type { ParsedCallback } from '../../../utils/telegram/TelegramFormat';
 import { Translator } from '../../../i18n/Translator';
 import { CompactCommand } from '../../../commands/CompactCommand';
 import { LANGUAGE_CALLBACK, LanguageCommand } from '../../../commands/LanguageCommand';
+import { ProjectsCommand } from '../../../commands/ProjectsCommand';
 import { SettingsCommands } from '../../../commands/SettingsCommands';
 import { StepDetailsCommand } from '../../../commands/StepDetailsCommand';
 import { VoiceCommand } from '../../../commands/VoiceCommand';
@@ -33,7 +35,7 @@ import { SimulatedLimitState } from '../../../services/limits/SimulatedLimitStat
 import { parseSimulatedLimit } from '../../../utils/claude/SimulatedLimits';
 
 const COMMAND_LIST =
-  '/model, /effort, /autocompact, /mode, /voice, /language, /timezone, /scheduled, /plans, /status, /context, /background, /agents, /stop, /compact, /up, /down';
+  '/model, /effort, /autocompact, /mode, /voice, /language, /timezone, /scheduled, /plans, /projects, /status, /context, /background, /agents, /stop, /compact, /up, /down';
 
 /** { name, argument } of a command message ("/model opus" → model, "opus"), or null when it is not one. */
 export function parseCommand(text: unknown): { name: string; argument: string } | null {
@@ -53,6 +55,7 @@ export function parseCommand(text: unknown): { name: string; argument: string } 
  *   with the worker), /timezone (FastLaneTimeZone); a running worker gets the change as a control message
  *   (FastLaneWorkerLink);
  * - from S3: /scheduled with its cancel and series buttons (FastLaneScheduledCommands), /plans (FastLanePlans),
+ *   /projects (ProjectsCommand, shared with the worker),
  *   /status (the pinned status of both lanes), /background, /context, /agents (FastLaneWorkerCommands);
  * - /stop (interrupts the worker's running turn); /compact (CompactCommand: the fast lane's own session, or the
  *   worker's, which is started only after the owner's button);
@@ -67,6 +70,7 @@ export class FastLaneCommands {
     @inject(FastLaneScheduledCommands) private readonly scheduled: FastLaneScheduledCommands,
     @inject(FastLaneTimeZone) private readonly timeZone: FastLaneTimeZone,
     @inject(FastLanePlans) private readonly plans: FastLanePlans,
+    @inject(ProjectsCommand) private readonly projects: ProjectsCommand,
     @inject(FastLaneWorkerCommands) private readonly worker: FastLaneWorkerCommands,
     @inject(VoiceCommand) private readonly voice: VoiceCommand,
     @inject(SettingsCommands) private readonly settingsCommands: SettingsCommands,
@@ -105,6 +109,8 @@ export class FastLaneCommands {
       claudeProcess: () => this.session.claudeProcess(),
       windowInForce: (lane) => this.windowInForce(lane),
     };
+    // "Continue work" on a side project is the worker's (dev-bot starts a sleeping one)
+    this.projects.continueWork = (text, reason) => this.link.toWorker({ text }, reason);
     this.compact.compactLane = (lane, instructions) =>
       lane === 'f'
         ? this.session.compactOwn(instructions)
@@ -142,6 +148,7 @@ export class FastLaneCommands {
       timezone: () => this.timeZone.command(argument),
       scheduled: () => this.scheduled.reportScheduled(),
       plans: () => this.plans.report(),
+      projects: () => this.projects.report(),
       // The pinned status of both lanes, sent again at the bottom and pinned (as the worker's /status)
       status: () => this.pinned.update({ fresh: true }),
       background: () => this.worker.reportBackground(),
@@ -185,6 +192,7 @@ export class FastLaneCommands {
       series: () => this.scheduled.seriesButton(messageId, id, value),
       sch: () => this.scheduled.cancelButton(messageId, id),
       plans: () => this.plans.send(Number(id)),
+      [PROJECTS.CALLBACK]: () => this.projects.onButton(messageId, id, value),
       bgs: () => this.worker.stopBackgroundTask(messageId, id),
       compact: () => this.worker.compactButton(messageId, id, value),
       // "✖️ Don't continue" under the worker's plan limit line

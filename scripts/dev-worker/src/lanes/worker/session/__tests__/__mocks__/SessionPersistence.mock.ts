@@ -1,4 +1,5 @@
 import { mock, type MockProxy } from 'vitest-mock-extended';
+import { AWS_CLI, S3TreeSync } from '../../../../../clients/aws/S3TreeSync';
 import { StateStore } from '../../../../../clients/aws/StateStore';
 import type { Logger } from '../../../../../core/Logger';
 import { LoggerFactory } from '../../../../../core/LoggerFactory';
@@ -6,6 +7,7 @@ import type { Container } from '../../../../../di/container';
 import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
 import { IsolationRunner } from '../../../isolation/IsolationRunner';
 import { SessionPersistence } from '../../SessionPersistence';
+import { SideProjects } from '../../SideProjects';
 import type { WorkerPaths } from '../../WorkerPaths';
 import { WorkerState } from '../../WorkerState';
 import { bindWorkerPaths } from '../../../__tests__/__mocks__/WorkerPaths.mock';
@@ -18,6 +20,7 @@ export interface SessionPersistenceMocks {
   isolation: MockProxy<IsolationRunner>;
   store: MockProxy<StateStore>;
   pinned: MockProxy<PinnedStatus>;
+  projects: MockProxy<SideProjects>;
   logger: MockProxy<Logger>;
 }
 
@@ -29,6 +32,7 @@ export function bindSessionPersistence(container: Container): SessionPersistence
     isolation: mock<IsolationRunner>(),
     store: mock<StateStore>(),
     pinned: mock<PinnedStatus>(),
+    projects: mock<SideProjects>(),
     logger: createMockLogger(),
   };
   container.bind(LoggerFactory).toInstance(createMockLoggerFactory(mocks.logger));
@@ -38,6 +42,12 @@ export function bindSessionPersistence(container: Container): SessionPersistence
   container.bind(IsolationRunner).toInstance(mocks.isolation);
   container.bind(StateStore).toInstance(mocks.store);
   container.bind(PinnedStatus).toInstance(mocks.pinned);
+  container.bind(SideProjects).toInstance(mocks.projects);
+  // The real sync over the mocked CLI: the tests see the commands
+  container.bind(AWS_CLI).toInstance({
+    run: (...args: string[]) => mocks.isolation.awsClaude(...args),
+  });
+  container.bind(S3TreeSync).toSelf();
   container.bind(SessionPersistence).toSelf();
   return mocks;
 }

@@ -53,7 +53,13 @@ export class MemoryS3 {
       case 'GetObjectCommand': {
         const object = this.objects.get(key);
         if (!object) throw awsError('NoSuchKey', 404);
-        return { Body: { transformToString: async () => object.text }, ETag: object.etag };
+        return {
+          Body: {
+            transformToString: async () => object.text,
+            transformToByteArray: async () => new Uint8Array(Buffer.from(object.text)),
+          },
+          ETag: object.etag,
+        };
       }
       case 'PutObjectCommand': {
         const current = this.objects.get(key);

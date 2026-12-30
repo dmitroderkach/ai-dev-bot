@@ -9,7 +9,7 @@ import {
 } from '../../../../constants/worker';
 import { createTestContainer, EXAMPLE_REPO, useRealTimers } from '../../../../test-utils';
 import { ShellCommandError } from '../../../../errors/ShellCommandError';
-import { NO_FOLLOW } from '../../isolation/IsolationRunner';
+import { NO_FOLLOW } from '../../../../clients/aws/S3TreeSync';
 import { SessionPersistence } from '../SessionPersistence';
 import {
   awsCalls,
@@ -98,6 +98,7 @@ describe('SessionPersistence', () => {
 
       await expect(persistence.restore()).resolves.toEqual({ workspace: true });
 
+      expect(mocks.projects.load).toHaveBeenCalledTimes(1);
       expect(mocks.state.meta).toEqual(meta);
       expect(mocks.store.getJson).toHaveBeenCalledWith(WORKER_KEYS.META);
       expect(mocks.store.exists).toHaveBeenCalledWith(WORKER_KEYS.WORKSPACE);
@@ -423,6 +424,8 @@ describe('SessionPersistence', () => {
 
       await expect(persistence.save()).rejects.toBe(broken);
       expect(mocks.store.put).not.toHaveBeenCalled();
+      // The side projects are saved on their own, whatever became of the session's save
+      expect(mocks.projects.schedule).toHaveBeenCalledTimes(1);
 
       await persistence.save();
       expect(mocks.store.put).toHaveBeenCalledTimes(1);

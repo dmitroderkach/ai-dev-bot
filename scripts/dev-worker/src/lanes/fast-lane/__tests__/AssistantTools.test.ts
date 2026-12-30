@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestContainer, EXAMPLE_REPO, stubProjectEnv } from '../../../test-utils';
+import { projectRecord } from '../../../services/projects/__tests__/__mocks__/Projects.mock';
 import type { LogEvent, LogFilter } from '../../../types/state';
 import { OUTSIDE_TITLES_NOTE } from '../../../utils/fast-lane/ToolGuards';
 import { UntrustedText } from '../../../utils/fast-lane/UntrustedText';
@@ -87,6 +88,23 @@ describe('AssistantTools, GitHubTools and ScheduleTools', () => {
     );
     expect(await tools.plansList()).toBe('x.md');
     expect(await tools.planRead({ name: 'x.md' })).toBe('# Plan X');
+  });
+
+  it('lists the side projects from their records, a page at a time', async () => {
+    build(STATE);
+    expect(await tools.projectsList()).toBe('(no side projects)');
+    const until = new Date().toISOString();
+    build({
+      'projects/index/video.json': JSON.stringify(
+        projectRecord({ expiresAt: until, updatedAt: until })
+      ),
+      'projects/index/old.json': JSON.stringify(
+        projectRecord({ name: 'old', state: 'deleted', deletedAt: '2020-01-01T00:00:00Z' })
+      ),
+    });
+    expect(await tools.projectsList()).toBe(
+      `video: Milky Way video · draft until ${until} · changed ${until} · A zoom from space to the street.`
+    );
   });
 
   it('reads GitHub; paths outside the repository are refused', async () => {

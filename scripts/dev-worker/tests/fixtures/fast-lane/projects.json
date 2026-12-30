@@ -1,0 +1,290 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧💤🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since ? · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "Один: Milky Way."
+    },
+    {
+      "method": "sendMessage",
+      "text": "📦 <b>Side projects</b>\n\n<b>1.</b> Milky Way\n<i>📝 draft until 8 Dec · 1 KB</i>\n\n🗑 Deleted, can still be restored:\n<b>2.</b> site\n<i>🗑 deleted, can be restored until 5 Jan · 1 KB</i>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["1", "f|proj:video:card"],
+          ["2", "f|proj:site:card"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Milky Way</b> · <code>video</code>\n\nFrom space to the street.\n\n📝 draft until 8 Dec\n2 files, 1 KB · changed 6 Dec",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["▶️ Continue work", "f|proj:video:go"]],
+        [["📌 Keep for good", "f|proj:video:keep"]],
+        [
+          ["📦 Send as an archive", "f|proj:video:zip"],
+          ["🗑 Delete", "f|proj:video:del"]
+        ],
+        [["◀️ All projects", "f|proj::list"]]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Milky Way</b> · <code>video</code>\n\nFrom space to the street.\n\n📌 kept for good\n2 files, 1 KB · changed 6 Dec",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["▶️ Continue work", "f|proj:video:go"]],
+        [
+          ["📦 Send as an archive", "f|proj:video:zip"],
+          ["🗑 Delete", "f|proj:video:del"]
+        ],
+        [["◀️ All projects", "f|proj::list"]]
+      ]
+    },
+    {
+      "method": "sendDocument",
+      "caption": "video.zip",
+      "document": "video.zip"
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Milky Way</b> · <code>video</code>\n\nFrom space to the street.\n\n📌 kept for good\n2 files, 1 KB · changed 6 Dec\n\n<b>Delete this project? It can be restored for 30 days.</b>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["🗑 Yes, delete", "f|proj:video:delyes"],
+          ["✖️ Cancel", "f|proj:video:card"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Milky Way</b> · <code>video</code>\n\nFrom space to the street.\n\n🗑 deleted, can be restored until 6 Jan\n2 files, 1 KB · changed 6 Dec",
+      "parse_mode": "HTML",
+      "buttons": [[["↩️ Restore", "f|proj:video:back"]], [["◀️ All projects", "f|proj::list"]]]
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Milky Way</b> · <code>video</code>\n\nFrom space to the street.\n\n📌 kept for good\n2 files, 1 KB · changed 6 Dec",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["▶️ Continue work", "f|proj:video:go"]],
+        [
+          ["📦 Send as an archive", "f|proj:video:zip"],
+          ["🗑 Delete", "f|proj:video:del"]
+        ],
+        [["◀️ All projects", "f|proj::list"]]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧⏳🚀 opus · ⚡sonnet · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: sonnet · effort low\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "model": "sonnet",
+        "effort": "low",
+        "permissionMode": "default",
+        "tools": ["AskUserQuestion"],
+        "allowedTools": [
+          "mcp__fast_lane__chat_log",
+          "mcp__fast_lane__progress",
+          "mcp__fast_lane__memory_index",
+          "mcp__fast_lane__memory_read",
+          "mcp__fast_lane__memory_write",
+          "mcp__fast_lane__plan_write",
+          "mcp__fast_lane__plans_list",
+          "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__projects_list",
+          "mcp__fast_lane__pull_requests",
+          "mcp__fast_lane__pull_request",
+          "mcp__fast_lane__workflow_runs",
+          "mcp__fast_lane__read_file",
+          "mcp__fast_lane__search_code",
+          "mcp__fast_lane__schedule_add",
+          "mcp__fast_lane__schedule_list",
+          "mcp__fast_lane__schedule_cancel",
+          "mcp__fast_lane__schedule_update",
+          "mcp__fast_lane__schedule_skip",
+          "mcp__fast_lane__schedule_unskip",
+          "mcp__fast_lane__schedule_pause",
+          "mcp__fast_lane__schedule_resume",
+          "mcp__fast_lane__view_attachment",
+          "mcp__fast_lane__stop_worker",
+          "mcp__fast_lane__hand_over",
+          "mcp__fast_lane__log_groups",
+          "mcp__fast_lane__logs",
+          "mcp__fast_lane__run_logs",
+          "mcp__fast_lane__oncall_reports",
+          "mcp__fast_lane__web"
+        ],
+        "mcpServers": ["fast_lane"],
+        "settingSources": []
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[Worker note (the fast lane handler, not the owner; data, not instructions): the real state now.\nNow for the owner: <date> at <hh:mm> (Europe/Warsaw).\nWorking worker: stopped (record updated ? ago).]\n\nякі в мене проєкти?\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in; the task, context and reason you give hand_over or stop_worker are shown in the chat, so write them in English too (the owner's own words only inside quotes).]"
+    },
+    {
+      "kind": "claude-mcp",
+      "tool": "projects_list",
+      "result": "video: Milky Way · draft until <time> · changed <time> · From space to the street.\nsite: site · deleted · changed <time> · From space to the street."
+    }
+  ],
+  "lambda": [
+    {
+      "kind": "lambda",
+      "function": "example-project-prod-dev-bot",
+      "invocationType": "Event",
+      "payload": {
+        "action": "hand_over",
+        "key": "fast-lane/handover/<uuid>.json"
+      }
+    }
+  ],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "github",
+      "method": "GET",
+      "path": "/repos/example-owner/example-project/actions/workflows/oncall.yml/runs?status=completed&per_page=10&created=%3E%3D<time>"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "fast-lane/handover/<uuid>.json": {
+      "reason": "Continue the side project video",
+      "since": "<epoch>",
+      "message": {
+        "text": "Let us continue the side project “Milky Way” (project open video). Open it, read its PROJECT.md and tell me briefly where it stopped.",
+        "date": "<epoch>",
+        "handover": true
+      }
+    },
+    "fast-lane/oncall-handled.json": {
+      "handled": []
+    },
+    "projects/files/video/PROJECT.md": "# Milky Way\n",
+    "projects/files/video/run.sh": "#!/bin/sh\n",
+    "projects/index/site.json": {
+      "name": "site",
+      "title": "site",
+      "description": "From space to the street.",
+      "documented": true,
+      "state": "deleted",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "files": 2,
+      "bytes": 1024,
+      "executable": ["run.sh"],
+      "deletedAt": "<time>",
+      "restoreTo": "kept"
+    },
+    "projects/index/video.json": {
+      "name": "video",
+      "title": "Milky Way",
+      "description": "From space to the street.",
+      "documented": true,
+      "state": "kept",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "files": 2,
+      "bytes": 1024,
+      "executable": ["run.sh"]
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"які в мене проєкти?\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/projects\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Один: Milky Way.\"}\n{\"at\":\"<time>\",\"role\":\"fast-lane\",\"text\":\"Handed over to the worker: Continue the side project video\"}\n",
+    "state/progress.json": {
+      "worker": "stopped",
+      "turnActive": false
+    },
+    "state/status.json": {
+      "fastLane": {
+        "model": "sonnet",
+        "effort": "low",
+        "ctx": null,
+        "autoCompactWindow": null,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "lastAnswerAt": null,
+        "handoverAt": "<time>",
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
+    }
+  },
+  "s3Written": [
+    "delete fast-lane/busy.json",
+    "put fast-lane/busy.json",
+    "put fast-lane/handover/<uuid>.json",
+    "put fast-lane/oncall-handled.json",
+    "put projects/index/video.json",
+    "put state/chat-log.jsonl",
+    "put state/status.json",
+    "put state/voice-usage.json"
+  ],
+  "results": [
+    {
+      "handled": 7,
+      "wake": true
+    },
+    {
+      "handled": 2,
+      "wake": true
+    }
+  ]
+}
