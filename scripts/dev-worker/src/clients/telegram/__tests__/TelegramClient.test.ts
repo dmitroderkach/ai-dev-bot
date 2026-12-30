@@ -226,6 +226,21 @@ describe('TelegramClient', () => {
     expect(form.get('caption')).toBe('shot.png');
   });
 
+  it('a bare file name goes as code, so Telegram makes no link of it; a caption goes as it is', async () => {
+    const spy = stubFetch([ok({ message_id: 1 }), ok({ message_id: 2 })]);
+    const name = 'video-проєкт.zip';
+    const content = new Uint8Array([1]);
+    await telegram.sendDocument({ name, content });
+    await telegram.sendDocument({ name, content, caption: 'The steps' });
+    const [bare, captioned] = spy.mock.calls.map(([, init]) => init?.body as FormData);
+    expect(bare.get('caption')).toBe(name);
+    expect(JSON.parse(String(bare.get('caption_entities')))).toEqual([
+      { type: 'code', offset: 0, length: name.length },
+    ]);
+    expect(captioned.get('caption')).toBe('The steps');
+    expect(captioned.has('caption_entities')).toBe(false);
+  });
+
   it('a document sent silently, in reply to a message', async () => {
     const spy = stubFetch([ok({ message_id: 1 })]);
     const content = new Uint8Array([1]);

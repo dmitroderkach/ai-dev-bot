@@ -12,6 +12,10 @@ No gate change: the worker image, the fast lane that runs from it and two small 
 
   A project that sets its own `dev_worker_state_noncurrent_days` map gets no rule for `projects`: add `projects = 30` to it, or previous versions of the projects' files are kept for good (and paid for).
 
+### Fixed
+
+- **A file's name under it is no longer a dead link**: Telegram took names like `video.zip` or `plan.md` for web addresses (`.zip` and `.md` are domains too). The name of a file sent without a caption of its own now goes as code.
+
 ## [1.3.0] - 2026-12-29
 
 **Gate change**: github-gate and template-apply (`codebuild/github_gate.py`, `gate/template_apply.py`), the gate's phrases (`gate_messages.py`, packaged with dev-bot, dev-ops and the scheduler) and the scheduler; the permissions boundaries do not change. A project on template updates gets it with the update's one ✅, the template's own stack and a project without them apply it locally. The update to this version itself still runs the project's previous github-gate, template-apply and scheduler, so these fixes work from the update after it.
