@@ -9,6 +9,7 @@ import { Config } from '../../../../core/Config';
 import type { Container } from '../../../../di/container';
 import { Chat } from '../../../../services/chat/Chat';
 import { OwnerTimeZone } from '../../../../services/chat/OwnerTimeZone';
+import { ProjectStore } from '../../../../services/projects/ProjectStore';
 import { ScheduledTaskStore } from '../../../../services/schedule/ScheduledTaskStore';
 import { SeriesConfirmations } from '../../../../services/schedule/SeriesConfirmations';
 import { TaintGate } from '../../../../services/TaintGate';
@@ -89,6 +90,7 @@ export function bindToolsFixture(
   container.bind(TaintGate).toInstance(fixture.taint);
   container.bind(FastLaneState).toInstance(fixture.state);
   container.bind(OwnerTimeZone).toInstance(fixture.zone);
+  container.bind(ProjectStore).toSelf();
   container.bind(AssistantTools).toSelf();
   container.bind(GitHubTools).toSelf();
   container.bind(ScheduleTools).toSelf();

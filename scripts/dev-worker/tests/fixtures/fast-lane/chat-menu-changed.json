@@ -57,6 +57,10 @@
           "description": "Збережені плани (режим plan)"
         },
         {
+          "command": "projects",
+          "description": "Окремі проєкти: зберегти, продовжити, видалити"
+        },
+        {
           "command": "compact",
           "description": "Стиснути контекст сесії [інструкція]"
         },
@@ -112,6 +116,7 @@
           "mcp__fast_lane__plan_write",
           "mcp__fast_lane__plans_list",
           "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__projects_list",
           "mcp__fast_lane__pull_requests",
           "mcp__fast_lane__pull_request",
           "mcp__fast_lane__workflow_runs",

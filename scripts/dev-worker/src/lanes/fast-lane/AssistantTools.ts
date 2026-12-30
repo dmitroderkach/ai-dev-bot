@@ -6,10 +6,12 @@ import { Clock } from '../../core/Clock';
 import type { Logger } from '../../core/Logger';
 import { LoggerFactory } from '../../core/LoggerFactory';
 import { OwnerTimeZone } from '../../services/chat/OwnerTimeZone';
+import { ProjectStore } from '../../services/projects/ProjectStore';
 import type { ProgressRecord } from '../../types/progress';
 import type { LogEvent } from '../../types/state';
 import { workerAsleepFromRead } from '../../utils/state/ProgressRecord';
 import { projectConfig } from '../../utils/Project';
+import { isGone } from '../../utils/projects/ProjectRecords';
 import { readDocument, type DocumentRequest } from '../../utils/fast-lane/DocumentReader';
 import {
   logPlace,
@@ -40,7 +42,7 @@ const SECOND_MS = 1000;
 /**
  * The fast lane's tools over the project's AWS side (the MCP server of FastLaneTools calls them; the GitHub ones are
  * GitHubTools, the scheduled tasks ScheduleTools): the shared chat log and the worker's progress record, the worker's
- * memory and saved plans, and the project's CloudWatch logs. They run in the Lambda handler, not in the agent: the AWS
+ * memory and saved plans, the list of side projects, and the project's CloudWatch logs. They run in the Lambda handler, not in the agent: the AWS
  * credentials stay in the handler, the agent only sees the results. The only writes are the worker's memory and plans,
  * directly while the worker sleeps (handed over otherwise). Long texts and lists come by pages (TextPages.ts). Log text is
  * untrusted data: returned as UntrustedText, which only the isolated analyst reads.
@@ -54,6 +56,7 @@ export class AssistantTools {
     @inject(StateStore) private readonly store: StateStore,
     @inject(CloudWatchLogsClient) private readonly logs: CloudWatchLogsClient,
     @inject(HandOverService) private readonly handOver: HandOverService,
+    @inject(ProjectStore) private readonly projects: ProjectStore,
     @inject(OwnerTimeZone) private readonly zone: OwnerTimeZone,
     @inject(FastLaneState) private readonly state: FastLaneState,
     @inject(Clock) private readonly clock: Clock,
@@ -225,6 +228,24 @@ export class AssistantTools {
       what: file,
       missing: `No plan ${file}.`,
     });
+  }
+
+  /** The owner's side projects (`/projects`): their records only, never their files. */
+  public async projectsList({ offset }: { offset?: number } = {}): Promise<string> {
+    const now = Date.now();
+    const records = (await this.projects.list()).filter((record) => !isGone(record, now));
+    if (!records.length) return '(no side projects)';
+    const lines = records.map(({ name, title, description, state, updatedAt, expiresAt }) =>
+      [
+        `${name}: ${title}`,
+        state === 'draft' ? `draft until ${expiresAt}` : state,
+        `changed ${updatedAt}`,
+        description,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    );
+    return listPage(lines, { what: 'side projects', offset, perPage: LIMITS.LIST_NAMES });
   }
 
   /** The project's log groups (Lambdas, ECS tasks, CodeBuild projects). */

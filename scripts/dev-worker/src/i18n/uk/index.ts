@@ -8,6 +8,7 @@ import { keyboards } from './keyboards';
 import { language } from './language';
 import { menu } from './menu';
 import { oncall } from './oncall';
+import { projects } from './projects';
 import { scheduled } from './scheduled';
 import { settings } from './settings';
 import { status } from './status';
@@ -32,4 +33,5 @@ export const UK_SECTIONS: CatalogueSections = {
   ci,
   menu,
   oncall,
+  projects,
 };

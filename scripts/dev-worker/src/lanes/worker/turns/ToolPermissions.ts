@@ -18,7 +18,8 @@ import {
   planTitle,
 } from '../../../utils/telegram/TelegramFormat';
 import type { PermissionAnswer } from '../../../types/chat';
-import { IsolationRunner, NO_FOLLOW } from '../isolation/IsolationRunner';
+import { NO_FOLLOW } from '../../../clients/aws/S3TreeSync';
+import { IsolationRunner } from '../isolation/IsolationRunner';
 import { WorkerPaths } from '../session/WorkerPaths';
 import { WorkerSettings } from '../settings/WorkerSettings';
 import { WorkerState } from '../session/WorkerState';

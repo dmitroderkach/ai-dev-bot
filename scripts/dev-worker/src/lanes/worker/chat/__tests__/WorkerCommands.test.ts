@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LANGUAGE_CALLBACK } from '../../../../commands/LanguageCommand';
+import { PROJECTS } from '../../../../constants/projects';
 import { TURN_STEPS } from '../../../../constants/turnSteps';
 import { CALLBACK_PREFIX } from '../../../../constants/chat';
 import type { Language } from '../../../../constants/i18n';
 import { languageName } from '../../../../i18n/languages';
 import { Translator } from '../../../../i18n/Translator';
 import type { PendingEntry } from '../../../../services/chat/Interactions';
+import { PROJECT_ACTIONS } from '../../../../services/projects/ProjectMessages';
 import {
   createTestContainer,
   futureSeriesDraft,
@@ -35,6 +37,7 @@ const EARLIER = 0;
 const MESSAGE_ID = 42;
 const AGENT_INDEX = 3;
 const PLAN_INDEX = 2;
+const PROJECT = 'video';
 const PENDING_ID = 'p1';
 const TASK_ID = 'task_1';
 const RETRY_ID = 'r1';
@@ -225,6 +228,7 @@ describe('WorkerCommands', () => {
     it.each([
       ['/agents', () => mocks.agents.report],
       ['/plans@my_bot', () => mocks.plans.report],
+      ['/projects', () => mocks.projects.report],
       ['/background', () => mocks.background.report],
     ])('%s: its report', async (command, target) => {
       await commands.handle(text(command), RECEIVED_AT);
@@ -327,6 +331,12 @@ describe('WorkerCommands', () => {
     });
   });
 
+  it("continue work on a side project: the task is the owner's message for Claude", async () => {
+    commands.configure();
+    await mocks.projects.continueWork('continue video', 'reason');
+    expect(mocks.delivery.deliver).toHaveBeenCalledWith({ text: 'continue video' });
+  });
+
   describe('buttons', () => {
     it('a settings button: handled by the shared commands, progress follows, activity marked', async () => {
       mocks.settingsCommands.handleCallback.mockResolvedValue(true);
@@ -394,6 +404,12 @@ describe('WorkerCommands', () => {
         [MESSAGE_ID, UK],
       ],
       ['plans', callbackData('plans', PLAN_INDEX), () => mocks.plans.send, [PLAN_INDEX]],
+      [
+        '/projects (a stack without the fast lane)',
+        `${CALLBACK_PREFIX}${callbackData(PROJECTS.CALLBACK, PROJECT, PROJECT_ACTIONS.KEEP)}`,
+        () => mocks.projects.onButton,
+        [MESSAGE_ID, PROJECT, PROJECT_ACTIONS.KEEP],
+      ],
       [
         '"🔍 Details" of an ended turn (a stack without the fast lane)',
         `${CALLBACK_PREFIX}${callbackData(TURN_STEPS.CALLBACK, TASK_ID, TURN_STEPS.OPEN)}`,

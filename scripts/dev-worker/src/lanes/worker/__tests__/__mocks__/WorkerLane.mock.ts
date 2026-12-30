@@ -21,6 +21,7 @@ import { ServerHold } from '../../session/ServerHold';
 import { InterruptedTask } from '../../turns/InterruptedTask';
 import { TurnTracker } from '../../turns/TurnTracker';
 import { SessionPersistence } from '../../session/SessionPersistence';
+import { SideProjects } from '../../session/SideProjects';
 import { WorkerActivity } from '../../WorkerActivity';
 import { WorkerCommands } from '../../chat/WorkerCommands';
 import { WorkerLane } from '../../WorkerLane';
@@ -46,6 +47,8 @@ export interface WorkerLaneMocks {
   interrupted: MockProxy<InterruptedTask>;
   turns: MockProxy<TurnTracker>;
   persistence: MockProxy<SessionPersistence>;
+  /** The side projects: nothing on its way at the stop (unless a test says so). */
+  projects: MockProxy<SideProjects>;
 }
 
 /**
@@ -68,9 +71,12 @@ export function bindWorkerLaneMocks(
     interrupted: mock<InterruptedTask>(),
     turns: mock<TurnTracker>(),
     persistence: mock<SessionPersistence>(),
+    projects: mock<SideProjects>(),
   };
   mocks.limits.limitedSince.mockReturnValue(null);
   mocks.pendingVoices.busy.mockReturnValue(false);
+  mocks.projects.settle.mockResolvedValue(true);
+  mocks.projects.busy.mockReturnValue(false);
   container.bind(WorkerState).toInstance(mocks.state);
   container.bind(RateLimits).toInstance(mocks.limits);
   container.bind(InterruptedTask).toInstance(mocks.interrupted);
@@ -89,6 +95,7 @@ export function bindWorkerLaneMocks(
   container.bind(WorkerCommands).toInstance(mocks.commands);
   container.bind(MessageDelivery).toInstance(mock<MessageDelivery>());
   container.bind(SessionPersistence).toInstance(mocks.persistence);
+  container.bind(SideProjects).toInstance(mocks.projects);
   container.bind(ClaudeSessionRunner).toInstance(mock<ClaudeSessionRunner>());
   container.bind(BackgroundTasks).toInstance(mock<BackgroundTasks>());
   container.bind(GitHubBroker).toInstance(mock<GitHubBroker>());

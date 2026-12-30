@@ -112,12 +112,14 @@ COPY modules/stack/dev-worker/entrypoint.sh /entrypoint.sh
 # Terraform plans of main and Docker images through CodeBuild (docs/DEV_WORKER.md, "Infrastructure and images")
 COPY scripts/dev-worker/dev-ops.sh /usr/local/bin/dev-ops
 COPY scripts/dev-worker/schedule.sh /usr/local/bin/schedule
+COPY scripts/dev-worker/project.sh /usr/local/bin/project
 # GitHub as the worker's own App: tokens for git (credential helper) and gh (a wrapper ahead of /usr/bin/gh); Claude's
 # user gets them from devworker's token broker (github-token, a Unix socket in /srv/dev-worker)
 COPY scripts/dev-worker/github-token.sh /usr/local/bin/github-token
 COPY scripts/dev-worker/gh-wrapper.sh /usr/local/bin/gh
 RUN printf '#!/bin/sh\nexec node /opt/dev-worker/dist/cli/github-app-token.js "$@"\n' > /usr/local/bin/github-app-token \
-    && chmod +x /entrypoint.sh /usr/local/bin/dev-ops /usr/local/bin/schedule /usr/local/bin/github-app-token \
+    && chmod +x /entrypoint.sh /usr/local/bin/dev-ops /usr/local/bin/schedule /usr/local/bin/project \
+      /usr/local/bin/github-app-token \
       /usr/local/bin/github-token /usr/local/bin/gh \
     && chmod 755 /opt/dev-worker && chmod 644 /opt/dev-worker/*.mjs /opt/dev-worker/*.md \
     && chmod -R a+rX /opt/dev-worker/dist \

@@ -11,6 +11,7 @@ import { fixture } from './fixture';
 import { claudeLimitText, IntegrationWorld, nowSeconds } from './harness';
 import { largeMarkdown } from '../src/test-utils/large-data';
 import { TURN_STEPS } from '../src/constants/turnSteps';
+import type { ProjectRecord } from '../src/types/projects';
 import type { TurnStepsRecord } from '../src/types/turnSteps';
 import type { RecordOptions } from './types';
 
@@ -20,6 +21,7 @@ const SCENARIO_TIMEOUT_MS = 90_000;
  * time-of-day guard replays it at the late-evening clock (tests/clock.ts).
  */
 const TIME_OF_DAY_SCENARIO = { tags: [TIME_OF_DAY_TAG], timeout: SCENARIO_TIMEOUT_MS };
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SERIES_ID = '20261205T100000-1234';
 /** The versions of the status's bottom line: the applied stack, the image published last, an older running worker. */
 const APPLIED_PLATFORM = 'v1.0.0-rc.11';
@@ -85,6 +87,21 @@ const message = (text: string, extra: Record<string, unknown> = {}) => ({
   date: nowSeconds(),
   message_id: 200,
   ...extra,
+});
+
+/** A side project's record in the bucket (a documented draft unless told otherwise). */
+const sideProject = (name: string, patch: Partial<ProjectRecord>): ProjectRecord => ({
+  name,
+  title: name === 'video' ? 'Milky Way' : name,
+  description: 'From space to the street.',
+  documented: true,
+  state: 'draft',
+  createdAt: new Date(Date.now() - DAY_MS).toISOString(),
+  updatedAt: new Date(Date.now() - DAY_MS).toISOString(),
+  files: 2,
+  bytes: 1024,
+  executable: ['run.sh'],
+  ...patch,
 });
 
 const SCENARIO_ANSWER: FastLaneScenario = {
@@ -412,6 +429,64 @@ describe.concurrent('integration: fast lane', () => {
           message('/model worker claude-nosuch-1'),
           message('/model worker'),
         ],
+      }),
+    SCENARIO_TIMEOUT_MS
+  );
+
+  it(
+    'side projects while the worker sleeps: Claude lists them; /projects: kept for good, an archive, deleted, restored, continued by the worker',
+    () =>
+      run('projects', {
+        seed: {
+          'projects/index/video.json': sideProject('video', {
+            expiresAt: new Date(Date.now() + DAY_MS).toISOString(),
+          }),
+          'projects/files/video/PROJECT.md': '# Milky Way\n',
+          'projects/files/video/run.sh': '#!/bin/sh\n',
+          'projects/index/site.json': sideProject('site', {
+            state: 'deleted',
+            deletedAt: new Date(Date.now() - DAY_MS).toISOString(),
+            restoreTo: 'kept',
+            updatedAt: new Date(Date.now() - 2 * DAY_MS).toISOString(),
+          }),
+          'state/progress.json': { worker: 'stopped', turnActive: false },
+        },
+        claude: {
+          turns: [
+            {
+              match: 'які в мене проєкти',
+              steps: [{ mcp: 'projects_list', input: {} }, { text: 'Один: Milky Way.' }],
+            },
+          ],
+        },
+        messages: [message('які в мене проєкти?'), message('/projects', { message_id: 201 })],
+        during: async (world) => {
+          const press = async (button: RegExp, method: string, shown: RegExp): Promise<void> => {
+            await world.waitAndPress(button, 'dev-bot');
+            await world.waitForTelegram(method, shown);
+          };
+          await press(/^1$/, 'editMessageText', /draft until 8 Dec/);
+          await press(/Keep for good/, 'editMessageText', /📌 kept for good/);
+          await world.waitAndPress(/Send as an archive/, 'dev-bot');
+          await world.waitFor('the archive', (events) =>
+            events.some((e) => e.kind === 'telegram' && e.method === 'sendDocument')
+          );
+          await press(/^🗑 Delete$/, 'editMessageText', /Delete this project\?/);
+          await press(/Yes, delete/, 'editMessageText', /🗑 deleted, can be restored until 6 Jan/);
+        },
+        then: {
+          press: /Restore/,
+          during: async (world) => {
+            // Restored as what it was before the deletion: kept
+            await world.waitFor(
+              'the restored card',
+              () =>
+                world.telegram().filter(({ body }) => /📌 kept for good/.test(String(body.text)))
+                  .length === 2
+            );
+            world.pressButton(/Continue work/, 'dev-bot');
+          },
+        },
       }),
     SCENARIO_TIMEOUT_MS
   );

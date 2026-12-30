@@ -80,6 +80,7 @@ export const OWN_TOOLS = [
   'plan_write',
   'plans_list',
   'plan_read',
+  'projects_list',
   'pull_requests',
   'pull_request',
   'workflow_runs',
@@ -301,6 +302,12 @@ export class FastLaneTools {
         `One saved plan by file name. ${DOCUMENT_TEXT}`,
         { name: z.string(), ...DOCUMENT },
         wrap((a) => t.planRead(a))
+      ),
+      tool(
+        'projects_list',
+        "The owner's side projects (work apart from this repository, kept in S3): name, title, state (draft / kept / deleted), last change, 100 a page (`offset`: how many to skip). The owner manages them with /projects; work on one goes to the worker (hand_over).",
+        LIST_OFFSET,
+        wrap((a) => t.projectsList(a))
       ),
       tool(
         'pull_requests',

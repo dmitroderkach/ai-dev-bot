@@ -45934,6 +45934,7 @@ var BOT_COMMANDS = [
   },
   { command: "agents", description: "Agents: the main one and subagents, whose messages to show" },
   { command: "plans", description: "Saved plans (plan mode)" },
+  { command: "projects", description: "Side projects: keep, continue, delete" },
   { command: "compact", description: "Compact the session context [instructions]" },
   { command: "context", description: "Session context and Claude limits (5 h, week)" },
   { command: "background", description: "Background tasks of Claude" },
@@ -45966,6 +45967,55 @@ var oncall = {
   "oncall.failureBody": "The job failed before its report went out: see the run."
 };
 
+// src/i18n/en/projects.ts
+var projects = {
+  "projects.none": "\u{1F4E6} No side projects yet. Ask the worker for something apart from this repository: it saves it here by itself.",
+  "projects.header": "\u{1F4E6} <b>Side projects</b>",
+  "projects.deletedHeader": "\u{1F5D1} Deleted, can still be restored:",
+  "projects.more": "Not shown: {count} more",
+  "projects.stateDraft": "\u{1F4DD} draft until {date}",
+  "projects.stateKept": "\u{1F4CC} kept for good",
+  "projects.stateDeleted": "\u{1F5D1} deleted, can be restored until {date}",
+  "projects.changed": "changed {date}",
+  "projects.unitKb": "KB",
+  "projects.unitMb": "MB",
+  "projects.unitGb": "GB",
+  "projects.files": { one: "{count} file, {size}", other: "{count} files, {size}" },
+  "projects.heldBack": "\u26A0\uFE0F Not saved, over {limit}: {list}",
+  "projects.secretsLeftOut": "\u{1F512} Not saved, look like secrets: {list}",
+  "projects.keep": "\u{1F4CC} Keep for good",
+  "projects.archive": "\u{1F4E6} Send as an archive",
+  "projects.continue": "\u25B6\uFE0F Continue work",
+  "projects.delete": "\u{1F5D1} Delete",
+  "projects.deleteYes": "\u{1F5D1} Yes, delete",
+  "projects.cancel": "\u2716\uFE0F Cancel",
+  "projects.restore": "\u21A9\uFE0F Restore",
+  "projects.back": "\u25C0\uFE0F All projects",
+  "projects.saveLarge": "\u{1F4BE} Save the large files too",
+  "projects.leaveLarge": "\u2716\uFE0F Leave them out",
+  "projects.deleteAsk": "Delete this project? It can be restored for {days} days.",
+  "projects.gone": "\u2139\uFE0F This project is no longer there: /projects",
+  "projects.readFailed": "\u26A0\uFE0F Could not reach the projects: press again a bit later",
+  "projects.archiveTooBig": "\u{1F4E6} {title} is {size}, too big for an archive in the chat (up to {limit}). Ask the worker for the files you need.",
+  "projects.archiveEmpty": "\u{1F4E6} {title} has no saved files yet",
+  "projects.archiveFailed": "\u26A0\uFE0F Could not make the archive of {title}",
+  "projects.continueText": "Let us continue the side project \u201C{title}\u201D (project open {name}). Open it, read its PROJECT.md and tell me briefly where it stopped.",
+  "projects.created": "\u{1F4DD} Side project \u201C{title}\u201D is saved as a draft until {date} (every change moves the date). Keep it for good: /projects",
+  "projects.createdRenamed": "\u{1F4DD} A new side project is saved as \u201C{name}\u201D: \u201C{wanted}\u201D is another project. Draft until {date} (every change moves the date). Keep it for good: /projects",
+  "projects.expired": {
+    one: "\u{1F5D1} {count} draft of a side project expired: {list}. It can be restored for {days} days: /projects",
+    other: "\u{1F5D1} {count} drafts of side projects expired: {list}. They can be restored for {days} days: /projects"
+  },
+  "projects.askLimit": "\u{1F4E6} Side project \u201C{name}\u201D is over {limit}. The code and the small files are saved, these are not: {list}. Save them too?",
+  "projects.limitLifted": "\u{1F4BE} The large files of \u201C{title}\u201D go with the next save, while the worker still has them.",
+  "projects.limitKept": "\u2139\uFE0F The large files of \u201C{title}\u201D stay out. Change it any time: /projects",
+  "projects.secrets": "\u{1F512} Side project \u201C{name}\u201D: these files look like secrets and are not saved: {list}",
+  "projects.failed": "\u26A0\uFE0F Side project \u201C{name}\u201D is not saved: {reason}. The next save tries again.",
+  "projects.noneSaved": "\u26A0\uFE0F The side projects of this run are not saved: the save itself failed. The next save tries again.",
+  "projects.notFinished": "\u26A0\uFE0F The last changes of the side projects may not be saved: the upload did not end before the stop.",
+  "projects.reasonContinue": "Continue the side project {name}"
+};
+
 // src/i18n/en/index.ts
 var EN_SECTIONS = {
   language,
@@ -45982,7 +46032,8 @@ var EN_SECTIONS = {
   chat,
   ci,
   menu,
-  oncall
+  oncall,
+  projects
 };
 
 // src/i18n/pl/chat.ts
@@ -46231,6 +46282,7 @@ var menu2 = {
   "menu.autocompact": "Autokompakt: okno kompresji kontekstu, osobno dla Lambdy i workera",
   "menu.agents": "Agenci: g\u0142\xF3wny i subagenci, czyje wiadomo\u015Bci ogl\u0105da\u0107",
   "menu.plans": "Zapisane plany (tryb plan)",
+  "menu.projects": "Osobne projekty: zapisz, kontynuuj, usu\u0144",
   "menu.compact": "Skompresuj kontekst sesji [instrukcja]",
   "menu.context": "Kontekst sesji i limity Claude (5 godz., tydzie\u0144)",
   "menu.background": "Zadania Claude w tle",
@@ -46254,6 +46306,62 @@ var oncall2 = {
   "oncall.followUp": "Aby kontynuowa\u0107 z dev workerem: Przeanalizuj przebieg dy\u017Curu {url}",
   "oncall.failureTitle": "\u{1F534} {title}: przebieg si\u0119 zepsu\u0142",
   "oncall.failureBody": "Zadanie nie powiod\u0142o si\u0119 przed wys\u0142aniem raportu: zob. przebieg."
+};
+
+// src/i18n/pl/projects.ts
+var projects2 = {
+  "projects.none": "\u{1F4E6} Nie ma jeszcze osobnych projekt\xF3w. Popro\u015B workera o co\u015B poza tym repozytorium, a sam to tutaj zapisze.",
+  "projects.header": "\u{1F4E6} <b>Osobne projekty</b>",
+  "projects.deletedHeader": "\u{1F5D1} Usuni\u0119te, mo\u017Cna jeszcze przywr\xF3ci\u0107:",
+  "projects.more": "Nie pokazano jeszcze: {count}",
+  "projects.stateDraft": "\u{1F4DD} szkic do {date}",
+  "projects.stateKept": "\u{1F4CC} zapisany na sta\u0142e",
+  "projects.stateDeleted": "\u{1F5D1} usuni\u0119ty, mo\u017Cna przywr\xF3ci\u0107 do {date}",
+  "projects.changed": "zmieniony {date}",
+  "projects.unitKb": "KB",
+  "projects.unitMb": "MB",
+  "projects.unitGb": "GB",
+  "projects.files": {
+    one: "{count} plik, {size}",
+    few: "{count} pliki, {size}",
+    many: "{count} plik\xF3w, {size}",
+    other: "{count} pliku, {size}"
+  },
+  "projects.heldBack": "\u26A0\uFE0F Niezapisane, ponad {limit}: {list}",
+  "projects.secretsLeftOut": "\u{1F512} Niezapisane, wygl\u0105daj\u0105 na sekrety: {list}",
+  "projects.keep": "\u{1F4CC} Zapisz na sta\u0142e",
+  "projects.archive": "\u{1F4E6} Wy\u015Blij jako archiwum",
+  "projects.continue": "\u25B6\uFE0F Kontynuuj prac\u0119",
+  "projects.delete": "\u{1F5D1} Usu\u0144",
+  "projects.deleteYes": "\u{1F5D1} Tak, usu\u0144",
+  "projects.cancel": "\u2716\uFE0F Anuluj",
+  "projects.restore": "\u21A9\uFE0F Przywr\xF3\u0107",
+  "projects.back": "\u25C0\uFE0F Wszystkie projekty",
+  "projects.saveLarge": "\u{1F4BE} Zapisz te\u017C du\u017Ce pliki",
+  "projects.leaveLarge": "\u2716\uFE0F Nie zapisuj ich",
+  "projects.deleteAsk": "Usun\u0105\u0107 ten projekt? B\u0119dzie mo\u017Cna go przywr\xF3ci\u0107 jeszcze przez {days} dni.",
+  "projects.gone": "\u2139\uFE0F Tego projektu ju\u017C nie ma: /projects",
+  "projects.readFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 odczyta\u0107 projekt\xF3w: naci\u015Bnij ponownie za chwil\u0119",
+  "projects.archiveTooBig": "\u{1F4E6} {title} ma {size}, to za du\u017Co na archiwum na czacie (do {limit}). Popro\u015B workera o potrzebne pliki.",
+  "projects.archiveEmpty": "\u{1F4E6} {title} nie ma jeszcze zapisanych plik\xF3w",
+  "projects.archiveFailed": "\u26A0\uFE0F Nie uda\u0142o si\u0119 utworzy\u0107 archiwum {title}",
+  "projects.continueText": "Kontynuujemy osobny projekt \u201E{title}\u201D (project open {name}). Otw\xF3rz go, przeczytaj PROJECT.md i powiedz kr\xF3tko, na czym stan\u0119li\u015Bmy.",
+  "projects.created": "\u{1F4DD} Osobny projekt \u201E{title}\u201D zapisano jako szkic do {date} (ka\u017Cda zmiana przesuwa dat\u0119). Zapisz na sta\u0142e: /projects",
+  "projects.createdRenamed": "\u{1F4DD} Nowy osobny projekt zapisano jako \u201E{name}\u201D: \u201E{wanted}\u201D to inny projekt. Szkic do {date} (ka\u017Cda zmiana przesuwa dat\u0119). Zapisz na sta\u0142e: /projects",
+  "projects.expired": {
+    one: "\u{1F5D1} Min\u0105\u0142 termin {count} szkicu: {list}. Mo\u017Cna go przywr\xF3ci\u0107 jeszcze przez {days} dni: /projects",
+    few: "\u{1F5D1} Min\u0105\u0142 termin {count} szkic\xF3w: {list}. Mo\u017Cna je przywr\xF3ci\u0107 jeszcze przez {days} dni: /projects",
+    many: "\u{1F5D1} Min\u0105\u0142 termin {count} szkic\xF3w: {list}. Mo\u017Cna je przywr\xF3ci\u0107 jeszcze przez {days} dni: /projects",
+    other: "\u{1F5D1} Min\u0105\u0142 termin {count} szkicu: {list}. Mo\u017Cna je przywr\xF3ci\u0107 jeszcze przez {days} dni: /projects"
+  },
+  "projects.askLimit": "\u{1F4E6} Osobny projekt \u201E{name}\u201D przekracza {limit}. Kod i ma\u0142e pliki s\u0105 zapisane, to nie: {list}. Zapisa\u0107 tak\u017Ce to?",
+  "projects.limitLifted": "\u{1F4BE} Du\u017Ce pliki \u201E{title}\u201D trafi\u0105 do nast\u0119pnego zapisu, dop\xF3ki worker je jeszcze ma.",
+  "projects.limitKept": "\u2139\uFE0F Du\u017Ce pliki \u201E{title}\u201D zostaj\u0105 poza zapisem. Mo\u017Cesz to zmieni\u0107 w ka\u017Cdej chwili: /projects",
+  "projects.secrets": "\u{1F512} Osobny projekt \u201E{name}\u201D: te pliki wygl\u0105daj\u0105 na sekrety i nie s\u0105 zapisane: {list}",
+  "projects.failed": "\u26A0\uFE0F Osobny projekt \u201E{name}\u201D nie zosta\u0142 zapisany: {reason}. Nast\u0119pny zapis spr\xF3buje ponownie.",
+  "projects.noneSaved": "\u26A0\uFE0F Osobne projekty z tego uruchomienia nie s\u0105 zapisane: sam zapis si\u0119 nie uda\u0142. Nast\u0119pny spr\xF3buje ponownie.",
+  "projects.notFinished": "\u26A0\uFE0F Ostatnie zmiany osobnych projekt\xF3w mog\u0142y si\u0119 nie zapisa\u0107: wysy\u0142anie nie sko\u0144czy\u0142o si\u0119 przed zatrzymaniem.",
+  "projects.reasonContinue": "Kontynuuj osobny projekt {name}"
 };
 
 // src/i18n/pl/scheduled.ts
@@ -46655,7 +46763,8 @@ var PL_SECTIONS = {
   chat: chat2,
   ci: ci2,
   menu: menu2,
-  oncall: oncall2
+  oncall: oncall2,
+  projects: projects2
 };
 
 // src/i18n/uk/chat.ts
@@ -46904,6 +47013,7 @@ var menu3 = {
   "menu.autocompact": "\u0410\u0432\u0442\u043E\u043A\u043E\u043C\u043F\u0430\u043A\u0442: \u0432\u0456\u043A\u043D\u043E \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443, \u043E\u043A\u0440\u0435\u043C\u043E \u041B\u044F\u043C\u0431\u0434\u0438 \u0456 \u0432\u043E\u0440\u043A\u0435\u0440\u0430",
   "menu.agents": "\u0410\u0433\u0435\u043D\u0442\u0438: \u043E\u0441\u043D\u043E\u0432\u043D\u0438\u0439 \u0456 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438, \u0447\u0438\u0457 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u0434\u0438\u0432\u0438\u0442\u0438\u0441\u044C",
   "menu.plans": "\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u043F\u043B\u0430\u043D\u0438 (\u0440\u0435\u0436\u0438\u043C plan)",
+  "menu.projects": "\u041E\u043A\u0440\u0435\u043C\u0456 \u043F\u0440\u043E\u0454\u043A\u0442\u0438: \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438, \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438, \u0432\u0438\u0434\u0430\u043B\u0438\u0442\u0438",
   "menu.compact": "\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0441\u0456\u0457 [\u0456\u043D\u0441\u0442\u0440\u0443\u043A\u0446\u0456\u044F]",
   "menu.context": "\u041A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0441\u0435\u0441\u0456\u0457 \u0456 \u043B\u0456\u043C\u0456\u0442\u0438 Claude (5 \u0433\u043E\u0434, \u0442\u0438\u0436\u0434\u0435\u043D\u044C)",
   "menu.background": "\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 Claude",
@@ -46927,6 +47037,62 @@ var oncall3 = {
   "oncall.followUp": "\u0429\u043E\u0431 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u0437 \u0434\u0435\u0432-\u0432\u043E\u0440\u043A\u0435\u0440\u043E\u043C: \u0420\u043E\u0437\u0431\u0435\u0440\u0438 \u043E\u043D\u043A\u043E\u043B-\u043F\u0440\u043E\u0433\u0456\u043D {url}",
   "oncall.failureTitle": "\u{1F534} {title}: \u043F\u0440\u043E\u0433\u0456\u043D \u0437\u043B\u0430\u043C\u0430\u0432\u0441\u044F",
   "oncall.failureBody": "\u0414\u0436\u043E\u0431\u0430 \u0432\u043F\u0430\u043B\u0430 \u0434\u043E \u0442\u043E\u0433\u043E, \u044F\u043A \u0437\u0432\u0456\u0442 \u043F\u0456\u0448\u043E\u0432: \u0434\u0438\u0432. \u043F\u0440\u043E\u0433\u0456\u043D."
+};
+
+// src/i18n/uk/projects.ts
+var projects3 = {
+  "projects.none": "\u{1F4E6} \u041E\u043A\u0440\u0435\u043C\u0438\u0445 \u043F\u0440\u043E\u0454\u043A\u0442\u0456\u0432 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454. \u041F\u043E\u043F\u0440\u043E\u0441\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u0449\u043E\u0441\u044C \u043F\u043E\u0437\u0430 \u0446\u0438\u043C \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0454\u043C, \u0456 \u0432\u0456\u043D \u0441\u0430\u043C \u0437\u0431\u0435\u0440\u0435\u0436\u0435 \u0446\u0435 \u0442\u0443\u0442.",
+  "projects.header": "\u{1F4E6} <b>\u041E\u043A\u0440\u0435\u043C\u0456 \u043F\u0440\u043E\u0454\u043A\u0442\u0438</b>",
+  "projects.deletedHeader": "\u{1F5D1} \u0412\u0438\u0434\u0430\u043B\u0435\u043D\u0456, \u0449\u0435 \u043C\u043E\u0436\u043D\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438:",
+  "projects.more": "\u0429\u0435 \u043D\u0435 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E: {count}",
+  "projects.stateDraft": "\u{1F4DD} \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u0434\u043E {date}",
+  "projects.stateKept": "\u{1F4CC} \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438",
+  "projects.stateDeleted": "\u{1F5D1} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E, \u043C\u043E\u0436\u043D\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0434\u043E {date}",
+  "projects.changed": "\u0437\u043C\u0456\u043D\u0435\u043D\u043E {date}",
+  "projects.unitKb": "\u041A\u0411",
+  "projects.unitMb": "\u041C\u0411",
+  "projects.unitGb": "\u0413\u0411",
+  "projects.files": {
+    one: "{count} \u0444\u0430\u0439\u043B, {size}",
+    few: "{count} \u0444\u0430\u0439\u043B\u0438, {size}",
+    many: "{count} \u0444\u0430\u0439\u043B\u0456\u0432, {size}",
+    other: "{count} \u0444\u0430\u0439\u043B\u0443, {size}"
+  },
+  "projects.heldBack": "\u26A0\uFE0F \u041D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E, \u043F\u043E\u043D\u0430\u0434 {limit}: {list}",
+  "projects.secretsLeftOut": "\u{1F512} \u041D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E, \u0441\u0445\u043E\u0436\u0435 \u043D\u0430 \u0441\u0435\u043A\u0440\u0435\u0442\u0438: {list}",
+  "projects.keep": "\u{1F4CC} \u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438",
+  "projects.archive": "\u{1F4E6} \u041D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0430\u0440\u0445\u0456\u0432\u043E\u043C",
+  "projects.continue": "\u25B6\uFE0F \u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u0440\u043E\u0431\u043E\u0442\u0443",
+  "projects.delete": "\u{1F5D1} \u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438",
+  "projects.deleteYes": "\u{1F5D1} \u0422\u0430\u043A, \u0432\u0438\u0434\u0430\u043B\u0438\u0442\u0438",
+  "projects.cancel": "\u2716\uFE0F \u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438",
+  "projects.restore": "\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438",
+  "projects.back": "\u25C0\uFE0F \u0423\u0441\u0456 \u043F\u0440\u043E\u0454\u043A\u0442\u0438",
+  "projects.saveLarge": "\u{1F4BE} \u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0439 \u0432\u0435\u043B\u0438\u043A\u0456 \u0444\u0430\u0439\u043B\u0438",
+  "projects.leaveLarge": "\u2716\uFE0F \u041D\u0435 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0442\u0438 \u0457\u0445",
+  "projects.deleteAsk": "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0446\u0435\u0439 \u043F\u0440\u043E\u0454\u043A\u0442? \u0419\u043E\u0433\u043E \u043C\u043E\u0436\u043D\u0430 \u0431\u0443\u0434\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0449\u0435 {days} \u0434\u043D\u0456\u0432.",
+  "projects.gone": "\u2139\uFE0F \u0426\u044C\u043E\u0433\u043E \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454: /projects",
+  "projects.readFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0434\u0456\u0441\u0442\u0430\u0442\u0438\u0441\u044F \u0434\u043E \u043F\u0440\u043E\u0454\u043A\u0442\u0456\u0432: \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \u0449\u0435 \u0440\u0430\u0437 \u0442\u0440\u043E\u0445\u0438 \u0437\u0433\u043E\u0434\u043E\u043C",
+  "projects.archiveTooBig": "\u{1F4E6} {title} \u0437\u0430\u0439\u043C\u0430\u0454 {size}, \u0446\u0435 \u0437\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u0434\u043B\u044F \u0430\u0440\u0445\u0456\u0432\u0443 \u0432 \u0447\u0430\u0442\u0456 (\u0434\u043E {limit}). \u041F\u043E\u043F\u0440\u043E\u0441\u0438 \u0432\u043E\u0440\u043A\u0435\u0440\u0430 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456 \u0444\u0430\u0439\u043B\u0438.",
+  "projects.archiveEmpty": "\u{1F4E6} \u0423 {title} \u0449\u0435 \u043D\u0435\u043C\u0430\u0454 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0438\u0445 \u0444\u0430\u0439\u043B\u0456\u0432",
+  "projects.archiveFailed": "\u26A0\uFE0F \u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u0430\u0440\u0445\u0456\u0432 {title}",
+  "projects.continueText": "\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0443\u0454\u043C\u043E \u043E\u043A\u0440\u0435\u043C\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 \xAB{title}\xBB (project open {name}). \u0412\u0456\u0434\u043A\u0440\u0438\u0439 \u0439\u043E\u0433\u043E, \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0439 PROJECT.md \u0456 \u043A\u043E\u0440\u043E\u0442\u043A\u043E \u0441\u043A\u0430\u0436\u0438, \u043D\u0430 \u0447\u043E\u043C\u0443 \u043C\u0438 \u0437\u0443\u043F\u0438\u043D\u0438\u043B\u0438\u0441\u044F.",
+  "projects.created": "\u{1F4DD} \u041E\u043A\u0440\u0435\u043C\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 \xAB{title}\xBB \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u044F\u043A \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0434\u043E {date} (\u043A\u043E\u0436\u043D\u0430 \u0437\u043C\u0456\u043D\u0430 \u0432\u0456\u0434\u0441\u0443\u0432\u0430\u0454 \u0434\u0430\u0442\u0443). \u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438: /projects",
+  "projects.createdRenamed": "\u{1F4DD} \u041D\u043E\u0432\u0438\u0439 \u043E\u043A\u0440\u0435\u043C\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u044F\u043A \xAB{name}\xBB: \xAB{wanted}\xBB \u0446\u0435 \u0456\u043D\u0448\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442. \u0427\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u0434\u043E {date} (\u043A\u043E\u0436\u043D\u0430 \u0437\u043C\u0456\u043D\u0430 \u0432\u0456\u0434\u0441\u0443\u0432\u0430\u0454 \u0434\u0430\u0442\u0443). \u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438: /projects",
+  "projects.expired": {
+    one: "\u{1F5D1} \u041C\u0438\u043D\u0443\u0432 \u0442\u0435\u0440\u043C\u0456\u043D {count} \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0438: {list}. \u0407\u0457 \u043C\u043E\u0436\u043D\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0449\u0435 {days} \u0434\u043D\u0456\u0432: /projects",
+    few: "\u{1F5D1} \u041C\u0438\u043D\u0443\u0432 \u0442\u0435\u0440\u043C\u0456\u043D {count} \u0447\u0435\u0440\u043D\u0435\u0442\u043E\u043A: {list}. \u0407\u0445 \u043C\u043E\u0436\u043D\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0449\u0435 {days} \u0434\u043D\u0456\u0432: /projects",
+    many: "\u{1F5D1} \u041C\u0438\u043D\u0443\u0432 \u0442\u0435\u0440\u043C\u0456\u043D {count} \u0447\u0435\u0440\u043D\u0435\u0442\u043E\u043A: {list}. \u0407\u0445 \u043C\u043E\u0436\u043D\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0449\u0435 {days} \u0434\u043D\u0456\u0432: /projects",
+    other: "\u{1F5D1} \u041C\u0438\u043D\u0443\u0432 \u0442\u0435\u0440\u043C\u0456\u043D {count} \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0438: {list}. \u0407\u0445 \u043C\u043E\u0436\u043D\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0449\u0435 {days} \u0434\u043D\u0456\u0432: /projects"
+  },
+  "projects.askLimit": "\u{1F4E6} \u041E\u043A\u0440\u0435\u043C\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 \xAB{name}\xBB \u0431\u0456\u043B\u044C\u0448\u0438\u0439 \u0437\u0430 {limit}. \u041A\u043E\u0434 \u0456 \u0434\u0440\u0456\u0431\u043D\u0456 \u0444\u0430\u0439\u043B\u0438 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E, \u0430 \u0446\u0435 \u043D\u0456: {list}. \u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0456 \u0457\u0445?",
+  "projects.limitLifted": "\u{1F4BE} \u0412\u0435\u043B\u0438\u043A\u0456 \u0444\u0430\u0439\u043B\u0438 \xAB{title}\xBB \u043F\u0456\u0434\u0443\u0442\u044C \u0456\u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u043C \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043D\u044F\u043C, \u0434\u043E\u043A\u0438 \u0432\u043E\u043D\u0438 \u0449\u0435 \u0454 \u0443 \u0432\u043E\u0440\u043A\u0435\u0440\u0430.",
+  "projects.limitKept": "\u2139\uFE0F \u0412\u0435\u043B\u0438\u043A\u0456 \u0444\u0430\u0439\u043B\u0438 \xAB{title}\xBB \u043D\u0435 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0454\u043C\u043E. \u0417\u043C\u0456\u043D\u0438\u0442\u0438 \u043C\u043E\u0436\u043D\u0430 \u0431\u0443\u0434\u044C-\u043A\u043E\u043B\u0438: /projects",
+  "projects.secrets": "\u{1F512} \u041E\u043A\u0440\u0435\u043C\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 \xAB{name}\xBB: \u0446\u0456 \u0444\u0430\u0439\u043B\u0438 \u0441\u0445\u043E\u0436\u0456 \u043D\u0430 \u0441\u0435\u043A\u0440\u0435\u0442\u0438, \u0442\u043E\u043C\u0443 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456: {list}",
+  "projects.failed": "\u26A0\uFE0F \u041E\u043A\u0440\u0435\u043C\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 \xAB{name}\xBB \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E: {reason}. \u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043D\u044F \u0441\u043F\u0440\u043E\u0431\u0443\u0454 \u0449\u0435 \u0440\u0430\u0437.",
+  "projects.noneSaved": "\u26A0\uFE0F \u041E\u043A\u0440\u0435\u043C\u0456 \u043F\u0440\u043E\u0454\u043A\u0442\u0438 \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0443 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E: \u0441\u0430\u043C\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043D\u044F \u043D\u0435 \u0441\u043F\u0440\u0430\u0446\u044E\u0432\u0430\u043B\u043E. \u041D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u0441\u043F\u0440\u043E\u0431\u0443\u0454 \u0449\u0435 \u0440\u0430\u0437.",
+  "projects.notFinished": "\u26A0\uFE0F \u041E\u0441\u0442\u0430\u043D\u043D\u0456 \u0437\u043C\u0456\u043D\u0438 \u043E\u043A\u0440\u0435\u043C\u0438\u0445 \u043F\u0440\u043E\u0454\u043A\u0442\u0456\u0432 \u043C\u043E\u0433\u043B\u0438 \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438\u0441\u044F: \u0432\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435 \u0432\u0441\u0442\u0438\u0433\u043B\u043E \u0434\u043E \u0437\u0443\u043F\u0438\u043D\u043A\u0438.",
+  "projects.reasonContinue": "\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u043E\u043A\u0440\u0435\u043C\u0438\u0439 \u043F\u0440\u043E\u0454\u043A\u0442 {name}"
 };
 
 // src/i18n/uk/scheduled.ts
@@ -47328,7 +47494,8 @@ var UK_SECTIONS = {
   chat: chat3,
   ci: ci3,
   menu: menu3,
-  oncall: oncall3
+  oncall: oncall3,
+  projects: projects3
 };
 
 // src/constants/i18n.ts

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockProxy } from 'vitest-mock-extended';
+import { PROJECTS } from '../../../constants/projects';
 import { WORKER } from '../../../constants/worker';
 import { HttpError } from '../../../errors/HttpError';
 import { TelegramApiError } from '../../../errors/TelegramApiError';
@@ -98,6 +99,13 @@ describe('WorkerLane idle stop', () => {
       checkAfter(IDLE_MS);
       expect(mocks.state.stopReason).toBeNull();
     });
+
+    it('so is a side project still being saved', () => {
+      mocks.projects.busy.mockReturnValue(true);
+
+      checkAfter(IDLE_MS);
+      expect(mocks.state.stopReason).toBeNull();
+    });
   });
 });
 
@@ -149,6 +157,38 @@ describe('WorkerLane stop', () => {
     edited();
     await vi.runAllTimersAsync();
     await stopped;
+    expect(process.exit).toHaveBeenCalledWith(0);
+  });
+
+  it('the side projects get what is left of the stop, after the session and the continuation are safe', async () => {
+    mocks.state.requestStop('sigterm');
+    const stopped = lane.stop();
+    await vi.runAllTimersAsync();
+    await stopped;
+
+    expect(mocks.projects.settle).toHaveBeenCalledWith(PROJECTS.STOP_WAIT_MS);
+    expect(mocks.interrupted.scheduleAtStop.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.projects.settle.mock.invocationCallOrder[0]
+    );
+    expect(mocks.projects.tellUnfinished).not.toHaveBeenCalled();
+  });
+
+  it('a slow save of the session leaves them less, or no time; the owner is told what may be missing', async () => {
+    const LEFT_MS = 5000;
+    mocks.projects.settle.mockResolvedValue(false);
+    mocks.persistence.save.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(resolve, PROJECTS.STOP_UNTIL_MS - LEFT_MS);
+        })
+    );
+    mocks.state.requestStop('sigterm');
+    const stopped = lane.stop();
+    await vi.runAllTimersAsync();
+    await stopped;
+
+    expect(mocks.projects.settle).toHaveBeenCalledWith(LEFT_MS);
+    expect(mocks.projects.tellUnfinished).toHaveBeenCalledTimes(1);
     expect(process.exit).toHaveBeenCalledWith(0);
   });
 

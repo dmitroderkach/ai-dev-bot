@@ -4,9 +4,13 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
-### Changed
+No gate change: the worker image, the fast lane that runs from it and two small Terraform changes (the fast lane's role: `projects/*`; previous versions of `projects/` kept for 30 days). A project takes it with the template update's one ✅; the template's own stack with `dev-ops publish dev-worker`, then `dev-ops plan` and its ✅. No local apply.
 
-- The fast lane's role may read `projects/*` and write `projects/index/*` in the state bucket, and previous versions of `projects/` are kept for 30 days: the rights of the side projects feature, ahead of it. A project that sets its own `dev_worker_state_noncurrent_days` map adds `projects = 30` to it.
+### Added
+
+- **Side projects** (docs/DEV_WORKER.md, "Side projects"): work in the chat that is not the project's repository (a video, a script, a page) has a place of its own, `~/projects/<name>/` on the worker, saved in the state bucket apart from the session. The worker's code saves it by itself with every save of the session: a new folder is a draft for 7 days from its last change, kept for good only when the owner says so. A start reads only the list; Claude opens a project when it is needed (`project open`). `/projects` in the chat lists them with `▶️ Continue work`, `📌 Keep for good`, `📦 Send as an archive`, `🗑 Delete` and `↩️ Restore` (a deleted one and an expired draft for 30 days). Above 500 MB the owner is asked before the large files are saved; files that look like secrets never are.
+
+  A project that sets its own `dev_worker_state_noncurrent_days` map gets no rule for `projects`: add `projects = 30` to it, or previous versions of the projects' files are kept for good (and paid for).
 
 ## [1.3.0] - 2026-12-29
 

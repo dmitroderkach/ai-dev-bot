@@ -1,12 +1,14 @@
 import { inject, injectable } from '../../../di/decorators';
 import { StateStore } from '../../../clients/aws/StateStore';
 import { LIMIT_CONTINUATION } from '../../../constants/limits';
+import { PROJECTS } from '../../../constants/projects';
 import { TURN_STEPS } from '../../../constants/turnSteps';
 import { BestEffort } from '../../../core/BestEffort';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import type { Logger } from '../../../core/Logger';
 import { CompactCommand } from '../../../commands/CompactCommand';
 import { LANGUAGE_CALLBACK, LanguageCommand } from '../../../commands/LanguageCommand';
+import { ProjectsCommand } from '../../../commands/ProjectsCommand';
 import { SettingsCommands } from '../../../commands/SettingsCommands';
 import { StepDetailsCommand } from '../../../commands/StepDetailsCommand';
 import { VoiceCommand } from '../../../commands/VoiceCommand';
@@ -58,6 +60,7 @@ const CONTEXT_COMMAND = /^\/context(@\w+)?$/i;
 const BACKGROUND_COMMAND = /^\/background(@\w+)?$/i;
 const STATUS_COMMAND = /^\/status(@\w+)?$/i;
 const SCHEDULED_COMMAND = /^\/scheduled(@\w+)?$/i;
+const PROJECTS_COMMAND = /^\/projects(@\w+)?$/i;
 const TIMEZONE_COMMAND = /^\/timezone(@\w+)?(\s+(.+))?$/i;
 const VOICE_COMMAND = /^\/voice(@\w+)?(\s+(.+))?$/i;
 const LANGUAGE_COMMAND = /^\/language(@\w+)?(\s+(.+))?$/i;
@@ -69,7 +72,7 @@ const THOUSAND = 1000;
 /**
  * Everything the owner sends the worker, routed: a settings change from the fast lane (control), `/stop`, a button
  * press, the bot's commands answered without a Claude turn (`/model`, `/effort`, `/autocompact`, `/mode`, `/compact`,
- * `/agents`, `/plans`, `/context`, `/background`, `/status`, `/scheduled`, `/timezone`, `/voice`), the answer to a
+ * `/agents`, `/plans`, `/projects`, `/context`, `/background`, `/status`, `/scheduled`, `/timezone`, `/voice`), the answer to a
  * waiting question, and everything else as a message for Claude.
  */
 @injectable()
@@ -87,6 +90,7 @@ export class WorkerCommands {
     @inject(MessageDelivery) private readonly delivery: MessageDelivery,
     @inject(AgentsView) private readonly agents: AgentsView,
     @inject(SavedPlans) private readonly plans: SavedPlans,
+    @inject(ProjectsCommand) private readonly projects: ProjectsCommand,
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
     @inject(ToolPermissions) private readonly permissions: ToolPermissions,
     @inject(WorkerTimeZone) private readonly timeZone: WorkerTimeZone,
@@ -134,6 +138,7 @@ export class WorkerCommands {
       this.delivery.deliverLanguageNote();
     };
     this.language.onChanged = () => this.pinned.scheduleUpdate();
+    this.projects.continueWork = (text) => this.delivery.deliver({ text });
     this.compactSwitch.compactLane = async (lane, instructions) => {
       if (lane === 'w') return this.delivery.compact(instructions);
       // The fast lane's compaction is its own: the worker cannot reach that session (the lane switch's `⚡`)
@@ -174,6 +179,7 @@ export class WorkerCommands {
     }
     if (AGENTS_COMMAND.test(command)) return this.agents.report();
     if (PLANS_COMMAND.test(command)) return this.plans.report();
+    if (PROJECTS_COMMAND.test(command)) return this.projects.report();
     if (CONTEXT_COMMAND.test(command)) return this.reportContext();
     if (BACKGROUND_COMMAND.test(command)) return this.background.report();
     if (STATUS_COMMAND.test(command)) return this.pinned.update({ fresh: true });
@@ -225,6 +231,7 @@ export class WorkerCommands {
     if (kind === 'voice') return this.voice.onVoiceButton(messageId, id, value);
     if (kind === LANGUAGE_CALLBACK) return this.language.onButton(messageId, id);
     if (kind === 'plans') return this.plans.send(Number(id));
+    if (kind === PROJECTS.CALLBACK) return this.projects.onButton(messageId, id, value);
     const entry = await this.interactions.pendingForButton(messageId, kind, id);
     if (!entry) return;
     if (kind === 'q') await this.interactions.onQuestionButton(entry, value);

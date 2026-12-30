@@ -53,6 +53,10 @@
           "description": "Saved plans (plan mode)"
         },
         {
+          "command": "projects",
+          "description": "Side projects: keep, continue, delete"
+        },
+        {
           "command": "compact",
           "description": "Compact the session context [instructions]"
         },
@@ -120,6 +124,7 @@
           "mcp__fast_lane__plan_write",
           "mcp__fast_lane__plans_list",
           "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__projects_list",
           "mcp__fast_lane__pull_requests",
           "mcp__fast_lane__pull_request",
           "mcp__fast_lane__workflow_runs",
@@ -166,6 +171,7 @@
           "mcp__fast_lane__plan_write",
           "mcp__fast_lane__plans_list",
           "mcp__fast_lane__plan_read",
+          "mcp__fast_lane__projects_list",
           "mcp__fast_lane__pull_requests",
           "mcp__fast_lane__pull_request",
           "mcp__fast_lane__workflow_runs",

@@ -128,6 +128,11 @@ export class Chat {
     return this.telegram.sendDocument({ name, content: Buffer.from(text), caption, ...options });
   }
 
+  /** Content made here (e.g. an archive) as a document `name`. */
+  public async sendDocument(name: string, content: Uint8Array): Promise<TelegramMessage> {
+    return this.telegram.sendDocument({ name, content });
+  }
+
   /** A voice message; `replyTo`: the message it belongs to (e.g. its text answer). Returns its message id. */
   public async sendVoice(
     audio: Uint8Array,

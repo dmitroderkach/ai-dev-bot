@@ -5,7 +5,7 @@
  * did into a normalized record that is compared with a fixture. The same fixtures replay against the refactored code:
  * INTEGRATION_WORKER_ENTRY / INTEGRATION_FAST_LANE_ENTRY point the harness at another entry point.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import {
   existsSync,
@@ -21,6 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { CLOCK_ENV } from './clock';
 import { installClock } from './fakes/clock.mjs';
 import { FAST_LANE } from '../src/constants/fastLane';
@@ -46,6 +47,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FAKES = join(HERE, 'fakes');
 const PRELOAD = join(FAKES, 'preload.mjs');
 const FAST_LANE_RUNNER = join(HERE, 'run-fast-lane.mjs');
+/** The `project` command of the image, run from the repository (project.sh and the build's CLI). */
+const PROJECT_ENV = {
+  PROJECT_COMMAND: resolve(HERE, '../project.sh'),
+  PROJECT_CLI: resolve(HERE, '../dist/cli/project.js'),
+};
 
 /** The entry points under test: the build by default; INTEGRATION_*_ENTRY points the harness at another one. */
 export const WORKER_ENTRY = resolve(
@@ -345,8 +351,28 @@ export class IntegrationWorld {
       LANG: 'C.UTF-8',
       ...CLOCK_ENV,
       ...LANE_TIMINGS,
+      ...PROJECT_ENV,
       ...extra,
     };
+  }
+
+  /** Claude runs `project …` on the worker: its answer; a refusal rejects with its text. */
+  public async project(...args: string[]): Promise<string> {
+    const env = this.baseEnv();
+    const { stdout } = await promisify(execFile)(PROJECT_ENV.PROJECT_COMMAND, args, { env });
+    return stdout.trim();
+  }
+
+  /** A path under ~/projects on the worker's disk. */
+  public projectPath(...path: string[]): string {
+    return join(this.root, 'home', 'projects', ...path);
+  }
+
+  /** Claude writes a file of a side project (`<folder>/<path>`). */
+  public writeProject(path: string, text: string): void {
+    const file = this.projectPath(path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
   }
 
   /** Start the worker (ECS task entry) against this world. */

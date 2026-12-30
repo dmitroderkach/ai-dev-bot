@@ -20,6 +20,7 @@ import { ClaudeInput } from '../ClaudeInput';
 import { ClaudeSessionRunner } from '../ClaudeSessionRunner';
 import { RateLimits } from '../../turns/RateLimits';
 import { SavedPlans } from '../../chat/SavedPlans';
+import { SideProjects } from '../SideProjects';
 import { ToolPermissions } from '../../turns/ToolPermissions';
 import { TurnTracker } from '../../turns/TurnTracker';
 import { WorkerActivity } from '../../WorkerActivity';
@@ -38,6 +39,7 @@ const TASK_ID = 'task-1';
 const BLOCK_REASON = 'deletes the repository';
 const CRASH = 'Claude Code process exited with code 1';
 const TOKEN = 'oauth-token';
+const PROJECTS_NOTE = '## Side projects of the test';
 const PROXY_URL = 'http://127.0.0.1:9999';
 const PLACEHOLDER = 'placeholder-token';
 const SUCCESS = { type: 'result', subtype: 'success', result: 'done' };
@@ -72,6 +74,7 @@ describe('ClaudeSessionRunner', () => {
   let chat: MockProxy<Chat>;
   let failures: MockProxy<FailureReporter>;
   let simulated: MockProxy<SimulatedLimitState>;
+  let projects: MockProxy<SideProjects>;
   let i18n: Translator;
   let runs: Run[];
 
@@ -101,6 +104,8 @@ describe('ClaudeSessionRunner', () => {
     failures = mock<FailureReporter>();
     const plans = mock<SavedPlans>();
     plans.promptNote.mockReturnValue('');
+    projects = mock<SideProjects>();
+    projects.promptNote.mockReturnValue('');
     const bestEffort = mock<BestEffort>();
     bestEffort.run.mockImplementation((_call, action) => action());
     settings.currentMode.mockReturnValue('bypass');
@@ -122,6 +127,7 @@ describe('ClaudeSessionRunner', () => {
     container.bind(AgentsView).toInstance(agents);
     container.bind(BackgroundTasks).toInstance(background);
     container.bind(SavedPlans).toInstance(plans);
+    container.bind(SideProjects).toInstance(projects);
     container.bind(WorkerActivity).toInstance(activity);
     container.bind(Interactions).toInstance(interactions);
     container.bind(Chat).toInstance(chat);
@@ -160,8 +166,13 @@ describe('ClaudeSessionRunner', () => {
     it('a resumed session gets the prompt and the tools of this version, not the recorded ones', async () => {
       state.meta = { sessionId: SAVED_SESSION };
       runs.push({ messages: [], stop: true });
+      projects.promptNote.mockReturnValue(PROJECTS_NOTE);
       await runner.keepSession();
-      expect(options().systemPrompt).toMatchObject({ preset: 'claude_code', snapshot: false });
+      expect(options().systemPrompt).toMatchObject({
+        preset: 'claude_code',
+        snapshot: false,
+        append: expect.stringContaining(PROJECTS_NOTE),
+      });
     });
 
     it('through the token proxy when it runs: its URL and the placeholder, never the token', async () => {

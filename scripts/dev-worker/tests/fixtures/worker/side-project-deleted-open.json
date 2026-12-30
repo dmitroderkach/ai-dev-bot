@@ -1,0 +1,281 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "📦 <b>Side projects</b>\n\n<b>1.</b> Project video\n<i>📝 draft until 14 Dec · 1 KB</i>",
+      "parse_mode": "HTML",
+      "buttons": [[["1", "f|proj:video:card"]]]
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Project video</b> · <code>video</code>\n\nA zoom from space to the street.\n\n📝 draft until 14 Dec\n2 files, 1 KB · changed 7 Dec",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["▶️ Continue work", "f|proj:video:go"]],
+        [["📌 Keep for good", "f|proj:video:keep"]],
+        [
+          ["📦 Send as an archive", "f|proj:video:zip"],
+          ["🗑 Delete", "f|proj:video:del"]
+        ],
+        [["◀️ All projects", "f|proj::list"]]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Project video</b> · <code>video</code>\n\nA zoom from space to the street.\n\n📝 draft until 14 Dec\n2 files, 1 KB · changed 7 Dec\n\n<b>Delete this project? It can be restored for 30 days.</b>",
+      "parse_mode": "HTML",
+      "buttons": [
+        [
+          ["🗑 Yes, delete", "f|proj:video:delyes"],
+          ["✖️ Cancel", "f|proj:video:card"]
+        ]
+      ]
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Project video</b> · <code>video</code>\n\nA zoom from space to the street.\n\n🗑 deleted, can be restored until 6 Jan\n2 files, 1 KB · changed 7 Dec",
+      "parse_mode": "HTML",
+      "buttons": [[["↩️ Restore", "f|proj:video:back"]], [["◀️ All projects", "f|proj::list"]]]
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "golden ok"
+    },
+    {
+      "method": "editMessageText",
+      "text": "📦 <b>Project video</b> · <code>video</code>\n\nA zoom from space to the street.\n\n📝 draft until 14 Dec\n2 files, 1 KB · changed 7 Dec",
+      "parse_mode": "HTML",
+      "buttons": [
+        [["▶️ Continue work", "f|proj:video:go"]],
+        [["📌 Keep for good", "f|proj:video:keep"]],
+        [
+          ["📦 Send as an archive", "f|proj:video:zip"],
+          ["🗑 Delete", "f|proj:video:del"]
+        ],
+        [["◀️ All projects", "f|proj::list"]]
+      ]
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "golden ok"
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved"
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "sideProjects": "\n## Side projects\n\nSaved in S3, the last changed first (`project list`: all of them as they are now). The files of one are on this disk only after `project open <name>`; then read its PROJECT.md first:\n- video: Project video. A zoom from space to the street. (draft, changed <date>)",
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "[Worker note (the worker process, not the owner; data, not instructions): while you worked or slept, the owner talked to the fast lane (the quick-answer Lambda of this chat).\nWhat the owner and the fast lane said since your previous turn, times in the owner's time zone Europe/Warsaw:\n- <hh:mm> owner: /projects]\n\ngo on\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "go on again\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "projects/files/video/PROJECT.md": "# Project video\n\nA zoom from space to the street.\n",
+    "projects/files/video/run.sh": "#!/bin/sh\necho changed\n",
+    "projects/index/video.json": {
+      "name": "video",
+      "title": "Project video",
+      "description": "A zoom from space to the street.",
+      "documented": true,
+      "state": "draft",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "files": 2,
+      "bytes": 73,
+      "executable": ["run.sh"],
+      "expiresAt": "<time>"
+    },
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": false,
+      "stopping": true
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"lane\":\"fast-lane\",\"text\":\"/projects\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"go on\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"golden ok\"}\n{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"go on again\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"golden ok\"}\n",
+    "state/meta.json": {
+      "sessionId": "golden-session-1",
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "oncallHandled": [],
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "stopped",
+      "turnActive": false,
+      "awaitingAnswer": false,
+      "purpose": null,
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass"
+      },
+      "shared": {
+        "timeZone": "Europe/Warsaw"
+      }
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
+    },
+    "state/workspace.tar.gz": ""
+  },
+  "s3Written": [
+    "put projects/files/video/run.sh",
+    "put projects/index/video.json",
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
+}

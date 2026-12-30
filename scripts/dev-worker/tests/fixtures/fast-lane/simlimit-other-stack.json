@@ -2,7 +2,7 @@
   "telegram": [
     {
       "method": "sendMessage",
-      "text": "ℹ️ I do not know this command. There are: /model, /effort, /autocompact, /mode, /voice, /language, /timezone, /scheduled, /plans, /status, /context, /background, /agents, /stop, /compact, /up, /down"
+      "text": "ℹ️ I do not know this command. There are: /model, /effort, /autocompact, /mode, /voice, /language, /timezone, /scheduled, /plans, /projects, /status, /context, /background, /agents, /stop, /compact, /up, /down"
     },
     {
       "method": "sendMessage",

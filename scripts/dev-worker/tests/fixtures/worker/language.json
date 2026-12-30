@@ -53,6 +53,10 @@
           "description": "Збережені плани (режим plan)"
         },
         {
+          "command": "projects",
+          "description": "Окремі проєкти: зберегти, продовжити, видалити"
+        },
+        {
           "command": "compact",
           "description": "Стиснути контекст сесії [інструкція]"
         },

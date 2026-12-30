@@ -7,6 +7,7 @@ import { LoggerFactory } from '../../core/LoggerFactory';
 import type { Logger } from '../../core/Logger';
 import { TelegramOutage } from '../../core/TelegramOutage';
 import { DEFAULT_MODE, MODES } from '../../constants/chat';
+import { PROJECTS } from '../../constants/projects';
 import { WORKER } from '../../constants/worker';
 import { Translator } from '../../i18n/Translator';
 import { Chat } from '../../services/chat/Chat';
@@ -29,6 +30,7 @@ import { TurnTracker } from './turns/TurnTracker';
 import { SessionPersistence } from './session/SessionPersistence';
 import { WorkerActivity } from './WorkerActivity';
 import { WorkerCommands } from './chat/WorkerCommands';
+import { SideProjects } from './session/SideProjects';
 import { WorkerPaths } from './session/WorkerPaths';
 import { WorkerSettings } from './settings/WorkerSettings';
 import { WorkerState } from './session/WorkerState';
@@ -75,6 +77,7 @@ export class WorkerLane {
     @inject(WorkerCommands) private readonly commands: WorkerCommands,
     @inject(MessageDelivery) private readonly delivery: MessageDelivery,
     @inject(SessionPersistence) private readonly persistence: SessionPersistence,
+    @inject(SideProjects) private readonly projects: SideProjects,
     @inject(ClaudeSessionRunner) private readonly session: ClaudeSessionRunner,
     @inject(BackgroundTasks) private readonly background: BackgroundTasks,
     @inject(RateLimits) private readonly limits: RateLimits,
@@ -167,6 +170,7 @@ export class WorkerLane {
     await this.settings.loadSettingsFile();
     state.workerState = 'running';
     await this.sayReady(restored.workspace);
+    void this.projects.afterStart();
     // A task a plan limit interrupted in an earlier run: its limit, and this run continues it after the reset
     await this.bestEffort.run(
       { reason: 'limit continuation', service: 'S3', operation: 'getObject' },
@@ -333,10 +337,11 @@ export class WorkerLane {
   private checkLimits(): void {
     const { state } = this;
     if (state.stopReason) return;
-    // A voice reply still being made or sent is work too (it would be cut by the stop)
-    if (this.pendingVoices.busy()) state.lastActivity = Date.now();
+    // A voice reply still being made or sent is work too, and so is a side project's upload (the stop would cut them)
+    const finishing = this.pendingVoices.busy() || this.projects.busy();
+    if (finishing) state.lastActivity = Date.now();
     const limitedSince = this.limits.limitedSince();
-    if (limitedSince !== null && !this.pendingVoices.busy()) {
+    if (limitedSince !== null && !finishing) {
       const since = Math.max(limitedSince, state.lastOwnerActivity);
       if (Date.now() - since >= this.idleMs) {
         this.logger.info('idle under the plan limit: stopping with the background tasks', {
@@ -361,6 +366,7 @@ export class WorkerLane {
     const { state } = this;
     if (state.stopping) return;
     state.stopping = true;
+    const stoppingSince = Date.now();
     this.activity.publishActivity(Boolean(state.turn));
     state.workerState = 'stopping';
     void this.activity.writeProgressNow();
@@ -393,6 +399,10 @@ export class WorkerLane {
       { reason: 'limit continuation at the stop', service: 'S3', operation: 'putObject' },
       () => this.interrupted.scheduleAtStop()
     );
+    // The session is saved: the side projects' last changes get what is left of the stop's time, within their bound
+    const left = stoppingSince + PROJECTS.STOP_UNTIL_MS - Date.now();
+    if (!(await this.projects.settle(Math.max(0, Math.min(PROJECTS.STOP_WAIT_MS, left)))))
+      await within(WORKER.STOP_WRITE_WAIT_MS, this.projects.tellUnfinished());
     // A stop that leaves the server (all but SIGTERM: the server going away) keeps it to its billed hour on Hetzner
     const held = reason === 'sigterm' ? null : this.hold.until(Date.now());
     state.serverUntil = held === null ? null : new Date(held).toISOString();

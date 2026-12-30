@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inject, injectable } from '../../../di/decorators';
+import { S3TreeSync } from '../../../clients/aws/S3TreeSync';
 import { StateStore } from '../../../clients/aws/StateStore';
 import { LoggerFactory } from '../../../core/LoggerFactory';
 import type { Logger } from '../../../core/Logger';
@@ -12,16 +13,12 @@ import {
 } from '../../../constants/worker';
 import { ShellCommandError } from '../../../errors/ShellCommandError';
 import { PinnedStatus } from '../../../services/chat/PinnedStatus';
-import { IsolationRunner, NO_FOLLOW } from '../isolation/IsolationRunner';
+import { IsolationRunner } from '../isolation/IsolationRunner';
+import { SideProjects } from './SideProjects';
 import { WorkerPaths } from './WorkerPaths';
 import { WorkerState, type WorkerMeta } from './WorkerState';
 
 const MS_PER_SECOND = 1000;
-/**
- * Restore downloads show errors and warnings only: `--quiet` hid them too (a failed start logged the command line
- * alone, 2026-12-09), and a skipped file's warning names its path.
- */
-const RESTORE_OUTPUT = '--only-show-errors';
 
 /**
  * The session across runs (docs/DEV_WORKER.md, "State"): the working copy (an archive), Claude Code's projects
@@ -38,7 +35,9 @@ export class SessionPersistence {
     @inject(WorkerState) private readonly state: WorkerState,
     @inject(WorkerPaths) private readonly paths: WorkerPaths,
     @inject(IsolationRunner) private readonly isolation: IsolationRunner,
+    @inject(S3TreeSync) private readonly tree: S3TreeSync,
     @inject(StateStore) private readonly store: StateStore,
+    @inject(SideProjects) private readonly projects: SideProjects,
     @inject(PinnedStatus) private readonly pinned: PinnedStatus,
     @inject(LoggerFactory) loggerFactory: LoggerFactory
   ) {
@@ -56,11 +55,14 @@ export class SessionPersistence {
       return result;
     };
     this.state.meta = await this.store.getJson<WorkerMeta>(WORKER_KEYS.META);
-    // Independent parts in parallel: the working copy (then its packages), Claude Code's state, the plans
+    // Independent parts in parallel: the working copy (then its packages), Claude Code's state, the plans, the index of
+    // side projects
     const [workspace] = await Promise.all([
       timed('workspace', () => this.restoreWorkspace()),
       timed('claude', () => this.restoreClaudeState()),
       timed('plans', () => this.restorePlans()),
+      // Only their records: a side project's files are downloaded when Claude opens it
+      timed('projects', () => this.projects.load()),
     ]);
     const parts = Object.entries(timings)
       .map(([name, seconds]) => `${name} ${seconds}s`)
@@ -73,12 +75,12 @@ export class SessionPersistence {
 
   /** The working copy from S3 (or a fresh clone), fetched, with its packages installed. */
   private async restoreWorkspace(): Promise<boolean> {
-    const { repoDir, claudeTmp, workspaceArchive, bucket, repo } = this.paths;
+    const { repoDir, claudeTmp, workspaceArchive, repo } = this.paths;
     let workspace = false;
     if (await this.store.exists(WORKER_KEYS.WORKSPACE)) {
       // Downloaded and unpacked by Claude's user into its own home
       await this.isolation.claudeSh('mkdir', ['-p', repoDir, claudeTmp]);
-      await this.download('cp', `s3://${bucket}/${WORKER_KEYS.WORKSPACE}`, workspaceArchive);
+      await this.tree.downloadFile(WORKER_KEYS.WORKSPACE, workspaceArchive);
       await this.isolation.claudeSh('tar', ['xzf', workspaceArchive, '-C', repoDir]);
       workspace = true;
     }
@@ -95,7 +97,7 @@ export class SessionPersistence {
 
   /** Claude Code's projects: the session transcript, subagents and tool results, and each project's memory. */
   private async restoreClaudeState(): Promise<void> {
-    const { projectsDir, bucket } = this.paths;
+    const { projectsDir } = this.paths;
     await this.isolation.claudeSh('mkdir', ['-p', projectsDir]);
     const sessionId = this.state.meta?.sessionId ?? null;
     const [transcriptKeys, memoryKeys] = await Promise.all([
@@ -112,27 +114,16 @@ export class SessionPersistence {
     // `--exclude=…`: project names start with "-", which the CLI would read as an option
     const oldMemory = [...memoryProjects].map((project) => `--exclude=${project}/memory/*`);
     await Promise.all([
-      this.download(
-        'sync',
-        `s3://${bucket}/${WORKER_KEYS.PROJECTS_PREFIX}`,
-        projectsDir,
-        ...legacy,
-        ...oldMemory
-      ),
+      this.tree.download(WORKER_KEYS.PROJECTS_PREFIX, projectsDir, ...legacy, ...oldMemory),
       (async () => {
         if (!transcriptKey) return;
         const dir = join(projectsDir, transcriptKey.split('/')[1]);
         await this.isolation.claudeSh('mkdir', ['-p', dir]);
-        await this.download(
-          'cp',
-          `s3://${bucket}/${transcriptKey}`,
-          join(dir, `${sessionId}.jsonl`)
-        );
+        await this.tree.downloadFile(transcriptKey, join(dir, `${sessionId}.jsonl`));
       })(),
       ...[...memoryProjects].map((project) =>
-        this.download(
-          'sync',
-          `s3://${bucket}/${WORKER_KEYS.MEMORY_PREFIX}${project}/`,
+        this.tree.download(
+          `${WORKER_KEYS.MEMORY_PREFIX}${project}/`,
           join(projectsDir, project, 'memory')
         )
       ),
@@ -142,55 +133,18 @@ export class SessionPersistence {
 
   /** Saved plans of plan mode. */
   private async restorePlans(): Promise<void> {
-    const { plansDir, bucket } = this.paths;
+    const { plansDir } = this.paths;
     await this.isolation.claudeSh('mkdir', ['-p', plansDir]);
-    await this.download('sync', `s3://${bucket}/${WORKER_KEYS.PLANS_PREFIX}`, plansDir);
+    await this.tree.download(WORKER_KEYS.PLANS_PREFIX, plansDir);
     this.state.plansRestored = true;
   }
 
-  /**
-   * One restore download as Claude's user (`aws s3 sync` / `cp` from the state bucket into Claude's home). A failure is
-   * tried once more after a pause (WORKER.RESTORE_ATTEMPTS); a sync that skipped files (exit code 2: a file gone or
-   * unreadable meanwhile, every other one downloaded) is a warning with the skipped paths, and the restore goes on.
-   * The last failure throws (ShellCommandError: its exit code and stderr reach the start's log line).
-   */
-  private async download(
-    command: 'sync' | 'cp',
-    source: string,
-    target: string,
-    ...options: string[]
-  ): Promise<void> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await this.isolation.awsClaude('s3', command, source, target, ...options, RESTORE_OUTPUT);
-        return;
-      } catch (error) {
-        const shell = error instanceof ShellCommandError ? error : null;
-        if (command === 'sync' && shell?.exitCode === WORKER.AWS_S3_SKIPPED_EXIT_CODE) {
-          this.logger.warn(`restore: sync of ${source} skipped files, the rest restored`, {
-            skipped: shell.stderr
-              .split('\n')
-              .filter(Boolean)
-              .slice(0, WORKER.RESTORE_SKIPPED_SHOWN),
-          });
-          return;
-        }
-        if (attempt >= WORKER.RESTORE_ATTEMPTS) throw error;
-        this.logger.warn(
-          `restore: ${command} of ${source} failed (attempt ${attempt}/${WORKER.RESTORE_ATTEMPTS}), trying again`,
-          { error }
-        );
-        await new Promise((resolve) => setTimeout(resolve, WORKER.RESTORE_RETRY_MS));
-      }
-    }
-  }
-
-  /** Save now, after the saves before it. */
+  /** Save now, after the saves before it; the side projects follow on their own (a large one holds no save). */
   public save(): Promise<void> {
     const run = this.saving.then(() => this.saveNow());
     this.saving = run.then(
-      () => undefined,
-      () => undefined
+      () => this.projects.schedule(),
+      () => this.projects.schedule()
     );
     return run;
   }
@@ -229,25 +183,19 @@ export class SessionPersistence {
 
   /** Upload each project's memory to memory/ (files removed locally are removed there too, once restored). */
   private async saveMemory(): Promise<void> {
-    const { projectsDir, bucket } = this.paths;
+    const { projectsDir } = this.paths;
     if (!existsSync(projectsDir)) return;
     for (const project of readdirSync(projectsDir)) {
       const dir = join(projectsDir, project, 'memory');
       if (!existsSync(dir)) continue;
-      await this.isolation.awsClaude(
-        's3',
-        'sync',
-        dir,
-        `s3://${bucket}/${WORKER_KEYS.MEMORY_PREFIX}${project}/`,
-        ...NO_FOLLOW,
-        ...(this.state.memoryRestored ? ['--delete'] : []),
-        '--quiet'
-      );
+      await this.tree.upload(dir, `${WORKER_KEYS.MEMORY_PREFIX}${project}/`, {
+        deleteMissing: this.state.memoryRestored,
+      });
     }
   }
 
   private async saveNow(): Promise<void> {
-    const { claudeTmp, workspaceArchive, projectsDir, plansDir, bucket } = this.paths;
+    const { claudeTmp, workspaceArchive, projectsDir, plansDir } = this.paths;
     const excludes = [
       ...WORKSPACE_EXCLUDES.flatMap((path) => ['--exclude', `./${path}`]),
       ...WORKSPACE_EXCLUDES_ANYWHERE.flatMap((name) => ['--exclude', name]),
@@ -256,60 +204,26 @@ export class SessionPersistence {
     await this.isolation.claudeSh('mkdir', ['-p', claudeTmp]);
     // Only a consistent working copy goes to S3; otherwise the previous one stays and the rest of the save goes on
     if (await this.archiveWorkspace(excludes)) {
-      await this.isolation.awsClaude(
-        's3',
-        'cp',
-        workspaceArchive,
-        `s3://${bucket}/${WORKER_KEYS.WORKSPACE}`,
-        '--quiet'
-      );
+      await this.tree.uploadFile(workspaceArchive, WORKER_KEYS.WORKSPACE);
     } else {
       this.logger.warn(
         'workspace kept changing while archived: not uploaded, the previous copy in S3 stays'
       );
     }
     // Transcripts' companions (subagents, tool results) of all projects; transcripts and memory below
-    await this.isolation.awsClaude(
-      's3',
-      'sync',
-      projectsDir,
-      `s3://${bucket}/${WORKER_KEYS.PROJECTS_PREFIX}`,
-      ...NO_FOLLOW,
+    await this.tree.upload(projectsDir, WORKER_KEYS.PROJECTS_PREFIX, {
       // Session transcripts (`<project>/<id>.jsonl`, the only files one level down) go to transcripts/ below
-      '--exclude',
-      '*.jsonl',
-      '--include',
-      '*/*/*',
-      '--exclude',
-      '*/memory/*',
-      '--quiet'
-    );
-    await this.isolation.awsClaude(
-      's3',
-      'sync',
-      projectsDir,
-      `s3://${bucket}/${WORKER_KEYS.TRANSCRIPTS_PREFIX}`,
-      ...NO_FOLLOW,
-      '--exclude',
-      '*',
-      '--include',
-      '*.jsonl',
-      '--exclude',
-      '*/*/*',
-      '--quiet'
-    );
+      filters: ['--exclude', '*.jsonl', '--include', '*/*/*', '--exclude', '*/memory/*'],
+    });
+    await this.tree.upload(projectsDir, WORKER_KEYS.TRANSCRIPTS_PREFIX, {
+      filters: ['--exclude', '*', '--include', '*.jsonl', '--exclude', '*/*/*'],
+    });
     await this.saveMemory();
     // Plans edited, renamed or deleted by hand go up like memory
     if (existsSync(plansDir))
-      await this.isolation.awsClaude(
-        's3',
-        'sync',
-        plansDir,
-        `s3://${bucket}/${WORKER_KEYS.PLANS_PREFIX}`,
-        ...NO_FOLLOW,
-        ...(this.state.plansRestored ? ['--delete'] : []),
-        '--quiet'
-      );
+      await this.tree.upload(plansDir, WORKER_KEYS.PLANS_PREFIX, {
+        deleteMissing: this.state.plansRestored,
+      });
     const meta = this.state.patchMeta({
       sessionId: this.state.meta?.sessionId ?? null,
       savedAt: new Date().toISOString(),

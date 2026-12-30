@@ -52,6 +52,18 @@ const missing = (key) => {
   process.exit(1);
 };
 
+/**
+ * Scripted by the scenario, as for the SDK (client-s3.mjs): $INTEGRATION_ROOT/s3-failures.json, { "put <key prefix>": … }:
+ * an upload under it fails; { "skip <key>": … }: a download leaves that object out and ends with exit code 2.
+ */
+const scripted = (kind, key) => {
+  const file = path.join(process.env.INTEGRATION_ROOT, 's3-failures.json');
+  if (!fs.existsSync(file)) return false;
+  return Object.keys(JSON.parse(fs.readFileSync(file, 'utf8'))).some(
+    (name) => name.startsWith(`${kind} `) && key.startsWith(name.slice(kind.length + 1))
+  );
+};
+
 const [service, command, ...rest] = args;
 if (service === 's3' && command === 'cp') {
   const [source, target] = rest.filter(
@@ -102,6 +114,11 @@ if (service === 's3' && command === 'cp') {
     for (const key of bucket.list(prefix === '/' ? '' : prefix)) {
       const rel = key.slice(prefix.length);
       if (!included(rel)) continue;
+      if (scripted('skip', key)) {
+        process.stderr.write(`warning: Skipping file ${key}\n`);
+        process.exitCode = 2;
+        continue;
+      }
       seen.add(rel);
       const file = path.join(target, rel);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -112,6 +129,10 @@ if (service === 's3' && command === 'cp') {
         if (!seen.has(path.relative(target, f)) && included(path.relative(target, f))) fs.rmSync(f);
   } else {
     const prefix = keyOf(target).replace(/\/?$/, '/');
+    if (scripted('put', prefix)) {
+      process.stderr.write(`upload failed: ${prefix} (AccessDenied) when calling PutObject\n`);
+      process.exit(1);
+    }
     const seen = new Set();
     for (const f of walk(source)) {
       const rel = path.relative(source, f).split(path.sep).join('/');

@@ -13,6 +13,7 @@ import { chat } from './chat';
 import { ci } from './ci';
 import { menu } from './menu';
 import { oncall } from './oncall';
+import { projects } from './projects';
 
 /** The English catalogue by section: it defines the keys and the placeholders every other language implements. */
 export const EN_SECTIONS = {
@@ -31,4 +32,5 @@ export const EN_SECTIONS = {
   ci,
   menu,
   oncall,
+  projects,
 } as const;

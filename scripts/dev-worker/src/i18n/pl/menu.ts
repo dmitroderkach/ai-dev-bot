@@ -12,6 +12,7 @@ export const menu: SectionOf<typeof en> = {
   'menu.autocompact': 'Autokompakt: okno kompresji kontekstu, osobno dla Lambdy i workera',
   'menu.agents': 'Agenci: główny i subagenci, czyje wiadomości oglądać',
   'menu.plans': 'Zapisane plany (tryb plan)',
+  'menu.projects': 'Osobne projekty: zapisz, kontynuuj, usuń',
   'menu.compact': 'Skompresuj kontekst sesji [instrukcja]',
   'menu.context': 'Kontekst sesji i limity Claude (5 godz., tydzień)',
   'menu.background': 'Zadania Claude w tle',

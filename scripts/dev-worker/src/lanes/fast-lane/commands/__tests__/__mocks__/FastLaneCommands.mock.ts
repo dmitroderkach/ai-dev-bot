@@ -22,6 +22,10 @@ import { ChatMenu } from '../../../../../services/chat/ChatMenu';
 import { OwnerTimeZone } from '../../../../../services/chat/OwnerTimeZone';
 import { StepDetailsMessage } from '../../../../../services/chat/StepDetailsMessage';
 import { PinnedStatus } from '../../../../../services/chat/PinnedStatus';
+import { ProjectsCommand } from '../../../../../commands/ProjectsCommand';
+import { ProjectArchive } from '../../../../../services/projects/ProjectArchive';
+import { ProjectMessages } from '../../../../../services/projects/ProjectMessages';
+import { ProjectStore } from '../../../../../services/projects/ProjectStore';
 import { ScheduledTaskStore } from '../../../../../services/schedule/ScheduledTaskStore';
 import { SimulatedLimitState } from '../../../../../services/limits/SimulatedLimitState';
 import { SeriesConfirmations } from '../../../../../services/schedule/SeriesConfirmations';
@@ -212,6 +216,8 @@ export function bindCommandsFixture(
   container.bind(LimitGate).toSelf();
   container.bind(StepDetailsMessage).toSelf();
   container.bind(StepDetailsCommand).toSelf();
+  for (const service of [ProjectStore, ProjectMessages, ProjectArchive, ProjectsCommand])
+    container.bind(service).toSelf();
   for (const service of [
     FastLaneWorkerLink,
     FastLaneScheduledCommands,

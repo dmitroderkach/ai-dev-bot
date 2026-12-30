@@ -83,6 +83,17 @@ export class StateStore {
     return (await this.getObject(key))?.text ?? null;
   }
 
+  /** The object's bytes, or null when it does not exist. */
+  public async getBytes(key: string): Promise<Uint8Array | null> {
+    try {
+      const out = await this.aws.s3().send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      return (await out.Body?.transformToByteArray()) ?? new Uint8Array();
+    } catch (error) {
+      if (isAwsMissing(error)) return null;
+      throw this.wrap('getObject', key, error);
+    }
+  }
+
   /** The object parsed as JSON, or null when it does not exist (invalid JSON throws). */
   public async getJson<T>(key: string, options: ReadOptions = {}): Promise<T | null> {
     const object = await this.getObject(key, options);

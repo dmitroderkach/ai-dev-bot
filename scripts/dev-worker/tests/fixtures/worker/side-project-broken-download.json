@@ -1,0 +1,217 @@
+{
+  "telegram": [
+    {
+      "method": "sendMessage",
+      "text": "🇬🇧⏳🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: ⏳ starting since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>",
+      "disable_notification": true
+    },
+    {
+      "method": "pinChatMessage",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "🛠 The worker is ready (opus). A new session; branch (detached)."
+    },
+    {
+      "method": "sendMessage",
+      "text": "⏳ Working…"
+    },
+    {
+      "method": "editMessageText",
+      "text": "✅ Done in <dur>, steps: 0"
+    },
+    {
+      "method": "sendMessage",
+      "text": "golden ok"
+    },
+    {
+      "method": "sendMessage",
+      "text": "📝 A new side project is saved as “site-2”: “site” is another project. Draft until 14 Dec (every change moves the date). Keep it for good: /projects",
+      "disable_notification": true
+    },
+    {
+      "method": "sendMessage",
+      "text": "😴 The worker is going to sleep: context saved"
+    },
+    {
+      "method": "editMessageText",
+      "text": "🇬🇧💤🚀 opus · ⚡? · <dur> ? · wk ?\n\n🛠 Worker: 💤 asleep since <hh:mm> · mode bypass · opus · effort default\n⚡ Fast lane: ? · effort default\n🗜 Auto-compact: worker 1M · fast lane auto\n📊 <dur> ↻? · week ↻?\n🔊 auto · Chirp 3 HD · Aoede\n🕐 Europe/Warsaw\n\nupdated <hh:mm>"
+    }
+  ],
+  "claude": [
+    {
+      "kind": "claude-query",
+      "options": {
+        "sideProjects": "\n## Side projects\n\nSaved in S3, the last changed first (`project list`: all of them as they are now). The files of one are on this disk only after `project open <name>`; then read its PROJECT.md first:\n- video: Project video. A zoom from space to the street. (draft, changed <date>)\n- site: Project site. A zoom from space to the street. (kept, changed <date>)",
+        "model": "opus",
+        "permissionMode": "default",
+        "settings": {
+          "autoCompactWindow": 1000000
+        },
+        "mcpServers": [],
+        "settingSources": ["user", "project", "local"],
+        "forwardSubagentText": true
+      }
+    },
+    {
+      "kind": "claude-prompt",
+      "text": "open the video\n\n[Chat language: English. Answer in English, whatever language this message or earlier turns are in.]"
+    },
+    {
+      "kind": "claude-control",
+      "call": "interrupt"
+    },
+    {
+      "kind": "claude-control",
+      "call": "close"
+    }
+  ],
+  "lambda": [],
+  "other": [
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "oauth2.googleapis.com",
+      "path": "/token"
+    },
+    {
+      "kind": "google",
+      "method": "POST",
+      "host": "pubsub.googleapis.com",
+      "path": "/v1/projects/golden-project/subscriptions/tts-budget-worker:pull"
+    }
+  ],
+  "s3": {
+    "projects/files/site-2/index.html": "<p>another site</p>",
+    "projects/files/site/PROJECT.md": "# Project site\n\nA zoom from space to the street.\n",
+    "projects/files/site/run.sh": "#!/bin/sh\necho one\n",
+    "projects/files/video/PROJECT.md": "# Project video\n\nA zoom from space to the street.\n",
+    "projects/files/video/run.sh": "#!/bin/sh\necho one\n",
+    "projects/index/site-2.json": {
+      "name": "site-2",
+      "title": "site-2",
+      "description": "",
+      "documented": false,
+      "state": "draft",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "expiresAt": "<time>",
+      "files": 1,
+      "bytes": 19,
+      "executable": []
+    },
+    "projects/index/site.json": {
+      "name": "site",
+      "title": "Project site",
+      "description": "A zoom from space to the street.",
+      "documented": true,
+      "state": "kept",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "expiresAt": "<time>",
+      "files": 2,
+      "bytes": 90,
+      "executable": ["run.sh"]
+    },
+    "projects/index/video.json": {
+      "name": "video",
+      "title": "Project video",
+      "description": "A zoom from space to the street.",
+      "documented": true,
+      "state": "draft",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "expiresAt": "<time>",
+      "files": 2,
+      "bytes": 90,
+      "executable": ["run.sh"]
+    },
+    "state/activity.json": {
+      "lastAnswerAt": "<time>",
+      "turnActive": false,
+      "stopping": true
+    },
+    "state/chat-log.jsonl": "{\"at\":\"<time>\",\"role\":\"owner\",\"kind\":\"text\",\"text\":\"open the video\"}\n{\"at\":\"<time>\",\"role\":\"worker\",\"text\":\"golden ok\"}\n",
+    "state/meta.json": {
+      "sessionId": "golden-session-1",
+      "model": "opus",
+      "mode": "bypass",
+      "timeZone": "Europe/Warsaw",
+      "oncallHandled": [],
+      "savedAt": "<time>"
+    },
+    "state/progress.json": {
+      "updatedAt": "<time>",
+      "worker": "stopped",
+      "turnActive": false,
+      "awaitingAnswer": false,
+      "purpose": null,
+      "step": null,
+      "steps": 0,
+      "backgroundTasks": [],
+      "waitingOn": [],
+      "agents": [],
+      "lastAnswerAt": "<time>"
+    },
+    "state/settings.json": {
+      "worker": {
+        "model": "opus",
+        "effort": null,
+        "mode": "bypass"
+      },
+      "shared": {
+        "timeZone": "Europe/Warsaw"
+      }
+    },
+    "state/status.json": {
+      "worker": {
+        "state": "stopped",
+        "since": "<time>",
+        "task": null,
+        "mode": "bypass",
+        "model": "opus",
+        "effort": null,
+        "ctx": null,
+        "autoCompactWindow": 1000000,
+        "ctxWindow": null,
+        "ctxWindowSource": null,
+        "ctxThreshold": null,
+        "updatedAt": "<time>"
+      },
+      "shared": {
+        "voice": {
+          "mode": "auto",
+          "model": "chirp3",
+          "name": "Aoede"
+        },
+        "timeZone": "Europe/Warsaw",
+        "scheduled": 0,
+        "series": 0
+      },
+      "statusMessageId": 1001
+    },
+    "state/voice-usage.json": {
+      "waitingSince": "<time>",
+      "quiet": {
+        "figure": "<time>",
+        "since": "<time>",
+        "lastPullAt": "<time>"
+      }
+    },
+    "state/workspace.tar.gz": ""
+  },
+  "s3Written": [
+    "put projects/files/site-2/index.html",
+    "put projects/index/site-2.json",
+    "put projects/index/video.json",
+    "put state/activity.json",
+    "put state/chat-log.jsonl",
+    "put state/meta.json",
+    "put state/progress.json",
+    "put state/settings.json",
+    "put state/status.json",
+    "put state/voice-usage.json",
+    "put state/workspace.tar.gz"
+  ]
+}

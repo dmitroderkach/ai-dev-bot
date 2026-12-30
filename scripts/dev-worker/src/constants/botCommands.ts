@@ -18,6 +18,7 @@ export const BOT_COMMANDS = [
   },
   { command: 'agents', description: 'Agents: the main one and subagents, whose messages to show' },
   { command: 'plans', description: 'Saved plans (plan mode)' },
+  { command: 'projects', description: 'Side projects: keep, continue, delete' },
   { command: 'compact', description: 'Compact the session context [instructions]' },
   { command: 'context', description: 'Session context and Claude limits (5 h, week)' },
   { command: 'background', description: 'Background tasks of Claude' },
