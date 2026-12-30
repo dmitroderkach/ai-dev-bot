@@ -4,6 +4,10 @@ All notable changes to this template are documented in this file. The format is 
 
 ## [Unreleased]
 
+### Changed
+
+- The fast lane's role may read `projects/*` and write `projects/index/*` in the state bucket, and previous versions of `projects/` are kept for 30 days: the rights of the side projects feature, ahead of it. A project that sets its own `dev_worker_state_noncurrent_days` map adds `projects = 30` to it.
+
 ## [1.3.0] - 2026-12-29
 
 **Gate change**: github-gate and template-apply (`codebuild/github_gate.py`, `gate/template_apply.py`), the gate's phrases (`gate_messages.py`, packaged with dev-bot, dev-ops and the scheduler) and the scheduler; the permissions boundaries do not change. A project on template updates gets it with the update's one ✅, the template's own stack and a project without them apply it locally. The update to this version itself still runs the project's previous github-gate, template-apply and scheduler, so these fixes work from the update after it.
