@@ -185,6 +185,7 @@ variable "dev_worker_state_noncurrent_days" {
     memory      = 365
     plans       = 365
     transcripts = 30
+    projects    = 30
     state       = 1
     claude      = 1
     inbox       = 1
