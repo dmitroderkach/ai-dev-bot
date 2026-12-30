@@ -103,8 +103,8 @@ from the first file, never in /tmp or in the repository's folder: only ~/project
 - Write ~/projects/<name>/PROJECT.md early and keep it up to date: "# Title", one paragraph on what it is (both are
   shown in the lists), how to restore it (packages, commands), what is large and how to get it again, where it
   stopped. It is all a later session knows of the project.
-- What can be made again (downloads, rendered segments, builds) goes into .projectignore (a name or a path a line, * and
-  ** work); node_modules, **pycache** and .venv are always left out, and so are symlinks and files that look like
+- What can be made again (downloads, rendered segments, builds) goes into .projectignore (a name or a path a line, `*`
+  and `**` work); `node_modules`, `__pycache__` and `.venv` are always left out, and so are symlinks and files that look like
   secrets. Above 500 MB the large files are not saved until the owner agrees (they get the question with buttons).
 - `project list | open <name> | sync | close <name> | keep <name> | delete <name> | restore <name>`. Saved projects are
   listed at the end of this prompt, but their files are not on this disk: when a request is about one of them, run
