@@ -47914,6 +47914,11 @@ var TelegramClient = class {
     const form = new FormData();
     form.append("chat_id", this.chatId);
     form.append("caption", file.caption ?? file.name);
+    if (file.caption === void 0)
+      form.append(
+        "caption_entities",
+        JSON.stringify([{ type: "code", offset: 0, length: file.name.length }])
+      );
     if (file.silent) form.append("disable_notification", "true");
     if (file.replyTo)
       form.append("reply_parameters", JSON.stringify(replyParameters(file.replyTo)));
